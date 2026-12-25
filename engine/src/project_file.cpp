@@ -584,27 +584,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (!modulator.outputs.empty()) {
             writer.each("outputs", modulator.outputs, modulator.outputs.size());
         }
-        if (const Lfo* const lfo = modulator.lfo()) {
-            Lfo::describe(*lfo, writer);
-        }
-        if (const Envelope* const envelope = modulator.envelope()) {
-            Envelope::describe(*envelope, writer);
-        }
-        if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
-            StepSequencer::describe(*sequencer, writer);
-        }
-        if (const Follower* const follower = modulator.follower()) {
-            Follower::describe(*follower, writer);
-        }
-        if (const RandomModulator* const random = modulator.random()) {
-            RandomModulator::describe(*random, writer);
-        }
-        if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
-            Attenuverter::describe(*attenuverter, writer);
-        }
-        if (const NotesToCv* const notes = modulator.notes_to_cv()) {
-            NotesToCv::describe(*notes, writer);
-        }
+        std::visit(
+            [&writer]<typename Kind>(const Kind& kind) { Kind::describe(kind, writer); },
+            modulator.kind);
     }
 }
 
@@ -2483,24 +2465,10 @@ private:
     {
         Modulator modulator{.id = ModulatorId{ids.take(value)}, .tag = tag(value)};
         const std::string& kind = text(value, "kind");
-        if (kind == modulator_kind_word(Envelope{})) {
-            modulator.kind = Envelope{};
-        } else if (kind == modulator_kind_word(StepSequencer{})) {
-            modulator.kind = StepSequencer{};
-        } else if (kind == modulator_kind_word(Follower{})) {
-            modulator.kind = Follower{};
-        } else if (kind == modulator_kind_word(RandomModulator{})) {
-            modulator.kind = RandomModulator{};
-        } else if (kind == modulator_kind_word(Attenuverter{})) {
-            modulator.kind = Attenuverter{};
-        } else if (kind == modulator_kind_word(NotesToCv{})) {
-            modulator.kind = NotesToCv{};
-        } else if (kind == modulator_kind_word(ClipModulation{})) {
-            modulator.kind = ClipModulation{};
-        } else if (kind != modulator_kind_word(Lfo{})) {
-            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
-                                           "\"step_sequencer\", \"follower\", \"random\", "
-                                           "\"clip_modulation\", \"attenuverter\" or \"notes_to_cv\"");
+        if (std::optional<ModulatorKind> made = modulator_kind_for(kind)) {
+            modulator.kind = *std::move(made);
+        } else {
+            invalid(member(value, "kind"), "a Modulator's kind is " + modulator_kind_words());
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {

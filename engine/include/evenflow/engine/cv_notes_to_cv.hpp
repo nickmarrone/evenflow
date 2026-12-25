@@ -19,7 +19,7 @@ namespace evenflow::engine {
 class CvNotesToCv final : public CvModule {
 public:
     enum Input : std::size_t { which, inputs };
-    enum Output : std::size_t { pitch, gate, velocity, random, outputs };
+    using enum NotesToCv::Output;
 
     // How many starts and ends wait at most. Without room one happens at once, so that a
     // note's end is never lost.
@@ -27,12 +27,6 @@ public:
 
     // `seed` picks the random values.
     explicit CvNotesToCv(std::uint64_t seed) noexcept : random_(seed) {}
-
-    [[nodiscard]] static double setting_of(const NotesToCv& settings) noexcept
-    {
-        return static_cast<double>(settings.which)
-               / static_cast<double>(note_choice_words.size() - 1);
-    }
 
     // Between runs of the graph, on a frame of its clock. `tune` is how far above the note it
     // is, in semitones.

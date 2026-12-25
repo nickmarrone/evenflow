@@ -160,7 +160,8 @@ add_executable(evenflow_tests
     engine/cv_lfo_test.cpp
     engine/cv_random_test.cpp
     engine/cv_step_sequencer_test.cpp
-    engine/cv_attenuverter_test.cpp
+    engine/attenuverter_test.cpp
+    engine/cv_mixing_test.cpp
     engine/cv_notes_test.cpp
     engine/cv_notes_to_cv_test.cpp
     engine/notes_cable_test.cpp

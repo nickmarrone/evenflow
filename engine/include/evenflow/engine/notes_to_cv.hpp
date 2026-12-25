@@ -4,10 +4,14 @@
 // Notes to CV (TOOL-54): a kind of module (modulator.hpp). Its setting, as the document holds
 // it; it runs as a CvNotesToCv.
 
+#include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -19,12 +23,22 @@ inline constexpr std::array<SettingWord<NoteChoice>, 3> note_choice_words{
      {NoteChoice::highest, "highest"}}};
 
 struct NotesToCv {
+    enum Output : std::size_t { pitch, gate, velocity, random, outputs };
+
     NoteChoice which = NoteChoice::recent;
 
     template <typename Self, typename Settings>
     static void describe(Self& notes, Settings& settings)
     {
         settings.word("which", notes.which, note_choice_words);
+    }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept;
+    [[nodiscard]] std::size_t output_count() const noexcept { return outputs; }
+    [[nodiscard]] std::string output_name(std::size_t output) const;
+    [[nodiscard]] static constexpr bool one_way(std::size_t output) noexcept
+    {
+        return output == gate || output == velocity;
     }
 
     friend bool operator==(const NotesToCv&, const NotesToCv&) = default;

@@ -14,11 +14,35 @@ constexpr std::array<CvInputPort, CvNotesToCv::inputs> ports_in{{{.kind = CvInpu
 constexpr std::array<CvRange, CvNotesToCv::outputs> ranges{cv_bipolar, cv_unipolar, cv_unipolar,
                                                            cv_bipolar};
 
+constexpr std::array<EffectSettingChoice, note_choice_words.size()> note_choices{{
+    {.word = "recent", .name = "Most Recent"},
+    {.word = "lowest", .name = "Lowest"},
+    {.word = "highest", .name = "Highest"},
+}};
+constexpr std::array<EffectSetting, CvNotesToCv::inputs> settings_in{{
+    {.key = "which",
+     .name = "Note",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(note_choices.size() - 1),
+     .choices = note_choices},
+}};
+
 } // namespace
 
 void check_settings(const NotesToCv& notes)
 {
     detail::check_for_project(notes);
+}
+
+std::span<const EffectSetting> NotesToCv::settings() const noexcept
+{
+    return settings_in;
+}
+
+std::string NotesToCv::output_name(std::size_t output) const
+{
+    constexpr std::array<const char*, outputs> names{"Pitch", "Gate", "Velocity", "Random"};
+    return output < names.size() ? names[output] : "";
 }
 
 CvPorts CvNotesToCv::ports() const noexcept

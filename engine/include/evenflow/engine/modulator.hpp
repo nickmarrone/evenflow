@@ -7,15 +7,18 @@
 
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/colour.hpp>
-#include <evenflow/engine/cv_notes_to_cv.hpp>
 #include <evenflow/engine/cv_range.hpp>
+#include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/follower.hpp>
 #include <evenflow/engine/notes_to_cv.hpp>
 #include <evenflow/engine/random_modulator.hpp>
+#include <evenflow/engine/rectifier.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
+#include <evenflow/engine/vca.hpp>
 
 #include <array>
 #include <cstddef>
@@ -23,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -54,7 +58,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 // What a Modulator is.
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
-                 NotesToCv>;
+                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare>;
 
 struct Modulator {
     ModulatorId id{};
@@ -152,14 +156,21 @@ struct Modulator {
         return std::holds_alternative<ClipModulation>(kind);
     }
 
-    // Of one of its outputs: 0 to 10 V for an envelope, a follower and a gate or velocity that
-    // is made of notes, unless the user has chosen another, and -5 to +5 V for all others.
+    // Of one of its outputs: 0 to 10 V for an envelope, a follower and those that a CV tool
+    // says are, such as a gate, unless the user has chosen another, and -5 to +5 V for all others.
     [[nodiscard]] constexpr CvRange range(std::size_t output = 0) const noexcept
     {
         const bool one_way =
             std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
-            || (std::holds_alternative<NotesToCv>(kind)
-                && (output == CvNotesToCv::gate || output == CvNotesToCv::velocity));
+            || std::visit(
+                [output]<typename Kind>(const Kind&) {
+                    if constexpr (CvTool<Kind>) {
+                        return Kind::one_way(output);
+                    } else {
+                        return false;
+                    }
+                },
+                kind);
         return range_for(output < outputs.size() ? outputs[output].range : OutputRange::usual,
                          one_way ? cv_unipolar : cv_bipolar);
     }
@@ -167,23 +178,21 @@ struct Modulator {
     friend bool operator==(const Modulator&, const Modulator&) = default;
 };
 
-// The word for its kind in the file, and the name a new one is given a number
-// after: "lfo" and "LFO", "envelope" and "Envelope", "step_sequencer" and
-// "Sequencer", "follower" and "Follower", "random" and "Random", "clip_modulation" and "Clip
-// Modulation".
+// The word for its kind in the file, and its name: "lfo" and "LFO", "step_sequencer" and
+// "Sequencer". And one of the kind that has the word, as a new one is, or nothing.
+[[nodiscard]] std::optional<ModulatorKind> modulator_kind_for(std::string_view word);
+[[nodiscard]] std::string modulator_kind_words(); // all of them, for a message
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
 // How many outputs one of this kind has, and the name of each, empty where there is only one
-// (TOOL-4). An Attenuverter's are Mix and then one for each channel; those of Notes to CV are
-// the outputs of a CvNotesToCv.
+// (TOOL-4). A CV tool says them.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
-// Whether it has the Level and Bias of its one output (MOD-20). An Attenuverter has a level and
-// an offset for each channel instead, and Notes to CV puts out pitches and gates.
+// Whether it has the Level and Bias of its one output (MOD-20). The CV tools do not: they put
+// out what they make of their inputs, or pitches and gates.
 [[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept
 {
-    return !std::holds_alternative<Attenuverter>(kind)
-           && !std::holds_alternative<NotesToCv>(kind);
+    return std::visit([]<typename Kind>(const Kind&) { return !CvTool<Kind>; }, kind);
 }
 // Whether it takes notes (TOOL-51), and whether there can be a copy of it for each voice
 // (TOOL-6).
@@ -197,7 +206,7 @@ struct Modulator {
            || std::holds_alternative<StepSequencer>(kind)
            || std::holds_alternative<RandomModulator>(kind);
 }
-// What its tag starts with (MOD-23): L, E, Q, F, R, C, A or K.
+// What its tag starts with (MOD-23), another letter for each kind, such as L.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
@@ -314,9 +323,6 @@ template <>
 [[nodiscard]] std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept
     EVENFLOW_REALTIME;
 template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<NotesToCv>() noexcept
-    EVENFLOW_REALTIME;
-template <>
 [[nodiscard]] std::span<const EffectSetting> settings_of_kind<Follower>() noexcept
     EVENFLOW_REALTIME;
 // The value of one, as modulation has it.
@@ -334,6 +340,9 @@ void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
 void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // And for a random Modulator's.
+void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME;
+// The CV tools do that by themselves (cv_tool.hpp).
 // An Attenuverter's are the input, the level and the offset of each channel in turn.
 struct AttenuverterSetting {
     static constexpr std::size_t input = 0;
@@ -341,12 +350,5 @@ struct AttenuverterSetting {
     static constexpr std::size_t offset = 2;
     static constexpr std::size_t count = 3; // of a channel
 };
-void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
-                           double value) noexcept EVENFLOW_REALTIME;
-void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
-// And for Notes to CV, which has one: which note.
-void set_modulator_setting(NotesToCv& notes, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

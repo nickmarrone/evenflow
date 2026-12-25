@@ -1735,6 +1735,12 @@ public:
     ModulatorId add_random(ModulatorOwner owner = {});
     // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
     ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
+    // A VCA, a Mixer or another of the CV tools (cv_tool.hpp), with these settings.
+    template <CvTool Kind>
+    ModulatorId add_tool(Kind tool, ModulatorOwner owner = {})
+    {
+        return add_modulator(owner, {.kind = std::move(tool)});
+    }
     // Notes to CV (TOOL-54), which on a MIDI Track takes its notes from the start.
     ModulatorId add_notes_to_cv(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in

@@ -1113,9 +1113,11 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
 {
     std::vector<Modulator>& modulators = modulators_of(owner);
     require_room(modulator.kind, owner);
+    modulator.name = "new";
+    modulator.tag = 0;
+    check_settings(modulator);
     modulator.id = ModulatorId{new_id()};
     modulator.name.clear(); // gets one with its tag
-    modulator.tag = 0;
     modulators.push_back(std::move(modulator));
     const ModulatorId id = modulators.back().id;
     make_whole();

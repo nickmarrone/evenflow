@@ -226,7 +226,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-1 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | TOOL-2 | `engine/cv_graph_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-4 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `app/modulation_model_test.cpp` |
-| TOOL-5 | `engine/cv_graph_test.cpp`, `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
+| TOOL-5 | `engine/cv_graph_test.cpp`, `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp` |
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
@@ -237,16 +237,16 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
 | TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |
 | TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
-| TOOL-8 | `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
-| TOOL-9 | `engine/cv_attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
-| TOOL-37 | Not built yet: #531 |
-| TOOL-36 | Not built yet: #531 |
-| TOOL-10 | Not built yet: #531 |
+| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
+| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
+| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-10 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
 | TOOL-11 | Not built yet: #532 |
 | TOOL-12 | Not built yet: #532 |
-| TOOL-13 | Not built yet: #531 |
-| TOOL-14 | Not built yet: #531 |
-| TOOL-15 | Not built yet: #531 |
+| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
 | TOOL-16 | Not built yet: #533 |
 | TOOL-17 | Not built yet: #533 |
 | TOOL-18 | Not built yet: #533 |

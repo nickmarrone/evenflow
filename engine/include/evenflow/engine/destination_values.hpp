@@ -33,6 +33,7 @@
 #include <evenflow/engine/cv_follower.hpp>
 #include <evenflow/engine/cv_given.hpp>
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_notes_to_cv.hpp>
 #include <evenflow/engine/cv_notes.hpp>
 #include <evenflow/engine/cv_trigger.hpp>
 #include <evenflow/engine/cv_voices.hpp>

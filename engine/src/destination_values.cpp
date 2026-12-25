@@ -2,7 +2,6 @@
 
 #include <evenflow/engine/destination_values.hpp>
 
-#include <evenflow/engine/cv_attenuverter.hpp>
 #include <evenflow/engine/cv_lfo.hpp>
 #include <evenflow/engine/cv_random.hpp>
 #include <evenflow/engine/cv_step_sequencer.hpp>
@@ -860,10 +859,14 @@ struct DestinationValues::Building {
     {
         auto module = std::make_unique<Module>(std::forward<Arguments>(arguments)...);
         Module* const made = module.get();
+        return {put(id, std::move(settings), std::move(module)), made};
+    }
+    std::size_t put(const Id& id, std::vector<double> settings, std::unique_ptr<CvModule> module)
+    {
         patch.modules.push_back({.id = id.value(),
                                  .module = std::move(module),
                                  .settings = std::move(settings)});
-        return {patch.modules.size() - 1, made};
+        return patch.modules.size() - 1;
     }
     CvPatch::Cable& join(const Id& id, std::size_t from, std::size_t output, std::size_t to,
                          std::size_t input)
@@ -968,14 +971,11 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                            .first;
                 gate = CvStepSequencer::reset;
                 shaped(std::type_identity<CvStepSequencer>{});
-            } else if constexpr (std::is_same_v<Kind, Attenuverter>) {
-                node = building
-                           .add<CvAttenuverter>(id, CvAttenuverter::settings_of(kind),
-                                                kind.channels.size(), range)
-                           .first;
+            } else if constexpr (MadeCvTool<Kind>) {
+                node = building.put(id, cv_inputs_of(kind), kind.module());
             } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
                 std::tie(node, source.hears) = building.add<CvNotesToCv>(
-                    id, std::vector<double>{CvNotesToCv::setting_of(kind)}, seed);
+                    id, cv_inputs_of(kind), seed);
             } else if constexpr (std::is_same_v<Kind, RandomModulator>) {
                 node = building
                            .add<CvRandom>(id, CvRandom::settings_of(kind, level_at, bias_at),

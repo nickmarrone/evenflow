@@ -43,7 +43,10 @@ add_library(evenflow_engine
     src/cv_lfo.cpp
     src/cv_random.cpp
     src/cv_step_sequencer.cpp
-    src/cv_attenuverter.cpp
+    src/attenuverter.cpp
+    src/logic.cpp
+    src/rectifier.cpp
+    src/vca.cpp
     src/cv_notes.cpp
     src/cv_notes_to_cv.cpp
     src/cv_trigger.cpp

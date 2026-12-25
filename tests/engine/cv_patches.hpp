@@ -4,6 +4,7 @@
 // Patches of CV modules for the tests, and what comes out of them.
 
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_tool.hpp>
 
 #include <algorithm>
 #include <array>
@@ -137,6 +138,14 @@ struct Built {
                                  .module = std::move(module),
                                  .settings = std::move(settings)});
         return made;
+    }
+    // As it runs in a Project.
+    template <CvTool Kind>
+    void add_tool(const Kind& tool)
+    {
+        patch.modules.push_back({.id = patch.modules.size() + 1,
+                                 .module = tool.module(),
+                                 .settings = cv_inputs_of(tool)});
     }
     // By their places in the patch.
     void join(std::size_t from, std::size_t to, double strength = 1.0)

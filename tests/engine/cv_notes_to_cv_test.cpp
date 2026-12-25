@@ -47,14 +47,14 @@ struct Heard {
 
     explicit Heard(NoteChoice choice = NoteChoice::recent)
     {
-        notes = &built.add<CvNotesToCv>({CvNotesToCv::setting_of({.which = choice})}, 7U);
+        notes = &built.add<CvNotesToCv>(cv_inputs_of(NotesToCv{.which = choice}), 7U);
         strikes = &built.add<Strikes>({0.0});
         built.join(0, 1);
         built.patch.cables.back().output = CvNotesToCv::gate;
         graph = built.graph(1000);
     }
     void run() { graph->run(1000, 0); }
-    [[nodiscard]] double volts(CvNotesToCv::Output output, std::size_t frame) const
+    [[nodiscard]] double volts(NotesToCv::Output output, std::size_t frame) const
     {
         return graph->at(0, output, frame);
     }

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What the kinds of CV tool (cv_tool.hpp) have in common on the inside: their tables of
+// settings, and their modules. Internal.
+
+#include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/destination_range.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace evenflow::engine::detail {
+
+// The keys and names of the settings of something that a tool has several of, each with its
+// number: "level_2" and "Level 2". It has to be a constexpr variable of its own, which
+// numbered() then points into.
+template <std::size_t Items, std::size_t Each>
+struct NumberedText {
+    static constexpr std::size_t room = 32;
+    std::array<std::array<char, room>, Items * Each> keys{};
+    std::array<std::array<char, room>, Items * Each> names{};
+};
+
+template <std::size_t Items, std::size_t Each>
+[[nodiscard]] constexpr NumberedText<Items, Each>
+numbered_text(const std::array<EffectSetting, Each>& settings)
+{
+    const auto put = [](auto& into, std::string_view text, char between, std::size_t number) {
+        std::size_t at = 0;
+        for (const char each : text) {
+            into[at++] = each;
+        }
+        into[at++] = between;
+        if (number >= 10) {
+            into[at++] = static_cast<char>('0' + number / 10);
+        }
+        into[at++] = static_cast<char>('0' + number % 10);
+    };
+    NumberedText<Items, Each> all;
+    for (std::size_t n = 0; n < Items * Each; ++n) {
+        put(all.keys[n], settings[n % Each].key, '_', n / Each + 1);
+        put(all.names[n], settings[n % Each].name, ' ', n / Each + 1);
+    }
+    return all;
+}
+
+template <std::size_t Items, std::size_t Each>
+[[nodiscard]] constexpr std::array<EffectSetting, Items * Each>
+numbered(const std::array<EffectSetting, Each>& settings, const NumberedText<Items, Each>& text)
+{
+    std::array<EffectSetting, Items * Each> all{};
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        all[n] = settings[n % Each];
+        all[n].key = text.keys[n].data();
+        all[n].name = text.names[n].data();
+        all[n].starts_group = n % Each == 0;
+    }
+    return all;
+}
+
+// An input for a voltage.
+[[nodiscard]] constexpr EffectSetting volts_input(std::string_view key, std::string_view name,
+                                                  double most, double least)
+{
+    return {.key = key,
+            .name = name,
+            .min = least,
+            .max = most,
+            .unit = "V",
+            .decimals = 2,
+            .volts = true};
+}
+[[nodiscard]] constexpr EffectSetting volts_input(std::string_view key, std::string_view name,
+                                                  double most)
+{
+    return volts_input(key, name, most, -most);
+}
+
+// A module whose inputs are the settings of a tool.
+class CvToolModule : public CvModule {
+public:
+    [[nodiscard]] CvPorts ports() const noexcept override
+    {
+        return {.inputs = in_, .outputs = out_};
+    }
+
+protected:
+    // `gates` are the inputs in volts that are read as on or off.
+    template <CvTool Kind>
+    explicit CvToolModule(const Kind& tool, bool gates = false)
+    {
+        for (const EffectSetting& setting : tool.settings()) {
+            ranges_.push_back(setting.range());
+            in_.push_back({.kind = setting.volts ? (gates ? CvInputKind::gate : CvInputKind::voltage)
+                                   : ranges_.back().steps > 0 ? CvInputKind::choice
+                                                              : CvInputKind::control});
+        }
+        for (std::size_t n = 0; n < tool.output_count(); ++n) {
+            out_.push_back(Kind::one_way(n) ? cv_unipolar : cv_bipolar);
+        }
+    }
+
+    // A setting, or the volts of an input, where the stretch begins and where it ends.
+    [[nodiscard]] std::pair<double, double> value(const CvStretch& stretch,
+                                                  std::size_t input) const noexcept
+        EVENFLOW_REALTIME
+    {
+        const CvReading in = stretch.in(input);
+        if (ranges_[input].volts) {
+            return {in.from, in.to};
+        }
+        const double from = ranges_[input].value_at(in.from);
+        return {from, in.to == in.from ? from : ranges_[input].value_at(in.to)};
+    }
+
+private:
+    std::vector<DestinationRange> ranges_;
+    std::vector<CvInputPort> in_;
+    std::vector<CvRange> out_;
+};
+
+// Of a line that runs from one value to the other over `length` frames: the first whole frame
+// after its start where it has come to 0, or `length` if it does not on the way.
+[[nodiscard]] inline std::int64_t frames_to_zero(double from, double to,
+                                                 std::int64_t length) noexcept EVENFLOW_REALTIME
+{
+    if (from == 0.0 || (from < 0.0) == (to < 0.0)) {
+        return length;
+    }
+    const double at = std::ceil(static_cast<double>(length) * (from / (from - to)));
+    return std::clamp<std::int64_t>(static_cast<std::int64_t>(at), 1,
+                                    std::max<std::int64_t>(length, 1));
+}
+
+// The last whole frame before that, where a line that is bent there has its corner: from there on
+// one frame at a time is exact. At least 1.
+[[nodiscard]] inline std::int64_t frames_before_zero(double from, double to,
+                                                     std::int64_t length) noexcept
+    EVENFLOW_REALTIME
+{
+    if (from == 0.0 || (from < 0.0) == (to < 0.0)) {
+        return length;
+    }
+    const double at = std::floor(static_cast<double>(length) * (from / (from - to)) + 1.0e-9);
+    return std::clamp<std::int64_t>(static_cast<std::int64_t>(at), 1,
+                                    std::max<std::int64_t>(length, 1));
+}
+
+} // namespace evenflow::engine::detail

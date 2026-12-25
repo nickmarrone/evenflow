@@ -74,9 +74,9 @@ struct Rig {
     // The pitch, the gate and the velocity of a Notes to CV into the jacks.
     void patch_outputs(ModulatorId from, const NotesInput& to)
     {
-        patch(ModuleOutput{from, CvNotesToCv::pitch}, to, NotesJack::pitch);
-        patch(ModuleOutput{from, CvNotesToCv::gate}, to, NotesJack::gate);
-        patch(ModuleOutput{from, CvNotesToCv::velocity}, to, NotesJack::velocity);
+        patch(ModuleOutput{from, NotesToCv::pitch}, to, NotesJack::pitch);
+        patch(ModuleOutput{from, NotesToCv::gate}, to, NotesJack::gate);
+        patch(ModuleOutput{from, NotesToCv::velocity}, to, NotesJack::velocity);
     }
     void press(std::uint64_t frame, std::uint8_t pitch, std::uint8_t velocity = 100)
     {
@@ -321,8 +321,8 @@ TEST_CASE("Notes cables and Notes to CV are saved and opened", "[engine][TOOL-50
     const DeviceId stack = rig.project.add_device(rig.b, StackDevice::of(StackRole::instrument));
     const LayerId layer = rig.project.add_layer(rig.b, stack);
     rig.project.add_notes_cable(rig.c, layer);
-    rig.patch(ModuleOutput{module, CvNotesToCv::gate}, layer, NotesJack::gate);
-    rig.patch(ModuleOutput{module, CvNotesToCv::pitch}, module, NotesJack::pitch);
+    rig.patch(ModuleOutput{module, NotesToCv::gate}, layer, NotesJack::gate);
+    rig.patch(ModuleOutput{module, NotesToCv::pitch}, module, NotesJack::pitch);
 
     const std::string text = project_document(rig.project);
     const Project opened = read_project_document(text, rig.folder.path());
@@ -337,9 +337,9 @@ TEST_CASE("The outputs of Notes to CV have their names and ranges", "[engine][TO
     Rig rig;
     const Modulator& module = rig.project.modulator(rig.project.add_notes_to_cv(rig.a));
     REQUIRE(output_count(module.kind) == 4);
-    CHECK(module_output_name(module.kind, CvNotesToCv::pitch) == "Pitch");
-    CHECK(module_output_name(module.kind, CvNotesToCv::random) == "Random");
-    CHECK(module.range(CvNotesToCv::gate).unipolar());
-    CHECK_FALSE(module.range(CvNotesToCv::pitch).unipolar());
+    CHECK(module_output_name(module.kind, NotesToCv::pitch) == "Pitch");
+    CHECK(module_output_name(module.kind, NotesToCv::random) == "Random");
+    CHECK(module.range(NotesToCv::gate).unipolar());
+    CHECK_FALSE(module.range(NotesToCv::pitch).unipolar());
     CHECK_FALSE(rig.project.can_be_per_voice(module.id));
 }
