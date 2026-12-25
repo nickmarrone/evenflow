@@ -358,6 +358,7 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"hold", "Hold", "HLD", 'H'},
     {"slew", "Slew", "SLW", 'S'},
     {"quantizer", "Quantizer", "QNT", 'U'}, // for tune
+    {"keyframes", "Keyframes", "KEY", 'Y'},
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept

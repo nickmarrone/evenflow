@@ -12,10 +12,10 @@
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -135,6 +135,21 @@ inline constexpr auto cycle_choices = [] {
     return volts_input(key, name, most, -most);
 }
 
+// Which of the inputs of a tool, if they are in volts, are read as on or off.
+struct GateInputs {
+    std::size_t first = 0;
+    std::size_t count = 0;
+    [[nodiscard]] constexpr bool has(std::size_t input) const noexcept
+    {
+        return input >= first && input - first < count;
+    }
+};
+inline constexpr GateInputs all_gates{.count = std::numeric_limits<std::size_t>::max()};
+[[nodiscard]] constexpr GateInputs gate_at(std::size_t input) noexcept
+{
+    return {.first = input, .count = 1};
+}
+
 // A module whose inputs are the settings of a tool.
 class CvToolModule : public CvModule {
 public:
@@ -144,19 +159,12 @@ public:
     }
 
 protected:
-    // `gates` are the inputs in volts that are read as on or off.
-    using Gates = std::bitset<64>;
-    static constexpr Gates all_gates{~0ULL};
-    [[nodiscard]] static constexpr Gates gate_at(std::size_t input) noexcept
-    {
-        return Gates{1ULL << input};
-    }
     template <CvTool Kind>
-    explicit CvToolModule(const Kind& tool, Gates gates = {})
+    explicit CvToolModule(const Kind& tool, GateInputs gates = {})
     {
         for (const EffectSetting& setting : tool.settings()) {
             ranges_.push_back(setting.range());
-            in_.push_back({.kind = setting.volts ? (gates[in_.size()] ? CvInputKind::gate : CvInputKind::voltage)
+            in_.push_back({.kind = setting.volts ? (gates.has(in_.size()) ? CvInputKind::gate : CvInputKind::voltage)
                                    : ranges_.back().steps > 0 ? CvInputKind::choice
                                                               : CvInputKind::control});
         }
@@ -182,6 +190,52 @@ private:
     std::vector<DestinationRange> ranges_;
     std::vector<CvInputPort> in_;
     std::vector<CvRange> out_;
+};
+
+// A gate that a module strikes by itself, for a short time.
+class CvPulse {
+public:
+    static constexpr double usual_seconds = 0.005;
+
+    // Off the audio thread.
+    void prepare(double sample_rate, double seconds = usual_seconds)
+    {
+        whole_ = std::max<std::int64_t>(1, std::llround(seconds * sample_rate));
+    }
+    // At the start of each run.
+    void go_on(const CvStretch& stretch) noexcept EVENFLOW_REALTIME
+    {
+        left_ = std::max<std::int64_t>(0, left_ - stretch.elapsed());
+    }
+    // If it is on, it falls for no time first.
+    void strike() noexcept EVENFLOW_REALTIME
+    {
+        falls_ = left_ > 0;
+        left_ = whole_;
+    }
+    // Its volts over the stretch, which it cuts where it changes.
+    [[nodiscard]] double volts(CvStretch& stretch) noexcept EVENFLOW_REALTIME
+    {
+        if (std::exchange(falls_, false)) {
+            stretch.cut(0);
+            return 0.0;
+        }
+        if (left_ > 0) {
+            stretch.cut(left_);
+        }
+        return left_ > 0 ? cv_gate_volts : 0.0;
+    }
+    [[nodiscard]] bool on() const noexcept EVENFLOW_REALTIME { return left_ > 0; }
+    void take_over_from(const CvPulse& previous) noexcept EVENFLOW_REALTIME
+    {
+        left_ = std::min(previous.left_, whole_);
+        falls_ = previous.falls_;
+    }
+
+private:
+    std::int64_t whole_ = 1; // in frames
+    std::int64_t left_ = 0;
+    bool falls_ = false;
 };
 
 // The series of random values of a module with that seed, for one of its sequences.

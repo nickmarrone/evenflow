@@ -55,17 +55,16 @@ constexpr double beyond = 0.05;
 class CvQuantizer final : public detail::CvToolModule, public CvHeldNotes, public CvMakesNotes {
 public:
     explicit CvQuantizer(const Quantizer& quantizer)
-        : CvToolModule(quantizer, gate_at(Quantizer::gates))
+        : CvToolModule(quantizer, detail::gate_at(Quantizer::gates))
     {}
 
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
-        whole_gate_ =
-            std::max<std::int64_t>(1, std::llround(Quantizer::gate_seconds * sample_rate));
+        pulse_.prepare(sample_rate);
     }
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
-        gate_left_ = std::max<std::int64_t>(0, gate_left_ - stretch.elapsed());
+        pulse_.go_on(stretch);
         const bool rescaled = read_scale(stretch);
         const bool by_volts =
             stretch.patched(Quantizer::signal) || stretch.patched(Quantizer::gates);
@@ -93,8 +92,6 @@ public:
                 quiet(own, stretch.frame());
             }
             known_ = true;
-            struck_ = false;
-            gate_left_ = 0;
             stretch.out(Quantizer::pitch, step_.volts);
             stretch.out(Quantizer::gate_out, gate.on ? cv_gate_volts : 0.0);
             stretch.rest();
@@ -106,30 +103,20 @@ public:
             if (by_volts) {
                 sound(own, stretch.frame(), step_.volts, usual_velocity);
             }
-        } else if (!struck_ && (rescaled || at > step_.up || at < step_.down)) {
+        } else if (rescaled || at > step_.up || at < step_.down) {
             const double was = step_.volts;
             take(at);
             if (step_.volts != was) {
                 if (by_volts) {
                     sound(own, stretch.frame(), step_.volts, usual_velocity);
                 }
-                if (gate_left_ > 0) {
-                    // Off for no time, so that it is struck again.
-                    struck_ = true;
-                    stretch.cut(0);
-                }
-                gate_left_ = whole_gate_;
+                pulse_.strike();
             }
-        } else {
-            struck_ = false;
         }
-        const bool falls = struck_ && stretch.length() == 0;
-        if (!falls) {
-            until_it_leaves(stretch);
-        }
+        until_it_leaves(stretch);
         stretch.out(Quantizer::pitch, step_.volts);
-        stretch.out(Quantizer::gate_out, gate_left_ > 0 && !falls ? cv_gate_volts : 0.0);
-        if (gate_left_ == 0) {
+        stretch.out(Quantizer::gate_out, pulse_.volts(stretch));
+        if (!pulse_.on()) {
             stretch.rest();
         }
     }
@@ -145,8 +132,7 @@ public:
         sent_ = was.sent_;
         known_ = was.known_;
         step_ = was.step_;
-        gate_left_ = was.gate_left_;
-        struck_ = was.struck_;
+        pulse_.take_over_from(was.pulse_);
     }
 
 private:
@@ -267,7 +253,7 @@ private:
                 .down = at - (0.5 + beyond) * below};
     }
 
-    // Ends the stretch where the input gets to another step, or the gate goes off.
+    // Ends the stretch where the input gets to another step.
     void until_it_leaves(CvStretch& stretch) const noexcept EVENFLOW_REALTIME
     {
         stretch.lengthen();
@@ -277,9 +263,6 @@ private:
             const double part = (edge - in.from) / (in.to - in.from);
             stretch.cut(1 + static_cast<std::int64_t>(
                                 std::max(0.0, part * static_cast<double>(stretch.length()))));
-        }
-        if (gate_left_ > 0) {
-            stretch.cut(gate_left_);
         }
     }
 
@@ -293,9 +276,7 @@ private:
     std::array<Sent, notes + 1> sent_{};
     bool known_ = false;
     Step step_{};
-    std::int64_t whole_gate_ = 1;
-    std::int64_t gate_left_ = 0;
-    bool struck_ = false; // it has fallen for no time, and is on again on this frame
+    detail::CvPulse pulse_; // at a new step, without a gate
 };
 
 } // namespace

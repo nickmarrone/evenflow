@@ -31,7 +31,7 @@ constexpr std::array<EffectSetting, Hold::count> hold_settings{{
 class CvHold final : public detail::CvToolModule {
 public:
     CvHold(const Hold& hold, std::uint64_t seed)
-        : CvToolModule(hold, gate_at(Hold::gates)), seed_(detail::seed_for(seed, hold.sequence))
+        : CvToolModule(hold, detail::gate_at(Hold::gates)), seed_(detail::seed_for(seed, hold.sequence))
     {}
 
     void prepare(double sample_rate, std::size_t /*max_frames*/) override

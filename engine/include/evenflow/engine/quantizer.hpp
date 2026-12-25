@@ -22,7 +22,6 @@ struct Quantizer {
     static constexpr std::size_t semitones = 12;
     static constexpr int min_steps = 2;
     static constexpr int max_steps = 64;
-    static constexpr double gate_seconds = 0.005; // at a new step, without a gate
 
     enum Setting : std::size_t { signal, gates, from, equal, steps, notes, count = notes + semitones };
     enum Output : std::size_t { pitch, gate_out, outputs };

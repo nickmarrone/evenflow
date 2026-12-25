@@ -12,6 +12,7 @@
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/envelope.hpp>
+#include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -65,7 +66,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
                  NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance, Noise, Hold, Slew, Quantizer>;
+                 Chance, Noise, Hold, Slew, Quantizer, Keyframes>;
 
 struct Modulator {
     ModulatorId id{};

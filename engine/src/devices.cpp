@@ -38,6 +38,13 @@ public:
             Item::describe(item, *this);
         }
     }
+    template <typename Item>
+    void any(std::string_view key, const std::vector<Item>& items, std::size_t most) noexcept
+    {
+        if (!items.empty()) {
+            each(key, items, most);
+        }
+    }
 
     void parameters(std::string_view, const std::vector<std::uint32_t>& ids, std::size_t) noexcept
     {

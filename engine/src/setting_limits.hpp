@@ -148,6 +148,13 @@ public:
             Item::describe(item, *this);
         }
     }
+    template <typename Item>
+    void any(std::string_view key, const std::vector<Item>& items, std::size_t most) const
+    {
+        if (!items.empty()) {
+            each(key, items, most);
+        }
+    }
 
     void effect(std::string_view key, EffectKind effect, const std::vector<double>& values) const
     {

@@ -9,6 +9,7 @@
 #include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/hold.hpp>
+#include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/noise.hpp>
 #include <evenflow/engine/project.hpp>
@@ -103,6 +104,9 @@ public:
     {
         all.emplace_back(key);
     }
+    template <typename Items>
+    void any(std::string_view, Items&, std::size_t)
+    {}
     template <typename Items>
     void each(std::string_view, const Items& items, std::size_t)
     {
@@ -424,6 +428,8 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Hold{}, "H1", "Project HLD 1");
     check(Slew{}, "S1", "Project SLW 1");
     check(Quantizer{}, "U1", "Project QNT 1");
+    check(Keyframes{.channels = std::vector<Keyframes::Channel>(Keyframes::max_channels)}, "Y1",
+          "Project KEY 1");
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::all) == cv_unipolar);
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::higher) == cv_bipolar);
 }

@@ -47,6 +47,7 @@ add_library(evenflow_engine
     src/chance.cpp
     src/divider.cpp
     src/hold.cpp
+    src/keyframes.cpp
     src/logic.cpp
     src/noise.cpp
     src/quantizer.cpp

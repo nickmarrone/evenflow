@@ -450,6 +450,13 @@ public:
             Item::describe(item, writer);
         }
     }
+    template <typename Item>
+    void any(std::string_view key, const std::vector<Item>& items, std::size_t most)
+    {
+        if (!items.empty()) {
+            each(key, items, most);
+        }
+    }
 
 private:
     void add(std::string_view key, Value value)
@@ -1396,6 +1403,11 @@ public:
             const SettingReader reader(list[n]);
             Item::describe(items[n], reader);
         }
+    }
+    template <typename Item>
+    void any(std::string_view key, std::vector<Item>& items, std::size_t most) const
+    {
+        each(key, items, most);
     }
 
 private:

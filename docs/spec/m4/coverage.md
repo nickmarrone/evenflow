@@ -258,11 +258,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
-| TOOL-21 | Not built yet: #534 |
-| TOOL-22 | Not built yet: #534 |
-| TOOL-23 | Not built yet: #534 |
-| TOOL-24 | Not built yet: #534 |
-| TOOL-25 | Not built yet: #534 |
+| TOOL-21 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-22 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-23 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-24 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-25 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-26 | Not built yet: #535 |
 | TOOL-27 | Not built yet: #535 |
 | TOOL-28 | Not built yet: #535 |

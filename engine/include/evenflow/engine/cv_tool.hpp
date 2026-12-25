@@ -106,6 +106,9 @@ public:
             std::remove_cvref_t<decltype(item)>::describe(item, *this);
         }
     }
+    template <typename Items>
+    void any(std::string_view, Items&, std::size_t) noexcept
+    {} // those that come and go have no place in the table
 
 private:
     template <typename Value, typename Nearest>
