@@ -247,7 +247,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
+| TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-55 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
@@ -280,6 +280,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-64 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-66 | Not built yet: #538 |
+| TOOL-67 | Not built yet: #538 |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
 | CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |

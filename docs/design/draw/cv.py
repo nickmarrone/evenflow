@@ -126,9 +126,33 @@ def p_compare(c, x, y, w, h):
     line_of(c, x, y, w, h, lambda t: .95 if math.sin(4 * math.pi * t) > .39 else -.95, 'Sequencer', 2, 240)
 
 
-def p_envelope(c, x, y, w, h):
-    line_of(c, x, y, w, h, lambda t: 2 * (t / .08 if t < .08 else .55 + .45 * math.exp(-(t - .08) * 14) if t < .6 else .55 * math.exp(-(t - .6) * 9)) - 1, 'Envelope')
-    c.box(x + w * .4, y, 2, h, 'live', name='Now')
+# mode: its stages as (name, where it ends, the level there), how long the gate is on, and where it is now
+MODES = {
+    'AD': ([('Attack', .12, 1), ('Decay', .75, 0)], .06, .3),
+    'AR': ([('Attack', .3, 1), ('Release', .85, 0)], .62, .2),
+    'ASR': ([('Attack', .15, 1), ('Sustain', .6, 1), ('Release', .95, 0)], .6, .4),
+    'ADSR': ([('Attack', .08, 1), ('Decay', .3, .55), ('Sustain', .62, .55), ('Release', .95, 0)], .62, .45),
+    'DAHDSR': ([('Delay', .1, 0), ('Attack', .18, 1), ('Hold', .3, 1), ('Decay', .45, .55), ('Sustain', .66, .55), ('Release', .95, 0)], .66, .52),
+}
+
+
+def p_envelope(mode):
+    """The curve, and under it how long the gate is on, which is what tells the modes apart."""
+    def f(c, x, y, w, h):
+        stages, gate, now = MODES[mode]
+
+        def level(t):
+            at, v = 0, 0
+            for name, end, to in stages:
+                if t <= end:
+                    k = (t - at) / (end - at)
+                    return v + (to - v) * (k if to > v else (1 - math.exp(-4 * k)) / (1 - math.exp(-4)))
+                at, v = end, to
+            return 0
+        line_of(c, x, y, w, h - 10, lambda t: 2 * level(t) - 1, 'Envelope', 2, 200)
+        c.box(x, y + h - 4, w * gate, 4, 'source Sequencer', name='Gate')
+        c.box(x + w * now, y, 2, h - 8, 'live', name='Now')
+    return f
 
 
 def p_vca(c, x, y, w, h):
@@ -175,7 +199,8 @@ def level_at(ch, t):
 
 
 # ---------------------------------------------------------------- the strips
-# A setting: what param() takes, or ('channel', output, level, '+' or '±' or a response, its volts).
+# A setting: what param() takes, or ('channel', output, level, '+' or '±' or a response, its volts),
+# or ('ratio', name, '÷' or '×', by how much, its shift or length, whether it is on).
 # A channel whose output is free goes on into the next one, so the last is the mix.
 # Each has a jack at its left, except a choice that CV cannot make.
 STRIPS = {
@@ -188,14 +213,26 @@ STRIPS = {
     'S1': dict(name='Slew', ins=[('In', 'cv')], outs=[('Out', '±10 V', 'cv')], sets=[('Rise', '40 ms', .3), ('Rise bend', '50 %', .75), ('Fall', '1.2 s', .6), ('Fall bend', '50 %', .75)], pic=p_slew, sw=276, cols=2),
     'G1': dict(name='Logic', ins=[('A', 'gate'), ('B', 'gate')], outs=[('And', '', 'gate'), ('Or', 'on', 'gate'), ('Xor', 'on', 'gate'), ('Not and', 'on', 'gate'), ('Not or', '', 'gate'), ('Not xor', '', 'gate')], sets=[]),
     'P1': dict(name='Compare', ins=[('A', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate'), ('Higher', '3.1 V', 'cv'), ('Lower', '2.0 V', 'cv')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
-    'D1': dict(name='Divider', ins=[('In', 'gate'), ('Reset', 'gate')], outs=[('Out', '1 of 3', 'gate')], sets=[('Divide by', '3', .1), ('Shift', '0', .02)], sw=130),
+    'D1': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], sets=[('ratio', '1', '÷', '2', '0', 'on'), ('ratio', '2', '÷', '3', '1', ''), ('ratio', '3', '×', '2', '50 %', 'on'), ('ratio', '4', '×', '4', '25 %', '')], sw=286, free=[(f'Out of {k}', '', 'gate') for k in (1, 2, 3, 4)]),
     'B1': dict(name='Chance', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
     'K1': dict(name='Notes to CV', ins=[('In', 'notes')], outs=[('Pitch', 'D#4', 'cv'), ('Gate', 'on', 'gate'), ('Velocity', '7.9 V', 'cv'), ('Random', '-2.1 V', 'cv')], sets=[('Puts out', 'Most recent', 'menu')], sw=176),
     'L1': dict(name='LFO 1', ins=[('Reset', 'gate')], outs=[('Out', '4.92 V', 'cv'), ('Rise', 'on', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Rate', '1/2', 'menu'), ('Shape', '0 %', .5), ('Phase', '90°', .25), ('Smooth', '12 %', .12)], pic=p_lfo, sw=276, cols=2),
-    'E1': dict(name='Envelope 1', ins=[('Gate', 'gate'), ('Velocity', 'cv')], outs=[('Out', '5.51 V', 'cv'), ('Rise', '', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Attack', '5 ms', .15), ('Decay', '300 ms', .4), ('Sustain', '70 %', .7), ('Release', '200 ms', .35)], pic=p_envelope, sw=276, cols=2),
+    'E1': None,  # by its mode, below
     'Q1': dict(name='Steps 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Out', '2.50 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Each step', '1/16', 'menu'), ('Direction', 'Forwards', 'menu'), ('Length', '50 %', .5), ('Glide', '0 %', .02)], pic=p_steps, sw=336, cols=2),
     'J1': dict(name='Rack LFO', outs=[('Out', '3.41 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Input', 'In 5', 'menu'), ('Passes', 'Changes', 'menu'), ('Smooth', '0 ms', .02)], sw=160),
 }
+STAGES = {'Delay': ('0 ms', .02), 'Attack': ('5 ms', .15), 'Hold': ('20 ms', .1), 'Decay': ('300 ms', .4), 'Sustain': ('70 %', .7), 'Release': ('200 ms', .35)}
+
+
+def envelope(mode, now, *on):
+    """Only the stages of its mode."""
+    sets = [(n, *STAGES[n]) for n, _, _ in MODES[mode][0] if (mode, n) != ('ASR', 'Sustain')]
+    cols = 3 if len(sets) > 4 else 2
+    return dict(name='Envelope 1', ins=[('Gate', 'gate'), ('Velocity', 'cv')], outs=[('Out', now, 'cv')] + [(n, 'on' if n in on else '', 'gate') for n in ('Rise', 'Fall', 'EOC')],
+                sets=sets, modes=(list(MODES), mode), pic=p_envelope(mode), sw=276 if cols == 2 else 390, cols=cols, buttons=(('Loop', False),))
+
+
+STRIPS['E1'] = envelope('ADSR', '5.50 V')
 FIXED = ('Color', 'Input', 'Passes', 'Puts out', 'Sample | Track')  # no jack: CV does not choose these
 
 
@@ -211,8 +248,8 @@ def out_columns(s, H):
     return 1 if len(s.get('outs', ())) <= per_column(H) else 2
 
 
-def width_of(tag, H):
-    s = STRIPS[tag]
+def width_of(tag, H, s=None):
+    s = s or STRIPS[tag]
     n = out_columns(s, H)
     return max(side_width(s.get('ins', ()), 0) + s.get('sw', 0) + n * side_width(s.get('outs', ()), 1) + 12, 168 + text_width(s['name'], 15, 600) - 24)
 
@@ -292,18 +329,30 @@ def setting(c, J, x, y, w, tag, p, wanted=None):
         else:  # free: it goes on into the next
             c.path(jx - 26, y + 11, 'M4 0V11M0 7L4 11L8 7', stroke='muted', sw=1.6, name='Goes on into the next')
         return
+    if label == 'ratio':
+        _, n, how, by, third, on = p
+        socket(c, J, x + 10, y + 17, tag, 'in', 'By ' + n, 'cv', wanted)
+        segments(c, x + 26, y + 5, ['÷', '×'], how, 24, 13, [26, 26], 'Divides or multiplies, ' + n)
+        field(c, x + 82, y + 5, 40, 24, by, name='By ' + n)
+        what = 'Shift' if how == '÷' else 'Length'
+        c.text(x + 172, y + 17, what, 13, fill='muted', align='right')
+        field(c, x + 178, y + 5, 46, 24, third, name=what + ' ' + n)
+        socket(c, J, x + w - 10, y + 17, tag, 'out', 'Out of ' + n, 'gate', wanted)
+        if on:
+            c.text(x + w - 25, y + 17, 'on', 12, 700, 'live', 'right')
+        return
     if label not in FIXED:
         socket(c, J, x + 10, y + 17, tag, 'in', label, 'gate' if v in ('on', 'off') else 'cv', wanted)
         x, w = x + 26, w - 26
     param(c, x, y, w, (label, value, v))
 
 
-def opened(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, w=None):
+def opened(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, w=None, s=None):
     """An open strip: inputs at the left, all settings, outputs at the right."""
-    s, J = STRIPS[tag], {} if J is None else J
-    w = w or width_of(tag, H)
+    s, J = s or STRIPS[tag], {} if J is None else J
+    w = w or width_of(tag, H, s)
     with c.area(s['name'], x, y, w, H, 'panel', r=4):
-        strip_head(c, x, y, w, tag, s['name'], on)
+        strip_head(c, x, y, w, tag, s['name'], on, s.get('buttons', ()))
         ins, outs, sets = s.get('ins', ()), s.get('outs', ()), s['sets']
         ins_of(c, J, x, y, tag, ins, wanted)
         n, per, ow = out_columns(s, H), per_column(H), side_width(outs, 1)
@@ -313,8 +362,11 @@ def opened(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, w=None
         sx, sw, cols = x + side_width(ins, 0) + 6, s.get('sw', 0), s.get('cols', 1)
         rows = math.ceil(len(sets) / cols)
         top = y + 34
+        if 'modes' in s:
+            segments(c, sx, top + 5, *s['modes'], 24, 13, [sw / 5] * 5, 'Mode')
+            top += ROW - 2
         if 'pic' in s:
-            ph = min(H - 34 - rows * ROW - 14, 150)
+            ph = min(y + H - top - rows * ROW - 14, 150)
             c.box(sx, top + 5, sw, ph, 'well', r=2, name='Picture')
             s['pic'](c, sx + 4, top + 9, sw - 8, ph - 8)
             top += ph + 8
@@ -331,11 +383,11 @@ def folded(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, used=(
     s, J, w = STRIPS[tag], {} if J is None else J, FOLDED
     kinds = {n: q for n, q in s.get('ins', ())}
     kinds.update({('4' if q[1] == 'Mix' else q[1]): 'cv' for q in s['sets'] if q[0] == 'channel'})
-    kinds.update({q[0]: 'gate' if q[2] in ('on', 'off') else 'cv' for q in s['sets'] if q[0] != 'channel'})
+    kinds.update({q[0]: 'gate' if q[2] in ('on', 'off') else 'cv' for q in s['sets'] if q[0] not in ('channel', 'ratio')})
     ins = [n for i, n in enumerate(kinds) if (i == 0 and s.get('ins')) or ('in', n) in used]
     if tag[0] in 'AV' and not ins:
         ins = ['1']
-    all_outs = s.get('outs') or [(f'Out of {k}', '', 'cv') for k in (4, 1, 2, 3)]
+    all_outs = s.get('outs') or s.get('free') or [(f'Out of {k}', '', 'cv') for k in (4, 1, 2, 3)]
     outs = [q for i, q in enumerate(all_outs) if i == 0 or ('out', q[0]) in used]
     with c.area(s['name'] + ', folded', x, y, w, H, 'panel', r=4):
         fold_button(c, x + 6, y + 3, False, w - 12)
@@ -714,7 +766,7 @@ def beside_the_button(content):
 
 # ---------------------------------------------------------------- the sheets
 def every_strip():
-    c = Canvas('cv-10-every-module', 1800, 1350)
+    c = Canvas('cv-10-every-module', 1920, 1610)
     H, y = 214, 84
     c.text(24, 28, 'Every CV module as a strip', 22, 700)
     c.text(24, 54, 'Open, with all its settings, and folded. What goes in is at the left, what comes out at the right. A picture only where it says what the module does.', 14, fill='muted')
@@ -728,6 +780,11 @@ def every_strip():
         if x > c.w:
             print('   too wide:', title, x)
         y += H + 44
+    c.text(24, y + 8, 'The Envelope in its other modes: it shows only the stages it has, and under the curve how long the gate is on', 15, 600)
+    x = 24
+    for mode, now, on in (('AD', '3.10 V', 'Fall'), ('AR', '6.67 V', 'Rise'), ('ASR', '10.0 V', ''), ('DAHDSR', '5.50 V', '')):
+        x = opened(c, x, y + 24, H, 'E1', s=envelope(mode, now, on)) + 4
+    y += H + 44
     c.text(24, y + 8, 'The card of a CV level, in the Chain', 15, 600)
     level_card(c, 24, y + 24, 420)
     c.text(480, y + 8, 'What is patched straight to a Hardware CV out has its voltage exactly', 15, 600)
