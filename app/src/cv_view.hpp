@@ -5,6 +5,7 @@
 #include "tab_head.hpp"
 
 #include <evenflow/app/cv_layout.hpp>
+#include <evenflow/engine/scope_settings.hpp>
 #include <evenflow/app/cv_patch_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 
@@ -42,6 +43,13 @@ public:
     void go_to(engine::ModulatorId module);
     // Puts back the cable in the hand; false if there is none.
     bool cancel_drag();
+    // The Scope (TOOL-62): whether that point is over it, in the coordinates of the view; shows
+    // it that a jack is there; and what goes into it. The button opens and closes it.
+    std::function<bool(juce::Point<int> at)> is_over_scope;
+    std::function<void(bool offered)> on_offer_scope;
+    std::function<void(const engine::ScopeSignal&)> on_scope;
+    std::function<void(bool open)> on_open_scope;
+    void show_scope(bool open) { tools_.scope_.setToggleState(open, juce::dontSendNotification); }
 
     // What an edit said, if it was not made.
     std::function<void(const std::string& message)> on_message;
@@ -88,6 +96,7 @@ private:
         juce::TextButton track_;
         juce::TextButton project_{"Project"};
         juce::TextButton add_{"+ CV module"};
+        juce::TextButton scope_{"Scope"};
     };
     struct Drag {
         CvJack::What from;
@@ -113,6 +122,8 @@ private:
     [[nodiscard]] std::vector<CvJack*> jacks() const;
     // Where the middle of a jack is in this view, if it is in sight.
     [[nodiscard]] std::optional<juce::Point<int>> place_of(const CvJack& jack) const;
+    // What the cable in the hand would show in the Scope, if it is over that.
+    [[nodiscard]] std::optional<engine::ScopeSignal> for_scope() const;
     // What letting go of the cable in the hand would do, in words.
     [[nodiscard]] juce::String on_letting_go() const;
     [[nodiscard]] CvJack* jack_at(juce::Point<int> at) const;

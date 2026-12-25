@@ -334,6 +334,15 @@ says "None:" and why.
 | `<module> Add keyframe`, `<module> + Channel`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
 | `<module> + Row`, `<module> Gates`, `Ties`, `Length`, `Velocity`, `Chance`, `Repeats`; the steps; `<module> row <number> steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
 
+## The Scope (`scope_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Scope` in the CV tab, `Close the Scope`; a jack dragged into it, and `Show in Scope` in the menu of a jack or a cable | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Scope time`, `Scope volts`, `Scope starts`, and the mark of the start voltage | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Hold the Scope`, and the pointer over the picture | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Trace <number>` with `Follow What Is Selected`, `Hardware CV Out`, `Read as Notes`, `Remove Trace` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+
 ## The lower area in Perform (`perform_view`)
 
 | Control | Test |

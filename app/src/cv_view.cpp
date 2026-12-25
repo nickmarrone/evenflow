@@ -266,7 +266,7 @@ void CvView::Side::paint(juce::Graphics& g)
 CvView::Tools::Tools(CvView& view)
 {
     setInterceptsMouseClicks(false, true);
-    for (juce::TextButton* const button : {&track_, &project_, &add_}) {
+    for (juce::TextButton* const button : {&track_, &project_, &scope_, &add_}) {
         keep_focus_away(*button);
         addAndMakeVisible(*button);
     }
@@ -284,6 +284,13 @@ CvView::Tools::Tools(CvView& view)
         view.refresh();
     };
     project_.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    scope_.setTooltip("Shows CV over time: drag a jack into it");
+    scope_.setClickingTogglesState(false);
+    scope_.onClick = [&view] {
+        if (view.on_open_scope) {
+            view.on_open_scope(!view.tools_.scope_.getToggleState());
+        }
+    };
     add_.setTooltip("Adds a CV module here");
     add_.onClick = [&view] { view.show_add_menu(); };
 }
@@ -292,6 +299,8 @@ void CvView::Tools::resized()
 {
     auto area = getLocalBounds();
     add_.setBounds(area.removeFromRight(96));
+    area.removeFromRight(8);
+    scope_.setBounds(area.removeFromRight(60));
     area.removeFromRight(8);
     const int each = std::clamp(area.getWidth() / 2, 0, 84);
     track_.setBounds(area.removeFromLeft(each));
@@ -655,11 +664,33 @@ void CvView::drag(CvJack& jack, const juce::MouseEvent& event)
         offer_jacks();
     }
     drag_->at = event.getEventRelativeTo(this).getPosition();
+    if (on_offer_scope) {
+        on_offer_scope(for_scope().has_value());
+    }
     cables_->repaint();
+}
+
+std::optional<engine::ScopeSignal> CvView::for_scope() const
+{
+    if (!drag_ || !is_over_scope || !is_over_scope(drag_->at)) {
+        return std::nullopt;
+    }
+    if (drag_->moves) { // what arrives there, after its strength
+        if (const auto* const amount = std::get_if<engine::AmountId>(&*drag_->moves)) {
+            return *amount;
+        }
+    }
+    const Output* const output = output_of(drag_->from);
+    const auto* const source =
+        output != nullptr ? std::get_if<engine::ModulationSource>(&output->from) : nullptr;
+    return source != nullptr ? std::optional<engine::ScopeSignal>(*source) : std::nullopt;
 }
 
 juce::String CvView::on_letting_go() const
 {
+    if (is_over_scope && is_over_scope(drag_->at)) {
+        return for_scope() ? "Shows it in the Scope" : "The Scope shows CV, and no notes";
+    }
     const CvJack* const jack = jack_at(drag_->at);
     if (jack == nullptr) {
         return drag_->moves ? "Removes the cable" : "Drag it to a jack with a ring";
@@ -698,6 +729,9 @@ bool CvView::cancel_drag()
 {
     const bool any = std::exchange(drag_, std::nullopt).has_value();
     if (any) {
+        if (on_offer_scope) {
+            on_offer_scope(false);
+        }
         offer_jacks();
         cables_->repaint();
     }
@@ -708,6 +742,19 @@ void CvView::drop()
 {
     if (!drag_) {
         return; // Esc put it back
+    }
+    const auto shown = for_scope();
+    const bool over_scope = is_over_scope && is_over_scope(drag_->at);
+    if (on_offer_scope) {
+        on_offer_scope(false);
+    }
+    if (over_scope) { // what is patched stays as it is
+        drag_.reset();
+        if (shown && on_scope) {
+            on_scope(*shown);
+        }
+        refresh();
+        return;
     }
     const Drag drag = *drag_;
     CvJack* const jack = jack_at(drag.at);
@@ -798,6 +845,12 @@ void CvView::show_jack_menu(CvJack& jack)
             cable.addItem("Invert", act([id = *amount](CvView& view) {
                               return view.modulation_.invert(id);
                           }));
+            cable.addItem("Show in Scope", act([id = *amount](CvView& view) {
+                              if (view.on_scope) {
+                                  view.on_scope(id);
+                              }
+                              return std::string();
+                          }));
         }
         if (other.card) {
             cable.addItem("Go to " + utf8(view_.card(*other.card)->title),
@@ -868,6 +921,15 @@ void CvView::show_jack_menu(CvJack& jack)
                            return std::string();
                        }));
         }
+    }
+    if (const auto* const source =
+            output != nullptr ? std::get_if<engine::ModulationSource>(&output->from) : nullptr) {
+        menu.addItem("Show in Scope", act([source = *source](CvView& view) {
+                         if (view.on_scope) {
+                             view.on_scope(source);
+                         }
+                         return std::string();
+                     }));
     }
     if (to.getNumItems() > 0) {
         if (menu.getNumItems() > 0) {

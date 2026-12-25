@@ -39,6 +39,7 @@
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
 #include "parts_sheet.hpp"
+#include "scope_panel.hpp"
 #include "track_text.hpp"
 #endif
 
@@ -143,6 +144,13 @@ public:
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
           modulation_(open.modulation, models.presets, open.curves),
           cv_(models.session, open.modulation),
+          scope_(models.session, models.engine, open.modulation, [&audio] {
+              std::vector<std::string> names;
+              for (const engine::CvOutput& output : audio.settings().cv_outputs()) {
+                  names.push_back(output.name);
+              }
+              return names;
+          }),
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
           detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
@@ -165,6 +173,13 @@ public:
         modulation_.setTitle("CV");
         cv_.setTitle("CV modules");
         cv_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        cv_.is_over_scope = [this](juce::Point<int> at) {
+            return scope_.isVisible() && scope_.getBounds().contains(getLocalPoint(&cv_, at));
+        };
+        cv_.on_offer_scope = [this](bool offered) { scope_.offer(offered); };
+        cv_.on_scope = [this](const engine::ScopeSignal& signal) { scope_.show(signal); };
+        cv_.on_open_scope = [this](bool on) { scope_.open(on); };
+        scope_.on_open = [this](bool on) { cv_.show_scope(on); };
         cv_.on_details = [this](engine::ModulatorId module) {
             go_to(engine::ModulationSource{module});
         };
@@ -187,6 +202,7 @@ public:
         addAndMakeVisible(status_);
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
+        addChildComponent(scope_); // over all but these
         addChildComponent(find_);
         addChildComponent(record_panel_); // under Record
         transport_bar_.on_record_menu = [this] {
@@ -1010,6 +1026,7 @@ public:
         patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
         place_problems();
         place_find();
+        scope_.keep_in_sight();
     }
 
     // Finds something by its name (UI-77).
@@ -1201,6 +1218,7 @@ private:
     ChainView chain_;
     ModulationView modulation_;
     CvView cv_;
+    ScopePanel scope_;
     ClipView clip_;
     SceneView scene_;
     PerformView perform_;

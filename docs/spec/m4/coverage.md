@@ -274,11 +274,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-33 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-34 | `engine/hardware_cv_out_test.cpp`; `app/modulation_model_test.cpp`; `ui/modulation_view_test.cpp` |
 | TOOL-35 | `app/segment_drawing_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
-| TOOL-62 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
-| TOOL-63 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
-| TOOL-64 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
-| TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-62 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-63 | `app/scope_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-64 | `app/scope_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-66 | `engine/cv_lfo_test.cpp`, `engine/cv_envelope_test.cpp`, `engine/cv_segments_test.cpp`. Not built yet, the jacks: #540 |
 | TOOL-67 | `engine/cv_envelope_test.cpp`. Not built yet, its card: #540 |
 | TOOL-68 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |

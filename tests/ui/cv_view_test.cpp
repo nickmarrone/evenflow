@@ -314,3 +314,71 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
     app.pick({"Remove Last Row"});
     app.wait_gone(step(2, 1));
 }
+
+TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds",
+          "[ui][TOOL-61][TOOL-62][TOOL-63][TOOL-64][TOOL-65]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "LFO", "LFO 1");
+    app.click({"Scope"});
+    app.wait_for({"Scope picture"});
+    const auto trace = [](int number) {
+        return Path{"button:Trace " + std::to_string(number)};
+    };
+    app.wait_value(trace(1), "");
+    // A jack dragged into it draws no cable.
+    app.drag_to(jack("LFO 1 Out"), {"Scope picture"}, {}, [&app] {
+        app.wait_value({"hint:Cable"}, "Shows it in the Scope");
+    });
+    app.wait_until(trace(1), "shows volts", [](const Part& part) {
+        return part.value.starts_with("L1 ") && part.value.ends_with(" V");
+    });
+    wait_plug(app, "LFO 1 Out", "");
+    // And from the menu of a jack.
+    app.click(jack("LFO 1 Rise"));
+    app.pick({"Show in Scope"});
+    app.wait_until(trace(2), "shows a gate", [](const Part& part) {
+        return part.value.ends_with(": on") || part.value.ends_with(": off");
+    });
+
+    app.choose({"Scope time"}, "2 s");
+    app.wait_value({"Scope time"}, "2 s");
+    app.choose({"Scope starts"}, "Starts: L1");
+    app.wait_value({"start:Start voltage"}, "1.0 V");
+    app.drag({"start:Start voltage"}, 0, -30);
+    app.wait_until({"start:Start voltage"}, "is higher",
+                   [](const Part& part) { return part.value != "1.0 V"; });
+    app.choose({"Scope volts"}, "Fitted");
+    app.choose({"Scope volts"}, "\u00b110 V");
+    app.keep_picture("scope");
+
+    app.click({"Hold the Scope"});
+    wait_on(app, {"Hold the Scope"});
+    app.hover({"Scope picture"});
+    app.wait_until({"Scope reading"}, "reads volts", [](const Part& part) {
+        return part.value.find("L1 ") != std::string::npos
+               && part.value.find(" V") != std::string::npos;
+    });
+    app.keep_picture("scope-holds");
+    app.click({"Hold the Scope"});
+    wait_off(app, {"Hold the Scope"});
+
+    app.click(trace(2));
+    app.pick({"Remove Trace"});
+    app.wait_value(trace(2), "");
+    app.click(trace(1));
+    app.pick({"Read as Notes"});
+    app.wait_until(trace(1), "is a note",
+                   [](const Part& part) { return !part.value.ends_with(" V"); });
+    app.click(trace(3));
+    app.pick({"Follow What Is Selected"});
+    // It stays open over the other tabs, and moves by its head.
+    app.click({"button:Chain"});
+    const int before = app.part({"component:Scope"}).x;
+    app.drag_at({"component:Scope"}, {30, 18}, {-70, 40});
+    app.wait_until("the Scope has moved",
+                   [&] { return app.part({"component:Scope"}).x < before; });
+    app.click({"Close the Scope"});
+    app.wait_gone({"Scope picture"});
+}

@@ -16,6 +16,23 @@ At the left end of the tab stands what comes in: the notes and the launches of t
 
 A round jack carries a voltage, a square one a gate, and one with five dots notes. Voltages and gates fit each other: a gate is on above 2 V and off again below 1 V. The notes of a track also fit a gate or a voltage, and give it what it needs: their gate, their velocity or their pitch. One octave is always 1 V.
 
+## Drawing: Segments, Keyframes and gates
+
+- **Segments**: drag the end of a segment up, down or sideways. A click on a segment picks it, and its settings stand under the curve. Drag its name to put it elsewhere, and drag along the line of the loop to say what repeats.
+- **Keyframes**: turn the levels to where you want them and click **Add keyframe**, or double-click the line at the bottom. Drag a keyframe along that line, with **Ctrl** to copy it, and its levels up and down.
+- **Gate Sequencer**: draw over the steps to switch them on or off. With *Ties*, *Length*, *Velocity*, *Chance* or *Repeats* chosen, a drag sets that for each step.
+
+**Delete** removes what is picked. Each stroke is one step of undo.
+
+## Seeing it: the Scope
+
+**Scope**, beside **+ CV module**, opens a panel that draws up to four signals over time. Drag a jack into it, or choose **Show in Scope** in the menu of a jack or a cable. No cable is drawn, and nothing you hear changes. Drag the panel by its head, and leave it open while you work.
+
+- The first box sets how much time goes across, in seconds, beats or bars. The second shows ±10 V, or fits each signal.
+- Choose a signal under **Starts**, and a shape that repeats stands still: each picture begins where that signal rises through the voltage of the mark at the left, which you can drag.
+- **Hold** stops the picture. Point at it to read the time and the voltages; drag to read what lies between two places.
+- Click a trace for more: it can follow whatever you select, show a Hardware CV out, read a pitch as notes, or go.
+
 ## Random notes in a scale
 
 1. Select a MIDI Track with an Instrument, and add a **Noise**, a **Hold** and a **Quantizer**.

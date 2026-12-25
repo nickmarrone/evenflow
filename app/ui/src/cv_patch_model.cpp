@@ -419,7 +419,7 @@ void CvPatchModel::add_what_is_always_there(View& view,
                 Output jack{.from = from,
                             .name = tag + " " + title_of(module)
                                     + (output.empty() ? "" : " " + output),
-                            .signal = signal_of(project, from),
+                            .signal = app::signal_of(project, from),
                             .group = std::holds_alternative<engine::HardwareCvIn>(module.kind)
                                          ? "Hardware CV in"
                                          : "Project"};
@@ -568,7 +568,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             card.outputs.push_back(
                 {.from = source,
                  .name = engine::module_output_name(module.kind, n),
-                 .signal = signal_of(project, source),
+                 .signal = app::signal_of(project, source),
                  .range = range_text(range)});
         }
         if (one_input) {
@@ -677,7 +677,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         view.cables.push_back({.id = id, .from = *begins, .to = *ends, .signal = signal});
     };
     for (const engine::ModulationAmount& amount : project.amounts()) {
-        join(amount.id, amount.source, amount.destination, signal_of(project, amount.source),
+        join(amount.id, amount.source, amount.destination, app::signal_of(project, amount.source),
              [&] { return modulation_.name_of(amount.source); },
              [&] { return modulation_.destination_name(amount.destination); });
     }
@@ -790,6 +790,11 @@ std::string CvPatchModel::refusal(const From& from, const To& to) const
         return "Those are joined already.";
     }
     return {};
+}
+
+CvPatchModel::Signal CvPatchModel::signal_of(const engine::ModulationSource& source) const
+{
+    return app::signal_of(session_.project(), source);
 }
 
 std::size_t CvPatchModel::picked(engine::ModulatorId module) const

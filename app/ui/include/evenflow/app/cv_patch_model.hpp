@@ -133,6 +133,7 @@ public:
     // The volts at an output now, as "1.62 V"; "on" or nothing for a gate, and "" for notes.
     [[nodiscard]] std::string now(const Output& output) const;
 
+    [[nodiscard]] Signal signal_of(const engine::ModulationSource& source) const;
     // What a cable between these jacks joins: notes if both have them, and CV if not.
     [[nodiscard]] static std::pair<From, To> joined(const Output& output, const Input& input);
     // How a cable from there would end here: empty if it can, or why not.
