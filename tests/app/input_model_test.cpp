@@ -255,3 +255,28 @@ TEST_CASE("The room on the disk is told while a track is armed", "[app][UI-146][
     CHECK(bench.record().state() == State::waits);
     bench.record().toggle();
 }
+
+TEST_CASE("The selected tracks are armed together, and disarmed", "[app][UI-156][TRK-37]")
+{
+    Bench bench;
+    InputModel& inputs = bench.session->inputs();
+    const TrackId voice = bench.armed("Voice", "Mic");
+    const TrackId line = bench.armed("Second", "Line");
+    CHECK(inputs.switch_armed({voice, line}).empty());
+    CHECK(inputs.armed_count() == 0);
+    // One that has no input is left out, and said to have none if it is alone.
+    CHECK(inputs.switch_armed({bench.song, voice, line}).empty());
+    CHECK(inputs.armed_count() == 2);
+    CHECK(inputs.switch_armed({bench.song}).find("has no input") != std::string::npos);
+    CHECK_FALSE(inputs.switch_armed({}).empty());
+    // What is not armed yet comes first.
+    (void)inputs.click(line, false);
+    CHECK(inputs.switch_armed({voice, line}).empty());
+    CHECK(inputs.armed_count() == 2);
+    // Under Lock they can only be disarmed.
+    bench.session->edit_lock().set(true);
+    CHECK(inputs.switch_armed({voice, line}).empty());
+    CHECK(inputs.armed_count() == 0);
+    CHECK(inputs.switch_armed({voice, line}).empty());
+    CHECK(inputs.armed_count() == 0);
+}

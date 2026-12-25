@@ -5,8 +5,8 @@
 | Keys | |
 | --- | --- |
 | Space | Play or stop. Also in the settings, history and parameter windows |
-| Return | Launch the selected clip or Scene. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
-| Ctrl+F | Find a track, Scene, clip, device or [Source](modulation.md) by part of its name, or a Source by its tag, such as L1: the arrows choose, Return goes there |
+| Return | Launch the selected clip or Scene, or record into the selected empty Slot of an armed track and end that. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
+| Ctrl+F | Find a track, Scene, clip, take, device, Outboard or [Source](modulation.md) by part of its name, or a Source by its tag, such as L1: the arrows choose, Return goes there |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
@@ -32,6 +32,13 @@ On the [Timeline](timeline.md):
 | --- | --- |
 | Ctrl+T | Show the Timeline or the Grid |
 | Ctrl+R | Record what the Grid plays, or stop recording |
+| Ctrl+J | Arm or disarm the selected tracks |
+| Ctrl+Shift+P | Switch *Punch* on or off |
+| Ctrl+Shift+K | [Keep what was played](recording.md#keep-what-you-played) |
+| Ctrl+Shift+Return | Record into the selected Scene on all armed tracks |
+| Ctrl+Shift+T | Show or hide the takes of the selected tracks |
+| Ctrl+Up, Ctrl+Down | Use the previous or the next take |
+| Ctrl+U | Quantize the audio clip in the **Clip** tab |
 | Home, End | Go to the start, or to the end of the last clip |
 | Ctrl+Shift+L | Switch the loop range on or off |
 | Ctrl+Alt+L | Set the loop range to the selection |

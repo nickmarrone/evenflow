@@ -70,4 +70,6 @@ Turn on **Lock**, at the right of the top bar or in **View**, when you play a se
 
 Playing goes on as always: launching and stopping, tempo, volumes, pan, Sends, Mute, Solo and monitoring, every setting of a Device or a Source, Macros, **Release**, **Clear sound** and **Stop all sound**. So do saving, selecting and finding.
 
+Lock also holds back arming, **Record**, **Punch**, **Add notes**, the choice of takes and putting what was played into the Timeline. A track that you armed before still records into its empty Slots, since that changes nothing that is there, and it can be disarmed.
+
 Lock is off each time Evenflow starts, and is not part of the Project.

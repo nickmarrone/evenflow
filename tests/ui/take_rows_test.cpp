@@ -139,7 +139,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
 }
 
 TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their menu",
-          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148]")
+          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);

@@ -161,6 +161,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // Whether the keys go to that area, or to something in it.
+    [[nodiscard]] bool keys_in(const std::string& area);
     // Presses Tab until the control has the keys.
     void tab_to(const Path& path);
     void type(const std::string& text);

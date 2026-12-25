@@ -207,8 +207,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-153 | `ui/take_rows_test.cpp`; `app/slot_recording_test.cpp` |
 | UI-154 | `app/takes_model_test.cpp`; `app/kept_model_test.cpp`; `app/slot_recording_test.cpp` |
 | UI-155 | `app/find_test.cpp`; `ui/take_rows_test.cpp`; `ui/patch_view_test.cpp` |
-| UI-156 | Not built yet: #512 |
-| UI-157 | Not built yet: #512 |
+| UI-156 | `ui/recording_test.cpp`; `ui/take_rows_test.cpp`; `ui/clip_view_test.cpp`; `app/input_model_test.cpp` |
+| UI-157 | `ui/recording_test.cpp` |
 
 ## CV
 
@@ -297,7 +297,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
 | TEST-21 | `engine/transients_test.cpp`; `engine/beats_test.cpp` |
 | TEST-22 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
-| TEST-23 | Not built yet: #512 |
+| TEST-23 | `ui/recording_test.cpp` |
 | TEST-24 | Not built yet: #514 |
 | TEST-25 | A person, by [the list of what to play](listening.md) |
 | 44 | Not built yet: #514 |

@@ -492,3 +492,72 @@ TEST_CASE("Notes are added to the clip of a Slot from its control and its menu",
     app.click({"Mixer", "button:MIDI 1 arm"});
     app.wait_gone(control);
 }
+
+TEST_CASE("A Slot is recorded and looped, and a take chosen, without the mouse",
+          "[ui][UI-156][UI-157][TEST-23][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = [](const AppWindow& starts) {
+        using namespace evenflow::engine;
+        offer_inputs(starts);
+        const auto folder = starts.home() / "Song";
+        std::filesystem::create_directories(folder);
+        Project project(folder, 4);
+        const TrackId voice = project.add_audio_track("Voice");
+        project.add_midi_track("Bass");
+        project.set_hardware_input(voice, "In 1");
+        for (int n = 1; n <= 2; ++n) {
+            const auto wav = starts.home() / ("Voice " + std::to_string(n) + ".wav");
+            evenflow::test::write_file(
+                wav, evenflow::test::float_wav_file(
+                         48'000, {std::vector<float>(192'000, 0.1F * static_cast<float>(n))}));
+            (void)project.add_takes(voice,
+                                    {project.read_audio_clip(wav, true, MediaStorage::copy)});
+        }
+        save_project(project);
+    }}};
+    app.press("ctrl+o");
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    app.wait_for({"Grid", "track:Voice"});
+
+    // The arrows go from the head of the track to its Slot; Return records there and ends that.
+    for (int n = 0; n < 8 && !app.keys_in("Grid"); ++n) {
+        app.press("f6");
+    }
+    REQUIRE(app.keys_in("Grid"));
+    // From wherever they are: to the first Scene, its first Slot, and up to the head.
+    for (const char* const key : {"left", "left", "left", "up", "up", "right", "up"}) {
+        app.press(key);
+    }
+    app.wait_until({"Grid", "track:Voice"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+    const Path arm{"Mixer", "button:Voice arm"};
+    app.press("ctrl+j");
+    app.wait_until(arm, "is armed", is_on);
+    app.press("ctrl+j");
+    app.wait_until(arm, "is off", [](const Part& part) { return !part.on; });
+    app.press("ctrl+j");
+    app.wait_until(arm, "is armed", is_on);
+    app.press("down");
+    app.press("return");
+    app.wait_for({"Grid", "records:Voice, 1"});
+    app.press("return");
+    app.wait_until({"Grid", "slot:Voice, 1"}, "loops what was recorded", [](const Part& part) {
+        return part.on && part.value.starts_with("Voice");
+    });
+    app.press("space");
+
+    // The takes on the Timeline.
+    app.press("ctrl+t");
+    app.wait_for({"Timeline", "track:Voice"});
+    app.press("ctrl+shift+t");
+    const Path strip{"Timeline", "Takes: Voice, Take 1"};
+    app.wait_for(strip);
+    app.tab_to(strip);
+    app.press("escape");
+    app.press("return");
+    Path take = strip;
+    take.push_back("take:Take 1");
+    app.wait_until(take, "is used", [](const Part& part) {
+        return part.value.find("used 1.1.1 to ") != std::string::npos;
+    });
+}

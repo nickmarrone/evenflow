@@ -830,6 +830,26 @@ void AppWindow::press(const std::string& keys)
     std::this_thread::sleep_for(20ms);
 }
 
+bool AppWindow::keys_in(const std::string& area)
+{
+    const Look now = look();
+    const auto& parts = now.parts();
+    for (const Part& part : parts) {
+        if (!part.focused) {
+            continue;
+        }
+        if (part.name == area) {
+            return true;
+        }
+        for (auto at = part.inside; at; at = parts[*at].inside) {
+            if (parts[*at].name == area) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void AppWindow::tab_to(const Path& path)
 {
     // More than there are controls in an area.
