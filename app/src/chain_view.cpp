@@ -347,7 +347,7 @@ protected:
     void add_output_button(CvOutputButton& button, const juce::String& what,
                            std::function<std::string(const std::optional<std::string>&)> chosen)
     {
-        add_button(button, "The CV output " + what + "; mark outputs as CV in the audio settings");
+        add_button(button, "The Hardware CV out " + what + "; mark channels as Hardware CV out in the audio settings");
         button.onClick = [this, &button, chosen = std::move(chosen)] {
             show_names(button, button.names(), button.current(), "None: send nothing", chosen);
         };
@@ -540,7 +540,7 @@ public:
         : Card(owner, target), device_(device), key_(key_of(device) + " sidechain"),
           settings_(owner, target, device)
     {
-        add_button(source_, "The track this device listens to", "Source");
+        add_button(source_, "The track this device listens to", "Track");
         source_.onClick = [this] {
             const auto choose = [chain = &model(), target = target_,
                                  device = device_](std::optional<engine::TrackId> source) {
@@ -604,7 +604,7 @@ public:
         fold_.show("Sidechain", folded_);
         set_caption(sidechain.late ? "Sidechain: 1 block late" : "Sidechain", sidechain.late);
         current_ = sidechain.source;
-        source_.setButtonText(current_ ? utf8(sidechain.track) : juce::String("No source"));
+        source_.setButtonText(current_ ? utf8(sidechain.track) : juce::String("No track"));
         tap_.follow(tap_item(sidechain.tap));
         gain_.follow(sidechain.gain);
         listen_.setToggleState(sidechain.listening, juce::dontSendNotification);
@@ -682,10 +682,10 @@ private:
     engine::DeviceId device_;
     std::string key_;
     std::optional<engine::TrackId> current_;
-    juce::TextButton source_{"No source"};
+    juce::TextButton source_{"No track"};
     juce::TextButton listen_{"Listen"};
     ChoiceBox tap_;
-    NamedRow source_row_{"Source", source_};
+    NamedRow source_row_{"Track", source_};
     NamedRow tap_row_{"Tap point", tap_};
     ControlCell gain_{"Gain", ChainModel::sidechain_gain_control()};
     FoldButton fold_{"Sidechain"};
@@ -2719,7 +2719,7 @@ public:
         added_.setTooltip("What modulation adds to the pitch, in semitones");
         addChildComponent(added_);
         // Over the pitch's button while a Source is picked to map (MOD-10).
-        add_button(map_, "Modulates this voice's pitch with the Source picked");
+        add_button(map_, "Modulates this voice's pitch with the CV picked");
         map_.setTitle("Map pitch");
         addChildComponent(tag_);
         map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };

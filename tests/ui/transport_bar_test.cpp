@@ -171,7 +171,7 @@ TEST_CASE("The global launch quantization is chosen, and undone", "[ui][TR-10][P
 TEST_CASE("Nothing in the transport bar covers anything else, at any width", "[ui][UI-56][UI-145]")
 {
     AppWindow app;
-    const std::string cables = "button:Cables of the selected Source";
+    const std::string cables = "button:Cables of the selected module";
     const std::vector<std::string> in_order{
         "button:Record", "button:Record settings", "button:Play", "button:Stop",
         "button:Stop all sound", "Position", "slider:Tempo", "Beats in a bar", "Beat length",

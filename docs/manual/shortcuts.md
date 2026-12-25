@@ -6,7 +6,7 @@
 | --- | --- |
 | Space | Play or stop. Also in the settings, history and parameter windows |
 | Return | Launch the selected clip or Scene, or record into the selected empty Slot of an armed track and end that. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
-| Ctrl+F | Find a track, Scene, clip, take, device, Outboard or [Source](modulation.md) by part of its name, or a Source by its tag, such as L1: the arrows choose, Return goes there |
+| Ctrl+F | Find a track, Scene, clip, take, device, Outboard or [CV module](modulation.md) by part of its name, or a module by its tag, such as L1: the arrows choose, Return goes there |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
@@ -106,7 +106,7 @@ A yellow line is around what the keys go to. It is not the selection, which has 
 | | Up, Down | Change it by 1%, with Shift by 10% |
 | The edge of the lower area | Up, Down | Make it taller or lower |
 
-To map a Source with the keys, press its **Map**, go to a control and press Return.
+To map a CV module with the keys, press its **Map**, go to a control and press Return.
 
 ### Screen readers
 

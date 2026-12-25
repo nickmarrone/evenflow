@@ -369,6 +369,7 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"segments", "Segments", "SEG", 'I'}, // for its pieces
     {"gate_sequencer", "Gate Sequencer", "GSQ", 'T'}, // for triggers
     {"hardware_cv_in", "Hardware CV In", "CVI", 'J'}, // for its jack
+    {"hardware_cv_out", "Hardware CV Out", "CVO", 'O'},
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept

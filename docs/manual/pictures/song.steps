@@ -103,15 +103,15 @@ close Lead: Evenflow Test Recorder Instrument
 # An LFO that moves the Pad's volume
 click Grid > track:Pad
 set Mixer > slider:Pad volume = -12
-click Show the Source
-click + Source
+click Show the CV
+click + CV module
 pick LFO
-wait component:Source > button:Map LFO 1
-click component:Source > button:Map LFO 1
+wait component:CV > button:Map LFO 1
+click component:CV > button:Map LFO 1
 pause 300
 picture mapping.png of window:Untitled - Evenflow
 click Mixer > Map Pad volume
-wait component:Source > Destination 1
+wait component:CV > Destination 1
 picture modulation.png of Lower area
 
 # The song plays
@@ -132,7 +132,7 @@ pause 300
 
 # Patch view
 click Left panel > button:LFO 1
-click Show the Source
+click Show the CV
 click Transport > Patch view
 pause 700
 picture patch-view.png of window:Untitled - Evenflow

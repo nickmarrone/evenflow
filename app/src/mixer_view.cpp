@@ -107,7 +107,7 @@ MixerView::Strip::Strip()
     monitor.setTooltip("When what this track takes in is heard. Auto: while the track is armed "
                        "and no clip of it sounds. On: always. Off: never");
     monitor.setMouseClickGrabsKeyboardFocus(false);
-    pan_modulation.map.setTooltip("Modulates this pan with the Source picked");
+    pan_modulation.map.setTooltip("Modulates this pan with the CV picked");
 }
 
 MixerView::SendRow::SendRow(engine::TrackId to_return)
@@ -121,7 +121,7 @@ MixerView::SendRow::SendRow(engine::TrackId to_return)
     level.set_tells_now(true);
     level.setTooltip("How much goes to this Return (double-click for nothing)");
     level.setScrollWheelEnabled(false);
-    modulated.map.setTooltip("Modulates this Send with the Source picked");
+    modulated.map.setTooltip("Modulates this Send with the CV picked");
 }
 
 MixerView::MixerView(MixerModel& model, InputModel& inputs, GridModel& grid,
@@ -543,7 +543,7 @@ MixerView::MacroRow::MacroRow(engine::MacroId of)
     value.set_tells_now(true);
     value.setTooltip("A Macro of the first Stack in this track's chain (double-click to reset)");
     value.setScrollWheelEnabled(false);
-    modulated.map.setTooltip("Modulates this Macro with the Source picked");
+    modulated.map.setTooltip("Modulates this Macro with the CV picked");
 }
 
 bool MixerView::sync_macros(Strip& strip, const std::vector<ModulationModel::MacroView>& macros)

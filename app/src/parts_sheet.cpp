@@ -186,7 +186,7 @@ private:
         control("Three mappings").show({.mark = {Mark::offset, Source::lfo, 0.26, 0.6}, .tag = "L1", .more = 2});
         control("Taken over by hand, the Range waits")
             .show({.mark = {Mark::held, Source::follower, 0.2, 0.7}, .tag = "F1"});
-        control("A Source waits to be mapped").offer_mapping(Source::lfo, "L1");
+        control("CV waits to be mapped").offer_mapping(Source::lfo, "L1");
         control("Keyboard focus", true);
         end_row();
         start_row("Control", ControlCell::height);

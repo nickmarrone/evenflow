@@ -750,7 +750,7 @@ std::string ChainModel::send_to(std::optional<std::string>& output,
         const DevicePorts available = ports();
         if (std::ranges::find(available.cv, *chosen, &CvOutputChoice::name)
             == available.cv.end()) {
-            return quoted(*chosen) + " is not a CV output of the audio device.";
+            return quoted(*chosen) + " is not a Hardware CV out of the audio device.";
         }
     }
     output = chosen;
@@ -2189,7 +2189,7 @@ std::string ChainModel::set_sidechain_source(const Target& target, engine::Devic
                                              std::optional<engine::TrackId> source)
 {
     const std::string refused = change_sidechain(
-        target, device, played("Change Sidechain Source"),
+        target, device, played("Change Sidechain Track"),
         [&](engine::Sidechain& sidechain) -> std::string {
             if (source
                 && std::ranges::find(session_.project().tracks(), *source, &engine::Track::id)
@@ -2331,7 +2331,7 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
                                       const std::optional<std::string>& output)
 {
     return change_device<engine::CvLevelDevice>(
-        target, device, played("Change CV Output"),
+        target, device, played("Change Hardware CV Out"),
         [&](engine::CvLevelDevice& level) { return send_to(level.output, output); });
 }
 

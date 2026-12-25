@@ -44,8 +44,8 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     scene_button_.setTitle("Show the Scene");
     scene_button_.setTooltip("Shows the tempo and the time signature that the selected Scene sets");
     scene_button_.onClick = [this] { pick(Shown::scene); };
-    source_button_.setTitle("Show the Source");
-    source_button_.setTooltip("Shows the settings and the mappings of the selected Source");
+    source_button_.setTitle("Show the CV");
+    source_button_.setTooltip("Shows the settings and the mappings of the selected CV module");
     source_button_.onClick = [this] { pick(Shown::source); };
     controls_button_.setTitle("Show the controls");
     controls_button_.setTooltip("Shows the controls chosen for the selected track");
@@ -62,7 +62,7 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     };
     addAndMakeVisible(fill_);
     cancel_mapping_.setTitle("Cancel mapping");
-    cancel_mapping_.setTooltip("Stops waiting for what the Source is to move (Esc)");
+    cancel_mapping_.setTooltip("Stops waiting for what the CV is to move (Esc)");
     cancel_mapping_.setMouseClickGrabsKeyboardFocus(false);
     cancel_mapping_.onClick = [this] {
         sources_.cancel_mapping();

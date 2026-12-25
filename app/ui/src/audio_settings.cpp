@@ -333,7 +333,7 @@ std::optional<std::string> ChannelLayout::problem() const
     for (std::size_t i = 0; i < cv_marks_.size(); ++i) {
         const CvMark& mark = cv_marks_[i];
         if (mark.channel >= names_.size()) {
-            return "a CV output or input is not a channel";
+            return "a Hardware CV out or in is not a channel";
         }
         if (!std::isfinite(mark.span_volts) || mark.span_volts <= 0.0) {
             return "the span of \"" + names_[mark.channel] + "\" is not a positive voltage";
@@ -716,7 +716,7 @@ std::optional<std::string> AudioSettings::problem() const
     for (const auto& mark : outputs.cv_marks()) {
         if (main.contains(static_cast<std::uint32_t>(mark.channel))) {
             return "outputs: Main goes to \"" + outputs.names()[mark.channel]
-                   + "\", so it cannot be a CV output";
+                   + "\", so it cannot be a Hardware CV out";
         }
     }
     return std::nullopt;

@@ -135,7 +135,7 @@ TEST_CASE("Modulators are found by their name or their tag, wherever they are", 
     REQUIRE(found.size() == 4);
     CHECK(found[0].kind == Found::Kind::source);
     CHECK(found[0].modulator == on_pad);
-    CHECK(found[0].what == "Source L1");
+    CHECK(found[0].what == "CV L1");
     CHECK(found[0].where == "Pad");
     CHECK(found[0].track == pad);
     CHECK(found[1].modulator == on_bass);

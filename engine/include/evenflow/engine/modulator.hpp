@@ -19,6 +19,7 @@
 #include <evenflow/engine/follower.hpp>
 #include <evenflow/engine/gate_sequencer.hpp>
 #include <evenflow/engine/hardware_cv_in.hpp>
+#include <evenflow/engine/hardware_cv_out.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/noise.hpp>
 #include <evenflow/engine/notes_to_cv.hpp>
@@ -70,7 +71,7 @@ using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
                  NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
                  Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
-                                   HardwareCvIn>;
+                 HardwareCvIn, HardwareCvOut>;
 
 struct Modulator {
     ModulatorId id{};

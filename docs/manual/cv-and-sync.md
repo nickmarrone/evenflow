@@ -5,11 +5,11 @@ Evenflow can send control voltages from the outputs of an audio interface, and t
 **Before you use CV on an interface:**
 
 - The outputs must be **DC-coupled**, or they cannot hold a voltage. The interface's manual says whether they are.
-- **Unplug speakers and headphones from an output before you make it a CV output.** A steady voltage can damage them.
+- **Unplug speakers and headphones from an output before you make it a Hardware CV out.** A steady voltage can damage them.
 
-## Set up CV outputs
+## Set up Hardware CV outs
 
-![The audio settings with four CV outputs](pictures/settings-audio.png)
+![The audio settings with four Hardware CV outs](pictures/settings-audio.png)
 
 1. Open **Settings... > Audio**.
 2. Under *Outputs*, choose how many channels you need: the first two are Main, so 4 gives you two more.
@@ -167,5 +167,5 @@ If the synthesizer belongs to an Outboard, the time of that Outboard is used, an
 ## With VCV Rack
 
 1. Start Rack under PipeWire with `pw-jack` as well, or choose JACK as the driver in its audio module.
-2. Connect Evenflow's CV outputs to the audio module's inputs in a patchbay.
+2. Connect Evenflow's Hardware CV outs to the audio module's inputs in a patchbay.
 3. Leave the span of those outputs at 10 V, which is what Rack's audio modules expect.

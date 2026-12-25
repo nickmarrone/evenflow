@@ -86,7 +86,7 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::lost_sync:
         return "The MIDI clock stopped coming: playing on at its last tempo";
     case engine::ProblemKind::cv_clipping:
-        return "A CV output is clipping (output " + subject + ")";
+        return "A Hardware CV out is clipping (output " + subject + ")";
     case engine::ProblemKind::audio_device:
         return "The audio device is not working";
     case engine::ProblemKind::autosave:

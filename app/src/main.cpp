@@ -161,7 +161,7 @@ public:
         mixer_.setTitle("Mixer");
         timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
-        modulation_.setTitle("Source");
+        modulation_.setTitle("CV");
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");

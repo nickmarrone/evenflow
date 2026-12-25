@@ -438,6 +438,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Slew{}, "S1", "Project SLW 1");
     check(Quantizer{}, "U1", "Project QNT 1");
     check(HardwareCvIn{}, "J1", "Project CVI 1");
+    check(HardwareCvOut{}, "O1", "Project CVO 1");
     check(GateSequencer{}, "T1", "Project GSQ 1");
     check(Segments{}, "I1", "Project SEG 1");
     check(Keyframes{.channels = std::vector<Keyframes::Channel>(Keyframes::max_channels)}, "Y1",

@@ -20,7 +20,7 @@ Nothing here takes effect until you click **Apply**. It stops the transport and 
 | The bar beside an input | What comes in now. The light at its end stays on once it was too loud; click it to clear it |
 | **Correction**, **Measure round trip...** | How much later sound comes back than the device says. Join an output to an input with a cable and Evenflow measures it, so that what you record lies where you played it |
 | **+ Outboard** | See [Play your gear in time](cv-and-sync.md#play-your-gear-in-time) |
-| **CV**, **Span**, **Calibrate...** | See [Set up CV outputs](cv-and-sync.md#set-up-cv-outputs) |
+| **CV**, **Span**, **Calibrate...** | See [Set up Hardware CV outs](cv-and-sync.md#set-up-hardware-cv-outs) |
 | **Reset to defaults** | Puts the page back to stereo out, without CV. Click Apply to use it |
 
 ## MIDI

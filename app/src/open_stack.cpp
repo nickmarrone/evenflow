@@ -68,7 +68,7 @@ void set_up_modulation(juce::Component& parent, ModulatedControl& control, const
     parent.addChildComponent(control.tag);
     parent.addChildComponent(control.map);
     control.map.setTitle(title);
-    control.map.setTooltip("Modulates this with the Source picked");
+    control.map.setTooltip("Modulates this with the CV picked");
     control.map.onClick = std::move(on_map);
     keep_focus_away(control.map);
 }
@@ -1187,7 +1187,7 @@ public:
         };
         set_up_modulation(*this, modulated_, {},
                           [this] { desk_.done(desk_.modulation.click_macro(macro)); });
-        tag_.setTooltip("Shows the Macro in the Source tab, with its name, its colour and what "
+        tag_.setTooltip("Shows the Macro in the CV tab, with its name, its colour and what "
                         "it moves");
         tag_.onClick = [this] { desk_.modulation.select(macro); };
         keep_focus_away(tag_);

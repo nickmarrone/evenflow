@@ -682,6 +682,7 @@ struct SceneNode {
 // sample goes through the same calibration, span and clamp (sample_for(),
 // CV-2..CV-5). It is held in `scratch` for a run of frames before it is written.
 struct CvLine {
+    std::string name{};
     std::uint32_t channel = 0;
     double volts = 0.0;      // the sum of the CV level devices' levels, unmodulated
     double span_volts = default_cv_span_volts;
@@ -1409,6 +1410,7 @@ private:
     void press_gate(const GateLink& link, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     void add_note_value(const NoteValueSource& value);
+    [[nodiscard]] std::vector<ModulationAmount> add_hardware_cv_outs(const Project& project);
     // Finds the tracks whose notes come late, and makes the Destinations that CV is patched to.
     void link_late_notes(const Project& project);
     // The same for Layers and modules, and then where their notes go.

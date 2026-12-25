@@ -240,7 +240,7 @@ public:
 // Each with its number, name and voltage; folded, its number and a bar.
 class LeftPanel::CvList final : public juce::Component, public PaintsParts {
 public:
-    CvList() { setTitle("CV outputs"); }
+    CvList() { setTitle("Hardware CV outs"); }
 
     struct Output {
         juce::String name;
@@ -608,7 +608,7 @@ void LeftPanel::paint(juce::Graphics& g)
     g.setFont(parts::font(open_ ? 14.0F : look::smallest_text, parts::Weight::semi_bold));
     if (open_) {
         g.setColour(parts::to_juce(look::ink));
-        g.drawText("Sources", getLocalBounds().reduced(10, 0).removeFromTop(header_height),
+        g.drawText("CV", getLocalBounds().reduced(10, 0).removeFromTop(header_height),
                    juce::Justification::centredLeft);
     }
     if (cv_viewport_.isVisible()) {
@@ -617,7 +617,7 @@ void LeftPanel::paint(juce::Graphics& g)
         g.setColour(parts::to_juce(look::line));
         g.fillRect(title.withHeight(1).reduced(8, 0));
         g.setColour(parts::to_juce(open_ ? look::ink : look::muted));
-        g.drawText(open_ ? "CV outputs" : "CV", open_ ? title.withTrimmedLeft(10) : title,
+        g.drawText(open_ ? "Hardware CV outs" : "CV", open_ ? title.withTrimmedLeft(10) : title,
                    open_ ? juce::Justification::centredLeft : juce::Justification::centred);
     }
 }

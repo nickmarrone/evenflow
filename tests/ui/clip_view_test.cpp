@@ -347,7 +347,7 @@ TEST_CASE("A clip's curve for Clip Modulation is drawn under it, and in the Sour
     app.wait_for({"component:Clip", curve, "point:2.1"});
 
     app.click(listed("Clip Modulation 1"));
-    const Path there{"component:Source", curve, "point:2.1"};
+    const Path there{"component:CV", curve, "point:2.1"};
     app.wait_for(there);
     app.press("ctrl+z");
     app.wait_gone(there);

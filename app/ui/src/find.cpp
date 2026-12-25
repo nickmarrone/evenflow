@@ -176,7 +176,7 @@ private:
                     engine::TrackId track)
     {
         const std::string tag = project_.tag_of(modulator.id);
-        Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "Source " + tag,
+        Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "CV " + tag,
                     .where = where, .track = track, .modulator = modulator.id};
         if (without_case(tag) == wanted_) {
             found_.push_back({0, std::move(found)});

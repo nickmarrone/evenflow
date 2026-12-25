@@ -58,7 +58,7 @@ TEST_CASE("Every part says its name, role, value and state", "[ui][UI-60][UI-61]
     }
     CHECK(!look.find({sheet, "Control, Taken over by hand, the Range waits", "Release Feedback"}).empty());
     CHECK(look.find({sheet, "Control, A Range", "Release Feedback"}).empty());
-    CHECK(!look.find({sheet, "Control, A Source waits to be mapped", "Map Feedback"}).empty());
+    CHECK(!look.find({sheet, "Control, CV waits to be mapped", "Map Feedback"}).empty());
 
     const std::vector<std::pair<std::string, std::string>> cards{
         {"On", "On"},         {"Off", "Off"},         {"Selected", "On"},

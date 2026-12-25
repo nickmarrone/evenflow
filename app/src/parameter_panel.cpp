@@ -82,7 +82,7 @@ public:
 
         addChildComponent(modulated_.now);
         // Over the slider while a Source is picked to map (MOD-10).
-        modulated_.map.setTooltip("Modulates this parameter with the Source picked");
+        modulated_.map.setTooltip("Modulates this parameter with the CV picked");
         modulated_.map.onClick = [this, &panel] { panel.mapped(id_); };
         addChildComponent(modulated_.tag);
         addChildComponent(modulated_.map);

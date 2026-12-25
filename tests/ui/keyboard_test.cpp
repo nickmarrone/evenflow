@@ -281,7 +281,7 @@ TEST_CASE("Tracks, places in a waveform and steps are chosen with the keys",
 
     show_source(app);
     add_source(app, "Step sequencer", "SEQ 1");
-    const Path steps{"component:Source", "Steps"};
+    const Path steps{"component:CV", "Steps"};
     app.wait_for(steps);
     app.tab_to(steps);
     app.press("right");

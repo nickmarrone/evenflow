@@ -348,7 +348,7 @@ std::string ClipCurvesModel::add_source()
         return clip_gone;
     }
     if (!session_.project().can_add_clip_modulation(place->track)) {
-        return "A track has at most 8 Clip Modulation Sources.";
+        return "A track has at most 8 Clip Modulation modules.";
     }
     std::optional<Curve> added;
     std::string refused = session_.editor().edit("Add Clip Modulation", [&] {

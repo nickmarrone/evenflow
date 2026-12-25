@@ -99,6 +99,25 @@ std::set<std::string> names_in(std::string_view text)
     return names;
 }
 
+// Every string literal of a source file, but those in its comments and its #includes.
+std::vector<std::string> literals_in(std::string_view text)
+{
+    std::vector<std::string> all;
+    for (std::size_t at = 0; at < text.size();) {
+        if (text.substr(at).starts_with("//") || text[at] == '#') {
+            at = std::min(text.find('\n', at), text.size());
+        } else if (text[at] == '\''
+                   && (at == 0 || text[at - 1] < '0' || text[at - 1] > '9')) { // not in 48'000
+            at += at + 1 < text.size() && text[at + 1] == '\\' ? 4U : 3U;
+        } else if (text[at] == '"') {
+            all.push_back(literal(text, at));
+        } else {
+            ++at;
+        }
+    }
+    return all;
+}
+
 std::string with_shortcuts_spelled(const std::string& key, const std::string& modifiers)
 {
     const std::map<std::string, std::string> special{{"juce::KeyPress::spaceKey", "Space"},
@@ -289,4 +308,30 @@ TEST_CASE("Every test the list of controls names exists", "[app][UI-20][UI-38][T
         }
     }
     CHECK(rows > 50);
+}
+
+TEST_CASE("The window says CV for what moves things, and Hardware CV out for a channel",
+          "[app][TOOL-46]")
+{
+    std::size_t files = 0;
+    for (const char* const folder : {"app/src", "app/ui/src"}) {
+        for (const auto& entry : fs::directory_iterator(source / folder)) {
+            const std::string extension = entry.path().extension().string();
+            if (extension != ".cpp" && extension != ".hpp") {
+                continue;
+            }
+            ++files;
+            for (const std::string& said : literals_in(text_of(entry.path()))) {
+                INFO(entry.path().filename().string() << ": " << said);
+                CHECK(said.find("CV output") == std::string::npos);
+                CHECK(said.find("CV Output") == std::string::npos);
+                CHECK(said.find("CV input") == std::string::npos);
+                // The tempo that a clip was recorded at is something else.
+                const std::size_t word = said.find("Source");
+                CHECK((word == std::string::npos || said.find("Source tempo") == word
+                       || said.find("Source Tempo") == word));
+            }
+        }
+    }
+    CHECK(files > 50);
 }

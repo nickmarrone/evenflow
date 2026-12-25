@@ -88,9 +88,9 @@ TEST_CASE("Scenario 24: a set is played in Perform", "[ui][acceptance][scenario-
     // An LFO sets the volume of the first track.
     app.click({"Grid", "track:Audio 1"});
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Audio 1 volume"});
-    const Path range{"component:Source", "Audio 1: Volume as a Range"};
+    const Path range{"component:CV", "Audio 1: Volume as a Range"};
     app.click(range);
     wait_on(app, range);
 
@@ -184,9 +184,9 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     app.pick({"Compressor"});
     const std::string sidechain = "component:Effect 1 sidechain";
     app.click({"Chain", sidechain, "Open Sidechain"});
-    app.click({"Chain", sidechain, "Source"});
+    app.click({"Chain", sidechain, "Track"});
     app.pick({"Audio 1"});
-    app.wait_value({"Chain", sidechain, "Source"}, "Audio 1");
+    app.wait_value({"Chain", sidechain, "Track"}, "Audio 1");
 
     // A third with notes, for a Stack of an Instrument.
     add_midi_track(app);
@@ -201,9 +201,9 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     // One Modulator is mapped with Map, the other with a cable.
     app.click({"Grid", "track:Audio 2"});
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Audio 2 volume"});
-    app.wait_for({"component:Source", "Destination 1"});
+    app.wait_for({"component:CV", "Destination 1"});
     app.click({"Grid", "track:Audio 1"});
     add_source(app, "Follower", "FOL 1");
     app.click({"Transport", "Patch view"});
@@ -224,10 +224,10 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Compressor");
     find(app, "instrument stack", "Instrument Stack, Stack, MIDI 1");
     app.wait_value({"Chain", "Track"}, "MIDI 1");
-    find(app, "L1", "LFO 1, Source L1, Audio 2");
-    app.wait_value({"Source name"}, "LFO 1");
-    find(app, "follow", "FOL 1, Source F1, Audio 1");
-    app.wait_value({"Source name"}, "FOL 1");
+    find(app, "L1", "LFO 1, CV L1, Audio 2");
+    app.wait_value({"Module name"}, "LFO 1");
+    find(app, "follow", "FOL 1, CV F1, Audio 1");
+    app.wait_value({"Module name"}, "FOL 1");
 
     // And it sounds.
     launch(app, {"Grid", "scene:1"});

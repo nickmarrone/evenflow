@@ -66,10 +66,10 @@ From top to bottom:
 | Part | What it does |
 | --- | --- |
 | Transport bar | [Play and stop, tempo, metronome, launch quantization](grid.md#the-transport), and at the right the layout, [Patch view](modulation.md#patch-view) and [Lock](projects.md#lock) |
-| Left panel | The [Sources](modulation.md) that move something, and the [CV outputs](cv-and-sync.md). The arrows at its top open it, or fold it to a narrow strip |
+| Left panel | The [CV modules](modulation.md) that move something, and the [Hardware CV outs](cv-and-sync.md). The arrows at its top open it, or fold it to a narrow strip |
 | Grid | [Tracks side by side, Scenes as rows, and clips where they cross](grid.md). Over it, a thin strip shows all the tracks: click in it to go there |
 | Mixer | [A strip under each track, and Main on the right](mixer.md) |
-| Lower area | Four tabs: the **Chain** of the selected track or of Main ([plugins](plugins.md) and [CV devices](cv-and-sync.md)), the selected **Clip** ([audio](audio-clips.md) or [MIDI](midi-clips.md)), the selected [**Scene**](grid.md#scenes) and the selected [**Source**](modulation.md) |
+| Lower area | Four tabs: the **Chain** of the selected track or of Main ([plugins](plugins.md) and [CV devices](cv-and-sync.md)), the selected **Clip** ([audio](audio-clips.md) or [MIDI](midi-clips.md)), the selected [**Scene**](grid.md#scenes) and the selected [**CV** module](modulation.md) |
 | Status bar | The worst [problem](troubleshooting.md), what Evenflow has to say, and at the right the clock it sends, dropouts, CPU, when you last saved, what it plays through, and **Settings...** |
 
 Drag the handle beside **Fill** up or down for a taller or lower lower area. **Fill** (Ctrl+L) lets it take the whole window, and gives the Grid its place back.
@@ -88,7 +88,7 @@ The switch **Perform | Build** in the transport bar, also in **View**, changes b
 - **Next Actions**, the row above the Scenes, says for each track how long it is until its [Next Action](grid.md#next-actions) and what comes then: a clip, "Stop", "Plays on", or "By chance" until the last bar, when the clip that was drawn is named.
 - The panel at the right counts down to the next change on any track, large, with what plays now and what follows.
 - **Still sounding**, under it, is there only while something sounds that no clip plays, such as the echoes of a stopped track. It also lists every Device that is frozen, and every Delay whose feedback is 100% or more. **Clear** ends one of them, and lets go of a frozen Device.
-- The CV outputs in the left panel show their voltage, and a bar for where it is within the span set for the output, with a mark at 0 V. An output that clips has a warning sign.
+- The Hardware CV outs in the left panel show their voltage, and a bar for where it is within the span set for the output, with a mark at 0 V. An output that clips has a warning sign.
 - The lower area has two tabs of the selected track. **Controls** has large versions of the controls you play: the [Macros](stacks.md#macros) of the track's first Stack, then those you chose. **Devices** switches each Device on and off, freezes a Delay or a Reverb, and has **Clear**, which ends what sounds in that Device alone. **Clear sound of** the track, at the right of the tabs, does it for all of them.
 
 To choose a control, right-click it anywhere in the window, in either layout, and choose **Show in Perform**; the same again takes it out. A track shows up to 16 of them beside its Macros. They are saved with the Project. Drag the upper edge of the lower area up for more rows; each layout keeps its own height.

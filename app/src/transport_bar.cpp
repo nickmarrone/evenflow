@@ -211,12 +211,12 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         change_patch({patch_view_.getToggleState(), patch_.all, patch_.opacity});
     };
     addAndMakeVisible(patch_view_);
-    cables_of_selected_.setTitle("Cables of the selected Source");
-    cables_of_selected_.setTooltip("Shows the cables of the selected Source only");
+    cables_of_selected_.setTitle("Cables of the selected module");
+    cables_of_selected_.setTooltip("Shows the cables of the selected module only");
     cables_of_selected_.setConnectedEdges(juce::Button::ConnectedOnRight);
     cables_of_selected_.onClick = [this] { change_patch({patch_.on, false, patch_.opacity}); };
-    cables_of_all_.setTitle("Cables of all Sources");
-    cables_of_all_.setTooltip("Shows the cables of all Sources; the selected one's are stronger");
+    cables_of_all_.setTitle("Cables of all CV");
+    cables_of_all_.setTooltip("Shows the cables of all CV; the selected one's are stronger");
     cables_of_all_.setConnectedEdges(juce::Button::ConnectedOnLeft);
     cables_of_all_.onClick = [this] { change_patch({patch_.on, true, patch_.opacity}); };
     cable_opacity_.setSliderStyle(juce::Slider::LinearHorizontal);

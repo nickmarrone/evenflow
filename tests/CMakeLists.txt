@@ -301,6 +301,7 @@ add_executable(evenflow_tests
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
     engine/hardware_cv_in_test.cpp
+    engine/hardware_cv_out_test.cpp
     engine/hardware_input_test.cpp
     engine/recording_list_test.cpp
     engine/sound_recorder_test.cpp

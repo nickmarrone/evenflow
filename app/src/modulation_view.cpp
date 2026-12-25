@@ -121,13 +121,13 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
         strength = std::make_unique<ValueSlider>(ModulationModel::strength_control());
         strength->setSliderStyle(juce::Slider::LinearHorizontal);
         strength->setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 24);
-        strength->setTooltip("Strength: how far the Source moves it (double-click to reset)");
+        strength->setTooltip("Strength: how far the CV moves it (double-click to reset)");
         strength->set_tells_now(true);
-        moved.map.setTooltip("Modulates this strength with the Source that waits");
-        plus.setTooltip("Modulates this strength with another Source");
+        moved.map.setTooltip("Modulates this strength with the CV that waits");
+        plus.setTooltip("Modulates this strength with other CV");
     } else if (amount.mode == engine::ModulationMode::range) {
-        minimum = end(amount.minimum_control, "Minimum: the value at the Source's lowest");
-        maximum = end(amount.maximum_control, "Maximum: the value at the Source's highest; below "
+        minimum = end(amount.minimum_control, "Minimum: the value at the CV's lowest");
+        maximum = end(amount.maximum_control, "Maximum: the value at the CV's highest; below "
                                               "the minimum, it works upside down");
     }
     offset.setTooltip("Adds to what the control says");
@@ -147,7 +147,7 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
                       "all, that of the most recent note, through its release");
     lateness.setFont(parts::font(look::smallest_text));
     lateness.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
-    lateness.setTooltip("Its Source's sound comes later than what it moves, so it is this late");
+    lateness.setTooltip("What it follows comes later than what it moves, so it is this late");
     for (juce::Label* const label : {&destination, &voices, &lateness}) {
         label->setBorderSize({});
     }
@@ -200,7 +200,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
         };
         settings_.addChildComponent(note);
     }
-    about_.setTitle("About this Source");
+    about_.setTitle("About this module");
     about_.setJustificationType(juce::Justification::topLeft);
     about_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     settings_.addChildComponent(about_);
@@ -230,7 +230,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
     };
     addAndMakeVisible(touched_);
     map_.setTooltip("Then click what it is to move: a volume, pan, mute or Send of a strip, a "
-                    "setting of a Device or of another Source, a plugin's parameter, or the "
+                    "setting of a Device or of another CV module, a plugin's parameter, or the "
                     "strength of a mapping");
     map_.onClick = [this] {
         if (view_.mapping == view_.selected) {
@@ -645,7 +645,7 @@ void ModulationView::show_head()
     const auto* const macro = selected_macro();
     const bool any = view_.selected.has_value();
     const auto kind = any ? model_.kind_of(*view_.selected) : look::Source::note;
-    head_.show(any ? utf8(view_.selected_name) : juce::String("No Source"),
+    head_.show(any ? utf8(view_.selected_name) : juce::String("No CV module"),
                any ? utf8(owner_name()) : juce::String(),
                any ? std::optional(look::source_colour(kind)) : std::nullopt);
     const auto see = [](juce::Component& part, bool visible) {
@@ -722,7 +722,7 @@ void ModulationView::show_settings()
     }
     juce::String about;
     if (!view_.selected) {
-        about = "Choose a Source in the left panel, or add one with + Source.";
+        about = "Choose a CV module in the left panel, or add one with + CV module.";
     } else if (const auto* const voice = std::get_if<engine::VoiceSource>(&*view_.selected)) {
         about = about_voice(voice->output);
     } else if (selected_macro() != nullptr) {
@@ -777,7 +777,7 @@ void ModulationView::show_amounts()
         row.destination.setTooltip(destination); // the row may be too narrow for it
         row.curve.setTitle(destination + " curve");
         row.curve.setTooltip("Curve " + row.curve.getTextFromValue(row.curve.getValue())
-                             + ": above 0 the Source gets to its ends sooner, below 0 later "
+                             + ": above 0 the CV gets to its ends sooner, below 0 later "
                                "(double-click to make it straight)");
         row.polarity.setTitle(destination + " polarity");
         row.offset.setTitle(destination + " as an Offset");

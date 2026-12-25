@@ -107,7 +107,7 @@ Clips that you move or copy take the automation under them along. **Automation F
 
 A clip in the Grid can move the controls of its track as well: select it, click **+ Clip Automation** in the tab **Clip**, and choose a control. The curve starts with the clip. With a **Length** of its own it goes round differently from the notes.
 
-**+ Clip Modulation** adds a Source to the track whose curve each clip draws for itself, in the Grid and on the Timeline. [Map](modulation.md) it like any other Source, to anything.
+**+ Clip Modulation** adds a CV module to the track whose curve each clip draws for itself, in the Grid and on the Timeline. [Map](modulation.md) it like any other, to anything.
 
 ## Tempo and time signature
 

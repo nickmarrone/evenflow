@@ -16,7 +16,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
-| `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
+| `Chain`, `CV`, `Clip`, `Scene` | The lower area shows what is selected |
 | `Automation`, in the list of what moves a control; `Show Automation` | The list of what moves a control leads to its lane; Show Automation opens the lane of a control, whose sign leads there |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
@@ -124,7 +124,7 @@ says "None:" and why.
 | `Perform`, `Build` | Perform enlarges the Grid, and is there again after a restart |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
-| `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
+| `Patch view`, `Cables of the selected module`, `Cables of all CV` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 | `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
 
 ## The menu of Record (`record_panel`)
@@ -306,7 +306,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
+| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the CV` (`CV`) | The lower area shows what is selected |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Release all` | What a Range sets is taken over by hand and released |
 | In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
@@ -325,15 +325,15 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
-| `<Source>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
-| `Map` and `Remove` in a Source's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
-| `CV outputs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
+| `<module>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
+| `Map` and `Remove` in a module's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `Hardware CV outs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
 
 ## Patch view (`patch_view`)
 
 | Control | Test |
 | --- | --- |
-| `Patch view`: a jack of a Source, of a control: dragged to one of the other | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| `Patch view`: a jack of a module, of a control: dragged to one of the other | A cable is dragged from jack to jack, and its plug moved and pulled out |
 | A plug: dragged to another jack, off its jack | A cable is dragged from jack to jack, and its plug moved and pulled out |
 | `Which one?` | A plug for several mappings asks which one is pulled out |
 | A jack: clicked | A plug for several mappings asks which one is pulled out; Patch view shows the cables of one Source or of all |
@@ -374,7 +374,7 @@ says "None:" and why.
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
 | `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
 | `Outputs...` folds out a part (`Outputs`): how many are not heard (`Outputs not heard`), `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
-| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
+| A plugin's sidechain: `Track`, `No track`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
@@ -444,7 +444,7 @@ says "None:" and why.
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
 | `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
-| `+ Clip Modulation`, `Points: <Source>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
+| `+ Clip Modulation`, `Points: <module>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 
 ## A Next Action (`next_action_editor`)
 
@@ -466,15 +466,15 @@ says "None:" and why.
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
 
-## The Source tab (`modulation_view`)
+## The CV tab (`modulation_view`)
 
 | Control | Test |
 | --- | --- |
 | A Stack in the menu of `Move to`, and its Modulators (`<Stack>: <name>`) | An LFO is moved to a Stack, which is copied with it |
-| `+ Source`, with `Project` in its menu, `Remove <Source>` | LFOs are added to a track and to the Project, and removed |
+| `+ CV module`, with `Project` in its menu, `Remove <module>` | LFOs are added to a track and to the Project, and removed |
 | A Macro's `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Retrigger` | An LFO's settings are set from its row and its panel; Envelopes are added, set and triggered from their panel |
-| `Map` (`Map <Source>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `Map` (`Map <module>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
 | `+` (`Move <mapping> strength`) | A mapping's strength is moved by a Source picked from a menu |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
@@ -484,10 +484,10 @@ says "None:" and why.
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
-| `About this Source` | None: only a line of text |
-| `Clip Modulation` in the menu of `+ Source` | Clip Modulation is added to a track, set and mapped |
+| `About this module` | None: only a line of text |
+| `Clip Modulation` in the menu of `+ CV module` | Clip Modulation is added to a track, set and mapped |
 
-## The settings of a Source (`source_settings`)
+## The settings of a module (`source_settings`)
 
 | Control | Test |
 | --- | --- |
@@ -496,10 +496,10 @@ says "None:" and why.
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
 | A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
-| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ Source` and `+ Add` | Clip Modulation is added to a track, set and mapped |
+| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ CV module` and `+ Add` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
 
-## The pictures of a Source (`source_displays`)
+## The pictures of a module (`source_displays`)
 
 | Control | Test |
 | --- | --- |
@@ -508,7 +508,7 @@ says "None:" and why.
 | `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Envelope` | None: only a picture |
 
-## The tags of the Sources (`source_tags`)
+## The tags of the modules (`source_tags`)
 
 | Control | Test |
 | --- | --- |

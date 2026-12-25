@@ -1346,6 +1346,51 @@ void RenderGraph::link_clips(const Project& project)
     }
 }
 
+// Each works as a CV level that stands at 0 V and has the module's voltage patched to it, by the
+// module's id, which no Device has. Returns those cables.
+std::vector<ModulationAmount> RenderGraph::add_hardware_cv_outs(const Project& project)
+{
+    std::vector<ModulationAmount> amounts;
+    const auto add = [&](const Modulator& modulator, const TrackNode* track) {
+        const auto* const out = std::get_if<HardwareCvOut>(&modulator.kind);
+        if (out == nullptr) {
+            return;
+        }
+        const auto line = std::ranges::find(cv_lines_, out->output, &CvLine::name);
+        if (out->output.empty() || line == cv_lines_.end()) {
+            return;
+        }
+        const auto id = static_cast<std::uint64_t>(modulator.id);
+        const CvLevelDestination level{DeviceId{id}};
+        cv_levels_.push_back(
+            {.id = level.device,
+             .line = static_cast<std::size_t>(line - cv_lines_.begin()),
+             .level = destinations_.add(level, DestinationRange::cv_level(line->span_volts)),
+             .track_delay = track != nullptr ? track->own_delay : 0});
+        // At full strength 5 V move a control by all of its range.
+        amounts.push_back({.id = AmountId{id},
+                           .source = modulator.id,
+                           .destination = level,
+                           .strength = 5.0 / (2.0 * line->span_volts)});
+    };
+    const auto add_all = [&](const std::vector<Modulator>& modulators, const TrackNode* track) {
+        for (const Modulator& modulator : modulators) {
+            add(modulator, track);
+        }
+    };
+    add_all(project.modulators(), nullptr);
+    const auto add_of = [&](const Track& track, const TrackNode* node) {
+        for_each_modulators(track, [&](const std::vector<Modulator>& modulators, const auto&) {
+            add_all(modulators, node);
+        });
+    };
+    add_of(project.main(), nullptr);
+    for (const Track& track : project.tracks()) {
+        add_of(track, find(track.id));
+    }
+    return amounts;
+}
+
 void RenderGraph::add_note_value(const NoteValueSource& value)
 {
     TrackNode* const track = find(value.track);
@@ -2606,6 +2651,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (std::size_t n = 0; n < cv_outputs.size(); ++n) {
         const CvOutput& output = cv_outputs[n];
         CvLine& line = cv_lines_[n];
+        line.name = output.name;
         line.channel = output.channel;
         line.span_volts = output.span_volts;
         line.calibration = output.calibration;
@@ -3210,6 +3256,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     };
     add_main(add_main, project.main().devices, main_.chain);
     main_.volume = destinations_.add(MainVolumeDestination{}, DestinationRange::volume());
+    const std::vector<ModulationAmount> to_cv_outs = add_hardware_cv_outs(project);
     // An Audio Track can come after what goes into it, so once all are compiled.
     for (TrackNode& node : tracks_) {
         node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;
@@ -3334,7 +3381,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     add_macros(project.main());
     std::ranges::for_each(project.tracks(), add_macros);
     destinations_.set_limit(project.cv_limit());
-    destinations_.connect(project.amounts());
+    std::vector<ModulationAmount> amounts = project.amounts();
+    amounts.insert(amounts.end(), to_cv_outs.begin(), to_cv_outs.end());
+    destinations_.connect(amounts);
     for (const AutomationLane& lane : project.lanes()) {
         const std::optional<TrackId> on = project.track_of(lane.destination);
         TrackNode* const track = on && *on != main_track ? find(*on) : nullptr;

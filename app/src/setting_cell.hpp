@@ -63,7 +63,7 @@ public:
         // Over the control while a Source is picked to map (MOD-10).
         MapButton& map = number_ ? number_->map_button() : modulated_.map;
         map.setTitle("Map " + name);
-        map.setTooltip("Modulates this setting with the Source picked");
+        map.setTooltip("Modulates this setting with the CV picked");
         map.onClick = [this] {
             if (on_map) {
                 on_map();

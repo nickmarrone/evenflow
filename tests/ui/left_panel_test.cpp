@@ -30,7 +30,7 @@ void open_panel(AppWindow& app)
 } // namespace
 
 TEST_CASE("The left panel lists the Sources in groups that fold, and adds to them",
-          "[ui][UI-90][MOD-23][MAC-1][VOX-2]")
+          "[ui][UI-90][MOD-23][MAC-1][VOX-2][TOOL-46]")
 {
     AppWindow app;
     open_panel(app);
@@ -41,12 +41,12 @@ TEST_CASE("The left panel lists the Sources in groups that fold, and adds to the
 
     app.click(in_panel("Add to this track"));
     app.pick({"LFO"});
-    app.wait_value({"Source name"}, "LFO 1");
-    app.wait_value({"Source owner"}, "MIDI 1");
+    app.wait_value({"Module name"}, "LFO 1");
+    app.wait_value({"Module owner"}, "MIDI 1");
     app.wait_for(listed("LFO 1")); // which moves the Project's group down
     app.click(in_panel("Add to the Project"));
     app.pick({"Envelope"});
-    app.wait_value({"Source name"}, "Project ENV 1");
+    app.wait_value({"Module name"}, "Project ENV 1");
     app.wait_until(listed("Project ENV 1"), "is selected",
                    [](const Part& part) { return part.on; });
     // Each under its group's head.
@@ -66,7 +66,7 @@ TEST_CASE("The left panel lists the Sources in groups that fold, and adds to the
     app.click({"Fold left panel"});
     app.wait_gone(in_panel("This track"));
     app.click(listed("LFO 1"));
-    app.wait_value({"Source name"}, "LFO 1");
+    app.wait_value({"Module name"}, "LFO 1");
 }
 
 TEST_CASE("A Source is mapped and removed from its menu in the left panel, and Esc ends the wait",
@@ -101,11 +101,11 @@ TEST_CASE("The tag at a control lists what moves it, and leads to each",
     heighten(app);
     app.click({"Grid", "track:Audio 1"});
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Audio 1 volume"});
     app.wait_for({"Mixer", "Moved by L1"});
     add_source(app, "Envelope", "ENV 1");
-    app.click({"component:Source", "button:Map ENV 1"});
+    app.click({"component:CV", "button:Map ENV 1"});
     app.click({"Mixer", "Map Audio 1 volume"});
     app.wait_for({"Mixer", "Moved by L1, E1"});
 
@@ -114,7 +114,7 @@ TEST_CASE("The tag at a control lists what moves it, and leads to each",
     app.wait_gone(listed("ENV 1"));
     app.click({"Mixer", "Moved by L1, E1"});
     app.pick({"E1  Audio 1: ENV 1 (Offset)"});
-    app.wait_value({"Source name"}, "ENV 1");
+    app.wait_value({"Module name"}, "ENV 1");
     app.wait_for(listed("LFO 1"));
     CHECK(app.part({"Grid", "track:Audio 1"}).selected);
 }
@@ -125,7 +125,7 @@ TEST_CASE("Main's volume is mapped, and shows what moves it", "[ui][MIX-14][UI-9
     heighten(app);
     app.click({"Grid", "track:Audio 1"});
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Main volume"});
     app.wait_for({"Mixer", "Moved by L1"});
 }

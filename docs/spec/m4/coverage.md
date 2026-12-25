@@ -222,7 +222,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
 | TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
 | TOOL-40 | `engine/cv_follower_test.cpp` |
-| TOOL-46 | Not built yet: #539 |
+| TOOL-46 | `app/window_controls_test.cpp`; `ui/left_panel_test.cpp` |
 | TOOL-1 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | TOOL-2 | `engine/cv_graph_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-4 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `app/modulation_model_test.cpp` |
@@ -272,7 +272,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-32 | Not built yet: #540 |
 | TOOL-41 | Not built yet: #540 |
 | TOOL-33 | Not built yet: #540 |
-| TOOL-34 | Not built yet: #539 |
+| TOOL-34 | `engine/hardware_cv_out_test.cpp`. Not built yet, the card of a CV level: #539 |
 | TOOL-35 | Not built yet: #541 |
 | TOOL-61 | Not built yet: #547 |
 | TOOL-62 | Not built yet: #547 |

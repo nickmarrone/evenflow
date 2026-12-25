@@ -26,7 +26,7 @@ namespace {
 const char* const track_gone = "That track is no longer in the Project.";
 const char* const only_with_clips =
     "Only an Audio or MIDI Track has Clip Modulation, as its clips have the curves.";
-const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation Sources.";
+const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation modules.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That Modulator is no longer in the Project.";
 // Why a Modulator cannot be changed as one of `Kind`.
@@ -2041,7 +2041,7 @@ std::string ModulationModel::set_follower_source(const Target& target, engine::M
                == session_.project().tracks().end()) {
         return track_gone;
     }
-    return change_modulator(target, id, played("Change Follower Source"), {},
+    return change_modulator(target, id, played("Change What It Follows"), {},
                             [&](engine::Modulator& modulator) -> std::string {
                                 engine::Follower* const follower = modulator.follower();
                                 if (follower == nullptr) {
@@ -2988,7 +2988,7 @@ std::string ModulationModel::set_unipolar(engine::AmountId amount, bool unipolar
         return "Only an Offset goes one way or both.";
     }
     if (session_.project().goes_one_way(found->source)) {
-        return "That Source only ever goes one way.";
+        return "That output only ever goes one way.";
     }
     if (found->unipolar == unipolar) {
         return {};
