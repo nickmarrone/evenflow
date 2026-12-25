@@ -191,8 +191,8 @@ STRIPS = {
     'D1': dict(name='Divider', ins=[('In', 'gate'), ('Reset', 'gate')], outs=[('Out', '1 of 3', 'gate')], sets=[('Divide by', '3', .1), ('Shift', '0', .02)], sw=130),
     'B1': dict(name='Chance', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
     'K1': dict(name='Notes to CV', ins=[('In', 'notes')], outs=[('Pitch', 'D#4', 'cv'), ('Gate', 'on', 'gate'), ('Velocity', '7.9 V', 'cv'), ('Random', '-2.1 V', 'cv')], sets=[('Puts out', 'Most recent', 'menu')], sw=176),
-    'L1': dict(name='LFO 1', ins=[('Reset', 'gate')], outs=[('Out', '±5 V', 'cv')], sets=[('Rate', '1/2', 'menu'), ('Shape', '0 %', .5), ('Phase', '90°', .25), ('Smooth', '12 %', .12)], pic=p_lfo, sw=276, cols=2),
-    'E1': dict(name='Envelope 1', ins=[('Gate', 'gate'), ('Velocity', 'cv')], outs=[('Out', '0–10 V', 'cv')], sets=[('Attack', '5 ms', .15), ('Decay', '300 ms', .4), ('Sustain', '70 %', .7), ('Release', '200 ms', .35)], pic=p_envelope, sw=276, cols=2),
+    'L1': dict(name='LFO 1', ins=[('Reset', 'gate')], outs=[('Out', '4.92 V', 'cv'), ('Rise', 'on', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Rate', '1/2', 'menu'), ('Shape', '0 %', .5), ('Phase', '90°', .25), ('Smooth', '12 %', .12)], pic=p_lfo, sw=276, cols=2),
+    'E1': dict(name='Envelope 1', ins=[('Gate', 'gate'), ('Velocity', 'cv')], outs=[('Out', '5.51 V', 'cv'), ('Rise', '', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Attack', '5 ms', .15), ('Decay', '300 ms', .4), ('Sustain', '70 %', .7), ('Release', '200 ms', .35)], pic=p_envelope, sw=276, cols=2),
     'Q1': dict(name='Steps 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Out', '2.50 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Each step', '1/16', 'menu'), ('Direction', 'Forwards', 'menu'), ('Length', '50 %', .5), ('Glide', '0 %', .02)], pic=p_steps, sw=336, cols=2),
     'J1': dict(name='Rack LFO', outs=[('Out', '3.41 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Input', 'In 5', 'menu'), ('Passes', 'Changes', 'menu'), ('Smooth', '0 ms', .02)], sw=160),
 }
@@ -382,7 +382,7 @@ def segments_open(c, x, y, w, H, J, wanted=None, to=()):
             goes_to(c, x + w - gw - 78, y, gw, H, to)
         ins_of(c, J, x, y, 'I1', [('Gate', 'gate')], wanted)
         w -= gw
-        outs_of(c, J, x + whole_w, y, 'I1', [('Curve', '7.10 V', 'cv'), ('End', '', 'gate')], wanted)
+        outs_of(c, J, x + whole_w, y, 'I1', [('Curve', '3.62 V', 'cv'), ('Rise', 'on', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], wanted)
         px, py, pw, ph = x + 92, y + 40, w - 92 - 92, H - 40 - 74
         c.box(px, py, pw, ph, 'well', name='Curve')
         for k, v in enumerate(('10', '5', '0 V')):
@@ -860,8 +860,8 @@ def pictures(add, small):
     drag = (('L1', 'Out'), ('cv', 'gate'), lambda J: J['U1', 'in', 'In'], 'L1 LFO 1 and H1 Hold, added up, go into U1 Quantizer.')
     add('cv-4-dragging-a-cable-1440x800', *size, content=patch(drag=drag, selected='L1'), **k)
     wide = lambda tag, cables, **q: patch((tag,), [tag, 'V1', 'A1'], [(('in', 'Notes' if tag != 'T1' else 'Transport'), (tag, 'Gate' if tag == 'I1' else 'Reset' if tag == 'T1' else 'Position'))] * (tag != 'Y1') + cables, tag, **q)
-    add('cv-5-segments-1440x800', *size, lower_h=344, content=wide('I1', [(('I1', 'Curve'), ('V1', '1')), (('I1', 'Curve'), ('drives', 'Volume')), (('V1', 'Out of 4'), ('drives', 'Rack filter')), (('I1', 'End'), ('drives', 'Clock'))],
-        to=[('Curve', 'V1 VCA: 1', 1.), ('Curve', 'Pad: Volume', .6), ('End', 'Clock', 1.)]), **k)
+    add('cv-5-segments-1440x800', *size, lower_h=344, content=wide('I1', [(('I1', 'Curve'), ('V1', '1')), (('I1', 'Curve'), ('drives', 'Volume')), (('V1', 'Out of 4'), ('drives', 'Rack filter')), (('I1', 'EOC'), ('drives', 'Clock'))],
+        to=[('Curve', 'V1 VCA: 1', 1.), ('Curve', 'Pad: Volume', .6), ('EOC', 'Clock', 1.)]), **k)
     add('cv-6-keyframes-1440x800', *size, lower_h=344, content=wide('Y1', [(('in', 'Rack LFO'), ('Y1', 'Position')), (('Y1', 'Pad'), ('drives', 'Volume')), (('Y1', 'Rack'), ('drives', 'Rack filter')), (('Y1', 'Reverb'), ('A1', '1')), (('A1', 'Out of 4'), ('drives', 'Filter: Freq'))]), **k)
     add('cv-7-gate-sequencer-1440x800', *size, lower_h=344, content=wide('T1', [(('T1', 'Kick'), ('drives', 'Clock')), (('T1', 'Velocity of Kick'), ('V1', '1')), (('V1', 'Out of 4'), ('drives', 'Volume'))]), **k)
     add('cv-8-scope-1440x800', *size, content=patch(selected='L1', scope=True), after=with_scope(400, 98, True), **k)

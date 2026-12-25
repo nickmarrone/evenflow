@@ -141,6 +141,7 @@ What the user asked for on 2026-12-25, after the first drawings:
 - A module has a picture only where that helps to understand it. The Quantizer shows the notes that are chosen and the one that sounds, Noise how strong each frequency is. The Attenuverter has none.
 - The Scope is a window into which points are dragged. No cable is drawn to it.
 - Attenuverter and mixer are one module with several channels, each of which either only adds or can also turn over. The VCA has several channels too.
+- LFO, Envelope and Segments have a gate while they rise, one while they fall, and a trigger at the end of each cycle, *EOC*.
 
 What the drawings propose beside that:
 
