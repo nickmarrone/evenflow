@@ -16,11 +16,11 @@ In Evenflow they can move nearly everything. This chapter shows it with an LFO; 
 
 What moves a control is **CV**, a voltage, as in a modular synthesizer. It comes from a **CV module**, such as an LFO. The panel at the left of the window lists them in groups: those of the selected track, those that each of its notes has, and those of the whole Project. Each has a **tag**, a letter for its kind and a number, such as L1 for the first LFO, and you see that tag wherever the module moves something. Fold the panel with the arrows, and the tags stay.
 
-Click a module, and the **CV** tab at the bottom of the window shows its settings on the left and what it moves on the right.
+Click a module in the left panel, and the **CV** tab at the bottom of the window shows its settings on the left and what it moves on the right. **All modules** there shows every module with [its cables](cv-modules.md).
 
 ## Make an LFO move something
 
-1. Click a track's name, then **+ Add** beside *This track* in the left panel, and choose **LFO**. **+ CV module** in the CV tab does the same.
+1. Click a track's name, then **+ Add** beside *This track* in the left panel, and choose **LFO**.
 2. Click **Map**. Every control that the LFO can move now has a frame in its colour, with a plus. Should you change your mind, press Esc or click **Cancel mapping**.
 
    ![While the LFO waits, what it can move has a frame](pictures/mapping.png)
@@ -64,6 +64,7 @@ Offsets on the control go on while you hold it. Stopping does not release it. Wh
 
 - The small slider is the **curve**: above 0, the LFO gets to its ends sooner; below 0, later.
 - **Bipolar** moves the control both ways from where it is. Click it for **Unipolar**, which moves it one way only.
+- **1 V/oct**, on a pitch or a frequency, moves it exactly one octave for each volt.
 - **+** lets another module move this strength.
 - The cross removes the mapping.
 

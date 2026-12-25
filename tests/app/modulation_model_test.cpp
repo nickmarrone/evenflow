@@ -340,6 +340,52 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
     CHECK(rig.amounts().size() == 2);
 }
 
+TEST_CASE("A CV level tells what is mapped to it, and Invert turns each over",
+          "[app][TOOL-34][TOOL-45]")
+{
+    Rig rig;
+    const auto device = rig.session.project().add_device(
+        rig.id(rig.first), evenflow::engine::CvLevelDevice{.output = "Mod"});
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_random(rig.target(rig.second)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    const evenflow::engine::CvLevelDestination level{device};
+    CHECK(rig.modulation.mappings_to(level).empty());
+    rig.modulation.start_mapping(lfo);
+    REQUIRE(rig.modulation.click_cv_level(device).empty());
+    const auto seen = [&] { return rig.modulation.mappings_to(level).at(0); };
+    CHECK(seen().tag == "L1");
+    CHECK(seen().name == rig.modulation.name_of(lfo));
+    CHECK(seen().strength == ModulationAmount::default_strength);
+    CHECK_FALSE(seen().inverted);
+
+    REQUIRE(rig.modulation.invert(seen().id).empty());
+    CHECK(seen().strength == -ModulationAmount::default_strength);
+    CHECK(seen().inverted);
+    CHECK(rig.session.history().undo_name() == "Invert Mapping");
+    REQUIRE(rig.modulation.invert(seen().id).empty());
+    CHECK_FALSE(seen().inverted);
+    // Of a Range the ends change places.
+    rig.session.project().set_amount_range(seen().id, -2.0, 3.0);
+    REQUIRE(rig.modulation.invert(seen().id).empty());
+    CHECK(rig.amounts()[0].minimum == 3.0);
+    CHECK(rig.amounts()[0].maximum == -2.0);
+    CHECK(seen().inverted);
+    CHECK_FALSE(rig.modulation.invert(evenflow::engine::AmountId{999}).empty());
+}
+
+TEST_CASE("The limit of CV is the Project's, and set as one undo step", "[app][TOOL-42]")
+{
+    Rig rig;
+    CHECK(rig.modulation.cv_limit() == 10.0);
+    REQUIRE(rig.modulation.set_cv_limit(24.0).empty());
+    CHECK(rig.session.project().cv_limit() == 24.0);
+    CHECK(rig.session.history().undo_name() == "Change Limit of CV");
+    CHECK_FALSE(rig.modulation.set_cv_limit(1000.0).empty());
+    REQUIRE(rig.session.editor().undo());
+    CHECK(rig.modulation.cv_limit() == 10.0);
+}
+
 TEST_CASE("Clicking a setting of Evenflow's own effect maps an Offset to it",
           "[app][MOD-10][FX-2]")
 {
@@ -1547,7 +1593,7 @@ TEST_CASE("Mapped into a module an output is at 100 %, and one of several is tol
     const auto module =
         rig.session.project().add_attenuverter(target.owner());
     const evenflow::engine::ModulatorSettingDestination input{
-        module, evenflow::engine::AttenuverterSetting::input};
+        module, evenflow::engine::Attenuverter::channel};
     REQUIRE(rig.modulation.map(lfo, input).empty());
     REQUIRE(rig.modulation.map(module, input).empty()); // it may feed itself
     REQUIRE(mappings_of(rig.session.project()).size() == 2);

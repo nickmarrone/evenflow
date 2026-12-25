@@ -1058,6 +1058,18 @@ void for_each_clip(Track& track, const Body& body)
 
 } // namespace
 
+namespace {
+// Of the CV tab, in which a new Modulator comes after the others.
+int last_row(const std::vector<Modulator>& modulators)
+{
+    int last = 0;
+    for (const Modulator& modulator : modulators) {
+        last = std::max(last, modulator.row);
+    }
+    return last;
+}
+} // namespace
+
 std::vector<Modulator>& Project::modulators_of(const ModulatorOwner& owner)
 {
     if (owner.stack) {
@@ -1124,6 +1136,7 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     check_settings(modulator);
     modulator.id = ModulatorId{new_id()};
     modulator.name.clear(); // gets one with its tag
+    modulator.row = last_row(modulators);
     modulators.push_back(std::move(modulator));
     const ModulatorId id = modulators.back().id;
     make_whole();
@@ -1337,7 +1350,8 @@ ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
 ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
 {
     return add_modulator(owner,
-                         {.kind = Attenuverter{.channels = {{.level = inverts ? -1.0 : 1.0}}}});
+                         {.kind = inverts ? Attenuverter{.channels = {{.level = -1.0, .turns_over = true}}}
+                                          : Attenuverter{}});
 }
 
 ModulatorId Project::add_notes_to_cv(ModulatorOwner owner)
@@ -1524,7 +1538,6 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     require_room(original->kind, owner);
     Modulator copy = *original;
     copy.id = ModulatorId{new_id()};
-    copy.place.reset();
     if (is_named_by_tag(copy)) {
         copy.name.clear(); // gets one with its tag
     } else {
@@ -1614,7 +1627,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     std::vector<Modulator>& modulators = modulators_of(owner);
     require_room(from.modulator(modulator).kind, owner);
     std::vector<Modulator> copy{from.modulator(modulator)};
-    copy.front().place.reset();
+    copy.front().row = last_row(modulators);
     if (!is_named_by_tag(copy.front())
         && std::ranges::count(modulators, copy.front().name, &Modulator::name) > 0) {
         copy.front().name += " copy";
@@ -1634,6 +1647,33 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     return id;
 }
 
+void Project::arrange_modulators(ModulatorOwner owner,
+                                 std::span<const std::vector<ModulatorId>> rows)
+{
+    std::vector<Modulator>& modulators = modulators_of(owner); // throws for no such owner
+    const auto refuse = [] {
+        throw std::invalid_argument("Project: rows have each Modulator of the owner once");
+    };
+    std::vector<Modulator> arranged;
+    arranged.reserve(modulators.size());
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        for (const ModulatorId id : rows[row]) {
+            const auto found = std::ranges::find(modulators, id, &Modulator::id);
+            if (found == modulators.end()
+                || std::ranges::count(arranged, id, &Modulator::id) != 0) {
+                refuse();
+            }
+            arranged.push_back(*found);
+            arranged.back().row = static_cast<int>(row);
+        }
+    }
+    if (rows.size() > static_cast<std::size_t>(Modulator::max_rows)
+        || arranged.size() != modulators.size()) {
+        refuse();
+    }
+    modulators = std::move(arranged);
+}
+
 void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
 {
     std::vector<Modulator>& to = modulators_of(owner); // throws for no such owner
@@ -1647,6 +1687,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
             "Project: Clip Modulation stays on its track, whose clips have its curves");
     }
     const std::optional<TrackId> was_on = modulator_track(modulator);
+    moved->row = last_row(to);
     to.push_back(std::move(*moved));
     from.erase(moved);
     make_whole();

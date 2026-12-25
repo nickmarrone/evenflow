@@ -1389,9 +1389,10 @@ ControlSpec ChainModel::effect_setting_control(const engine::EffectSetting& sett
     ControlSpec spec{.min = level ? MixerModel::volume_floor_db : setting.min,
                      .max = setting.max,
                      .default_value = control_from_effect_setting(setting, setting.initial),
-                     .unit = std::string(setting.unit),
-                     .decimals = setting.decimals,
-                     .min_text = level ? "-inf" : ""};
+                     .unit = std::string(setting.share ? "%" : setting.unit),
+                     .decimals = setting.share ? 0 : setting.decimals,
+                     .min_text = level ? "-inf" : "",
+                     .share = setting.share};
     switch (setting.curve) {
     case engine::EffectSetting::Curve::linear: break;
     case engine::EffectSetting::Curve::logarithmic:

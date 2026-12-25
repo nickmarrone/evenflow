@@ -250,7 +250,7 @@ ModulationAmount into_input(std::uint64_t id, const ModulationSource& source, st
     return {.id = AmountId{id},
             .source = source,
             .destination = ModulatorSettingDestination{
-                ModulatorId{module}, channel * AttenuverterSetting::count},
+                ModulatorId{module}, Attenuverter::channel + channel * Attenuverter::Channel::count},
             .strength = strength};
 }
 
@@ -261,11 +261,12 @@ TEST_CASE("Between modules volts go as they are, times the strength, and a contr
           "[engine][cv][TOOL-1][TOOL-2][TOOL-4][TOOL-8][TOOL-44]")
 {
     const Modulator turned{.id = ModulatorId{2},
-                           .kind = Attenuverter{.channels = {{.level = -0.5, .offset = 1.0},
+                           .kind = Attenuverter{.offset = 1.0,
+                                                .channels = {{.level = -0.5, .turns_over = true},
                                                              {.input = 2.0, .level = 0.25}}}};
-    // -5 to +5 V in; the first channel's is -0.5 of that and 1 V up, the second's half of it,
-    // on the 2 V of its own control, a quarter of it.
-    const auto first = [](std::size_t n) { return -2.5 * sine(50.0, n) + 1.0; };
+    // -5 to +5 V in; the first channel's is -0.5 of that, the second's half of it, on the 2 V of
+    // its own control, a quarter of it. Mix is 1 V up.
+    const auto first = [](std::size_t n) { return -2.5 * sine(50.0, n); };
     const auto second = [](std::size_t n) { return 0.25 * (2.0 + 2.5 * sine(50.0, n)); };
     const std::size_t output = GENERATE(0U, 1U, 2U);
     CAPTURE(output);
@@ -279,11 +280,29 @@ TEST_CASE("Between modules volts go as they are, times the strength, and a contr
     for (std::size_t n = 0; n < values.size(); ++n) {
         const double volts = output == 1   ? first(n)
                              : output == 2 ? second(n)
-                                           : first(n) + second(n);
+                                           : first(n) + second(n) + 1.0;
         INFO("frame " << n);
         // 5 V are all of its swing, which at 50 % is 5 of the 10 either way.
         REQUIRE(values[n] == Approx(volts).margin(1e-3));
     }
+}
+
+TEST_CASE("In a Project a channel is in Mix as long as nothing is patched to its own output",
+          "[engine][cv][TOOL-9]")
+{
+    const Modulator mixes{.id = ModulatorId{1},
+                          .kind = Attenuverter{.channels = {{.input = 1.0}, {.input = 0.5}}}};
+    const auto from = [](std::uint64_t id, std::size_t output, double strength) {
+        return ModulationAmount{.id = AmountId{id},
+                                .source = ModuleOutput(ModulatorId{1}, output),
+                                .destination = volume,
+                                .strength = strength};
+    };
+    One one(ten, 0.0, {mixes}, {from(1, Attenuverter::mix, 0.5)});
+    CHECK(one.run(1000).back() == Approx(1.5));
+    One other(ten, 0.0, {mixes},
+              {from(1, Attenuverter::mix, 0.5), from(2, Attenuverter::output(0), -0.5)});
+    CHECK(other.run(1000).back() == Approx(0.5 - 1.0));
 }
 
 TEST_CASE("A strength and a curve on the way into a module", "[engine][cv][TOOL-2][MOD-7][MOD-4]")

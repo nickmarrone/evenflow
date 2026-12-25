@@ -7,19 +7,27 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <stdexcept>
 
 namespace evenflow::engine {
 namespace {
 
-constexpr std::array<EffectSetting, 1> logic_input{
-    {detail::volts_input("input", "Input", Logic::max_volts)}};
-constexpr auto logic_text = detail::numbered_text<Logic::max_inputs>(logic_input);
-constexpr auto logic_settings = detail::numbered(logic_input, logic_text);
+constexpr std::array<EffectSettingChoice, logic_output_words.size()> output_choices{{
+    {.word = "gates", .name = "Gates"},
+    {.word = "cv", .name = "CV"},
+}};
+constexpr std::array<EffectSetting, Logic::count> logic_settings{{
+    detail::volts_input("a", "A", Logic::max_volts),
+    detail::volts_input("b", "B", Logic::max_volts),
+    {.key = "puts_out",
+     .name = "Puts Out",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(output_choices.size() - 1),
+     .choices = output_choices},
+}};
 
 constexpr std::array<EffectSetting, Compare::count> compare_settings{{
-    detail::volts_input("first", "First", Compare::max_volts),
-    detail::volts_input("second", "Second", Compare::max_volts),
+    detail::volts_input("a", "A", Compare::max_volts),
+    detail::volts_input("b", "B", Compare::max_volts),
     {.key = "margin", .name = "Margin", .max = Compare::max_margin, .unit = "V", .decimals = 2},
 }};
 
@@ -30,51 +38,48 @@ constexpr double gate(bool on) noexcept
 
 class CvLogic final : public detail::CvToolModule {
 public:
-    explicit CvLogic(const Logic& logic)
-        : CvToolModule(logic, detail::all_gates), inputs_(logic.inputs.size())
-    {}
+    explicit CvLogic(const Logic& logic) : CvToolModule(logic, detail::all_gates) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
-        std::size_t on = 0;
-        for (std::size_t n = 0; n < inputs_; ++n) {
-            on += stretch.in(n).on ? 1U : 0U;
+        if (value(stretch, Logic::kind).first >= 0.5) {
+            put_out_cv(stretch);
+        } else {
+            const bool a = stretch.in(Logic::one).on;
+            const bool b = stretch.in(Logic::other).on;
+            put(stretch, Logic::both, a && b);
+            put(stretch, Logic::either, a || b);
+            put(stretch, Logic::only_one, a != b);
         }
-        stretch.out(Logic::all, gate(on == inputs_));
-        stretch.out(Logic::any, gate(on > 0));
-        stretch.out(Logic::odd, gate(on % 2 == 1));
-        stretch.out(Logic::not_all, gate(on != inputs_));
-        stretch.out(Logic::none, gate(on == 0));
-        stretch.out(Logic::even, gate(on % 2 == 0));
-
-        // Which is the highest changes where two meet.
-        std::int64_t meet = stretch.length();
-        for (std::size_t a = 0; a < inputs_ && meet > 0; ++a) {
-            for (std::size_t b = a + 1; b < inputs_; ++b) {
-                const CvReading one = stretch.in(a);
-                const CvReading other = stretch.in(b);
-                meet = std::min(meet, detail::frames_before_zero(one.from - other.from,
-                                                                 one.to - other.to,
-                                                                 stretch.length()));
-            }
-        }
-        stretch.cut(meet);
-        CvReading higher = stretch.in(0);
-        CvReading lower = higher;
-        for (std::size_t n = 1; n < inputs_; ++n) {
-            const CvReading in = stretch.in(n);
-            higher.from = std::max(higher.from, in.from);
-            higher.to = std::max(higher.to, in.to);
-            lower.from = std::min(lower.from, in.from);
-            lower.to = std::min(lower.to, in.to);
-        }
-        stretch.out(Logic::higher, higher.from, higher.to);
-        stretch.out(Logic::lower, lower.from, lower.to);
         stretch.rest();
     }
 
 private:
-    std::size_t inputs_;
+    static constexpr std::size_t to_opposite = Logic::not_both - Logic::both;
+
+    static void put(CvStretch& stretch, std::size_t output, bool on) noexcept EVENFLOW_REALTIME
+    {
+        stretch.out(output, gate(on));
+        stretch.out(output + to_opposite, gate(!on));
+    }
+    static void put(CvStretch& stretch, std::size_t output, double from, double to) noexcept
+        EVENFLOW_REALTIME
+    {
+        stretch.out(output, from, to);
+        stretch.out(output + to_opposite, -from, -to);
+    }
+    static void put_out_cv(CvStretch& stretch) noexcept EVENFLOW_REALTIME
+    {
+        // Which is the higher changes where they meet.
+        const CvReading a = stretch.in(Logic::one);
+        const CvReading b = stretch.in(Logic::other);
+        stretch.cut(detail::frames_before_zero(a.from - b.from, a.to - b.to, stretch.length()));
+        const double a_to = stretch.in(Logic::one).to;
+        const double b_to = stretch.in(Logic::other).to;
+        put(stretch, Logic::both, std::min(a.from, b.from), std::min(a_to, b_to));
+        put(stretch, Logic::either, std::max(a.from, b.from), std::max(a_to, b_to));
+        put(stretch, Logic::only_one, std::abs(a.from - b.from), std::abs(a_to - b_to));
+    }
 };
 
 class CvCompare final : public detail::CvToolModule {
@@ -118,9 +123,6 @@ private:
 void check_settings(const Logic& logic)
 {
     detail::check_for_project(logic);
-    if (logic.inputs.size() < Logic::min_inputs) {
-        throw std::invalid_argument("Project: Logic has 2 to 4 inputs");
-    }
 }
 
 void check_settings(const Compare& compare)
@@ -130,13 +132,13 @@ void check_settings(const Compare& compare)
 
 std::span<const EffectSetting> Logic::settings() const noexcept
 {
-    return std::span<const EffectSetting>(logic_settings).first(inputs.size());
+    return logic_settings;
 }
 
 std::string Logic::output_name(std::size_t output) const
 {
-    constexpr std::array<const char*, outputs> names{"And",  "Or",   "Xor",    "Nand",
-                                                     "Nor",  "Xnor", "Higher", "Lower"};
+    constexpr std::array<const char*, outputs> names{"And",     "Or",     "Xor",
+                                                     "Not and", "Not or", "Not xor"};
     return output < names.size() ? names[output] : "";
 }
 
@@ -152,7 +154,7 @@ std::span<const EffectSetting> Compare::settings() const noexcept
 
 std::string Compare::output_name(std::size_t output) const
 {
-    constexpr std::array<const char*, outputs> names{"Gate", "Opposite"};
+    constexpr std::array<const char*, outputs> names{"A above B", "Not above"};
     return output < names.size() ? names[output] : "";
 }
 

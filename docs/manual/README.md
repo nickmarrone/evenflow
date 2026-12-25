@@ -21,10 +21,11 @@ Evenflow is a digital audio workstation for Linux. You put audio and MIDI clips 
 11. [Effects](effects.md): the seven that come with Evenflow
 12. [Stacks](stacks.md): Layers side by side, split keyboards and Macros
 13. [Modulation](modulation.md): LFOs, envelopes, followers, step sequencers and random Modulators, and what they can move
-14. [CV and clock](cv-and-sync.md): eurorack, VCV Rack and MIDI clock
-15. [Settings](settings.md): every page of the settings window
-16. [Shortcuts and gestures](shortcuts.md): every key, and what the mouse does where
-17. [When something goes wrong](troubleshooting.md)
+14. [CV modules and cables](cv-modules.md): build your own from noise, gates, quantizers and more
+15. [CV and clock](cv-and-sync.md): eurorack, VCV Rack and MIDI clock
+16. [Settings](settings.md): every page of the settings window
+17. [Shortcuts and gestures](shortcuts.md): every key, and what the mouse does where
+18. [When something goes wrong](troubleshooting.md)
 
 Words with a capital letter, such as Slot, Scene and Main, are Evenflow's own terms. The [glossary](../../GLOSSARY.md) defines them.
 
@@ -34,7 +35,7 @@ Evenflow plays, and it saves what you make. These come [later](../spec/roadmap.m
 
 - Instruments of Evenflow's own, apart from the CV devices: bring your own plugins
 - MIDI effects
-- the window for patching CV modules, and mapping a MIDI controller's knobs
+- mapping a MIDI controller's knobs
 - releases for Windows and macOS
 
 ## About the pictures

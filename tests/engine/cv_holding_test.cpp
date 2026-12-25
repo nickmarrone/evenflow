@@ -24,6 +24,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <set>
+#include <numbers>
+#include <span>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -111,6 +113,61 @@ TEST_CASE("Noise has another value on every frame, each as likely, and the same 
     CHECK(same == 0);
     for (const std::size_t part : parts) {
         CHECK(std::abs(static_cast<double>(part) / 20'000.0 - 0.1) < 0.01);
+    }
+}
+
+TEST_CASE("The color of noise says how strong it is by the frequency",
+          "[engine][cv][TOOL-60][TOOL-7]")
+{
+    constexpr std::size_t frames = 1U << 18U;
+    // The power around a frequency, over many pieces.
+    const auto power = [](const std::vector<double>& of, double hz) {
+        constexpr std::size_t piece = 4096;
+        double sum = 0.0;
+        for (std::size_t from = 0; from + piece <= of.size(); from += piece) {
+            double real = 0.0;
+            double imaginary = 0.0;
+            for (std::size_t n = 0; n < piece; ++n) {
+                const double at = 2.0 * std::numbers::pi * static_cast<double>(n);
+                const double window = 0.5 - 0.5 * std::cos(at / piece);
+                const double turned = at * hz / 48000.0;
+                real += window * of[from + n] * std::cos(turned);
+                imaginary += window * of[from + n] * std::sin(turned);
+            }
+            sum += real * real + imaginary * imaginary;
+        }
+        return 10.0 * std::log10(sum);
+    };
+    struct Row {
+        NoiseColour colour;
+        double an_octave; // in decibels
+    };
+    constexpr std::array<Row, 4> table{{{NoiseColour::white, 0.0},
+                                        {NoiseColour::pink, -3.0},
+                                        {NoiseColour::brown, -6.0},
+                                        {NoiseColour::blue, 3.0}}};
+    for (const Row& row : table) {
+        CAPTURE(static_cast<int>(row.colour));
+        const auto noise = [&](std::size_t count, std::span<const std::size_t> blocks) {
+            Built built;
+            built.add_tool(Noise{.colour = row.colour}, 7);
+            return frames_of(*built.graph(512), 0, 0, count, blocks);
+        };
+        const std::vector<double> all = noise(frames, large);
+        // Over five octaves.
+        const double slope = (power(all, 6400.0) - power(all, 200.0)) / 5.0;
+        CHECK(std::abs(slope - row.an_octave) < 0.8);
+        std::size_t cut_off = 0;
+        double squares = 0.0;
+        for (const double volts : all) {
+            REQUIRE(std::abs(volts) <= 5.0);
+            cut_off += std::abs(volts) == 5.0 ? 1U : 0U;
+            squares += volts * volts;
+        }
+        CHECK(static_cast<double>(cut_off) / frames < 0.01);
+        CHECK(std::sqrt(squares / frames) > 0.8); // and yet it moves things
+        const std::vector<double> again = noise(5000, mixed);
+        CHECK(std::ranges::equal(again, std::span{all}.first(5000)));
     }
 }
 

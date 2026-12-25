@@ -172,8 +172,8 @@ public:
         fold.setTooltip("Folds or opens this group");
         add.setTitle(kind == Kind::project ? "Add to the Project" : "Add to this track");
         add.setTooltip(kind == Kind::project
-                           ? "Adds a Modulator to the Project, for every track"
-                           : "Adds a Modulator to this track, which goes with it");
+                           ? "Adds a CV module to the Project, for every track"
+                           : "Adds a CV module to this track, which goes with it");
         keep_focus_away(fold);
         keep_focus_away(add);
         addAndMakeVisible(fold);
@@ -551,7 +551,12 @@ void LeftPanel::rebuild()
         auto& rows = rows_.emplace_back();
         for (const auto& item : group.items) {
             SourceRow& row = *rows.emplace_back(std::make_unique<SourceRow>());
-            row.onClick = [this, source = item.source] { model_.select(source); };
+            row.onClick = [this, source = item.source] {
+                model_.select(source);
+                if (on_select) {
+                    on_select(source);
+                }
+            };
             row.on_menu = [this, item, &row] { show_source_menu(item, row); };
             list_.addChildComponent(row);
         }

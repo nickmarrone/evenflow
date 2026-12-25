@@ -36,6 +36,8 @@ struct ControlSpec {
     // How much one sample is, of a time that may be typed as so many too, such as "96 samples";
     // 0 for none.
     double per_sample = 0.0;
+    // A share: 1 is shown, and typed, as 100 %.
+    bool share = false;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

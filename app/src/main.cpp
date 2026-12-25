@@ -39,6 +39,7 @@
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
 #include "parts_sheet.hpp"
+#include "scope_panel.hpp"
 #include "track_text.hpp"
 #endif
 
@@ -142,8 +143,16 @@ public:
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
           modulation_(open.modulation, models.presets, open.curves),
+          cv_(models.session, open.modulation),
+          scope_(models.session, models.engine, open.modulation, [&audio] {
+              std::vector<std::string> names;
+              for (const engine::CvOutput& output : audio.settings().cv_outputs()) {
+                  names.push_back(output.name);
+              }
+              return names;
+          }),
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
-          detail_(open.grid, chain_, modulation_, clip_, scene_, perform_, open.modulation),
+          detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
@@ -162,6 +171,18 @@ public:
         timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
         modulation_.setTitle("CV");
+        cv_.setTitle("CV modules");
+        cv_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        cv_.is_over_scope = [this](juce::Point<int> at) {
+            return scope_.isVisible() && scope_.getBounds().contains(getLocalPoint(&cv_, at));
+        };
+        cv_.on_offer_scope = [this](bool offered) { scope_.offer(offered); };
+        cv_.on_scope = [this](const engine::ScopeSignal& signal) { scope_.show(signal); };
+        cv_.on_open_scope = [this](bool on) { scope_.open(on); };
+        scope_.on_open = [this](bool on) { cv_.show_scope(on); };
+        cv_.on_details = [this](engine::ModulatorId module) {
+            go_to(engine::ModulationSource{module});
+        };
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
@@ -181,6 +202,7 @@ public:
         addAndMakeVisible(status_);
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
+        addChildComponent(scope_); // over all but these
         addChildComponent(find_);
         addChildComponent(record_panel_); // under Record
         transport_bar_.on_record_menu = [this] {
@@ -251,6 +273,11 @@ public:
         patch_.on_selected = [this](const juce::String& tag) { transport_bar_.show_selected(tag); };
         patch_.on_go = [this](const engine::ModulationDestination& to) { go_to(to); };
         left_.on_message = [this](const std::string& message) { modulation_.say(message); };
+        left_.on_select = [this](const engine::ModulationSource& source) {
+            if (detail_.shows_source() && !modulation_model_.has_own_view(source)) {
+                go_to(source);
+            }
+        };
         left_.on_fold = [this] {
             choices_.left_open = !frame().left_open;
             changed();
@@ -394,7 +421,8 @@ public:
     }
     [[nodiscard]] bool shows_jacks(const juce::Component& part) const override
     {
-        return choices_.patch_view && isParentOf(&part);
+        // The CV tab has jacks of its own.
+        return choices_.patch_view && isParentOf(&part) && !cv_.isParentOf(&part);
     }
     // Perform or Build (UI-51). Only what is seen changes (UI-52).
     void show_layout(WindowLayout layout)
@@ -575,7 +603,12 @@ public:
             grid_.go_to(*on);
         }
         modulation_model_.select(source);
-        detail_.show_source();
+        if (modulation_model_.has_own_view(source)) {
+            detail_.show_source();
+        } else {
+            detail_.show_modules();
+            cv_.go_to(std::get<engine::ModuleOutput>(source).module);
+        }
     }
 
     // Esc ends the wait for what a Source is to move (UI-93), wherever the focus is.
@@ -592,7 +625,7 @@ public:
     }
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override
     {
-        if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
+        if (key == juce::KeyPress::escapeKey && (patch_.cancel_drag() || cv_.cancel_drag())) {
             return true;
         }
         const auto shift = juce::ModifierKeys::shiftModifier;
@@ -993,6 +1026,7 @@ public:
         patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
         place_problems();
         place_find();
+        scope_.keep_in_sight();
     }
 
     // Finds something by its name (UI-77).
@@ -1151,7 +1185,7 @@ private:
         }
         return within(grid_) || within(timeline_) ? Part::grid
                : within(chain_)      ? Part::chain
-               : within(modulation_) ? Part::modulation
+               : within(modulation_) || within(cv_) ? Part::modulation
                                      : Part::other;
     }
 
@@ -1183,10 +1217,12 @@ private:
     GridView grid_;
     ChainView chain_;
     ModulationView modulation_;
+    CvView cv_;
+    ScopePanel scope_;
     ClipView clip_;
     SceneView scene_;
     PerformView perform_;
-    DetailArea detail_; // shows the four above
+    DetailArea detail_; // shows the six above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
@@ -1274,9 +1310,12 @@ enum CommandId : juce::CommandID {
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
 class MenuBar final : public juce::MenuBarModel {
 public:
+    // `project_items` adds what the Project has settings for (TOOL-42).
     MenuBar(juce::ApplicationCommandManager& commands,
-            std::function<void(juce::PopupMenu&)> grid_items)
-        : commands_(commands), grid_items_(std::move(grid_items))
+            std::function<void(juce::PopupMenu&)> grid_items,
+            std::function<void(juce::PopupMenu&)> project_items)
+        : commands_(commands), grid_items_(std::move(grid_items)),
+          project_items_(std::move(project_items))
     {
         setApplicationCommandManagerToWatch(&commands_);
     }
@@ -1376,6 +1415,7 @@ public:
         menu.addSeparator();
         menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
+        project_items_(menu);
         menu.addCommandItem(&commands_, settings_command);
         menu.addCommandItem(&commands_, report_command);
         menu.addSeparator();
@@ -1388,6 +1428,7 @@ public:
 private:
     juce::ApplicationCommandManager& commands_;
     std::function<void(juce::PopupMenu&)> grid_items_;
+    std::function<void(juce::PopupMenu&)> project_items_;
 };
 
 class MainWindow final : public juce::DocumentWindow {
@@ -1558,6 +1599,22 @@ public:
             if (window_ != nullptr && window_->grid() != nullptr) {
                 window_->grid()->populate_menu(menu);
             }
+        }, [this](juce::PopupMenu& menu) {
+            if (models_->opened() == nullptr) {
+                return;
+            }
+            juce::PopupMenu limits;
+            const double now = models_->opened()->modulation.cv_limit();
+            for (const double volts : ModulationModel::cv_limits) {
+                limits.addItem(utf8("\u00b1") + juce::String(juce::roundToInt(volts)) + " V", true,
+                               now == volts, [this, volts] {
+                                   if (OpenProjectModels* const open = models_->opened()) {
+                                       (void)open->modulation.set_cv_limit(volts);
+                                   }
+                               });
+            }
+            menu.addSubMenu("CV of This Project Stops At", limits);
+            menu.addSeparator();
         });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(*models_, status_, audio_, commands_, *menu_,
@@ -2041,7 +2098,7 @@ public:
             break;
         case duplicate_command:
             info.setInfo("Duplicate",
-                         "Duplicates the selected clip, tracks, Scene, devices or Modulator",
+                         "Duplicates the selected clip, tracks, Scene, devices or CV module",
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
@@ -2128,7 +2185,7 @@ public:
             info.setTicked(preferences_.automation_follows_clips);
             break;
         case copy_command:
-            info.setInfo("Copy", "Copies the selected clips, tracks, devices or Modulator", "Edit", 0);
+            info.setInfo("Copy", "Copies the selected clips, tracks, devices or CV module", "Edit", 0);
             info.addDefaultKeypress('c', command);
             info.setActive(typing_in() != nullptr
                            || (main_view() != nullptr && main_view()->can_copy()));

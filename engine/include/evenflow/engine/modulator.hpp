@@ -6,11 +6,12 @@
 // Destinations.
 
 #include <evenflow/engine/attenuverter.hpp>
-#include <evenflow/engine/chance.hpp>
+#include <evenflow/engine/bernoulli_gate.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
+#include <evenflow/engine/cv_slopes.hpp>
 #include <evenflow/engine/cv_tool.hpp>
-#include <evenflow/engine/divider.hpp>
+#include <evenflow/engine/div_mult.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/lfo.hpp>
@@ -69,9 +70,15 @@ inline void check_settings(const ClipModulation&) noexcept {}
 // What a Modulator is.
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
-                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
+                 NotesToCv, Vca, Rectifier, Logic, Compare, DivMult,
+                 BernoulliGate, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
                  HardwareCvIn, HardwareCvOut>;
+
+// Whether its outputs are those of SlopeOutput.
+[[nodiscard]] constexpr bool has_slopes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind);
+}
 
 struct Modulator {
     ModulatorId id{};
@@ -108,29 +115,17 @@ struct Modulator {
         friend bool operator==(const Output&, const Output&) = default;
     };
     std::vector<Output> outputs{};
-    // Where its card stands in the CV tab (TOOL-41), once the user has moved it: of its upper
-    // left corner, in points. Until then, and that of a copy, the tab finds a place for it.
-    struct Place {
-        static constexpr double most = 100'000.0; // either way
-        double x = 0.0;
-        double y = 0.0;
-
-        template <typename Self, typename Settings>
-        static void describe(Self& place, Settings& settings)
-        {
-            settings.number("x", place.x, -most, most);
-            settings.number("y", place.y, -most, most);
-        }
-
-        friend bool operator==(const Place&, const Place&) = default;
-    };
-    std::optional<Place> place{};
+    // The row of the CV tab that its strip stands in (TOOL-68), from the top; in the row they are
+    // in the order that their owner has them in. Rows may have gaps, which do not show.
+    static constexpr int max_rows = 64;
+    int row = 0;
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
     static void describe(Self& modulator, Settings& settings)
     {
         settings.text("name", modulator.name);
+        settings.whole("row", modulator.row, 0, max_rows - 1);
         settings.flag("on", modulator.on, true);
         settings.number("level", modulator.level, 0.0, 1.0);
         settings.number("bias", modulator.bias, -1.0, 1.0);
@@ -193,10 +188,11 @@ struct Modulator {
         const bool one_way =
             std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
             || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
+            || (std::holds_alternative<Lfo>(kind) && output != SlopeOutput::value)
             || std::visit(
-                [output]<typename Kind>(const Kind&) {
+                [output]<typename Kind>(const Kind& tool) {
                     if constexpr (CvTool<Kind>) {
-                        return Kind::one_way(output);
+                        return tool.one_way(output);
                     } else {
                         return false;
                     }
@@ -301,12 +297,13 @@ struct EnvelopeSetting {
     static constexpr std::size_t decay_curve = 9;
     static constexpr std::size_t release_curve = 10;
     static constexpr std::size_t mode = 11;
-    static constexpr std::size_t from_zero = 12;
-    static constexpr std::size_t velocity = 13;
-    static constexpr std::size_t legato = 14;
-    static constexpr std::size_t gate = 15;
-    static constexpr std::size_t gate_velocity = 16;
-    static constexpr std::size_t count = 17;
+    static constexpr std::size_t loop = 12;
+    static constexpr std::size_t from_zero = 13;
+    static constexpr std::size_t velocity = 14;
+    static constexpr std::size_t legato = 15;
+    static constexpr std::size_t gate = 16;
+    static constexpr std::size_t gate_velocity = 17;
+    static constexpr std::size_t count = 18;
 };
 // A step sequencer's steps are not Destinations; its other settings are.
 struct StepSequencerSetting {
@@ -342,14 +339,17 @@ struct FollowerSetting {
 };
 // Which sequence a random Modulator plays is not a Destination; its other settings are.
 struct RandomSetting {
-    static constexpr std::size_t character = 2;
+    static constexpr std::size_t algorithm = 2;
     static constexpr std::size_t rate = 3;
     static constexpr std::size_t synced = 4;
     static constexpr std::size_t length = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t step_size = 7;
-    static constexpr std::size_t gate = 8;
-    static constexpr std::size_t count = 9;
+    static constexpr std::size_t values = 8;
+    static constexpr std::size_t change = 9;
+    static constexpr std::size_t density = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
 };
 
 // The place of the setting that is the gate which starts one of this kind (TOOL-47), and of the
@@ -397,12 +397,5 @@ void set_modulator_setting(Follower& follower, std::size_t setting, double value
 void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // The CV tools do that by themselves (cv_tool.hpp).
-// An Attenuverter's are the input, the level and the offset of each channel in turn.
-struct AttenuverterSetting {
-    static constexpr std::size_t input = 0;
-    static constexpr std::size_t level = 1;
-    static constexpr std::size_t offset = 2;
-    static constexpr std::size_t count = 3; // of a channel
-};
 
 } // namespace evenflow::engine

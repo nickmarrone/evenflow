@@ -50,7 +50,7 @@ TrackId volume_track(const ModulationAmount& amount)
 const std::string first_settings =
     R"(, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0)";
 // And what it says before its waveform.
-const std::string first_modulator = R"("name": "Project LFO 1", "level": 1, "bias": 0, )";
+const std::string first_modulator = R"("name": "Project LFO 1", "row": 0, "level": 1, "bias": 0, )";
 
 } // namespace
 
@@ -159,7 +159,7 @@ TEST_CASE("An LFO's settings are saved and opened",
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", )"
+               ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", "row": 0, )"
                                  R"("level": 0.5, "bias": -0.5, )"
                                  R"("waveform": "ramp_up", "rate_hz": 250, )"
                                  R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
@@ -732,23 +732,45 @@ TEST_CASE("The Project keeps its limit of CV", "[engine][TOOL-42][PRJ-3]")
     CHECK(project.cv_limit() == 10.0);
 }
 
-TEST_CASE("A module's card is kept where the user put it, and a copy finds a place of its own",
-          "[engine][TOOL-41][PRJ-3]")
+TEST_CASE("Modules stand in rows, which are kept, and a new one comes last in the last",
+          "[engine][TOOL-68][PRJ-3]")
 {
     TempFolder folder;
     Project project(folder.path(), 0);
-    const ModulatorId id = project.add_lfo();
-    CHECK_FALSE(project.modulator(id).place);
-    CHECK_THAT(project_document(project), !ContainsSubstring("\"place\""));
-    Modulator moved = project.modulator(id);
-    moved.place = Modulator::Place{.x = 120.5, .y = -36.0};
-    project.set_modulator(moved);
-    const Project opened = read_project_document(project_document(project), folder.path());
-    CHECK(opened.modulator(id).place == moved.place);
-    CHECK_FALSE(project.modulator(project.duplicate_modulator(id, true)).place);
-    CHECK_FALSE(project.modulator(project.paste_modulator(project, id, {})).place);
-    moved.place->x = not_a_number;
-    CHECK_THROWS_AS(project.set_modulator(moved), std::invalid_argument);
+    const TrackId track = GENERATE(true, false) ? project.add_midi_track("Pad") : main_track;
+    const ModulatorId a = project.add_lfo(track);
+    const ModulatorId b = project.add_random(track);
+    const ModulatorId c = project.add_lfo(track);
+    CHECK(project.modulator(c).row == 0);
+    const std::vector<std::vector<ModulatorId>> wanted{{c, a}, {b}};
+    project.arrange_modulators(track, wanted);
+    const auto check = [&](const Project& in) {
+        const std::vector<Modulator>& all =
+            track == main_track ? in.main().modulators : in.track(track).modulators;
+        REQUIRE(all.size() == 3);
+        CHECK(all[0].id == c);
+        CHECK(all[1].id == a);
+        CHECK(all[2].id == b);
+        CHECK(all[0].row == 0);
+        CHECK(all[1].row == 0);
+        CHECK(all[2].row == 1);
+    };
+    check(project);
+    check(read_project_document(project_document(project), folder.path()));
+
+    CHECK(project.modulator(project.add_lfo(track)).row == 1);
+    CHECK(project.modulator(project.paste_modulator(project, a, track)).row == 1);
+    const ModulatorId copy = project.duplicate_modulator(a, true); // beside it
+    CHECK(project.modulator(copy).row == 0);
+    // With another owner it is one of others.
+    project.move_modulator(b, {});
+    CHECK(project.modulator(b).row == 0);
+
+    // Each of them, and once.
+    CHECK_THROWS_AS(project.arrange_modulators(track, wanted), std::invalid_argument);
+    const std::vector<std::vector<ModulatorId>> twice{{b, b}};
+    CHECK_THROWS_AS(project.arrange_modulators({}, twice), std::invalid_argument);
+    CHECK_THROWS_AS(project.arrange_modulators({}, {}), std::invalid_argument);
 }
 
 TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
@@ -969,7 +991,7 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
-        {"id": 2, "kind": "lfo", "tag": 1, "name": "LFO 1", "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
+        {"id": 2, "kind": "lfo", "tag": 1, "name": "LFO 1", "row": 0, "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
                                                + first_settings + R"(}
       ],)"));
     CHECK_THAT(document,
@@ -1138,7 +1160,7 @@ TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][
     refused(R"("kind": "lfo")", R"("kind": "dice")");
     refused(R"({"id": 3, "kind": "lfo")", R"({"id": 1, "kind": "lfo")");
     refused(R"("module": 3)", R"("module": 99)");
-    refused(R"("module": 3, "output": 0)", R"("module": 3, "output": 1)"); // it has one
+    refused(R"("module": 3, "output": 0)", R"("module": 3, "output": 4)"); // it has 0 to 3
     refused(R"("track": 1})", R"("track": 99})");
     refused(R"("kind": "track_volume")", R"("kind": "pitch")");
     refused(R"("mode": "offset")", R"("mode": "sideways")");
@@ -1164,7 +1186,7 @@ TEST_CASE("A Modulator's name, colour and switch are saved and opened", "[engine
     CHECK(project.modulator(lfo) == changed);
 
     const std::string document = project_document(project);
-    CHECK_THAT(document, ContainsSubstring(R"("name": "Wobble", "on": false)"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Wobble", "row": 0, "on": false)"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulator(lfo) == changed);
     CHECK(opened.modulators() == project.modulators());
@@ -1277,7 +1299,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(project.tag_of(ModuleOutput(id)) == "A2");
 
     Modulator changed = project.modulator(id);
-    changed.kind = Attenuverter{.channels = {{}, {.input = 3.0, .level = 0.5, .offset = -2.0}}};
+    changed.kind = Attenuverter{
+        .offset = -2.0, .channels = {{}, {.input = 3.0, .level = -0.5, .turns_over = true}}};
     project.set_modulator(changed);
     REQUIRE(output_count(changed.kind) == 3);
     CHECK(module_output_name(changed.kind, 0) == "Mix");
@@ -1285,7 +1308,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(project.has(ModuleOutput(id, 2)));
     CHECK_FALSE(project.has(ModuleOutput(id, 3)));
 
-    const ModulatorSettingDestination second{id, AttenuverterSetting::count};
+    const ModulatorSettingDestination second{
+        id, std::size_t{Attenuverter::channel} + Attenuverter::Channel::count};
     (void)project.add_offset(lfo, second, 1.0);
     (void)project.add_offset(ModuleOutput(id, 2), MainVolumeDestination{}, 0.5);
     const AmountId mix = project.add_offset(ModuleOutput(id, 0), MainVolumeDestination{}, 0.5);
@@ -1302,7 +1326,7 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(read.modulator(id) == project.modulator(id));
 
     // Without the second channel what was mapped to and from it is gone.
-    changed.kind = Attenuverter{};
+    changed.kind = Attenuverter{.channels = {{}}};
     project.set_modulator(changed);
     REQUIRE(mappings_of(project).size() == 1);
     CHECK(mappings_of(project).front().id == mix);

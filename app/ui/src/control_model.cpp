@@ -148,7 +148,7 @@ bool ControlModel::set_text(std::string_view text)
         scale = *prefix;
     }
 
-    const double value = number->first * scale;
+    const double value = number->first * scale / (spec_.share ? 100.0 : 1.0);
     if (!std::isfinite(value)) {
         return false;
     }
@@ -165,7 +165,7 @@ std::string ControlModel::display(double value) const
         return spec_.min_text + gap_before(spec_.unit) + spec_.unit;
     }
     int decimals = std::clamp(spec_.decimals, 0, 9);
-    double shown_value = value;
+    double shown_value = spec_.share ? value * 100.0 : value;
     std::string unit = spec_.unit;
     if (spec_.unit == "Hz" && std::abs(value) >= 1000.0) {
         // Whole kilohertz would hide most of what a drag changes.

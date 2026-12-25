@@ -1608,10 +1608,9 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     CHECK(app.shows({"Chain", "component:Effect 1"}));
 
     // A Modulator, on the track pasted.
-    show_source(app);
-    app.click({"+ CV module"});
-    app.pick({"Project", "LFO"});
-    app.wait_value({"Module name"}, "Project LFO 1");
+    show_modules(app);
+    app.click({"CV of the Project"});
+    add_source(app, "LFO", "Project LFO 1");
     app.click({"component:CV", "Mappings title"});
     app.press("ctrl+c");
     app.press("ctrl+v");

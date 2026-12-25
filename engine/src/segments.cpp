@@ -161,10 +161,13 @@ public:
             if (!way().over()) {
                 stretch.cut(way().whole_left());
             }
-            stretch.out(Segments::curve, value_at(stretch, 0),
-                        value_at(stretch, stretch.length()));
+            const double from = value_at(stretch, 0);
+            const double to = value_at(stretch, stretch.length());
+            stretch.out(Segments::curve, from, to);
+            put_slopes(stretch, Segments::rise, Segments::fall, from, to);
         } else {
             stretch.out(Segments::curve, now_);
+            put_slopes(stretch, Segments::rise, Segments::fall, now_, now_);
         }
         for (std::size_t n = 0; n < count_; ++n) {
             stretch.out(Segments::gate + n, place_ == n ? cv_gate_volts : 0.0);
@@ -331,6 +334,9 @@ private:
                            && (is_on(stretch, Segments::ever)
                                || !stretch.patched(Segments::gates)
                                || stretch.in(Segments::gates).on);
+        if (round && loop.first == 0 && loop.last == count_ - 1) {
+            pulse_.strike(); // that was a cycle (TOOL-66)
+        }
         go_to(stretch, round ? loop.first : *place_ + 1, over);
     }
     [[nodiscard]] bool is_over(const CvStretch& stretch) const noexcept EVENFLOW_REALTIME
@@ -436,7 +442,7 @@ private:
     double from_ = 0.0; // its value as the segment started
     Progress time_;
     Progress glide_;
-    detail::CvPulse pulse_; // at the end of the last
+    CvPulse pulse_; // at the end of the last
 };
 
 std::optional<std::size_t> place_of(const Segments& tool, int id)
@@ -571,7 +577,9 @@ std::span<const EffectSetting> Segments::settings() const noexcept
 std::string Segments::output_name(std::size_t output) const
 {
     return output == curve ? "Curve"
-           : output == end ? "End"
+           : output == rise ? "Rise"
+           : output == fall ? "Fall"
+           : output == end ? "EOC"
                            : "Gate " + std::to_string(output - gate + 1);
 }
 

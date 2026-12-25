@@ -22,7 +22,7 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): four more Modulat
 - **ENV-1** The envelope is unipolar. It has the stages *delay*, *attack*, *hold*, *decay*, *sustain* and *release*: it waits, rises to its peak, stays there, falls to the sustain level, stays there while it is held, and falls to 0 after.
 - **ENV-2** Delay, attack, hold, decay and release are 0 to 60 s each; defaults 0, 5 ms, 0, 300 ms and 200 ms. Sustain is 0–100 %, default 70 % *(proposed)*.
 - **ENV-3** Attack, decay and release each have a *curve*, −100 % to +100 %, with the bend of [MOD-4](../m1/09-modulation.md). The default is 0 for the attack and +50 % for the others, so that they fall fast and then slowly *(proposed)*.
-- **ENV-4** *Mode*: *Held* (default) works as above. *Once* plays every stage but sustain through to the end, however long it is held. *Loop* goes round attack, hold and decay while it is held, then releases.
+- **ENV-4** *Mode*: *Held* (default) works as above. *Once* plays every stage but sustain through to the end, however long it is held. *Loop* goes round attack, hold and decay while it is held, then releases. Milestone 4 has other modes in their place, and Loop as a switch ([TOOL-67](../m4/11-cv-tools.md)).
 - **ENV-5** An envelope started again before it has ended goes on from the value it has, so it never jumps. A switch, *From zero*, makes it start from 0 instead.
 - **ENV-6** *Velocity*, 0–100 %, default 0, is how much the note's velocity scales the peak: at 100 % a velocity of 1 gives nearly nothing and 127 the whole. Other triggers count as 127 *(proposed)*.
 - **ENV-7** If it is shared by several notes (it is not per voice, VOX-1), a new note starts it again unless *Legato* is on; with Legato, it starts with the first note and is released with the last.
@@ -50,7 +50,7 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): four more Modulat
 
 ## Random
 
-- **RND-1** The random Modulator puts out motion that never repeats. It is bipolar, and its *Character* says how it moves:
+- **RND-1** The random Modulator puts out motion that never repeats. It is bipolar, and its *Character*, which milestone 4 calls its *Algorithm* and gives more of ([TOOL-71](../m4/11-cv-tools.md)), says how it moves:
   - *Drift* (default): slow and smooth. It goes on a curve, without a corner, from one random value to the next, one for each step of its Rate.
   - *Wander*: smooth, but each value lies near the one before, so it stays in one region for a while and then moves on.
   - *Turbulence*: Drift with smaller, faster motion on top: three more layers, each twice as fast and half as strong as the one before. The sum is scaled so that it stays within ±1.

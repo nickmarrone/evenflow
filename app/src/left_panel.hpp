@@ -55,6 +55,7 @@ public:
     [[nodiscard]] std::vector<SourceJack> jacks() const;
     // The wheel over a jack.
     void scroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel);
+    std::function<void(const engine::ModulationSource&)> on_select;
     std::function<void()> on_fold;
     // What an edit said, if it was not made.
     std::function<void(const std::string& message)> on_message;

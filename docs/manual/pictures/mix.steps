@@ -113,23 +113,30 @@ click Grid > track:MIDI 1
 click Show the CV
 click + CV module
 pick Envelope
+click Left panel > button:ENV 1
 wait component:CV > Envelope name
 picture modulation-envelope.png of Lower area
+click All modules
 click Grid > track:Audio 1
 click Show the CV
 click + CV module
 pick Follower
+click Left panel > button:FOL 1
 wait component:CV > Follows
 picture modulation-follower.png of Lower area
+click All modules
 click + CV module
 pick Step sequencer
+click Left panel > button:SEQ 1
 wait component:CV > Steps
 move component:CV > Steps by 300,-40
 picture modulation-sequencer.png of Lower area
+click All modules
 click + CV module
 pick Random
-wait component:CV > Character
-choose component:CV > Character = Wander
+click Left panel > button:RND 1
+wait component:CV > Algorithm
+choose component:CV > Algorithm = Wander
 picture modulation-random.png of Lower area
 
 # An Instrument Stack with a split keyboard

@@ -5,10 +5,11 @@
 
 #include "../engine/output_tap.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/patch_of_modules.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/attenuverter.hpp>
-#include <evenflow/engine/chance.hpp>
+#include <evenflow/engine/bernoulli_gate.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -33,6 +34,8 @@
 
 using namespace evenflow::app;
 using namespace evenflow::engine;
+using evenflow::test::patch_notes;
+using evenflow::test::patch_of_modules;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 
@@ -41,7 +44,6 @@ namespace {
 constexpr double rate = 48'000.0;
 constexpr std::uint32_t block = 64;
 constexpr double span = 10.0;
-constexpr double volt_for_volt = 5.0 / 20.0; // of an output of a module to a CV level
 constexpr Tick beat = ticks_per_quarter_note;
 constexpr std::size_t beat_frames = 24'000;
 
@@ -76,49 +78,8 @@ TEST_CASE("Acceptance scenario 61: a patch of modules is on its samples, and the
 {
     const TempFolder folder;
     Project project{folder.path(), 1};
-    const TrackId keys = project.add_midi_track("Keys");
-    const ClipId clip = project.create_midi_clip_at(keys, 0, 8 * beat);
-    constexpr std::size_t notes = 8;
-    for (std::size_t n = 0; n < notes; ++n) {
-        project.add_midi_note(clip, {.pitch = static_cast<std::uint8_t>(60 + n),
-                                     .start = static_cast<Tick>(n) * beat,
-                                     .length = beat / 2});
-    }
-    const auto output = [&](const char* name) {
-        return project.add_device(keys, CvLevelDevice{.output = name});
-    };
-    const auto patch = [&](const ModulationSource& from, ModulatorId to, std::size_t input) {
-        (void)project.add_offset(from, ModulatorSettingDestination{to, input}, 1.0);
-    };
-    const auto send = [&](const ModulationSource& from, const char* name) {
-        (void)project.add_offset(from, CvLevelDestination{output(name)}, volt_for_volt);
-    };
-    const NoteValueSource gate{.track = keys, .value = NoteValue::gate};
-
-    const ModulatorId lfo = project.add_lfo();
-    project.set_lfo_rate(lfo, 0.7);
-    Attenuverter over;
-    over.channels[0].level = -1.0;
-    const ModulatorId attenuverter = project.add_tool(over);
-    const ModulatorId rectifier = project.add_tool(Rectifier{});
-    const ModulatorId quantizer = project.add_tool(Quantizer{});
-    patch(lfo, attenuverter, 0);
-    patch(ModuleOutput(attenuverter, Attenuverter::output(0)), rectifier, Rectifier::signal);
-    patch(ModuleOutput(rectifier, Rectifier::positive), quantizer, Quantizer::signal);
-    send(ModuleOutput(quantizer, Quantizer::pitch), "Pitch");
-
-    const ModulatorId hold = project.add_tool(Hold{});
-    patch(lfo, hold, Hold::signal);
-    patch(gate, hold, Hold::gates);
-    send(hold, "Held");
-
-    const ModulatorId chance = project.add_tool(Chance{});
-    patch(gate, chance, Chance::gates);
-    for (const std::size_t side : {0U, 1U}) {
-        const ModulatorId envelope = project.add_tool(Segments::usual());
-        project.set_gate(envelope, ModuleOutput(chance, side));
-        send(ModuleOutput(envelope, Segments::curve), side == 0 ? "A" : "B");
-    }
+    patch_of_modules(project);
+    constexpr std::size_t notes = patch_notes;
 
     const auto volts = played(project, notes * beat_frames);
     const auto wave = [](std::size_t n) {

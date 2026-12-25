@@ -44,16 +44,17 @@ engine::ModulatorId add_module(engine::Project& project, std::size_t number, Jac
     switch (number % 4) {
     case 0: {
         engine::Attenuverter tool;
-        tool.channels.assign(channels, {.level = 0.5, .offset = 0.1});
-        each(0, 3);
+        tool.offset = 0.1;
+        tool.channels.assign(channels, {.level = 0.5});
+        each(engine::Attenuverter::channel, engine::Attenuverter::Channel::count);
         jacks.output = engine::Attenuverter::mix;
         return project.add_tool(tool);
     }
     case 1: {
-        engine::Mixer tool;
-        tool.channels.assign(channels, {.vca = {.level = 0.25}});
-        each(0, engine::Mixer::Channel::count);
-        jacks.output = channels - 1; // the mix of all
+        engine::Vca tool;
+        tool.channels.assign(channels, {.level = 0.25});
+        each(0, engine::Vca::Channel::count);
+        jacks.output = engine::Vca::mix;
         return project.add_tool(tool);
     }
     case 2: {

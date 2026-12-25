@@ -19,10 +19,11 @@ constexpr int handle_width = 34; // what the area is dragged by
 constexpr int tools_least = 200; // the chain's buttons
 } // namespace
 
-DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
+DetailArea::DetailArea(const GridModel& grid, ChainView& chain, CvView& cv,
+                       ModulationView& modulation,
                        ClipView& clip, SceneView& scene,
                        PerformView& perform, ModulationModel& sources)
-    : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
+    : grid_(grid), chain_(chain), cv_(cv), modulation_(modulation), clip_(clip), scene_(scene),
       perform_(perform),
       sources_(sources), selection_(grid.selection()),
       clip_picked_(grid.selected_clip()), selections_(grid.selections()),
@@ -45,8 +46,12 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     scene_button_.setTooltip("Shows the tempo and the time signature that the selected Scene sets");
     scene_button_.onClick = [this] { pick(Shown::scene); };
     source_button_.setTitle("Show the CV");
-    source_button_.setTooltip("Shows the settings and the mappings of the selected CV module");
-    source_button_.onClick = [this] { pick(Shown::source); };
+    source_button_.setTooltip("Shows the CV modules of the selected track or the Project, and their cables");
+    // Back where the user was in it; once more, all modules.
+    source_button_.onClick = [this] { pick(shown_ == cv_shown_ ? Shown::modules : cv_shown_); };
+    modules_button_.setTooltip("Shows all the CV modules and their cables again");
+    modules_button_.onClick = [this] { pick(Shown::modules); };
+    addChildComponent(modules_button_);
     controls_button_.setTitle("Show the controls");
     controls_button_.setTooltip("Shows the controls chosen for the selected track");
     controls_button_.onClick = [this] { pick(Shown::controls); };
@@ -81,6 +86,9 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     addChildComponent(chain_);
     addChildComponent(chain_.head());
     addChildComponent(chain_.tools());
+    addChildComponent(cv_);
+    addChildComponent(cv_.head());
+    addChildComponent(cv_.tools());
     addChildComponent(modulation_);
     addChildComponent(modulation_.head());
     addChildComponent(modulation_.tools());
@@ -114,6 +122,9 @@ void DetailArea::show_layout(WindowLayout layout)
 void DetailArea::show(Shown shown)
 {
     shown_ = shown;
+    if (shown == Shown::modules || shown == Shown::source) {
+        cv_shown_ = shown;
+    }
     for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_}) {
         button->setVisible(!in_perform());
     }
@@ -125,13 +136,18 @@ void DetailArea::show(Shown shown)
     light(chain_button_, Shown::chain);
     light(clip_button_, Shown::clip);
     light(scene_button_, Shown::scene);
-    light(source_button_, Shown::source);
+    light(source_button_, shown == Shown::modules ? Shown::modules : Shown::source);
+    modules_button_.setVisible(shown == Shown::source);
+    cv_.setVisible(shown == Shown::modules);
+    cv_.head().setVisible(shown == Shown::modules);
+    cv_.tools().setVisible(shown == Shown::modules);
     light(controls_button_, Shown::controls);
     light(devices_button_, Shown::devices);
     if (in_perform()) {
         perform_.show(shown == Shown::devices ? PerformView::Shown::devices
                                               : PerformView::Shown::controls);
     }
+    name_fill();
     perform_.setVisible(in_perform());
     perform_.head().setVisible(in_perform());
     perform_.tools().setVisible(in_perform());
@@ -162,6 +178,9 @@ void DetailArea::timerCallback()
 void DetailArea::follow()
 {
     const auto waiting = sources_.waiting();
+    if (waiting && !cancel_mapping_.isVisible()) {
+        maps_from_modules_ = shown_ == Shown::modules;
+    }
     if (waiting) {
         cancel_mapping_.setButtonText("Cancel mapping " + juce::String(sources_.tag_of(*waiting)));
     }
@@ -175,8 +194,13 @@ void DetailArea::follow()
     }
     if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
         source_selections_ = picked;
-        show_picked(Shown::source);
+        // A mapping that began among the strips ends there, and so does what has no other view.
+        const auto selected = sources_.view().selected;
+        const bool among_strips =
+            maps_from_modules_ || (selected && !sources_.has_own_view(*selected));
+        show_picked(among_strips ? Shown::modules : Shown::source);
     }
+    maps_from_modules_ = waiting && maps_from_modules_;
     const GridModel::Selection selection = grid_.selection();
     const std::uint64_t selections = grid_.selections();
     const auto clip = grid_.selected_clip();
@@ -218,6 +242,7 @@ void DetailArea::resized()
     clip_.head().setBounds(head);
     scene_.head().setBounds(head);
     modulation_.head().setBounds(head);
+    cv_.head().setBounds(head);
     perform_.head().setBounds(head);
     if (in_perform()) {
         auto tabs = buttons;
@@ -247,13 +272,16 @@ void DetailArea::resized()
     labels_ = buttons.removeFromLeft(std::clamp(buttons.getWidth() - tools_least, 0, labels_wanted_));
     chain_.tools().setBounds(buttons);
     perform_.tools().setBounds(buttons);
+    cv_.tools().setBounds(buttons);
     modulation_.tools().setBounds(buttons.removeFromRight(82));
+    modules_button_.setBounds(buttons.removeFromLeft(90));
     edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
     edge_.toBack();
     clip_.setBounds(area);
     scene_.setBounds(area);
     chain_.setBounds(area);
     modulation_.setBounds(area);
+    cv_.setBounds(area);
     perform_.setBounds(area);
 }
 
@@ -269,7 +297,16 @@ juce::Rectangle<int> DetailArea::label_room(int wanted)
 void DetailArea::show_filled(bool filled)
 {
     fill_.setToggleState(filled, juce::dontSendNotification);
+    name_fill();
     edge_.setVisible(!filled);
+}
+
+// Among the modules it says what it is there for (TOOL-69).
+void DetailArea::name_fill()
+{
+    fill_.setButtonText(shown_ != Shown::modules ? "Fill"
+                        : fill_.getToggleState() ? "Shrink"
+                                                 : "Expand");
 }
 
 DetailArea::Edge::Edge(DetailArea& area) : area_(area)

@@ -43,7 +43,7 @@ It is used together with DC-coupled audio interfaces (the MOTU UltraLite mk3 is 
 
 **Kind of application.** Evenflow is a native desktop application in C++20 with JUCE, not a web page. `web` above is only the closest value the design tooling accepts: it has none for desktop. HTML, CSS, browser and mobile advice does not apply directly. UI code lives in `app/`; the engine never depends on JUCE.
 
-**What it does today.** Milestone 1: the Grid with Scenes, audio and MIDI clips, stretching to tempo, a mixer, plugins in Sandboxes, the LFO, CV and clock out, MIDI clock in and out, autosave and undo. Milestone 2: Groups, Returns, Sends, Stacks, more Modulators, built-in effects, Next Actions. Milestone 3: the Timeline, recording a performance from the Grid onto it, automation of every Destination, Clip Automation and Clip Modulation, tempo and time signature changes, export and Consolidate. Recording of audio and MIDI from outside and MIDI mapping do not exist yet. The order is in `docs/spec/roadmap.md`.
+**What it does today.** Milestone 1: the Grid with Scenes, audio and MIDI clips, stretching to tempo, a mixer, plugins in Sandboxes, the LFO, CV and clock out, MIDI clock in and out, autosave and undo. Milestone 2: Groups, Returns, Sends, Stacks, more Modulators, built-in effects, Next Actions. Milestone 3: the Timeline, recording a performance from the Grid onto it, automation of every Destination, Clip Automation and Clip Modulation, tempo and time signature changes, export and Consolidate. Milestone 4: recording audio and MIDI with Takes, files played from the disk, Slices, Hardware Instruments and Effects, the tuner, and CV modules with cables, the Scope and Hardware CV in. MIDI mapping does not exist yet. The order is in `docs/spec/roadmap.md`.
 
 **Rules that design work must keep** (`docs/spec/m1/10-ui.md`, `docs/spec/m2/07-project-ui-and-performance.md`):
 
@@ -57,7 +57,7 @@ It is used together with DC-coupled audio interfaces (the MOTU UltraLite mk3 is 
 
 **Cleanroom.** Design only from `docs/spec/` and `docs/adr/`. `vendor/` is off limits. Evenflow's look must not imitate the reference product's, nor use its names for features, devices, views or file formats (ADR 0002).
 
-**Timing of the look.** Evenflow's own look is being built now, after milestone 2 and before milestone 3 (`docs/spec/look/`).
+**Timing of the look.** Evenflow's own look was built between milestones 2 and 3 (`docs/spec/look/`).
 
 ## Brand Commitments
 

@@ -16,16 +16,6 @@ namespace {
 constexpr float corner = 4.0F;
 constexpr int button_size = 26;
 
-void paint_upwards(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
-                   const juce::Font& font, juce::Justification justification)
-{
-    const juce::Graphics::ScopedSaveState state(g);
-    g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi)
-                       .translated(area.getX(), area.getBottom()));
-    g.setFont(font);
-    g.drawText(text, juce::Rectangle<float>(area.getHeight(), area.getWidth()), justification, true);
-}
-
 // What a screen reader hears of a card: its state in words.
 class StateText final : public juce::AccessibilityTextValueInterface {
 public:
@@ -200,7 +190,7 @@ void DeviceCard::paint(juce::Graphics& g)
         return;
     }
     g.setColour(parts::to_juce(style.name));
-    paint_upwards(g, name_, {2.0F, 62.0F, 18.0F, area.getHeight() - 70.0F},
+    parts::paint_upwards(g, name_, {2.0F, 62.0F, 18.0F, area.getHeight() - 70.0F},
                   parts::font(14.0F, parts::Weight::semi_bold), juce::Justification::centredLeft);
     const auto side = juce::Rectangle<float>(21.0F, 62.0F, 16.0F, area.getHeight() - 72.0F);
     const auto note_font = parts::font(look::smallest_text, parts::Weight::semi_bold);
@@ -215,7 +205,7 @@ void DeviceCard::paint(juce::Graphics& g)
         g.drawText(words, area.withTop(58.0F).withHeight(18.0F), juce::Justification::centred, false);
         return;
     }
-    paint_upwards(g, words, side.withTrimmedBottom(4.0F), note_font, juce::Justification::centredLeft);
+    parts::paint_upwards(g, words, side.withTrimmedBottom(4.0F), note_font, juce::Justification::centredLeft);
     if (style.note->sign == look::Sign::triangle) {
         parts::paint_warning(g, side.withHeight(16.0F).withSizeKeepingCentre(8.0F, 8.0F),
                              *style.note->sign_colour);

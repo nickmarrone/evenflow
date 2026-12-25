@@ -6,6 +6,7 @@
 
 #include "../engine/wav_writer.hpp"
 
+#include <evenflow/app/control_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -160,6 +161,8 @@ TEST_CASE("A follower's settings are set from their controls", "[app][FOL-2][FOL
     CHECK(ModulationModel::follower_control_value(rig.follower().modulator,
                                                   ModulatorSetting::level)
           == Approx(50.0));
+    CHECK(ControlModel(ModulationModel::follower_control(ModulatorSetting::level)).display(50.0)
+          == "50%");
 
     // A delay's note syncs it; a time in seconds unsyncs it (FOL-6).
     REQUIRE(

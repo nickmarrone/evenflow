@@ -4,6 +4,7 @@
 #include <evenflow/engine/destination_kinds.hpp>
 
 #include <algorithm>
+#include <type_traits>
 #include <variant>
 
 namespace evenflow::app {
@@ -17,6 +18,32 @@ look::Source source_kind(const engine::Project& project, const engine::Modulatio
     const engine::Modulator* const modulator =
         id == nullptr ? nullptr : project.find_modulator(id->module);
     if (modulator == nullptr) {
+        return look::Source::note;
+    }
+    const auto is_one_of = [modulator]<class... Kinds>(std::type_identity<Kinds>...) {
+        return (std::holds_alternative<Kinds>(modulator->kind) || ...);
+    };
+    using std::type_identity;
+    // The tools have the colours of what they are nearest to: gates that of steps, shapes that
+    // of envelopes, chance that of Random; and what bends a voltage has one of its own.
+    if (is_one_of(type_identity<engine::GateSequencer>{}, type_identity<engine::DivMult>{},
+                  type_identity<engine::BernoulliGate>{}, type_identity<engine::Logic>{},
+                  type_identity<engine::Compare>{})) {
+        return look::Source::sequencer;
+    }
+    if (is_one_of(type_identity<engine::Segments>{}, type_identity<engine::Keyframes>{})) {
+        return look::Source::envelope;
+    }
+    if (is_one_of(type_identity<engine::Noise>{}, type_identity<engine::Hold>{})) {
+        return look::Source::random;
+    }
+    if (is_one_of(type_identity<engine::Attenuverter>{}, type_identity<engine::Vca>{},
+                  type_identity<engine::Slew>{}, type_identity<engine::Rectifier>{},
+                  type_identity<engine::Quantizer>{})) {
+        return look::Source::clip_modulation;
+    }
+    if (is_one_of(type_identity<engine::NotesToCv>{}, type_identity<engine::HardwareCvIn>{},
+                  type_identity<engine::HardwareCvOut>{})) {
         return look::Source::note;
     }
     return modulator->envelope() != nullptr         ? look::Source::envelope

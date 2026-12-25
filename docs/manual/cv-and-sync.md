@@ -73,7 +73,9 @@ The *pitch table* that comes out of this is kept with the output on this compute
 
 ## Send a steady or moving voltage
 
-Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then the frame around the **Level**, and the LFO becomes a modulation source for your rack. How far it moves the voltage is the amount of the [mapping](modulation.md): make it smaller to turn the LFO down, and negative to invert it.
+Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then the frame around the **Level**, and the LFO moves your rack as well. The device then lists what moves it. The slider there says how much of the voltage gets through, from −100 to +100 %, and **Invert** turns it over.
+
+Inside a Project every voltage stops at ±10 V. **File ▸ CV of This Project Stops At** sets another limit, from ±5 to ±100 V.
 
 The sound and the notes of the track pass through the device unchanged.
 

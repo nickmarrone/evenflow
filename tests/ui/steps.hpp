@@ -39,11 +39,30 @@ inline void wait_off(const AppWindow& app, const Path& path)
     app.wait_until(path, "is off", is_off);
 }
 
-// Opens a tab of the lower area.
+// Opens a tab of the lower area. In that of the CV it shows the module whose settings and
+// mappings showed last, if any did; else all modules.
 inline void show_source(AppWindow& app)
 {
-    app.click({"Show the CV"});
-    app.wait_for({"component:CV"});
+    if (!app.shows({"component:CV"})) {
+        app.click({"Show the CV"});
+    }
+    app.wait_until("the CV tab shows", [&app] {
+        if (app.shows({"component:CV"}) || app.shows({"component:CV modules"})) {
+            return true;
+        }
+        app.click({"Show the CV"}); // the tab went to a track that was clicked just before
+        return false;
+    });
+}
+inline void show_modules(AppWindow& app)
+{
+    if (!app.shows({"component:CV modules"})) {
+        app.click({"Show the CV"});
+    }
+    if (app.shows({"button:All modules"})) {
+        app.click({"button:All modules"});
+    }
+    app.wait_for({"component:CV modules"});
 }
 
 // Adds a Modulator to the selected track, with "+ CV module", and waits until its settings show.
@@ -51,8 +70,13 @@ inline void show_source(AppWindow& app)
 inline void add_source(AppWindow& app, const std::string& kind, const std::string& name)
 {
     show_source(app);
+    const bool among_all = app.shows({"component:CV modules"});
     app.click({"+ CV module"});
     app.pick({kind});
+    if (among_all && kind != "Clip Modulation") { // which is no strip, and shows at once
+        app.click({"button:" + name + " menu"});
+        app.pick({"All Settings and Mappings"});
+    }
     app.wait_value({"Module name"}, name);
 }
 

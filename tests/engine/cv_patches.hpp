@@ -168,14 +168,14 @@ struct Built {
 // What the module puts out, run in blocks of the lengths given, over and over.
 inline std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t frames,
                           std::span<const std::size_t> blocks, std::int64_t song = 0,
-                          const Song& in = {})
+                          const Song& in = {}, std::size_t output = 0)
 {
     std::vector<double> all(frames);
     std::size_t at = 0;
     for (std::size_t n = 0; at < frames; ++n) {
         const std::size_t block = std::min(blocks[n % blocks.size()], frames - at);
         graph.run(block, song + static_cast<std::int64_t>(at), in.at(at));
-        graph.read(module, 0, std::span{all}.subspan(at, block));
+        graph.read(module, output, std::span{all}.subspan(at, block));
         at += block;
     }
     return all;
@@ -184,6 +184,18 @@ inline std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t
 {
     constexpr std::array<std::size_t, 1> blocks{128};
     return heard(graph, module, frames, blocks);
+}
+
+// The frames where a gate goes on, from the second on.
+inline std::vector<std::size_t> ups(const std::vector<double>& gate)
+{
+    std::vector<std::size_t> all;
+    for (std::size_t n = 1; n < gate.size(); ++n) {
+        if (gate[n - 1] < cv_gate_volts && gate[n] == cv_gate_volts) {
+            all.push_back(n);
+        }
+    }
+    return all;
 }
 
 } // namespace evenflow::test

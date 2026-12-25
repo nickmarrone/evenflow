@@ -83,6 +83,8 @@ add_library(evenflow_app_ui
     ui/src/timeline_model.cpp
     ui/src/timeline_views.cpp
     ui/src/chain_layout.cpp
+    ui/src/cv_layout.cpp
+    ui/src/segment_drawing.cpp
     ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
@@ -192,6 +194,12 @@ if(EVENFLOW_WITH_JACK)
         src/clip_view.cpp
         src/control_cell.cpp
         src/device_card.cpp
+        src/cv_jack.cpp
+        src/cv_editors.cpp
+        src/scope_panel.cpp
+        src/mapping_list.cpp
+        src/cv_strip.cpp
+        src/cv_view.cpp
         src/detail_area.cpp
         src/left_panel.cpp
         src/part_keys.cpp

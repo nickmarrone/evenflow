@@ -28,22 +28,22 @@ const char* const only_with_clips =
     "Only an Audio or MIDI Track has Clip Modulation, as its clips have the curves.";
 const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation modules.";
 const char* const device_gone = "That device is no longer in the Project.";
-const char* const lfo_gone = "That Modulator is no longer in the Project.";
+const char* const lfo_gone = "That CV module is no longer in the Project.";
 // Why a Modulator cannot be changed as one of `Kind`.
 template <class Kind>
 const char* is_not()
 {
     if constexpr (std::is_same_v<Kind, engine::Lfo>) {
-        return "That Modulator is not an LFO.";
+        return "That CV module is not an LFO.";
     } else if constexpr (std::is_same_v<Kind, engine::Envelope>) {
-        return "That Modulator is not an envelope.";
+        return "That CV module is not an envelope.";
     } else if constexpr (std::is_same_v<Kind, engine::StepSequencer>) {
-        return "That Modulator is not a step sequencer.";
+        return "That CV module is not a step sequencer.";
     } else if constexpr (std::is_same_v<Kind, engine::Follower>) {
-        return "That Modulator is not a follower.";
+        return "That CV module is not a follower.";
     } else {
         static_assert(std::is_same_v<Kind, engine::RandomModulator>);
-        return "That Modulator is not a random one.";
+        return "That CV module is not a random one.";
     }
 }
 const char* const voice_gone = "That voice is no longer in the Project.";
@@ -192,22 +192,18 @@ auto& field_of(Modulator& modulator, ModulationModel::SequencerSetting setting) 
 // The same for a random Modulator's.
 double units_of(ModulationModel::RandomSetting setting) noexcept
 {
-    return setting == ModulationModel::RandomSetting::rate ? 1.0 : 100.0;
+    return setting == ModulationModel::RandomSetting::rate
+                   || setting == ModulationModel::RandomSetting::values
+               ? 1.0
+               : 100.0;
 }
 
-template <class Modulator>
-auto& field_of(Modulator& modulator, ModulationModel::RandomSetting setting) noexcept
+// What the engine calls the choice that a kind of Modulator has in one of its lists.
+std::string choice_name(const engine::ModulatorKind& kind, std::size_t setting)
 {
-    using enum ModulationModel::RandomSetting;
-    auto& random = *modulator.random();
-    switch (setting) {
-    case rate: return random.rate_hz;
-    case glide: return random.glide;
-    case step_size: return random.step_size;
-    case level: return modulator.level;
-    case bias: break;
-    }
-    return modulator.bias;
+    const auto choice = static_cast<std::size_t>(
+        std::lround(engine::modulator_setting(engine::Modulator{.kind = kind}, setting)));
+    return std::string(engine::modulator_settings(kind)[setting].choices[choice].name);
 }
 
 // How many of its control's units are 1 of a follower's setting: percent for
@@ -1070,6 +1066,7 @@ std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const V
     add(view.followers);
     add(view.randoms);
     add(view.clip_modulations);
+    add(view.tools);
     for (const MacroView& macro : view.macros) {
         track.items.push_back(item(macro.id, macro.name));
         track.items.back().colour = macro.colour;
@@ -1089,6 +1086,16 @@ std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const V
     }
     groups.push_back(std::move(whole));
     return groups;
+}
+
+bool ModulationModel::has_own_view(const engine::ModulationSource& source) const
+{
+    const auto* const output = std::get_if<engine::ModuleOutput>(&source);
+    const engine::Modulator* const module =
+        output != nullptr ? session_.project().find_modulator(output->module) : nullptr;
+    return module == nullptr || module->lfo() != nullptr || module->envelope() != nullptr
+           || module->step_sequencer() != nullptr || module->follower() != nullptr
+           || module->random() != nullptr || module->of_clips();
 }
 
 std::string ModulationModel::tag_of(const engine::ModulationSource& source) const
@@ -1198,6 +1205,13 @@ ModulationModel::View ModulationModel::view() const
                 show_triggers(show(view.envelopes, envelope_settings));
             } else if (modulator.lfo() != nullptr) {
                 show(view.lfos, lfo_settings);
+            } else {
+                view.tools.push_back({.id = modulator.id,
+                                      .target = target,
+                                      .name = prefix + modulator.name,
+                                      .modulator = modulator,
+                                      .output = engine_.modulator_output(modulator.id)});
+                list(modulator.id, view.tools.back().name);
             }
         }
     };
@@ -1295,6 +1309,8 @@ ModulationModel::View ModulationModel::view() const
                          .unipolar = amount.unipolar,
                          .source_unipolar = project.goes_one_way(amount.source),
                          .mode = amount.mode};
+        const auto reach = reach_of(amount.destination);
+        shown.pitched = reach && reach->range.pitched;
         shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
         shown.voices = voices_text(project, engine_, amount.source, amount.destination);
         if (amount.mode == engine::ModulationMode::offset) {
@@ -1304,7 +1320,6 @@ ModulationModel::View ModulationModel::view() const
         } else if (amount.mode == engine::ModulationMode::range) {
             shown.minimum = control_of(project, amount.destination, amount.minimum);
             shown.maximum = control_of(project, amount.destination, amount.maximum);
-            const auto reach = reach_of(amount.destination);
             // Of a plugin that is not loaded only the two ends are known.
             shown.minimum_control = shown.maximum_control =
                 reach ? reach->control : between(shown.minimum, shown.maximum);
@@ -1422,6 +1437,49 @@ void go_by(engine::Modulator& modulator, std::size_t setting)
 }
 } // namespace
 
+std::string ModulationModel::change_module(
+    engine::ModulatorId id, const std::string& name,
+    const std::function<std::string(engine::ModulatorKind&)>& change, Gesture gesture)
+{
+    if (session_.project().find_modulator(id) == nullptr) {
+        return lfo_gone;
+    }
+    return change_modulator(target_of(id), id, played(name), gesture,
+                            [&](engine::Modulator& module) { return change(module.kind); });
+}
+
+double ModulationModel::first_strength(const engine::ModulationDestination& destination) const
+{
+    const auto reach = reach_of(destination);
+    return reach && (is_switch(reach->range) || reach->range.volts)
+               ? engine::ModulationAmount::max_strength
+               : engine::ModulationAmount::default_strength;
+}
+
+std::string ModulationModel::set_output_range(engine::ModulatorId id, std::size_t output,
+                                              engine::OutputRange range)
+{
+    if (session_.project().find_modulator(id) == nullptr) {
+        return lfo_gone;
+    }
+    return change_modulator(target_of(id), id, "Change Output Range", {},
+                            [&](engine::Modulator& module) {
+                                if (module.outputs.size() <= output) {
+                                    module.outputs.resize(output + 1);
+                                }
+                                module.outputs[output].range = range;
+                                return std::string();
+                            });
+}
+
+double ModulationModel::seconds_of(const engine::LfoCycle& length) const
+{
+    const engine::Project& project = session_.project();
+    const engine::Tick bar = project.time_signature().ticks_per_bar();
+    return static_cast<double>(length.ticks(bar))
+           / static_cast<double>(engine::ticks_per_quarter_note) * 60.0 / project.tempo().bpm();
+}
+
 std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t setting, double value,
                                          Gesture gesture)
 {
@@ -1434,15 +1492,15 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
     if (setting >= settings.size() || std::isnan(value)) {
         return could_not;
     }
-    const engine::ModulatorOwner owner = project.modulator_owner(id);
-    const Target target{.project = session_.generation(), .track = owner.track, .stack = owner.stack};
     return change_modulator(
-        target, id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
+        target_of(id), id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
         gesture,
         [&](engine::Modulator& modulator) -> std::string {
-            if (setting == engine::ModulatorSetting::level) {
+            // A CV tool has neither: its own settings begin with the first.
+            const bool levels = engine::has_level_and_bias(modulator.kind);
+            if (levels && setting == engine::ModulatorSetting::level) {
                 modulator.level = value;
-            } else if (setting == engine::ModulatorSetting::bias) {
+            } else if (levels && setting == engine::ModulatorSetting::bias) {
                 modulator.bias = value;
             } else {
                 std::visit(
@@ -1457,6 +1515,67 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
             return {};
         },
         setting);
+}
+
+ControlModulation
+ModulationModel::modulation_of(const engine::ModulationDestination& destination) const
+{
+    return control_modulation(session_.project(), engine_, destination);
+}
+
+std::optional<std::size_t> ModulationModel::gate_step(engine::ModulatorId module,
+                                                      std::size_t row) const
+{
+    return engine_.gate_step(module, row);
+}
+
+std::optional<double> ModulationModel::volts(const engine::ModuleOutput& output) const
+{
+    return engine_.output_volts(output);
+}
+
+std::string ModulationModel::set_note_choice(engine::ModulatorId id, engine::NoteChoice which)
+{
+    return change_modulator(target_of(id), id, "Change Notes to CV", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                auto* const notes = std::get_if<engine::NotesToCv>(&modulator.kind);
+                                if (notes == nullptr) {
+                                    return could_not;
+                                }
+                                notes->which = which;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_cv_input(engine::ModulatorId id, const std::string& input)
+{
+    return change_modulator(target_of(id), id, "Change Hardware CV In", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                auto* const in =
+                                    std::get_if<engine::HardwareCvIn>(&modulator.kind);
+                                if (in == nullptr) {
+                                    return could_not;
+                                }
+                                in->input = input;
+                                return {};
+                            });
+}
+
+std::vector<std::string> ModulationModel::cv_inputs() const
+{
+    std::vector<std::string> names;
+    for (const engine::CvInput& input : engine_.cv_inputs()) {
+        names.push_back(input.name);
+    }
+    return names;
+}
+
+ModulationModel::Target ModulationModel::target_of(engine::ModulatorId id) const
+{
+    const engine::ModulatorOwner owner = session_.project().find_modulator(id) != nullptr
+                                             ? session_.project().modulator_owner(id)
+                                             : engine::ModulatorOwner{};
+    return {.project = session_.generation(), .track = owner.track, .stack = owner.stack};
 }
 
 std::string ModulationModel::kind_name(engine::ModulatorId id) const
@@ -1495,8 +1614,16 @@ std::string ModulationModel::change_setting_of(const Target& target, engine::Mod
                 return could_not;
             }
             const ControlSpec control = setting_control(setting);
-            field_of(modulator, setting) =
-                std::clamp(value, control.min, control.max) / units_of(setting);
+            const double now = std::clamp(value, control.min, control.max) / units_of(setting);
+            if constexpr (std::is_same_v<Kind, engine::RandomModulator>) {
+                if (setting == Setting::level || setting == Setting::bias) {
+                    (setting == Setting::level ? modulator.level : modulator.bias) = now;
+                } else {
+                    engine::set_modulator_setting(*kind, setting_index(setting), now);
+                }
+            } else {
+                field_of(modulator, setting) = now;
+            }
             if constexpr (requires { Setting::rate; }) {
                 if (setting == Setting::rate) {
                     kind->synced = false;
@@ -1636,6 +1763,16 @@ std::string ModulationModel::set_envelope_mode(const Target& target, engine::Mod
     return change_kind<engine::Envelope>(target, id, played("Change Envelope Mode"), {},
                            [&](engine::Envelope& envelope) -> std::string {
                                envelope.mode = mode;
+                               return {};
+                           });
+}
+
+std::string ModulationModel::set_envelope_loop(const Target& target, engine::ModulatorId id,
+                                               bool loops)
+{
+    return change_kind<engine::Envelope>(target, id, played("Change Envelope Loop"), {},
+                           [&](engine::Envelope& envelope) -> std::string {
+                               envelope.loop = loops;
                                return {};
                            });
 }
@@ -1856,12 +1993,12 @@ std::string ModulationModel::set_random_length(const Target& target, engine::Mod
                          });
 }
 
-std::string ModulationModel::set_random_character(const Target& target, engine::ModulatorId id,
-                                                  engine::RandomCharacter character)
+std::string ModulationModel::set_random_algorithm(const Target& target, engine::ModulatorId id,
+                                                  engine::RandomAlgorithm algorithm)
 {
-    return change_kind<engine::RandomModulator>(target, id, played("Change Random Character"), {},
+    return change_kind<engine::RandomModulator>(target, id, played("Change Random Algorithm"), {},
                          [&](engine::RandomModulator& random) -> std::string {
-                             random.character = character;
+                             random.algorithm = algorithm;
                              return {};
                          });
 }
@@ -1890,28 +2027,35 @@ std::size_t ModulationModel::setting_index(RandomSetting setting) noexcept
     case rate: return engine::RandomSetting::rate;
     case glide: return engine::RandomSetting::glide;
     case step_size: return engine::RandomSetting::step_size;
+    case values: return engine::RandomSetting::values;
+    case change: return engine::RandomSetting::change;
+    case density: return engine::RandomSetting::density;
     case level: return engine::ModulatorSetting::level;
     case bias: break;
     }
     return engine::ModulatorSetting::bias;
 }
 
-bool ModulationModel::uses(engine::RandomCharacter character, RandomSetting setting) noexcept
+bool ModulationModel::uses(engine::RandomAlgorithm algorithm, RandomSetting setting) noexcept
 {
-    return (setting != RandomSetting::glide || character == engine::RandomCharacter::hold)
-           && (setting != RandomSetting::step_size
-               || character == engine::RandomCharacter::wander);
+    using enum engine::RandomAlgorithm;
+    switch (setting) {
+    case RandomSetting::glide: return engine::moves_in_steps(algorithm);
+    case RandomSetting::step_size: return algorithm == wander;
+    case RandomSetting::values: return algorithm == shuffle || algorithm == loop;
+    case RandomSetting::change: return algorithm == loop;
+    case RandomSetting::density: return algorithm == bursts;
+    case RandomSetting::rate:
+    case RandomSetting::level:
+    case RandomSetting::bias: break;
+    }
+    return true;
 }
 
-std::string ModulationModel::character_name(engine::RandomCharacter character)
+std::string ModulationModel::algorithm_name(engine::RandomAlgorithm algorithm)
 {
-    switch (character) {
-    case engine::RandomCharacter::drift: return "Drift";
-    case engine::RandomCharacter::wander: return "Wander";
-    case engine::RandomCharacter::turbulence: return "Turbulence";
-    case engine::RandomCharacter::hold: break;
-    }
-    return "Hold";
+    return choice_name(engine::RandomModulator{.algorithm = algorithm},
+                       engine::RandomSetting::algorithm);
 }
 
 std::string ModulationModel::setting_name(RandomSetting setting)
@@ -1921,6 +2065,9 @@ std::string ModulationModel::setting_name(RandomSetting setting)
     case rate: return "Rate";
     case glide: return "Glide";
     case step_size: return "Step Size";
+    case values: return "Values";
+    case change: return "Change";
+    case density: return "Density";
     case level: return "Level";
     case bias: break;
     }
@@ -1939,6 +2086,13 @@ ControlSpec ModulationModel::setting_control(RandomSetting setting)
                 .decimals = 2,
                 .curve = ControlSpec::Curve::logarithmic};
     }
+    if (setting == RandomSetting::values) {
+        return {.min = 1.0,
+                .max = engine::RandomModulator::max_values,
+                .default_value = first,
+                .unit = "",
+                .decimals = 0};
+    }
     const double least = setting == RandomSetting::bias ? -100.0
                          : setting == RandomSetting::step_size
                              ? 100.0 * engine::RandomModulator::min_step_size
@@ -1948,7 +2102,7 @@ ControlSpec ModulationModel::setting_control(RandomSetting setting)
 
 double ModulationModel::setting_value(const engine::Modulator& random, RandomSetting setting)
 {
-    return field_of(random, setting) * units_of(setting);
+    return engine::modulator_setting(random, setting_index(setting)) * units_of(setting);
 }
 
 double ModulationModel::control_from_setting(RandomSetting setting, double value) noexcept
@@ -2091,6 +2245,7 @@ ControlSpec ModulationModel::follower_control(std::size_t setting)
     if (units != 1.0) {
         control.unit = "%";
         control.decimals = 0;
+        control.share = false; // in percent already
     }
     return control;
 }
@@ -2826,9 +2981,7 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
         });
     }
     // Into a module the volts go as they are (TOOL-2).
-    const double strength = reach && (is_switch(reach->range) || reach->range.volts)
-                                ? engine::ModulationAmount::max_strength
-                                : engine::ModulationAmount::default_strength;
+    const double strength = first_strength(destination);
     return edit("Map Modulation", [&]() -> std::string {
         (void)session_.project().add_offset(picked.source, destination, strength);
         return {};
@@ -2957,6 +3110,84 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
             return {};
         },
         gesture, Delivery::every(drag_interval));
+}
+
+std::vector<ModulationModel::Incoming>
+ModulationModel::mappings_to(const engine::ModulationDestination& destination) const
+{
+    std::vector<Incoming> all;
+    for (const engine::ModulationAmount& amount : session_.project().amounts()) {
+        if (amount.destination == destination) {
+            all.push_back(shown(amount, name_of(amount.source)));
+        }
+    }
+    return all;
+}
+
+std::vector<ModulationModel::Incoming>
+ModulationModel::mappings_from(engine::ModulatorId module) const
+{
+    std::vector<Incoming> all;
+    for (const engine::ModulationAmount& amount : session_.project().amounts()) {
+        const auto* const output = std::get_if<engine::ModuleOutput>(&amount.source);
+        if (output != nullptr && output->module == module) {
+            all.push_back(shown(amount, destination_name(amount.destination)));
+        }
+    }
+    return all;
+}
+
+ModulationModel::Incoming ModulationModel::shown(const engine::ModulationAmount& amount,
+                                                 std::string name) const
+{
+    const auto reach = reach_of(amount.destination);
+    return {.id = amount.id,
+            .kind = kind_of(amount.source),
+            .tag = tag_of(amount.source),
+            .name = std::move(name),
+            .mode = amount.mode,
+            .strength = amount.strength,
+            .inverted = amount.mode == engine::ModulationMode::range
+                            ? amount.maximum < amount.minimum
+                            : amount.mode == engine::ModulationMode::offset
+                                  && amount.strength < 0.0,
+            .pitched = reach && reach->range.pitched};
+}
+
+std::string ModulationModel::invert(engine::AmountId id)
+{
+    const engine::ModulationAmount* const amount = find(id);
+    if (amount == nullptr) {
+        return amount_gone;
+    }
+    if (amount->mode == engine::ModulationMode::octaves) {
+        return "With 1 V/oct a volt is always an octave up.";
+    }
+    const engine::ModulationAmount now = *amount;
+    return edit("Invert Mapping", [&]() -> std::string {
+        if (now.mode == engine::ModulationMode::range) {
+            session_.project().set_amount_range(id, now.maximum, now.minimum);
+        } else {
+            session_.project().set_amount_strength(id, -now.strength);
+        }
+        return {};
+    });
+}
+
+double ModulationModel::cv_limit() const
+{
+    return session_.project().cv_limit();
+}
+
+std::string ModulationModel::set_cv_limit(double volts)
+{
+    if (volts == cv_limit()) {
+        return {};
+    }
+    return edit("Change Limit of CV", [&]() -> std::string {
+        session_.project().set_cv_limit(volts);
+        return {};
+    });
 }
 
 std::string ModulationModel::set_curve(engine::AmountId amount, double curve, Gesture gesture)
@@ -3163,12 +3394,7 @@ double ModulationModel::setting_value(const engine::Modulator& envelope, Envelop
 
 std::string ModulationModel::mode_name(engine::EnvelopeMode mode)
 {
-    switch (mode) {
-    case engine::EnvelopeMode::held: return "Held";
-    case engine::EnvelopeMode::once: return "Once";
-    case engine::EnvelopeMode::loop: break;
-    }
-    return "Loop";
+    return choice_name(engine::Envelope{.mode = mode}, engine::EnvelopeSetting::mode);
 }
 
 } // namespace evenflow::app

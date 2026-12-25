@@ -82,7 +82,8 @@ TEST_CASE("An envelope and its trigger are saved and opened", "[engine][ENV-4][T
                             .attack_curve = -0.5,
                             .decay_curve = 0.0,
                             .release_curve = 1.0,
-                            .mode = EnvelopeMode::loop,
+                            .mode = EnvelopeMode::dahdsr,
+                            .loop = true,
                             .from_zero = true,
                             .velocity = 0.75,
                             .legato = true};
@@ -92,7 +93,7 @@ TEST_CASE("An envelope and its trigger are saved and opened", "[engine][ENV-4][T
 
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"("kind": "envelope")"));
-    CHECK_THAT(document, ContainsSubstring(R"("mode": "loop")"));
+    CHECK_THAT(document, ContainsSubstring(R"("mode": "dahdsr")"));
     CHECK_THAT(document, ContainsSubstring(R"("kind": "note_gate")"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulator(changed.id) == changed);
@@ -229,6 +230,6 @@ TEST_CASE("A document with a broken envelope is refused", "[engine][ENV-2][PRJ-2
     refused(R"("attack_s": 0.005)", R"("attack_s": -1)");
     refused(R"("sustain": 0.7)", R"("sustain": 1.5)");
     refused(R"("decay_curve": 0.5)", R"("decay_curve": 2)");
-    refused(R"("mode": "held")", R"("mode": "sometimes")");
+    refused(R"("mode": "adsr")", R"("mode": "sometimes")");
     refused(R"("kind": "note_gate")", R"("kind": "moon")");
 }

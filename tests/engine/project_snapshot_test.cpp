@@ -173,7 +173,9 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     // Each track's head and list of Slots are copied, so the cost grows with
     // what a Track holds (and with the standard library's sizes); one clip of
     // 500 notes copied would be far more than the slack.
-    const std::size_t heads = p.tracks().size() * (sizeof(Track) + 1'200);
+    const std::size_t heads =
+        p.tracks().size()
+        * (sizeof(Track) + p.scene_count() * sizeof(std::shared_ptr<const Slot>) + 1'200);
     INFO("track heads allowed: " << heads);
     CHECK(moved.bytes_beyond(renamed) < heads);
 

@@ -251,7 +251,7 @@ private:
     CvSentNotes<notes + 1> sent_;
     bool known_ = false;
     Step step_{};
-    detail::CvPulse pulse_; // at a new step, without a gate
+    CvPulse pulse_; // at a new step, without a gate
 };
 
 } // namespace
@@ -268,7 +268,7 @@ std::span<const EffectSetting> Quantizer::settings() const noexcept
 
 std::string Quantizer::output_name(std::size_t output) const
 {
-    constexpr std::array<const char*, outputs> names{"Pitch", "Gate"};
+    constexpr std::array<const char*, outputs> names{"Out", "Gate"};
     return output < names.size() ? names[output] : "";
 }
 

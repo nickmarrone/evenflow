@@ -22,11 +22,11 @@ constexpr std::array<EffectSettingChoice, keyframe_move_words.size()> move_choic
 }};
 
 constexpr std::array<EffectSetting, Keyframes::channel> own_settings{{
-    {.key = "position", .name = "Position", .decimals = 3},
+    {.key = "position", .name = "Position", .decimals = 3, .share = true},
 }};
 constexpr std::array<EffectSetting, Keyframes::Channel::count> channel_settings{{
     detail::volts_input("input", "Input", Keyframes::max_volts),
-    {.key = "level", .name = "Level", .decimals = 2},
+    {.key = "level", .name = "Level", .decimals = 2, .share = true},
     {.key = "move",
      .name = "Move",
      .type = EffectSetting::Type::list,
@@ -210,7 +210,7 @@ private:
     bool trying_;
     std::size_t channels_;
     std::array<double, Keyframes::max_channels> controls_{};
-    detail::CvPulse pulse_;
+    CvPulse pulse_;
     bool known_ = false;
     double last_ = 0.0; // Position, where the stretch before began
 };
@@ -329,6 +329,9 @@ std::span<const EffectSetting> Keyframes::settings() const noexcept
 
 std::string Keyframes::output_name(std::size_t output) const
 {
+    if (output < channels.size() && !channels[output].name.empty()) {
+        return channels[output].name;
+    }
     return output < channels.size() ? "Out " + std::to_string(output + 1)
            : output == mix()        ? "Mix"
                                     : "Gate";

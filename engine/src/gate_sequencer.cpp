@@ -18,7 +18,8 @@ constexpr std::array<EffectSetting, GateSequencer::count> sequencer_settings{{
      .name = "Length",
      .max = GateSequencer::max_length,
      .initial = 1.0,
-     .decimals = 2},
+     .decimals = 2,
+     .share = true},
     {.key = "trigger_s",
      .name = "Trigger",
      .min = GateSequencer::min_trigger,
@@ -42,7 +43,9 @@ constexpr std::array<EffectSetting, GateSequencer::count> sequencer_settings{{
      .choices = detail::direction_choices},
 }};
 
-class CvGateSequencer final : public detail::CvToolModule, public CvMakesNotes {
+class CvGateSequencer final : public detail::CvToolModule,
+                              public CvMakesNotes,
+                              public GateSequencerPlaces {
 public:
     CvGateSequencer(const GateSequencer& tool, std::uint64_t seed)
         : CvToolModule(tool, detail::GateInputs{.first = GateSequencer::clocks, .count = 2}),
@@ -74,6 +77,7 @@ public:
         }
         until_the_next(stretch);
         put_out(stretch);
+        show_places();
     }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
@@ -91,9 +95,17 @@ public:
         phase_ = was.phase_;
         pace_ = was.pace_;
         sounding_ = was.sounding_;
+        show_places();
     }
 
 private:
+    void show_places() noexcept EVENFLOW_REALTIME
+    {
+        for (std::size_t n = 0; n < rows_.size(); ++n) {
+            show(n, runs_ ? std::optional(sounding_[n].place) : std::nullopt);
+        }
+    }
+
     enum class Moved : std::uint8_t { on, steps, jumps, stops };
 
     // To where it is on this frame, and by how much of a step it goes on with each.
@@ -146,6 +158,7 @@ private:
     }
 
     struct Sounding {
+        std::size_t place = 0;           // the step that it is at
         std::optional<std::size_t> step; // that it plays, if it does
         int repeat = 0;                  // the next one
         bool on = false;
@@ -165,6 +178,7 @@ private:
         const GateSequencer::Step& step = steps[place];
         const double drawn = 0.5 * (random_value(~seed, played_) + 1.0);
         const bool plays = step.on && (step.chance >= 1.0 || drawn < step.chance);
+        now.place = place;
         now.step = plays ? std::optional(place) : std::nullopt;
         now.repeat = 0;
         now.ends -= 1.0;
@@ -301,8 +315,11 @@ std::span<const EffectSetting> GateSequencer::settings() const noexcept
 std::string GateSequencer::output_name(std::size_t output) const
 {
     const char* const name = output % of_a_row == gate ? "Gate" : "Velocity";
-    return rows.size() == 1 ? name
-                            : std::string(name) + " " + std::to_string(output / of_a_row + 1);
+    const std::size_t row = output / of_a_row;
+    if (row < rows.size() && !rows[row].name.empty()) {
+        return rows[row].name + (output % of_a_row == gate ? " gate" : " velocity");
+    }
+    return rows.size() == 1 ? name : std::string(name) + " " + std::to_string(row + 1);
 }
 
 std::unique_ptr<CvModule> GateSequencer::module(std::uint64_t seed) const

@@ -240,3 +240,49 @@ TEST_CASE("An LFO goes on through an edit", "[engine][cv][RT-2]")
                          {whole.begin() + 2500, whole.end()})
           < 0.005);
 }
+
+TEST_CASE("An LFO says while it rises, while it falls, and when a cycle ends",
+          "[engine][cv][TOOL-66]")
+{
+    // A triangle from 0: up in 1200 frames, down in 2400 and up again.
+    Lfo lfo{.waveform = LfoWaveform::triangle, .rate_hz = 10.0};
+    const auto gate = [&](std::size_t output) {
+        return heard(*graph_of(lfo), 0, 4800 * 4, blocks, 0, {}, output);
+    };
+    const std::vector<double> out = gate(SlopeOutput::value);
+    const std::vector<double> rise = gate(SlopeOutput::rise);
+    const std::vector<double> fall = gate(SlopeOutput::fall);
+    for (std::size_t n = 0; n + 1 < out.size(); ++n) {
+        INFO(n);
+        REQUIRE((rise[n] == cv_gate_volts) == (out[n + 1] > out[n]));
+        REQUIRE((fall[n] == cv_gate_volts) == (out[n + 1] < out[n]));
+    }
+    const std::vector<double> end = gate(SlopeOutput::end);
+    CHECK(ups(end) == std::vector<std::size_t>{4800, 9600, 14400});
+    CHECK(end[4800 + 239] == cv_gate_volts); // for 5 ms
+    CHECK(end[4800 + 240] == 0.0);
+    // One too fast for that has gates apart all the same.
+    lfo.rate_hz = 400.0;
+    CHECK(ups(gate(SlopeOutput::end)).size() == 159);
+}
+
+TEST_CASE("The cycles of a synced LFO end where the song says", "[engine][cv][TOOL-66]")
+{
+    const Lfo lfo{.synced = true, .cycle = {.bars = 0, .note = 4}};
+    const Song song{.playing = true};
+    const auto cycle = static_cast<std::size_t>(
+        std::llround(static_cast<double>(LfoCycle{.bars = 0, .note = 4}.ticks(4 * ticks_per_quarter_note))
+                     / song.ticks_per_frame));
+    const std::vector<std::size_t> ends =
+        ups(heard(*graph_of(lfo), 0, 4 * cycle + 100, blocks, 0, song, SlopeOutput::end));
+    REQUIRE(ends.size() == 4);
+    for (std::size_t n = 0; n < 4; ++n) {
+        CHECK_THAT(static_cast<double>(ends[n]),
+                   WithinAbs(static_cast<double>((n + 1) * cycle), 3.0));
+    }
+    // Stopped, it stands still, and nothing goes on.
+    const Song stopped{.playing = false};
+    for (const std::size_t output : {SlopeOutput::rise, SlopeOutput::fall, SlopeOutput::end}) {
+        CHECK(std::ranges::max(heard(*graph_of(lfo), 0, 5000, blocks, 0, stopped, output)) == 0.0);
+    }
+}

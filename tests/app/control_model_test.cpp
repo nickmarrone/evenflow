@@ -312,3 +312,14 @@ TEST_CASE("A frequency of a thousand hertz and up is shown in kHz", "[app][UI-21
     CHECK(curved.set_text("250"));
     CHECK(curved.display() == "250.0 Hz");
 }
+
+TEST_CASE("A share is shown and typed in percent", "[app][UI-21]")
+{
+    ControlModel share(ControlSpec{.max = 1.0, .unit = "%", .decimals = 0, .share = true});
+    share.set_value(0.25);
+    CHECK(share.display() == "25%");
+    CHECK(share.set_text("80"));
+    CHECK(share.value() == 0.8);
+    CHECK(share.set_text("40 %"));
+    CHECK(share.value() == 0.4);
+}

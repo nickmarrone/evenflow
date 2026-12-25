@@ -85,7 +85,7 @@ std::string Clipboard::copy_layer(engine::LayerId layer)
 std::string Clipboard::copy_modulator(engine::ModulatorId modulator)
 {
     if (session_.project().find_modulator(modulator) == nullptr) {
-        return "That Modulator is no longer in the Project.";
+        return "That CV module is no longer in the Project.";
     }
     hold(modulator, {});
     return {};

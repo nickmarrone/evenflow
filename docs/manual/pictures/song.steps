@@ -106,6 +106,7 @@ set Mixer > slider:Pad volume = -12
 click Show the CV
 click + CV module
 pick LFO
+click Left panel > button:LFO 1
 wait component:CV > button:Map LFO 1
 click component:CV > button:Map LFO 1
 pause 300

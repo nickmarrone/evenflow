@@ -899,6 +899,12 @@ public:
     // The Modulator's output at the last frame rendered, from -1 to +1, after its
     // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
+    // The volts at any output of a module at the last frame rendered. UI thread.
+    [[nodiscard]] std::optional<double> output_volts(const ModuleOutput& output) noexcept;
+    // The step that a row of a Gate Sequencer is at, from 0. None while it does not run.
+    // UI thread.
+    [[nodiscard]] std::optional<std::size_t> gate_step(ModulatorId module,
+                                                       std::size_t row) noexcept;
     // From now on these signals are there for read_scope(), until others are asked for or none
     // (TOOL-62). It is no edit, and changes nothing that sounds (TOOL-65). Returns the number
     // that their parts will have: those of the signals before may still come. UI thread.

@@ -6,6 +6,7 @@
 #include <evenflow/engine/lfo.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -65,6 +66,7 @@ TEST_CASE("An envelope goes through its stages from the frame of the gate",
           "[engine][cv][ENV-1][ENV-2][TOOL-47]")
 {
     Envelope envelope = plain;
+    envelope.mode = EnvelopeMode::dahdsr;
     envelope.delay_s = 0.001; // 48 frames
     envelope.hold_s = 0.002;  // 96
     const std::vector<double> out = played(envelope, {101}, 3000, 6000);
@@ -108,22 +110,99 @@ TEST_CASE("The stages of an envelope bend", "[engine][cv][ENV-3]")
     }
 }
 
-TEST_CASE("Once plays an envelope to its end, and Loop goes round while it is held",
-          "[engine][cv][ENV-4]")
+TEST_CASE("Each mode of an envelope has its stages", "[engine][cv][TOOL-67]")
+{
+    // Up in 480 frames, down to 6 V in 960 and to 0 in 1440.
+    Envelope envelope = plain;
+    SECTION("AD goes up and down to 0, however long it is held")
+    {
+        envelope.mode = EnvelopeMode::ad;
+        const std::vector<double> out = played(envelope, {0}, GENERATE(100, 3900), 4000);
+        CHECK_THAT(out[480], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[480 + 480], WithinAbs(5.0, 1e-6));
+        CHECK_THAT(out[1440], WithinAbs(0.0, 1e-6));
+        CHECK(out[3000] == 0.0);
+    }
+    SECTION("AR goes down from the top, or as soon as it is let go")
+    {
+        envelope.mode = EnvelopeMode::ar;
+        const std::vector<double> out = played(envelope, {0}, 3900, 4000);
+        CHECK_THAT(out[480], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[480 + 720], WithinAbs(5.0, 1e-6));
+        CHECK_THAT(out[1920], WithinAbs(0.0, 1e-6));
+        const std::vector<double> sooner = played(envelope, {0}, 240, 4000);
+        CHECK_THAT(sooner[240], WithinAbs(5.0, 1e-6));
+        CHECK_THAT(sooner[240 + 720], WithinAbs(2.5, 1e-6));
+    }
+    SECTION("ASR stays at the top")
+    {
+        envelope.mode = EnvelopeMode::asr;
+        const std::vector<double> out = played(envelope, {0}, 2000, 4000);
+        CHECK_THAT(out[480], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[2000], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[2000 + 720], WithinAbs(5.0, 1e-6));
+        CHECK_THAT(out[3500], WithinAbs(0.0, 1e-6));
+    }
+    SECTION("only DAHDSR has a delay and a hold")
+    {
+        envelope.delay_s = envelope.hold_s = 0.005; // 240 frames
+        CHECK_THAT(played(envelope, {0}, 3000, 481).back(), WithinAbs(10.0, 1e-6));
+        envelope.mode = EnvelopeMode::dahdsr;
+        const std::vector<double> out = played(envelope, {0}, 3000, 4000);
+        CHECK(out[240] == 0.0);
+        CHECK_THAT(out[720], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[960], WithinAbs(10.0, 1e-6));
+        CHECK_THAT(out[1920], WithinAbs(6.0, 1e-6));
+    }
+}
+
+TEST_CASE("With Loop an envelope starts again instead of waiting while it is held",
+          "[engine][cv][ENV-4][TOOL-67]")
 {
     Envelope envelope = plain;
-    envelope.mode = EnvelopeMode::once;
-    const std::vector<double> once = played(envelope, {0}, 100, 4000);
-    CHECK_THAT(once[480], WithinAbs(10.0, 1e-6));
-    CHECK_THAT(once[1440], WithinAbs(6.0, 1e-6));
-    CHECK_THAT(once[1440 + 720], WithinAbs(3.0, 1e-6));
-    CHECK_THAT(once[2880], WithinAbs(0.0, 1e-6));
+    envelope.loop = true;
+    const std::vector<double> held = played(envelope, {0}, 3000, 5000);
+    CHECK_THAT(held[1440 + 480], WithinAbs(10.0, 1e-6));
+    CHECK_THAT(held[2880], WithinAbs(6.0, 1e-6));
+    CHECK_THAT(held[4900], WithinAbs(0.0, 1e-6));
+    // Up and down again: 480 + 960 or 480 + 1440 frames a cycle.
+    envelope.mode = EnvelopeMode::ad;
+    const std::vector<double> ad = played(envelope, {0}, 6000, 6000);
+    CHECK_THAT(ad[1440], WithinAbs(0.0, 1e-6));
+    CHECK_THAT(ad[1440 + 480], WithinAbs(10.0, 1e-6));
+    envelope.mode = GENERATE(EnvelopeMode::ar, EnvelopeMode::asr);
+    const std::vector<double> ar = played(envelope, {0}, 6000, 6000);
+    CHECK_THAT(ar[1920], WithinAbs(0.0, 1e-6));
+    CHECK_THAT(ar[1920 + 480], WithinAbs(10.0, 1e-6));
+}
 
-    envelope.mode = EnvelopeMode::loop;
-    const std::vector<double> loop = played(envelope, {0}, 3000, 5000);
-    CHECK_THAT(loop[1440 + 480], WithinAbs(10.0, 1e-6));
-    CHECK_THAT(loop[2880], WithinAbs(6.0, 1e-6));
-    CHECK_THAT(loop[4900], WithinAbs(0.0, 1e-6));
+TEST_CASE("An envelope says while it rises, while it falls, and when it is over",
+          "[engine][cv][TOOL-66]")
+{
+    const auto gates = [](const Envelope& envelope, std::int64_t length, std::size_t output) {
+        return heard(*graph_of(envelope, {0}, length), 0, 8192, blocks, 0, {}, output);
+    };
+    const std::vector<double> rise = gates(plain, 3000, SlopeOutput::rise);
+    CHECK(rise[0] == cv_gate_volts);
+    CHECK(rise[479] == cv_gate_volts);
+    CHECK(rise[480] == 0.0);
+    const std::vector<double> fall = gates(plain, 3000, SlopeOutput::fall);
+    CHECK(fall[479] == 0.0);
+    CHECK(fall[480] == cv_gate_volts);
+    CHECK(fall[1439] == cv_gate_volts);
+    CHECK(fall[1440] == 0.0); // its sustain
+    CHECK(fall[3000] == cv_gate_volts);
+    CHECK(fall[4440] == 0.0);
+    // 5 ms, once, at the end of the release.
+    const std::vector<double> end = gates(plain, 3000, SlopeOutput::end);
+    CHECK(ups(end) == std::vector<std::size_t>{4440});
+    CHECK(end[4440 + 239] == cv_gate_volts);
+    CHECK(end[4440 + 240] == 0.0);
+
+    Envelope envelope = plain;
+    envelope.loop = true;
+    CHECK(ups(gates(envelope, 5000, SlopeOutput::end))
+          == std::vector<std::size_t>{1440, 2880, 4320, 5000 + 1440});
 }
 
 TEST_CASE("An envelope started again goes on from where it is, or from 0",
@@ -174,7 +253,7 @@ TEST_CASE("An envelope without times is a gate", "[engine][cv][ENV-2]")
         REQUIRE_THAT(out[n], WithinAbs(n >= 33 && n < 133 ? 6.0 : 0.0, 1e-9));
     }
     // One that loops through nothing waits, instead of going round for ever.
-    envelope.mode = EnvelopeMode::loop;
+    envelope.loop = true;
     CHECK_THAT(played(envelope, {33}, 100, 100).back(), WithinAbs(6.0, 1e-9));
 }
 

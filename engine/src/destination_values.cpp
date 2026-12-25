@@ -536,6 +536,7 @@ void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
         return;
     }
     Connection connection{.amount = amount, .source = source, .destination = place};
+    sources_[sources_[source].first.value_or(source)].patched.push_back(sources_[source].output);
     if (amount.mode == ModulationMode::offset) {
         const std::uint64_t reading = destinations_[place].reading;
         const ModulationDestination id{AmountDestination{amount.id}};
@@ -1042,6 +1043,7 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                 source.hears = dynamic_cast<CvHeldNotes*>(module.get());
                 auto* const makes = dynamic_cast<CvMakesNotes*>(module.get());
                 source.sends = makes != nullptr ? &makes->made() : nullptr;
+                source.places = dynamic_cast<const GateSequencerPlaces*>(module.get());
                 source.from_device = nullptr;
                 source.device_channel.reset();
                 if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
@@ -1052,7 +1054,14 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                         source.device_channel = input->channel;
                     }
                 }
-                node = building.put(id, cv_inputs_of(kind), std::move(module));
+                std::vector<double> inputs = cv_inputs_of(kind);
+                if constexpr (MixingCvTool<Kind>) {
+                    for (std::size_t n = 0; n < kind.channels.size(); ++n) {
+                        const auto patched = std::ranges::find(source.patched, Kind::output(n));
+                        inputs.push_back(patched != source.patched.end() ? 1.0 : 0.0);
+                    }
+                }
+                node = building.put(id, std::move(inputs), std::move(module));
                 if constexpr (StartedCvTool<Kind>) {
                     gate = Kind::started_by();
                 }
@@ -2492,6 +2501,23 @@ std::optional<double> DestinationValues::output_of(ModulatorId modulator) const 
     const auto found = std::ranges::find(sources_, ModulationSource{modulator}, &Source::id);
     const double value = found != sources_.end() ? found->shown.read() : nothing;
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
+}
+
+std::optional<std::size_t> DestinationValues::step_of(ModulatorId module,
+                                                      std::size_t row) const noexcept
+{
+    const auto found = std::ranges::find_if(sources_, [module](const Source& source) {
+        const auto* const output = std::get_if<ModuleOutput>(&source.id);
+        return source.places != nullptr && output != nullptr && output->module == module;
+    });
+    return found != sources_.end() ? found->places->of(row) : std::nullopt;
+}
+
+std::optional<double> DestinationValues::volts_of(const ModuleOutput& output) const noexcept
+{
+    const auto found = std::ranges::find(sources_, ModulationSource{output}, &Source::id);
+    const double value = found != sources_.end() ? found->shown.read() : nothing;
+    return std::isnan(value) ? std::nullopt : std::optional<double>(value * found->range.high);
 }
 
 std::size_t

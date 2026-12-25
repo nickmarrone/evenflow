@@ -7,17 +7,18 @@
 #include <evenflow/engine/random_modulator.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace evenflow::engine {
 
-// The random Modulator as a CV module (RND-1 to RND-8).
+// The random Modulator as a CV module (RND-1 to RND-8, TOOL-71).
 class CvRandom final : public CvModule {
 public:
     enum Input : std::size_t {
-        character, rate, synced, length, glide, step_size,
+        algorithm, rate, synced, length, glide, step_size, values, change, density,
         reset, // a gate: one that runs freely starts anew
         draw,  // the voltage as it does picks which values come: another, others
         level, bias,
@@ -44,11 +45,41 @@ private:
         double to = 0.0;
     };
 
+    // The step of Shuffle, Loop or Bursts: where it comes from and goes to.
+    struct Stepped {
+        bool known = false;
+        std::int64_t step = 0;
+        double from = 0.0;
+        double to = 0.0;
+        bool bursts = false; // it is one, which ends at `to`
+    };
+    // Loop's values, and how many times one was drawn or left.
+    struct Pattern {
+        bool known = false;
+        std::uint64_t turns = 0;
+        std::array<double, RandomModulator::max_values> values{};
+    };
+    // A point on the way of Chaos, and the next, at whole parts of a step.
+    struct Orbit {
+        struct Point {
+            double x = 0.0;
+            double y = 0.0;
+            double z = 0.0;
+        };
+        bool known = false;
+        std::int64_t part = 0;
+        Point from{};
+        Point to{};
+    };
+
     // Values of a kind of their own for each `kind`.
     [[nodiscard]] double value(std::uint64_t kind, std::uint64_t place) const noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] double drift(const CvCycle& at, std::size_t layer) const noexcept
         EVENFLOW_REALTIME;
+    [[nodiscard]] double shuffled(int values, std::int64_t step) const noexcept EVENFLOW_REALTIME;
+    void step_on(const RandomModulator& random, std::int64_t step) noexcept EVENFLOW_REALTIME;
+    void circle_on(const CvCycle& place) noexcept EVENFLOW_REALTIME;
     void walk_on(const RandomModulator& random, std::int64_t step) noexcept EVENFLOW_REALTIME;
     // The output there, from -1 to +1.
     [[nodiscard]] double at(const RandomModulator& random, const CvCycle& place) const noexcept
@@ -62,10 +93,13 @@ private:
 
     bool started_ = false;
     bool reseeded_ = false; // by an edit, not yet heard
-    RandomCharacter before_{};
+    RandomAlgorithm before_{};
     CvCycle place_{};   // a cycle is a step
     double pace_ = 0.0; // over the last stretch
     Walk walk_{};
+    Stepped stepped_{};
+    Pattern pattern_{};
+    Orbit orbit_{};
     CvTrail trail_{}; // before Level and Bias, from -1 to +1
 };
 

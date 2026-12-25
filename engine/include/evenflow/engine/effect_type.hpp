@@ -77,6 +77,7 @@ struct EffectSetting {
     bool volts = false;
     // Of those, one that only asks whether a gate is on (TOOL-33).
     bool gate = false;
+    bool share = false; // shown in percent, 1 being 100 %
 
     // How its values are moved along and modulated, a level as a gain.
     [[nodiscard]] DestinationRange range() const noexcept;

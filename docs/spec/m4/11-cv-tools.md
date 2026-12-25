@@ -79,7 +79,7 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 - **TOOL-15** *Compare*: a gate that is on while its input *A* is above its input *B*, with a margin from 0 to 5 V that keeps it from chattering, and the opposite gate. *B* also has a control, so that A can be compared with a steady voltage.
 - **TOOL-16** *Div / Mult*: makes slower or faster gates of those that come in. It has one input, a reset and one output, and a switch says which it does:
   - *÷* counts the gates and lets every 2nd to 64th through, with a *shift*. The first gate after a reset goes through, or with a shift one so many later *(proposed)*;
-  - *×* puts out 2 to 64 gates for each that comes in, evenly spread over the time between the last two, with a *length* in percent. Each gate that comes in starts them anew, so that it stays in time; until there have been two, one goes out for each *(proposed)*.
+  - *×* puts out 2 to 64 gates for each that comes in, evenly spread over the time between the last two, with a *length* in percent. Each gate that comes in starts them anew, so that it stays in time; until there have been two since the start or a reset, one goes out for each *(proposed)*.
 
   By how much, shift and length have inputs for CV. A new one is reset by the start of the transport (TOOL-47).
 - **TOOL-17** *Bernoulli Gate*: a gate comes in and goes out by one of two outputs, *Heads* and *Tails*, chosen at random. *Balance*, from 0 to 100 %, with an input for CV, says how often it is Tails *(proposed)*.
@@ -105,9 +105,9 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 - **TOOL-71** Random has an *Algorithm*, in place of the *Character* of [RND-1](../m2/04-modulators.md). Its settings are those that the algorithm uses. Beside the four there are, *Drift*, *Wander*, *Turbulence* and *Hold*, there are *(proposed)*:
   - *Bell*: like Hold, but values near the middle come more often than those at the ends;
   - *Shuffle*: goes through 2 to 64 values, evenly spread over the range, in a random order, each once before any comes again;
-  - *Loop*: repeats a pattern of 1 to 64 random values. *Change*, 0 to 100 %, is the chance that a value is drawn anew as it comes round: at 0 % the pattern stays, at 100 % it never repeats;
-  - *Bursts*: stands still, and at random moments jumps about for a short while. *Density* says how often;
-  - *Chaos*: circles round one side and goes over to the other at moments that cannot be foreseen, without a jump.
+  - *Loop*: repeats a pattern of 1 to 64 random values. *Change*, 0 to 100 %, is the chance that a value is drawn anew as it comes round: at 0 % the pattern stays as it has become, at 100 % it never repeats. A gate at its reset starts the pattern from its first value and does not bring back the old one;
+  - *Bursts*: stands still, and at random moments jumps about for a short while, 8 values in one step. *Density* says how many of the steps are such a burst;
+  - *Chaos*: circles round one side and goes over to the other at moments that cannot be foreseen, without a jump, about one circle in each step.
 
 ## Keyframes
 
@@ -119,7 +119,7 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Segments
 
-- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3. What is patched to a segment goes with it when it is moved *(proposed)*.
+- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3, up to 10 V, a wait at 5 V until the gate goes off, and down to 0 V; the range of its output is then 0 to 10 V, not −5 to +5 V *(proposed)*. What is patched to a segment goes with it when it is moved *(proposed)*.
 - **TOOL-27** Each segment is one of:
   - *Ramp*: moves to its *level* in its *time*, with a bend;
   - *Hold*: goes to its *level*, with a *glide*, and stays for its *time*;

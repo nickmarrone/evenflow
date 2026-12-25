@@ -1,0 +1,55 @@
+# The CV tab: random notes, a curve, rows of gates, and the Scope.
+# with: SOUND
+resize Untitled - Evenflow to 2880,1800
+click Grid > button:+ Track
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+click Grid > track:MIDI 1
+click Show the CV
+click + CV module
+pick Noise
+click + CV module
+pick Hold
+click + CV module
+pick Quantizer
+wait CV modules > QNT 1
+click button:Fold NOI 1
+click button:Fold HLD 1
+drag CV modules > button:NOI 1 Out to CV modules > button:HLD 1 Input
+drag CV modules > button:HLD 1 Out to CV modules > button:QNT 1 Input
+drag CV modules > button:Project: Transport to CV modules > button:HLD 1 Gate
+drag CV modules > button:QNT 1 Out to CV modules > button:MIDI 1: Notes in
+press space
+pause 700
+picture cv-tab.png of Lower area
+press space
+
+click button:CV of the Project
+click + CV module
+pick Segments
+wait segment:Segment 1
+picture cv-segments.png of group:Project SEG 1
+click button:Project SEG 1 menu
+pick Remove
+click + CV module
+pick Gate Sequencer
+click Project GSQ 1 + Row
+click step:Row 1 step 1
+click step:Row 1 step 5
+click step:Row 1 step 9
+click step:Row 1 step 13
+click step:Row 2 step 3
+click step:Row 2 step 7
+click step:Row 2 step 11
+click step:Row 2 step 15
+press space
+pause 900
+picture cv-gate-sequencer.png of group:Project GSQ 1
+click + CV module
+pick LFO
+click button:Go to Project LFO 1
+click button:Scope
+drag CV modules > button:Project LFO 1 Out to Scope picture
+choose Scope time = 2 s
+pause 2500
+picture scope.png of component:Scope

@@ -5,15 +5,18 @@
 
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -63,12 +66,14 @@ struct GateSequencer {
         friend bool operator==(const Step&, const Step&) = default;
     };
     struct Row {
+        std::string name{}; // none: its number
         int pitch = 36; // of its notes
         std::vector<Step> steps = std::vector<Step>(16); // 1 to max_steps
 
         template <typename Self, typename Settings>
         static void describe(Self& row, Settings& settings)
         {
+            settings.text("name", row.name);
             settings.whole("pitch", row.pitch, 0, 127);
             settings.each("steps", row.steps, max_steps);
         }
@@ -108,5 +113,34 @@ struct GateSequencer {
     friend bool operator==(const GateSequencer&, const GateSequencer&) = default;
 };
 void check_settings(const GateSequencer& tool);
+
+// Where the rows of one that plays are, for its picture.
+class GateSequencerPlaces {
+public:
+    // Any thread: the step that the row is at, from 0; none while it does not run.
+    [[nodiscard]] std::optional<std::size_t> of(std::size_t row) const noexcept
+    {
+        const int place =
+            row < places_.size() ? places_[row].load(std::memory_order_relaxed) : nowhere;
+        return place != nowhere ? std::optional(static_cast<std::size_t>(place)) : std::nullopt;
+    }
+
+protected:
+    GateSequencerPlaces()
+    {
+        for (std::atomic<int>& each : places_) {
+            each.store(nowhere, std::memory_order_relaxed);
+        }
+    }
+    ~GateSequencerPlaces() = default;
+    void show(std::size_t row, std::optional<std::size_t> step) noexcept EVENFLOW_REALTIME
+    {
+        places_[row].store(step ? static_cast<int>(*step) : nowhere, std::memory_order_relaxed);
+    }
+
+private:
+    static constexpr int nowhere = -1;
+    std::array<std::atomic<int>, GateSequencer::max_rows> places_;
+};
 
 } // namespace evenflow::engine

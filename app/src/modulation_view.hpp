@@ -81,6 +81,8 @@ private:
         juce::Label destination;
         juce::TextButton offset{"Offset"};
         juce::TextButton range{"Range"};
+        juce::TextButton octaves{"1 V/oct"}; // where it moves a pitch or a frequency
+        juce::Label says_octaves{{}, "an octave a volt"};
         // An Offset's strength, or a Range mapping's two ends.
         std::unique_ptr<ValueSlider> strength;
         std::unique_ptr<ValueSlider> minimum;

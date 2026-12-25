@@ -16,7 +16,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
-| `Chain`, `CV`, `Clip`, `Scene` | The lower area shows what is selected |
+| `Chain`, `CV` (`CV modules`), `Clip`, `Scene` | The lower area shows what is selected |
 | `Automation`, in the list of what moves a control; `Show Automation` | The list of what moves a control leads to its lane; Show Automation opens the lane of a control, whose sign leads there |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
@@ -42,6 +42,7 @@ says "None:" and why.
 | `Open...`, `Ctrl+O`, `Open a Project folder` | A Project is saved as a new folder, saved again and opened; What cannot be opened is refused with a message |
 | `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
+| `CV of This Project Stops At` in the menu *File* | The limit of CV is set in the File menu |
 | `Collect Files Into Project` | Files referenced in place are collected into the Project |
 | `Remove Unused Files...` | Unused files are listed, ticked and moved to the trash |
 | Quit, `Ctrl+Q`, and the window's close button | Quitting asks about unsaved changes |
@@ -307,10 +308,50 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the CV` (`CV`) | The lower area shows what is selected |
+| `All modules` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Release all` | What a Range sets is taken over by hand and released |
 | In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
+
+## The CV tab: its strips and jacks (`cv_view`)
+
+| Control | Test |
+| --- | --- |
+| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Random notes are patched with cables, from Noise to the track |
+| The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
+| The jacks with the keys: `Patch To` and `Patch From` with the modules, `To <jack>` and `From <jack>` with `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Invert`, `Carry Notes`, `Carry CV`, `Show in Scope`, `Go to <module>`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
+| `Goes To` in the menu of a strip, with `<destination> strength`, `<destination> by octaves`, `Invert <destination>` and `Remove <destination>` | Where a module goes folds out of its strip |
+| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
+| `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
+| `Open <module>`, `Fold <module>`, `Go to <module>` beside the tabs, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
+| `CV of the track`, `CV of the Project` (`Project`) | The CV of the Project is patched into that of a track |
+| `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
+| `Scope` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Add <part>`, `Remove Last <part>` in the menu of a module | Rows of gates are drawn |
+
+## Where a module goes (`mapping_list`)
+
+| Control | Test |
+| --- | --- |
+| `<destination> strength`, `<destination> by octaves` (`1 V/oct`), `Invert <destination>` (`Invert`), `Remove <destination>` | Where a module goes folds out of its strip |
+
+## The CV modules that are drawn on (`cv_editors`)
+
+| Control | Test |
+| --- | --- |
+| `<module> + Segment`, `<module> Steps`, `<module> Loop`, `<module> For ever`, `<module> From zero`; the ends and the names of the segments, and the line of the loop | A curve of segments is drawn, looped and changed with the keys |
+| `<module> Add keyframe`, `<module> + Channel`, `<module> channel <number> name`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
+| `<module> + Row`, `<module> Draw gates`, `Draw ties`, `Draw length`, `Draw velocity`, `Draw chance`, `Draw repeats`; the steps; `<module> row <number> name`, `steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
+
+## The Scope (`scope_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Scope` in the CV tab, `Close the Scope`; a jack dragged into it, and `Show in Scope` in the menu of a jack or a cable | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Scope time`, `Scope volts`, `Scope starts`, and the mark of the start voltage | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Hold the Scope` (`Hold`), and the pointer over the `Scope picture`, which gives the `Scope reading` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Trace <number>` with `Follow What Is Selected`, `Hardware CV Out`, `Read as Notes`, `Remove Trace` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 
 ## The lower area in Perform (`perform_view`)
 
@@ -475,6 +516,7 @@ says "None:" and why.
 | A Macro's `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Retrigger` | An LFO's settings are set from its row and its panel; Envelopes are added, set and triggered from their panel |
 | `Map` (`Map <module>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `1 V/oct` (`<mapping> by 1 V/oct`), `<mapping> moves`; on a CV level: `<module> strength`, `Invert <module>`, `Remove <module>` | A CV level and a voice's pitch are mapped in the chain |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
 | `+` (`Move <mapping> strength`) | A mapping's strength is moved by a Source picked from a menu |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
@@ -492,9 +534,9 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | An LFO's `Sync`, `Rate`, `Hold`, `x10` and its other settings | An LFO's settings are set from its row and its panel |
-| An envelope's `Mode`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
+| An envelope's `Mode`, `Loop`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
-| A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
+| A random Modulator's `Algorithm`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
 | Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ CV module` and `+ Add` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
@@ -506,7 +548,7 @@ says "None:" and why.
 | `Waveform` (`Sine`, `Triangle` and the others) | An LFO's settings are set from its row and its panel |
 | `Steps` (a stroke draws, a click picks), `Step <number>` | Step sequencers are added, drawn and set from their panel |
 | `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
-| `Envelope` | None: only a picture |
+| `Envelope`, `LFO` | None: only a picture |
 
 ## The tags of the modules (`source_tags`)
 

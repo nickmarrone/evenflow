@@ -167,10 +167,13 @@ public:
 
     // What of a random Modulator can be mapped, as its controls are laid out (RND-2 to
     // RND-4).
-    enum class RandomSetting : std::uint8_t { rate, glide, step_size, level, bias };
+    enum class RandomSetting : std::uint8_t {
+        rate, glide, step_size, values, change, density, level, bias
+    };
     static constexpr std::array random_settings{RandomSetting::rate, RandomSetting::glide,
-                                                RandomSetting::step_size, RandomSetting::level,
-                                                RandomSetting::bias};
+                                                RandomSetting::step_size, RandomSetting::values,
+                                                RandomSetting::change, RandomSetting::density,
+                                                RandomSetting::level, RandomSetting::bias};
 
     struct RandomView {
         engine::ModulatorId id{};
@@ -226,6 +229,15 @@ public:
         std::array<ControlModulation, clip_modulation_controls.size()> modulation{};
     };
 
+    // A CV module whose settings are on its strip alone (TOOL-41).
+    struct ToolView {
+        engine::ModulatorId id{};
+        Target target;
+        std::string name;
+        engine::Modulator modulator;
+        std::optional<double> output; // the first one's
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -273,6 +285,8 @@ public:
         bool unipolar = false;
         bool source_unipolar = false;
         engine::ModulationMode mode = engine::ModulationMode::offset;
+        // What it moves is a pitch or a frequency, which it can move by 1 V/oct (TOOL-45).
+        bool pitched = false;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
         // What other mappings do to that (MOD-7, MOD-6).
@@ -315,6 +329,7 @@ public:
         std::vector<FollowerView> followers;
         std::vector<RandomView> randoms;
         std::vector<ClipModulationView> clip_modulations;
+        std::vector<ToolView> tools;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -367,6 +382,8 @@ public:
     // The Sources in sight: those of the selected track and its Stacks, those its notes and
     // voices are, if it has any, and the Project's.
     [[nodiscard]] std::vector<SourceGroup> source_groups(const View& view) const;
+    // Whether its settings and mappings have a view beside the strip.
+    [[nodiscard]] bool has_own_view(const engine::ModulationSource& source) const;
 
     // The LFOs of the Project and of the selected track (the clip's or Slot's
     // track too), and the selected one's Amounts.
@@ -412,6 +429,7 @@ public:
                                EnvelopeSetting setting, double value, Gesture gesture = {});
     std::string set_envelope_mode(const Target& target, engine::ModulatorId envelope,
                                   engine::EnvelopeMode mode);
+    std::string set_envelope_loop(const Target& target, engine::ModulatorId envelope, bool loops);
     std::string set_envelope_from_zero(const Target& target, engine::ModulatorId envelope,
                                        bool from_zero);
     std::string set_envelope_legato(const Target& target, engine::ModulatorId envelope,
@@ -482,14 +500,14 @@ public:
     // Syncs it, a step this long.
     std::string set_random_length(const Target& target, engine::ModulatorId random,
                                   engine::LfoCycle length);
-    std::string set_random_character(const Target& target, engine::ModulatorId random,
-                                     engine::RandomCharacter character);
+    std::string set_random_algorithm(const Target& target, engine::ModulatorId random,
+                                     engine::RandomAlgorithm algorithm);
     // Gives it a new sequence, its settings as they were (RND-8).
     std::string reseed(const Target& target, engine::ModulatorId random);
-    // Whether the Character goes by it: Glide is Hold's, and Step Size Wander's.
-    [[nodiscard]] static bool uses(engine::RandomCharacter character,
+    // Whether the Algorithm goes by it: Glide is Hold's, and Step Size Wander's.
+    [[nodiscard]] static bool uses(engine::RandomAlgorithm algorithm,
                                    RandomSetting setting) noexcept;
-    [[nodiscard]] static std::string character_name(engine::RandomCharacter character);
+    [[nodiscard]] static std::string algorithm_name(engine::RandomAlgorithm algorithm);
     [[nodiscard]] static std::string setting_name(RandomSetting setting);
     [[nodiscard]] static ControlSpec setting_control(RandomSetting setting);
     [[nodiscard]] static double setting_value(const engine::Modulator& random,
@@ -667,6 +685,35 @@ public:
     // mapping drives it (MOD-24).
     std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
                             Gesture gesture = {});
+    // What else there is to change in a CV module, such as the segments of its curve, as one
+    // undo step for each gesture. `change` returns why it cannot, or nothing.
+    std::string change_module(engine::ModulatorId module, const std::string& name,
+                              const std::function<std::string(engine::ModulatorKind&)>& change,
+                              Gesture gesture = {});
+    // How strong a mapping to there is at first: volts go into a module as they are (TOOL-2).
+    [[nodiscard]] double first_strength(const engine::ModulationDestination& destination) const;
+    // The range of one of its outputs (TOOL-43).
+    std::string set_output_range(engine::ModulatorId module, std::size_t output,
+                                 engine::OutputRange range);
+    // How long a note value is now, in seconds.
+    [[nodiscard]] double seconds_of(const engine::LfoCycle& length) const;
+    // The module as it is; null where it is gone.
+    [[nodiscard]] const engine::Modulator* modulator(engine::ModulatorId id) const
+    {
+        return session_.project().find_modulator(id);
+    }
+    // What modulation does to it now, in its own units, and the volts at an output of a module.
+    [[nodiscard]] ControlModulation
+    modulation_of(const engine::ModulationDestination& destination) const;
+    [[nodiscard]] std::optional<double> volts(const engine::ModuleOutput& output) const;
+    // The step that a row of a Gate Sequencer is at, from 0. None while it does not run.
+    [[nodiscard]] std::optional<std::size_t> gate_step(engine::ModulatorId module,
+                                                       std::size_t row) const;
+    // Which of the notes that are held a Notes to CV puts out.
+    std::string set_note_choice(engine::ModulatorId notes_to_cv, engine::NoteChoice which);
+    // The Hardware CV in that one hears, by its name, and the names there are.
+    std::string set_cv_input(engine::ModulatorId hardware_cv_in, const std::string& input);
+    [[nodiscard]] std::vector<std::string> cv_inputs() const;
     // Why `source` cannot be mapped there; empty if it can.
     [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
                                       const engine::ModulationDestination& destination) const;
@@ -740,6 +787,29 @@ public:
     // it would do nothing: on a Range mapping, and of a Source that goes one way.
     std::string set_unipolar(engine::AmountId amount, bool unipolar);
     std::string remove_amount(engine::AmountId amount);
+    // The mappings on a control, in their order (TOOL-34).
+    struct Incoming {
+        engine::AmountId id{};
+        look::Source kind = look::Source::lfo;
+        std::string tag;
+        std::string name; // of where it comes from
+        engine::ModulationMode mode = engine::ModulationMode::offset;
+        double strength = 0.0; // an Offset's
+        bool inverted = false;
+        bool pitched = false; // what it moves is a pitch or a frequency, so 1 V/oct fits it
+    };
+    [[nodiscard]] std::vector<Incoming>
+    mappings_to(const engine::ModulationDestination& destination) const;
+    // Where the outputs of a module go: the names are those of the destinations, and the tags
+    // those of the outputs.
+    [[nodiscard]] std::vector<Incoming> mappings_from(engine::ModulatorId module) const;
+    // Turns the voltage over: an Offset's strength, or the two ends of a Range.
+    std::string invert(engine::AmountId amount);
+    // Where all CV of the Project stops, in volts either way (TOOL-42), and what the window
+    // offers for it.
+    static constexpr std::array cv_limits{5.0, 10.0, 12.0, 15.0, 24.0, 50.0, 100.0};
+    [[nodiscard]] double cv_limit() const;
+    std::string set_cv_limit(double volts);
     static constexpr std::chrono::milliseconds drag_interval{50};
 
     // The controls (UI-21). A strength control's value is in percent, -100 to
@@ -794,6 +864,7 @@ public:
     [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
+    [[nodiscard]] Incoming shown(const engine::ModulationAmount& amount, std::string name) const;
     engine::ModulatorId with_default(engine::ModulatorId added);
     DefaultPreset default_preset_;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
@@ -826,6 +897,8 @@ private:
                     engine::ModulatorId (engine::Project::*make)(engine::ModulatorOwner));
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
+    // Where it is now; the Project where it is gone.
+    [[nodiscard]] Target target_of(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target,
                                                        engine::ModulatorId modulator) const;

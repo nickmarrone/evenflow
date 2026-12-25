@@ -1782,6 +1782,9 @@ public:
     // Moves the Modulator to the end of another owner's. It keeps its id, so its
     // Amounts go with it (MOD-18).
     void move_modulator(ModulatorId modulator, ModulatorOwner owner);
+    // Puts the Modulators of an owner in rows (TOOL-68), from the top and from the left, which is
+    // the order that it then has them in. `rows` has each of them once, in max_rows at most.
+    void arrange_modulators(ModulatorOwner owner, std::span<const std::vector<ModulatorId>> rows);
     // What it belongs to; for a Stack's, with the track that is on.
     [[nodiscard]] ModulatorOwner modulator_owner(ModulatorId modulator) const;
     // The tag of a Modulator, a Macro or what a note has of its own (MOD-23), such as "L1",

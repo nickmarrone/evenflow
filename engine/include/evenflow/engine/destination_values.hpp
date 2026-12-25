@@ -374,6 +374,11 @@ public:
     // what shows it (UI-34); nothing if it is not here or has not run.
     // Of one that is per voice, that of the voice heard in what has one value.
     [[nodiscard]] std::optional<double> output_of(ModulatorId modulator) const noexcept;
+    // Any thread: the volts at any output of a module at the last frame run.
+    [[nodiscard]] std::optional<double> volts_of(const ModuleOutput& output) const noexcept;
+    // Any thread: the step that a row of a Gate Sequencer is at.
+    [[nodiscard]] std::optional<std::size_t> step_of(ModulatorId module,
+                                                     std::size_t row) const noexcept;
     // Any thread: the output for each voice in use, in the order of their places, put in
     // `outputs`; how many there are, 0 for one that is not per voice.
     std::size_t voice_outputs_of(ModulatorId modulator,
@@ -412,6 +417,7 @@ private:
         }
         // Of a module's further outputs: the Source that is its first, whose module it is.
         std::optional<SourceIndex> first{};
+        std::vector<std::size_t> patched{}; // of a first: the outputs that go anywhere
         CvRange range{};
         // What presses it: a gate itself, or what stands before its module's gate.
         CvTrigger* starts = nullptr;
@@ -425,6 +431,7 @@ private:
         CvFollowedVoice* followed = nullptr;
         CvHeldNotes* hears = nullptr; // of a module that takes notes
         CvNoteLog* sends = nullptr;   // of one that sends them
+        const GateSequencerPlaces* places = nullptr; // of a Gate Sequencer
         std::vector<const CvEnvelope*> envelopes{};
         // The stage from which a feed can hand it over.
         std::size_t stage = 0;

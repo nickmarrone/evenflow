@@ -205,6 +205,10 @@ TEST_CASE("Rows of a Gate sequencer have lengths, outputs and pitches of their o
     CHECK(tool.output_count() == 4);
     CHECK(tool.output_name(2) == "Gate 2");
     CHECK(tool.output_name(3) == "Velocity 2");
+    tool.rows[1].name = "Hats";
+    CHECK(tool.output_name(0) == "Gate 1");
+    CHECK(tool.output_name(2) == "Hats gate");
+    CHECK(tool.output_name(3) == "Hats velocity");
     CHECK(heard(tool, 30'000, 0) == Stretches{{0, 3000}, {12'000, 15'000}, {24'000, 27'000}});
     CHECK(heard(tool, 30'000, 2) == Stretches{{0, 3000}, {18'000, 21'000}});
     CHECK_THAT(of(tool).play(0, 5000, 1).back(), WithinAbs(10.0, 1e-9)); // it stays
@@ -215,6 +219,22 @@ TEST_CASE("Rows of a Gate sequencer have lengths, outputs and pitches of their o
     CHECK_THROWS_AS(check_settings(tool), std::invalid_argument);
     tool = one_row(std::vector<Step>(65));
     CHECK_THROWS_AS(check_settings(tool), std::invalid_argument);
+}
+
+TEST_CASE("A Gate sequencer tells which step each row is at", "[engine][cv][TOOL-55]")
+{
+    GateSequencer tool;
+    tool.rows = {{.steps = {{.on = true}, {}}}, {.steps = {{}, {}, {.on = true}}}};
+    Built built;
+    built.add_tool(tool);
+    const auto& places =
+        dynamic_cast<const GateSequencerPlaces&>(*built.patch.modules.back().module);
+    CHECK_FALSE(places.of(0));
+    Player player{.graph = built.graph(512)};
+    (void)player.play(0, 2 * sixteenth + 100, 0);
+    CHECK(places.of(0) == std::optional<std::size_t>(0));
+    CHECK(places.of(1) == std::optional<std::size_t>(2));
+    CHECK_FALSE(places.of(8));
 }
 
 TEST_CASE("The chances of a Gate sequencer are the same each time", "[engine][cv][TOOL-55][TOOL-7]")

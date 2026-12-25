@@ -163,9 +163,13 @@ TEST_CASE("An envelope's settings are changed through their controls",
     CHECK_FALSE(
         rig.modulation.change_setting(target, id, EnvelopeSetting::delay, std::nan("")).empty());
 
-    REQUIRE(rig.modulation.set_envelope_mode(target, id, EnvelopeMode::loop).empty());
-    CHECK(rig.envelope().settings().mode == EnvelopeMode::loop);
+    REQUIRE(rig.modulation.set_envelope_mode(target, id, EnvelopeMode::asr).empty());
+    CHECK(rig.envelope().settings().mode == EnvelopeMode::asr);
     CHECK(rig.session.history().undo_name() == "Change Envelope Mode");
+    CHECK(ModulationModel::mode_name(EnvelopeMode::dahdsr) == "DAHDSR");
+    REQUIRE(rig.modulation.set_envelope_loop(target, id, true).empty());
+    CHECK(rig.envelope().settings().loop);
+    CHECK(rig.session.history().undo_name() == "Change Envelope Loop");
     REQUIRE(rig.modulation.set_envelope_from_zero(target, id, true).empty());
     CHECK(rig.envelope().settings().from_zero);
     REQUIRE(rig.modulation.set_envelope_legato(target, id, true).empty());
