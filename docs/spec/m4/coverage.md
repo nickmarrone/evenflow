@@ -244,9 +244,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-10 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
 | TOOL-11 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
-| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
-| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
-| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
