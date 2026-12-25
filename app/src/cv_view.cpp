@@ -426,6 +426,35 @@ ModulationModel::Target CvView::target() const
     return now.track && !of_project_ ? *now.track : now.project;
 }
 
+namespace {
+
+// What takes the keyboard in there: the one with that title, or the first.
+juce::Component* named_or_first(juce::Component& in, const juce::String& title)
+{
+    juce::Component* first = nullptr;
+    const auto look = [&](const auto& self, juce::Component& at) -> juce::Component* {
+        for (juce::Component* const child : at.getChildren()) {
+            if (!child->isVisible() || !child->isEnabled()) {
+                continue;
+            }
+            if (child->getWantsKeyboardFocus()) {
+                if (child->getTitle() == title) {
+                    return child;
+                }
+                first = first != nullptr ? first : child;
+            }
+            if (juce::Component* const found = self(self, *child)) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    juce::Component* const found = look(look, in);
+    return found != nullptr ? found : first;
+}
+
+} // namespace
+
 void CvView::refresh()
 {
     const ModulationModel::View now = modulation_.view();
@@ -455,6 +484,18 @@ void CvView::refresh()
             followed_ ? std::get_if<engine::ModuleOutput>(&*followed_) : nullptr;
         if (output != nullptr && view_.card(output->module) != nullptr) {
             selected_ = output->module;
+        }
+    }
+    // What has the keyboard may be made anew with its strip or its setting.
+    juce::Component::SafePointer<juce::Component> focus(
+        juce::Component::getCurrentlyFocusedComponent());
+    std::optional<engine::ModulatorId> focus_in;
+    juce::String focus_name;
+    if (focus != nullptr) {
+        const auto holds = [&focus](const auto& strip) { return strip->isParentOf(focus); };
+        if (const auto at = std::ranges::find_if(strips_, holds); at != strips_.end()) {
+            focus_in = (*at)->id();
+            focus_name = focus->getTitle();
         }
     }
     // The strips that still fit their modules stay, so that the keyboard stays where it is.
@@ -499,6 +540,16 @@ void CvView::refresh()
     lay_out_rack();
     if (before != left_.wanted_height() * 10000 + right_.wanted_height()) {
         resized();
+    }
+    if (focus_in && focus == nullptr) {
+        const auto at = std::ranges::find(strips_, *focus_in, [](const auto& strip) {
+            return strip->id();
+        });
+        juce::Component* const next =
+            at != strips_.end() ? named_or_first(**at, focus_name) : nullptr;
+        if (next != nullptr) {
+            next->grabKeyboardFocus();
+        }
     }
     show_plugs();
     cables_->repaint();
