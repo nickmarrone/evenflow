@@ -482,6 +482,7 @@ void CvView::refresh()
     strips_ = std::move(strips);
     for (const auto& strip : strips_) {
         strip->show(*view_.card(strip->id()), selected_ == strip->id());
+        strip->show_goes_to(goes_to_.contains(strip->id()));
         strip->show_voltages();
     }
     const auto jacks_of = [](const auto& all) {
@@ -1135,6 +1136,13 @@ void CvView::show_module_menu(engine::ModulatorId module, juce::Component& at)
                      }));
         menu.addSeparator();
     }
+    menu.addItem("Goes To", true, goes_to_.contains(module), act([module](CvView& view) {
+                     if (view.goes_to_.erase(module) == 0) {
+                         view.goes_to_.insert(module);
+                     }
+                     return std::string();
+                 }));
+    menu.addSeparator();
     const auto move = [&](const char* name, bool can, CvPatchModel::Place to) {
         menu.addItem(name, can, false, act([module, to](CvView& view) {
                          return view.patch_.move_card(view.shown_, module, to);

@@ -42,6 +42,7 @@ struct ModuleContent {
     bool drawn_on = false; // a picture to draw on: it gets all the height that is left
     // The outputs come in pairs, one for each row of the picture (TOOL-58).
     std::size_t output_rows = 0;
+    int goes_to = 0; // the width of the list of where it goes, at its right; 0 for none
     friend bool operator==(const ModuleContent&, const ModuleContent&) = default;
 };
 
@@ -57,6 +58,7 @@ struct ModulePlan {
     std::vector<FrameArea> settings; // each with its jack at the left
     std::vector<FrameArea> channels;
     FrameArea picture; // empty where there is no room for it
+    FrameArea goes_to; // empty without it
     FrameArea name;    // on a folded strip, where it is written upwards
 };
 [[nodiscard]] ModulePlan module_plan(const ModuleContent& content, int height);

@@ -791,9 +791,13 @@ public:
         engine::ModulationMode mode = engine::ModulationMode::offset;
         double strength = 0.0; // an Offset's
         bool inverted = false;
+        bool pitched = false; // what it moves is a pitch or a frequency, so 1 V/oct fits it
     };
     [[nodiscard]] std::vector<Incoming>
     mappings_to(const engine::ModulationDestination& destination) const;
+    // Where the outputs of a module go: the names are those of the destinations, and the tags
+    // those of the outputs.
+    [[nodiscard]] std::vector<Incoming> mappings_from(engine::ModulatorId module) const;
     // Turns the voltage over: an Offset's strength, or the two ends of a Range.
     std::string invert(engine::AmountId amount);
     // Where all CV of the Project stops, in volts either way (TOOL-42), and what the window
@@ -855,6 +859,7 @@ public:
     [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
+    [[nodiscard]] Incoming shown(const engine::ModulationAmount& amount, std::string name) const;
     engine::ModulatorId with_default(engine::ModulatorId added);
     DefaultPreset default_preset_;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,

@@ -3103,19 +3103,40 @@ ModulationModel::mappings_to(const engine::ModulationDestination& destination) c
     std::vector<Incoming> all;
     for (const engine::ModulationAmount& amount : session_.project().amounts()) {
         if (amount.destination == destination) {
-            all.push_back({.id = amount.id,
-                           .kind = kind_of(amount.source),
-                           .tag = tag_of(amount.source),
-                           .name = name_of(amount.source),
-                           .mode = amount.mode,
-                           .strength = amount.strength,
-                           .inverted = amount.mode == engine::ModulationMode::range
-                                           ? amount.maximum < amount.minimum
-                                           : amount.mode == engine::ModulationMode::offset
-                                                 && amount.strength < 0.0});
+            all.push_back(shown(amount, name_of(amount.source)));
         }
     }
     return all;
+}
+
+std::vector<ModulationModel::Incoming>
+ModulationModel::mappings_from(engine::ModulatorId module) const
+{
+    std::vector<Incoming> all;
+    for (const engine::ModulationAmount& amount : session_.project().amounts()) {
+        const auto* const output = std::get_if<engine::ModuleOutput>(&amount.source);
+        if (output != nullptr && output->module == module) {
+            all.push_back(shown(amount, destination_name(amount.destination)));
+        }
+    }
+    return all;
+}
+
+ModulationModel::Incoming ModulationModel::shown(const engine::ModulationAmount& amount,
+                                                 std::string name) const
+{
+    const auto reach = reach_of(amount.destination);
+    return {.id = amount.id,
+            .kind = kind_of(amount.source),
+            .tag = tag_of(amount.source),
+            .name = std::move(name),
+            .mode = amount.mode,
+            .strength = amount.strength,
+            .inverted = amount.mode == engine::ModulationMode::range
+                            ? amount.maximum < amount.minimum
+                            : amount.mode == engine::ModulationMode::offset
+                                  && amount.strength < 0.0,
+            .pitched = reach && reach->range.pitched};
 }
 
 std::string ModulationModel::invert(engine::AmountId id)

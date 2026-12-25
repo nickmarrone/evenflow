@@ -151,3 +151,20 @@ TEST_CASE("Rows of strips stand below each other, as many in sight as there is r
     CHECK(rack_place(plan, 10, 5000) == RackPlace{3, 0}); // a new one
     CHECK(rack_plan({}, 230).height == 0);
 }
+
+TEST_CASE("The list of where a module goes stands at its right, and moves nothing",
+          "[app][cv][TOOL-41]")
+{
+    ModuleContent content{.inputs = 1, .outputs = 2, .settings = 3, .input_names = 40,
+                          .output_names = 40, .least = 200};
+    const ModulePlan before = module_plan(content, 240);
+    CHECK(before.goes_to.width == 0);
+    content.goes_to = 400;
+    const ModulePlan plan = module_plan(content, 240);
+    CHECK(plan.outputs == before.outputs);
+    CHECK(plan.inputs == before.inputs);
+    CHECK(plan.goes_to.x == before.width);
+    CHECK(plan.goes_to.width == 400);
+    CHECK(plan.goes_to.right() <= plan.width);
+    CHECK(plan.goes_to.bottom() <= 240);
+}

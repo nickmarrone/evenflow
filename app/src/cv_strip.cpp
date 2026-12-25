@@ -536,9 +536,26 @@ void CvStrip::show(const CvPatchModel::Card& card, bool selected)
         picture_->show(card);
         show_head();
     }
+    if (goes_to_shown_) {
+        goes_to_.show(modulation_.mappings_from(card.id));
+    }
     if (changes) {
         repaint();
     }
+}
+
+void CvStrip::show_goes_to(bool on)
+{
+    if (folded_ || on == goes_to_shown_) {
+        return;
+    }
+    goes_to_shown_ = on;
+    goes_to_.show(modulation_.mappings_from(card_.id));
+    goes_to_view_.setViewedComponent(&goes_to_, false);
+    goes_to_view_.setScrollBarsShown(true, false);
+    goes_to_view_.setScrollBarThickness(10);
+    goes_to_view_.setVisible(on);
+    addChildComponent(goes_to_view_);
 }
 
 void CvStrip::show_voltages()
@@ -582,6 +599,7 @@ ModuleContent CvStrip::content() const
         .picture = picture_ ? std::max(picture_width, picture_->least_width()) : 0,
         .drawn_on = !head_.empty(),
         .output_rows = picture_ ? picture_->output_rows() : 0,
+        .goes_to = goes_to_shown_ ? MappingList::width + 14 : 0,
     };
     for (const auto& button : head_) {
         content.least += text_width(button->getButtonText(), parts::Weight::semi_bold) + 22;
@@ -648,6 +666,8 @@ void CvStrip::lay_out(const ModulePlan& plan)
         picture_->setBounds(plan.picture.x, plan.picture.y, plan.picture.width,
                             plan.picture.height);
     }
+    goes_to_view_.setBounds(plan.goes_to.x + 4, plan.goes_to.y + 20, plan.goes_to.width - 4,
+                            std::max(0, plan.goes_to.height - 20));
     resized();
     repaint();
 }
@@ -705,6 +725,16 @@ void CvStrip::paint(juce::Graphics& g)
                                     module_head_height - 2),
                juce::Justification::centredLeft, true);
 
+    if (goes_to_shown_) {
+        const FrameArea& list = plan_.goes_to;
+        g.setColour(parts::to_juce(look::line));
+        g.fillRect(list.x, list.y, 1, list.height);
+        g.setFont(parts::font());
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(goes_to_.rows() > 0 ? "Goes to" : "Goes to no control and no CV input yet",
+                   list.x + 10, list.y, list.width - 10, 18, juce::Justification::centredLeft,
+                   true);
+    }
     const auto beside = [&](const JackPoint& at, int dy) {
         return juce::Rectangle<int>(0, at.y - 8 + dy, at.x - 15, 16);
     };

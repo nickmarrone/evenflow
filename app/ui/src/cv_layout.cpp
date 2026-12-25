@@ -56,11 +56,8 @@ ModulePlan folded_plan(const ModuleContent& content, int height)
 
 } // namespace
 
-ModulePlan module_plan(const ModuleContent& content, int height)
+static ModulePlan open_plan(const ModuleContent& content, int height)
 {
-    if (content.folded) {
-        return folded_plan(content, height);
-    }
     ModulePlan plan;
     const int top = module_head_height + 2;
     const auto rows = static_cast<std::size_t>(std::max(1, (height - top) / module_row_height));
@@ -213,6 +210,20 @@ ModulePlan module_plan(const ModuleContent& content, int height)
             {plan.width - open_edge
                  - static_cast<int>(right - 1 - n / rows) * right_side,
              row_middle(n % rows)});
+    }
+    return plan;
+}
+
+ModulePlan module_plan(const ModuleContent& content, int height)
+{
+    if (content.folded) {
+        return folded_plan(content, height);
+    }
+    ModulePlan plan = open_plan(content, height);
+    if (content.goes_to > 0) {
+        plan.goes_to = {plan.width, module_head_height + 4, content.goes_to,
+                        height - module_head_height - 8};
+        plan.width += content.goes_to + open_edge / 2;
     }
     return plan;
 }

@@ -43,7 +43,7 @@ A round jack carries a voltage, a square one a gate, and one with five dots note
 
 ## Rows, and the Project
 
-Drag a strip by its head to another place, in its row or another, or below the last row for a new one. **•••** on the strip does the same, and removes or duplicates the module. **All Settings and Mappings** there shows one module by itself, as [Modulation](modulation.md) describes; **All modules** leads back.
+Drag a strip by its head to another place, in its row or another, or below the last row for a new one. **•••** on the strip does the same, and removes or duplicates the module, and **Goes To** folds out a list of all that it moves, with the strength of each. **All Settings and Mappings** there shows one module by itself, as [Modulation](modulation.md) describes; **All modules** leads back.
 
 **Expand** gives the tab the whole window under the transport, and **Shrink** gives it back.
 

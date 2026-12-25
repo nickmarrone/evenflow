@@ -447,3 +447,25 @@ TEST_CASE("Every kind of module has a strip with its jacks, and a range for its 
         app.wait_gone({"component:CV modules", called});
     }
 }
+
+TEST_CASE("Where a module goes folds out of its strip", "[ui][TOOL-41][TOOL-45]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Noise", "NOI 1");
+    add_module(app, "Slew", "SLW 1");
+    app.drag_to(jack("NOI 1 Out"), jack("SLW 1 Input"));
+    app.drag_to(jack("NOI 1 Out"), jack("A control"));
+    app.click({"Mixer", "Map Audio 1 pan"});
+    app.click({"button:NOI 1 menu"});
+    app.pick({"Goes To"});
+    app.set({"Audio 1: Pan strength"}, "40");
+    app.wait_value({"Audio 1: Pan strength"}, "40%");
+    app.click({"Invert Audio 1: Pan"});
+    app.wait_value({"Audio 1: Pan strength"}, "-40%");
+    app.keep_picture("cv-goes-to");
+    app.click({"Remove Audio 1: Pan"});
+    app.wait_gone({"Audio 1: Pan strength"});
+    app.click({"button:NOI 1 menu"});
+    app.pick({"Goes To"});
+}

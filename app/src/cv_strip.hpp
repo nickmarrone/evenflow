@@ -4,6 +4,7 @@
 #include "choice_box.hpp"
 #include "cv_jack.hpp"
 #include "fold_button.hpp"
+#include "mapping_list.hpp"
 #include "named_row.hpp"
 #include "power_button.hpp"
 #include "setting_cell.hpp"
@@ -38,6 +39,8 @@ public:
     // Whether this one can go on showing the card; if not, it has other parts and is made anew.
     [[nodiscard]] bool fits(const CvPatchModel::Card& card, bool folded) const;
     void show(const CvPatchModel::Card& card, bool selected);
+    // Folds out the list of where it goes, or in again.
+    void show_goes_to(bool on);
     // The voltages now, more often than the rest.
     void show_voltages();
     [[nodiscard]] ModuleContent content() const;
@@ -124,6 +127,10 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> head_; // of the picture
     std::size_t fixed_jacks_ = 0; // those before the jacks of the settings
     std::unique_ptr<Picture> picture_;
+    // Where its outputs go.
+    bool goes_to_shown_ = false;
+    juce::Viewport goes_to_view_;
+    MappingList goes_to_{modulation_, [this](const std::string& message) { done(message); }};
 };
 
 } // namespace evenflow::app
