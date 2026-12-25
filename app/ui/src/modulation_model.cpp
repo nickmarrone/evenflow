@@ -2245,6 +2245,7 @@ ControlSpec ModulationModel::follower_control(std::size_t setting)
     if (units != 1.0) {
         control.unit = "%";
         control.decimals = 0;
+        control.share = false; // in percent already
     }
     return control;
 }

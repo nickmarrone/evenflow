@@ -28,12 +28,12 @@ click button:CV of the Project
 click + CV module
 pick Segments
 wait segment:Segment 1
-picture cv-segments.png of group:SEG 1
-click button:SEG 1 menu
+picture cv-segments.png of group:Project SEG 1
+click button:Project SEG 1 menu
 pick Remove
 click + CV module
 pick Gate Sequencer
-click GSQ 1 + Row
+click Project GSQ 1 + Row
 click step:Row 1 step 1
 click step:Row 1 step 5
 click step:Row 1 step 9
@@ -44,12 +44,12 @@ click step:Row 2 step 11
 click step:Row 2 step 15
 press space
 pause 900
-picture cv-gate-sequencer.png of group:GSQ 1
+picture cv-gate-sequencer.png of group:Project GSQ 1
 click + CV module
 pick LFO
 click button:Go to LFO 1
 click button:Scope
-drag CV modules > button:LFO 1 Out to Scope picture
+drag CV modules > button:Project LFO 1 Out to Scope picture
 choose Scope time = 2 s
 pause 2500
 picture scope.png of component:Scope
