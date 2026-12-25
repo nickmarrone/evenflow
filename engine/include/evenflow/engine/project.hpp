@@ -1843,6 +1843,9 @@ public:
     // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
     // a module that says so.
     [[nodiscard]] bool takes_notes(const NotesInput& input) const noexcept;
+    // Whether CV is patched to it by three jacks (TOOL-51).
+    [[nodiscard]] bool has_notes_jacks(const NotesInput& input) const noexcept;
+    [[nodiscard]] bool sends_notes(const NotesSource& source) const noexcept;
     // Every cable that carries notes (TOOL-49), in the order they were made. Each goes with
     // either end, and is copied with what it goes to.
     [[nodiscard]] const std::vector<NotesCable>& notes_cables() const noexcept
@@ -1851,7 +1854,7 @@ public:
     }
     // From a MIDI Track to a Layer or a module. Throws std::invalid_argument, saying why, if
     // those cannot be joined: between two tracks it is set_track_midi_input() that does so.
-    NotesCableId add_notes_cable(TrackId from, const NotesInput& to);
+    NotesCableId add_notes_cable(const NotesSource& from, const NotesInput& to);
     void remove_notes_cable(NotesCableId cable);
 
     // ---- Automation (AUT-1) -------------------------------------------------
@@ -2006,7 +2009,9 @@ private:
                            const DestinationCopies& copies,
                            std::span<const std::pair<TrackId, TrackId>> notes);
     // Throws as add_notes_cable() does.
-    void check_notes_cable(TrackId from, const NotesInput& to) const;
+    void check_notes_cable(const NotesSource& from, const NotesInput& to) const;
+    // Whether the notes that go in there get to `to`, by any number of cables.
+    [[nodiscard]] bool notes_lead(const NotesInput& from, const NotesSource& to) const;
     // A new module that takes notes hears those of the MIDI Track it is on.
     void hear_usual_notes(ModulatorId modulator);
     [[nodiscard]] bool hears_notes(ModulatorId modulator) const noexcept;

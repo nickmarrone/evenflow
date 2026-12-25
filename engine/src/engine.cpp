@@ -2229,7 +2229,7 @@ void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
     using Kind = RecordedEvent::Kind;
     const std::uint64_t here = device_frame_ + part_from_;
     for (const TrackNode& track : graph.tracks()) {
-        if (track.late_notes && track.late_notes->made
+        if (track.late_notes && !track.late_notes->made.empty()
             && (track.armed.load(std::memory_order_relaxed)
                 || track.playing.player.records_into_slot())) {
             // What CV makes is as if it had been played (TOOL-52), at the time it was made for.

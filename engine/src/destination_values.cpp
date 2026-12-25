@@ -352,18 +352,45 @@ bool DestinationValues::has(const ModulationSource& source) const noexcept
     return find_from(sources_, source, 0) < sources_.size();
 }
 
-DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source,
-                                                                 std::span<const Index> needs,
-                                                                 SourceFeed* feed)
+DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source)
 {
-    return feed != nullptr ? add_source(source, needs, *feed) : add_source(source);
+    return add_source(source);
 }
 
-DestinationValues::NotesIndex
-DestinationValues::add_notes(const NotesInput& input, const std::array<Index, CvNotes::inputs>& jacks)
+DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source,
+                                                                 const Needs& needs,
+                                                                 SourceFeed& feed)
 {
-    made_.push_back({.input = input, .jacks = jacks});
+    return add_source(source, needs, feed);
+}
+
+DestinationValues::NotesIndex DestinationValues::add_notes(const NotesInput& input)
+{
+    Made made{.input = input};
+    for (const NotesJack jack : {NotesJack::pitch, NotesJack::gate, NotesJack::velocity}) {
+        made.jacks[static_cast<std::size_t>(jack)] =
+            add(NotesJackDestination{.to = input, .jack = jack},
+                DestinationRange::notes_jack(jack));
+    }
+    made_.push_back(made);
     return made_.size() - 1;
+}
+
+DestinationValues::NotesIndex DestinationValues::add_notes(ModulatorId module,
+                                                           std::uint64_t reader)
+{
+    made_.push_back({.module = module, .reader = reader});
+    return made_.size() - 1;
+}
+
+void DestinationValues::set_notes_lateness(NotesIndex index, std::size_t frames)
+{
+    made_[index].lateness = frames;
+    if (!made_[index].module) {
+        for (const Index jack : made_[index].jacks) {
+            set_lateness(jack, frames);
+        }
+    }
 }
 
 void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
@@ -377,21 +404,20 @@ void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source,
-                                                             std::span<const Index> needs,
+                                                             const Needs& needs,
                                                              SourceFeed& feed)
 {
     const SourceIndex added = add_source(source);
-    sources_[added].needs.assign(needs.begin(), needs.end());
+    sources_[added].needs = needs;
     sources_[added].feed = &feed;
     return added;
 }
 
-void DestinationValues::set_feed(SourceIndex source, std::span<const Index> needs,
-                                 SourceFeed& feed)
+void DestinationValues::set_feed(SourceIndex source, const Needs& needs, SourceFeed& feed)
 {
     for (SourceIndex n = source; n < sources_.size(); ++n) {
         if (n == source || sources_[n].first == source) {
-            sources_[n].needs.assign(needs.begin(), needs.end());
+            sources_[n].needs = needs;
             sources_[n].feed = &feed;
         }
     }
@@ -638,6 +664,24 @@ void DestinationValues::set_tap(SourceIndex source, DestinationUse where, std::s
     sources_[source].tap_lateness = lateness;
 }
 
+std::vector<DestinationValues::FedBy> DestinationValues::all_fed_by() const
+{
+    std::vector<FedBy> all(sources_.size());
+    for (SourceIndex n = 0; n < sources_.size(); ++n) {
+        all[n].values = sources_[n].needs.values;
+        for (const NotesIndex index : sources_[n].needs.notes) {
+            const Made& made = made_[index];
+            if (!made.module) {
+                all[n].values.insert(all[n].values.end(), made.jacks.begin(), made.jacks.end());
+            } else if (const SourceIndex from = source_of(ModuleOutput(*made.module, 0));
+                       from < sources_.size()) {
+                all[n].modules.push_back(from);
+            }
+        }
+    }
+    return all;
+}
+
 std::vector<bool> DestinationValues::led_to_by(SourceIndex source) const
 {
     // Through the Amounts: from a Source to what they move; from a strength to what its
@@ -645,6 +689,7 @@ std::vector<bool> DestinationValues::led_to_by(SourceIndex source) const
     // Macro, and from what a feed needs to what it hands over.
     std::vector<bool> seen_sources(sources_.size(), false);
     std::vector<bool> seen(destinations_.size(), false);
+    const std::vector<FedBy> fed_by = all_fed_by();
     seen_sources[source] = true;
     for (bool more = true; more;) {
         more = false;
@@ -659,7 +704,9 @@ std::vector<bool> DestinationValues::led_to_by(SourceIndex source) const
             const auto is_seen = [&](Index index) { return seen[index]; };
             if (!seen_sources[n]
                 && (std::ranges::any_of(sources_[n].settings, is_seen)
-                    || std::ranges::any_of(sources_[n].needs, is_seen)
+                    || std::ranges::any_of(fed_by[n].values, is_seen)
+                    || std::ranges::any_of(fed_by[n].modules,
+                                           [&](SourceIndex from) { return seen_sources[from]; })
                     || (sources_[n].macro && seen[*sources_[n].macro]))) {
                 seen_sources[n] = more = true;
             }
@@ -695,10 +742,19 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
     for (Connection& connection : connections_) {
         connection.behind = connection.strength_behind = false;
     }
+    const std::vector<FedBy> fed_by = all_fed_by();
     // What a feed hands over cannot move what it needs for that in the same block.
     for (SourceIndex n = 0; n < sources_.size(); ++n) {
         if (sources_[n].feed == nullptr) {
             continue;
+        }
+        // What moves a module that sends it notes moves those.
+        std::vector<Index> needed = fed_by[n].values;
+        for (const SourceIndex from : fed_by[n].modules) {
+            const std::vector<Index>& settings = sources_[from].settings;
+            const std::vector<Index>& values = fed_by[from].values;
+            needed.insert(needed.end(), settings.begin(), settings.end());
+            needed.insert(needed.end(), values.begin(), values.end());
         }
         for (SourceIndex from = 0; from < sources_.size(); ++from) {
             if (sources_[from].feed != sources_[n].feed) {
@@ -744,7 +800,7 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
                     }
                     return false;
                 };
-                if (std::ranges::any_of(sources_[n].needs, leads_back)) {
+                if (std::ranges::any_of(needed, leads_back)) {
                     connection.behind = true;
                 }
             }
@@ -770,9 +826,10 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
         value = std::min(value, to);
         return lowers;
     };
-    const auto each_need = [](const Source& source, const auto& visit) {
+    const auto each_need = [&](SourceIndex n, const auto& visit) {
+        const Source& source = sources_[n];
         std::ranges::for_each(source.settings, visit);
-        std::ranges::for_each(source.needs, visit);
+        std::ranges::for_each(fed_by[n].values, visit);
         if (source.macro) {
             visit(*source.macro);
         }
@@ -791,7 +848,10 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
         for (SourceIndex n = 0; n < sources_.size(); ++n) {
             // A follower's settings are needed only once it can run.
             const std::size_t by = std::max(source_by[n], hears_at[n]);
-            each_need(sources_[n], [&](Index need) { more = lower(needed_by[need], by) || more; });
+            each_need(n, [&](Index need) { more = lower(needed_by[need], by) || more; });
+            for (const SourceIndex from : fed_by[n].modules) {
+                more = lower(source_by[from], by) || more;
+            }
         }
     }
     // Forwards, from when each is there. What is too late goes by the block before.
@@ -807,11 +867,16 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
         for (SourceIndex n = 0; n < sources_.size(); ++n) {
             const std::size_t after = sources_[n].feed != nullptr ? 1 : 0;
             const std::size_t by = std::max(source_by[n], source_from[n]);
-            each_need(sources_[n], [&](Index need) {
+            each_need(n, [&](Index need) {
                 if (from[need] <= by) {
                     more = raise(source_from[n], from[need] + after) || more;
                 }
             });
+            for (const SourceIndex sender : fed_by[n].modules) {
+                if (source_from[sender] <= by) {
+                    more = raise(source_from[n], source_from[sender] + after) || more;
+                }
+            }
         }
         for (const Connection& connection : connections_) {
             const std::size_t by = needed_by[connection.destination];
@@ -972,13 +1037,14 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                 gate = CvStepSequencer::reset;
                 shaped(std::type_identity<CvStepSequencer>{});
             } else if constexpr (MadeCvTool<Kind>) {
-                node = building.put(id, cv_inputs_of(kind), kind.module(seed));
+                std::unique_ptr<CvModule> module = kind.module(seed);
+                source.hears = dynamic_cast<CvHeldNotes*>(module.get());
+                auto* const makes = dynamic_cast<CvMakesNotes*>(module.get());
+                source.sends = makes != nullptr ? &makes->made() : nullptr;
+                node = building.put(id, cv_inputs_of(kind), std::move(module));
                 if constexpr (StartedCvTool<Kind>) {
                     gate = Kind::started_by();
                 }
-            } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
-                std::tie(node, source.hears) = building.add<CvNotesToCv>(
-                    id, cv_inputs_of(kind), seed);
             } else if constexpr (std::is_same_v<Kind, RandomModulator>) {
                 node = building
                            .add<CvRandom>(id, CvRandom::settings_of(kind, level_at, bias_at),
@@ -1347,7 +1413,18 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     };
     std::vector<std::size_t> makes_notes;
     for (Made& made : made_) {
-        made.module = nullptr;
+        made.log = nullptr;
+        made.delay = 0;
+        if (made.module) {
+            const SourceIndex from = source_of(ModuleOutput(*made.module, 0));
+            if (from < sources_.size() && sources_[from].sends != nullptr) {
+                made.log = sources_[from].sends;
+                const std::size_t late = sources_[from].tap_lateness;
+                made.delay = made.lateness > late ? made.lateness - late : 0;
+                makes_notes.push_back(sources_[from].node);
+            }
+            continue;
+        }
         const auto patched = [&](CvNotes::Input input) {
             return destinations_[made.jacks[input]].active();
         };
@@ -1361,7 +1438,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 made.input),
             std::vector<double>(CvNotes::inputs, 0.0), patched(CvNotes::gate),
             patched(CvNotes::velocity));
-        made.module = module;
+        made.log = &module->made();
         makes_notes.push_back(node);
         for (std::size_t input = 0; input < CvNotes::inputs; ++input) {
             if (destinations_[made.jacks[input]].active()) {
@@ -1682,7 +1759,7 @@ void DestinationValues::note_on(SourceIndex module, std::size_t frame, std::uint
                                 std::uint8_t velocity, double tune) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvNotesToCv* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].hears) {
         hears->note_on(graph_->now() + static_cast<std::int64_t>(frame), pitch, velocity, tune);
     }
 }
@@ -1691,7 +1768,7 @@ void DestinationValues::note_off(SourceIndex module, std::size_t frame,
                                  std::uint8_t pitch) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvNotesToCv* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].hears) {
         hears->note_off(graph_->now() + static_cast<std::int64_t>(frame), pitch);
     }
 }
@@ -1699,7 +1776,7 @@ void DestinationValues::note_off(SourceIndex module, std::size_t frame,
 void DestinationValues::end_notes(SourceIndex module) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvNotesToCv* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].hears) {
         hears->end_all();
     }
 }
@@ -1775,6 +1852,7 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
             start_voices(notes);
         }
     }
+    drop_taken_notes();
     for (Source& source : sources_) {
         if (source.given != nullptr && source.feed == nullptr) {
             source.given->give(std::exchange(source.next_output, nullptr), frames, graph_->now());
@@ -1896,6 +1974,27 @@ void DestinationValues::reach(std::size_t point) noexcept EVENFLOW_REALTIME
 void DestinationValues::reach_all() noexcept EVENFLOW_REALTIME
 {
     reach(none);
+}
+
+void DestinationValues::drop_taken_notes() noexcept EVENFLOW_REALTIME
+{
+    const auto drop = [this](CvNoteLog& log) noexcept EVENFLOW_REALTIME {
+        std::uint64_t had = log.written(); // all, if nothing takes them
+        for (const Made& made : made_) {
+            had = made.log == &log ? std::min(had, made.had) : had;
+        }
+        log.drop(had);
+    };
+    for (const Made& made : made_) {
+        if (made.log != nullptr) {
+            drop(*made.log);
+        }
+    }
+    for (const Source& source : sources_) {
+        if (source.sends != nullptr) {
+            drop(*source.sends);
+        }
+    }
 }
 
 void DestinationValues::reach_stage(std::size_t stage) noexcept EVENFLOW_REALTIME
@@ -2127,6 +2226,16 @@ void DestinationValues::take_over_from(const DestinationValues& previous) noexce
             for (const std::size_t node : notes.nodes[voice]) {
                 graph_->sleep(node, !notes.awake[voice]);
             }
+        }
+    }
+    for (Made& made : made_) {
+        const auto old = std::ranges::find_if(
+            previous.made_, [&made](const Made& each) noexcept EVENFLOW_REALTIME {
+                return each.input == made.input && each.module == made.module
+                       && each.reader == made.reader && each.log != nullptr;
+            });
+        if (made.log != nullptr) { // a new one starts with what is made from now on
+            made.had = old != previous.made_.end() ? old->had : made.log->written();
         }
     }
     std::size_t next = 0;

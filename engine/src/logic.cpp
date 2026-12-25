@@ -31,7 +31,7 @@ constexpr double gate(bool on) noexcept
 class CvLogic final : public detail::CvToolModule {
 public:
     explicit CvLogic(const Logic& logic)
-        : CvToolModule(logic, true), inputs_(logic.inputs.size())
+        : CvToolModule(logic, all_gates), inputs_(logic.inputs.size())
     {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override

@@ -29,7 +29,7 @@ constexpr auto chance_settings =
 class CvChance final : public detail::CvToolModule {
 public:
     CvChance(const Chance& chance, std::uint64_t seed)
-        : CvToolModule(chance, true), outputs_(chance.outputs.size()),
+        : CvToolModule(chance, all_gates), outputs_(chance.outputs.size()),
           seed_(detail::seed_for(seed, chance.sequence))
     {}
 

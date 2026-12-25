@@ -16,9 +16,13 @@
 #include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/follower.hpp>
+#include <evenflow/engine/hold.hpp>
+#include <evenflow/engine/noise.hpp>
 #include <evenflow/engine/notes_to_cv.hpp>
+#include <evenflow/engine/quantizer.hpp>
 #include <evenflow/engine/random_modulator.hpp>
 #include <evenflow/engine/rectifier.hpp>
+#include <evenflow/engine/slew.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
 #include <evenflow/engine/vca.hpp>
 
@@ -61,7 +65,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
                  NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance>;
+                 Chance, Noise, Hold, Slew, Quantizer>;
 
 struct Modulator {
     ModulatorId id{};
@@ -201,7 +205,17 @@ struct Modulator {
 // (TOOL-6).
 [[nodiscard]] constexpr bool takes_notes(const ModulatorKind& kind) noexcept
 {
+    return std::holds_alternative<NotesToCv>(kind) || std::holds_alternative<Quantizer>(kind);
+}
+// Of one that takes notes, whether CV comes in by the three jacks (TOOL-51): not where it has
+// inputs of its own for the same.
+[[nodiscard]] constexpr bool has_notes_jacks(const ModulatorKind& kind) noexcept
+{
     return std::holds_alternative<NotesToCv>(kind);
+}
+[[nodiscard]] constexpr bool sends_notes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Quantizer>(kind);
 }
 [[nodiscard]] constexpr bool can_run_per_voice(const ModulatorKind& kind) noexcept
 {

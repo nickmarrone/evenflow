@@ -45,12 +45,12 @@ void CvNotes::start(std::int64_t frame, double volts, double velocity_volts) noe
             ? std::clamp(hardest * velocity_volts / cv_unipolar.high, softest, hardest)
             : usual_velocity;
     // Room for its end too, and for that of the note before.
-    if (count_ + 2 > most) {
+    if (!made().has_room(2)) {
         return;
     }
-    events_[count_++] = {.frame = frame,
-                         .pitch = at,
-                         .velocity = static_cast<std::uint8_t>(std::lround(hard))};
+    made().add({.frame = frame,
+                .pitch = at,
+                .velocity = static_cast<std::uint8_t>(std::lround(hard))});
     sounds_ = true;
     semitone_ = static_cast<int>(std::lround(at));
     started_ = at;
@@ -58,8 +58,8 @@ void CvNotes::start(std::int64_t frame, double volts, double velocity_volts) noe
 
 void CvNotes::end(std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
-    if (sounds_ && count_ < most) {
-        events_[count_++] = {.frame = frame, .pitch = started_, .velocity = 0};
+    if (sounds_) {
+        made().add({.frame = frame, .pitch = started_, .velocity = 0});
         sounds_ = false;
     }
 }
@@ -97,6 +97,7 @@ void CvNotes::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 void CvNotes::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME
 {
     const auto& was = static_cast<const CvNotes&>(previous);
+    made().take_over_from(was.made());
     sounds_ = was.sounds_;
     semitone_ = was.semitone_;
     started_ = was.started_;

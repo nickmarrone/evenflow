@@ -1768,13 +1768,13 @@ struct ProjectFileAccess {
         if (root.find("notes_cables") != nullptr) {
             for (const Value& cable : array(root, "notes_cables")) {
                 const NotesCable read{.id = NotesCableId{ids.take(cable)},
-                                      .from = TrackId{whole_number(cable, "from")},
+                                      .from = read_notes_source(member(cable, "from")),
                                       .to = read_notes_input(member(cable, "to"))};
                 try {
                     project.check_notes_cable(read.from, read.to);
                 } catch (const std::logic_error&) {
-                    invalid(cable, "a notes cable goes once from a MIDI Track to a Layer or a "
-                                   "module that takes notes");
+                    invalid(cable, "a notes cable goes once from what sends notes to what takes "
+                                   "them, and not round");
                 }
                 project.notes_cables_.push_back(read);
             }
@@ -2613,6 +2613,13 @@ private:
         }
         invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
     }
+    static NotesSource read_notes_source(const Value& value)
+    {
+        if (value.find("module") != nullptr) {
+            return ModulatorId{whole_number(value, "module")};
+        }
+        return TrackId{whole_number(value, "track")};
+    }
     static NotesInput read_notes_input(const Value& value)
     {
         if (value.find("layer") != nullptr) {
@@ -3321,7 +3328,8 @@ std::string project_document(const Project& project)
         for (const NotesCable& cable : project.notes_cables()) {
             Value& entry = cables.push(Value::object(true));
             entry.add("id", id_value(cable.id));
-            entry.add("from", id_value(cable.from));
+            add_notes_input(entry.add("from", Value::object(true)),
+                            std::visit([](const auto from) { return NotesInput{from}; }, cable.from));
             add_notes_input(entry.add("to", Value::object(true)), cable.to);
         }
     }

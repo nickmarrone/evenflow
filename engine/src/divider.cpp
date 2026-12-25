@@ -29,7 +29,7 @@ constexpr auto divider_settings =
 class CvDivider final : public detail::CvToolModule {
 public:
     explicit CvDivider(const Divider& divider)
-        : CvToolModule(divider, true), outputs_(divider.divisions.size())
+        : CvToolModule(divider, all_gates), outputs_(divider.divisions.size())
     {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override

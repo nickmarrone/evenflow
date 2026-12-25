@@ -46,9 +46,14 @@ add_library(evenflow_engine
     src/attenuverter.cpp
     src/chance.cpp
     src/divider.cpp
+    src/hold.cpp
     src/logic.cpp
+    src/noise.cpp
+    src/quantizer.cpp
+    src/slew.cpp
     src/rectifier.cpp
     src/vca.cpp
+    src/cv_note_events.cpp
     src/cv_notes.cpp
     src/cv_notes_to_cv.cpp
     src/cv_trigger.cpp

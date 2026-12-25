@@ -11,10 +11,12 @@
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/quantizer.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ostream>
@@ -113,6 +115,14 @@ struct Rig {
     LoopbackDevice device;
 };
 
+
+// C, E and G.
+Quantizer triad()
+{
+    Quantizer quantizer{.chosen = {}};
+    quantizer.chosen[0] = quantizer.chosen[4] = quantizer.chosen[7] = true;
+    return quantizer;
+}
 
 std::vector<NotesCable> cables_to(const Project& project, const NotesInput& to)
 {
@@ -225,6 +235,163 @@ TEST_CASE("No note hangs when a cable is taken out, or all sound is stopped",
     CHECK(heard.back().velocity == 0);
 }
 
+TEST_CASE("A chord goes through a Quantizer as a chord, on the same samples",
+          "[engine][TOOL-12][TOOL-49]")
+{
+    Rig rig;
+    const ModulatorId first = rig.project.add_tool(triad());
+    // On from one to the other, which leaves it as it is, and to a track by notes and by CV.
+    const ModulatorId second = rig.project.add_tool(Quantizer{});
+    rig.project.add_notes_cable(rig.a, first);
+    rig.project.add_notes_cable(first, second);
+    rig.project.add_notes_cable(second, rig.b);
+    rig.patch(ModuleOutput{second, Quantizer::pitch}, rig.c, NotesJack::pitch);
+    rig.patch(ModuleOutput{second, Quantizer::gate_out}, rig.c, NotesJack::gate);
+    rig.engine.update(rig.project);
+    rig.press(3, 61, 90);
+    rig.press(3, 65, 80);
+    rig.press(3, 68, 70);
+    rig.release(200, 65);
+    rig.release(300, 61);
+    rig.press(400, 60); // beside the 68, and then on the same step as this
+    rig.press(420, 59);
+    rig.release(500, 60);
+    rig.release(530, 59);
+    rig.release(531, 68);
+    rig.run(960, GENERATE(as<std::size_t>{}, 64, 48, 7));
+    CHECK(rig.heard(1)
+          == std::vector<Ev>{{3 + delay, 60, 90}, {3 + delay, 64, 80}, {3 + delay, 67, 70},
+                             {200 + delay, 64, 0}, {300 + delay, 60, 0},
+                             {400 + delay, 60, 100}, {530 + delay, 60, 0},
+                             {531 + delay, 67, 0}});
+    // The CV is of the most recent.
+    const std::vector<Ev> cv = rig.heard(2);
+    REQUIRE(cv.size() >= 2);
+    CHECK(cv.back() == Ev{531 + delay, 67, 0});
+    CHECK(std::ranges::count(cv, Ev{400 + delay, 60, 100}) == 1);
+}
+
+TEST_CASE("The Quantizer makes a note of each new step, held until the next",
+          "[engine][TOOL-12][TOOL-51]")
+{
+    Rig rig;
+    const ModulatorId quantizer = rig.project.add_tool(triad());
+    rig.project.add_notes_cable(quantizer, rig.b);
+    const ModulatorId lfo = rig.project.add_lfo();
+    Modulator slow = rig.project.modulator(lfo);
+    slow.kind = Lfo{.waveform = LfoWaveform::triangle, .rate_hz = 1.0};
+    rig.project.set_modulator(slow);
+    const AmountId amount = rig.project.add_offset(
+        ModuleOutput(lfo, 0), ModulatorSettingDestination{quantizer, Quantizer::signal}, 0.2);
+    rig.engine.update(rig.project);
+    rig.run(48'000);
+    const std::vector<Ev> notes = rig.heard(1);
+    REQUIRE(notes.size() > 10);
+    for (std::size_t n = 0; n < notes.size(); ++n) {
+        CAPTURE(n, notes[n]);
+        if (n % 2 == 0) {
+            CHECK(notes[n].velocity == 100);
+            CHECK((notes[n].pitch % 12 == 0 || notes[n].pitch % 12 == 4
+                   || notes[n].pitch % 12 == 7));
+        } else {
+            CHECK(notes[n] == Ev{notes[n].frame, notes[n - 1].pitch, 0});
+            CHECK((n + 1 == notes.size() || notes[n + 1].frame == notes[n].frame));
+        }
+    }
+    // The last ends when nothing is patched there any more.
+    rig.project.remove_amount(amount);
+    rig.engine.update(rig.project);
+    rig.run(4800);
+    CHECK(rig.heard(1).back().velocity == 0);
+    CHECK(rig.heard(1).size() % 2 == 0);
+}
+
+TEST_CASE("No note of a module hangs when its cable is taken out, at either end",
+          "[engine][TOOL-12][TOOL-49][RT-2]")
+{
+    Rig rig;
+    const ModulatorId quantizer = rig.project.add_tool(triad());
+    const NotesCableId in = rig.project.add_notes_cable(rig.a, quantizer);
+    const NotesCableId out = rig.project.add_notes_cable(quantizer, rig.b);
+    rig.engine.update(rig.project);
+    rig.press(10, 61);
+    rig.press(10, 68);
+    rig.run(256);
+    REQUIRE(rig.heard(1) == std::vector<Ev>{{10 + delay, 60, 100}, {10 + delay, 67, 100}});
+    SECTION("before it")
+    {
+        rig.project.remove_notes_cable(in);
+    }
+    SECTION("after it, by itself")
+    {
+        rig.project.remove_notes_cable(out);
+    }
+    SECTION("after it, beside another")
+    {
+        rig.project.remove_notes_cable(out);
+        rig.project.add_notes_cable(rig.project.add_tool(triad()), rig.b);
+    }
+    SECTION("with the module")
+    {
+        rig.project.remove_modulator(quantizer);
+        CHECK(rig.project.notes_cables().empty());
+    }
+    SECTION("while another edit is made, it goes on")
+    {
+        rig.project.add_lfo();
+        rig.engine.update(rig.project);
+        rig.run(640);
+        CHECK(rig.heard(1).size() == 2);
+        rig.release(1000, 61);
+        rig.release(1000, 68);
+    }
+    rig.engine.update(rig.project);
+    rig.run(640);
+    const std::vector<Ev> notes = rig.heard(1);
+    REQUIRE(notes.size() == 4);
+    CHECK(notes[2].velocity == 0);
+    CHECK(notes[3].velocity == 0);
+    CHECK(notes[2].pitch + notes[3].pitch == 127);
+}
+
+TEST_CASE("Notes do not go round, and a cable from a module is saved and copied",
+          "[engine][TOOL-48][TOOL-49][TOOL-50][PRJ-3]")
+{
+    Rig rig;
+    Project& project = rig.project;
+    const ModulatorId first = project.add_tool(triad());
+    const ModulatorId second = project.add_tool(Quantizer{});
+    const ModulatorId cv = project.add_notes_to_cv();
+    CHECK(project.sends_notes(first));
+    CHECK(project.takes_notes(first));
+    CHECK_FALSE(project.has_notes_jacks(first)); // it has inputs of its own
+    CHECK_FALSE(project.sends_notes(cv));
+    CHECK(project.has_notes_jacks(cv));
+    CHECK_THROWS_AS(project.add_offset(ModuleOutput(cv, 0),
+                                       NotesJackDestination{.to = first, .jack = NotesJack::gate},
+                                       1.0),
+                    std::exception);
+    CHECK_THROWS_AS(project.add_notes_cable(cv, first), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_notes_cable(first, first), std::invalid_argument);
+    (void)project.add_notes_cable(first, second);
+    CHECK_THROWS_AS(project.add_notes_cable(second, first), std::invalid_argument);
+    (void)project.add_notes_cable(second, rig.b);
+    project.set_track_midi_input(rig.c, MidiInputSource{.track = rig.b});
+    CHECK_THROWS_AS(project.add_notes_cable(rig.c, first), std::invalid_argument);
+    (void)project.add_notes_cable(rig.a, first);
+    REQUIRE(project.notes_cables().size() == 3);
+
+    CHECK(read_project_document(project_document(project), rig.folder.path()).notes_cables()
+          == project.notes_cables());
+
+    // A copy of a module takes what that takes; what it sends to stays its own.
+    const ModulatorId copy = project.duplicate_modulator(second, false);
+    const std::vector<NotesCable> to_copy = cables_to(project, copy);
+    REQUIRE(to_copy.size() == 1);
+    CHECK(to_copy.front().from == NotesSource{first});
+    CHECK(cables_to(project, rig.b).size() == 1);
+}
+
 TEST_CASE("Only what sends notes and what takes them are joined, once", "[engine][TOOL-48][TOOL-49]")
 {
     Rig rig;
@@ -279,7 +446,7 @@ TEST_CASE("A copy takes the same notes, or those of the track it comes to",
     const auto heard_by = [&project](ModulatorId module) {
         std::vector<TrackId> all;
         for (const NotesCable& cable : cables_to(project, module)) {
-            all.push_back(cable.from);
+            all.push_back(std::get<TrackId>(cable.from));
         }
         return all;
     };

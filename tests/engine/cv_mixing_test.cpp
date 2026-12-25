@@ -8,10 +8,14 @@
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/divider.hpp>
+#include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/logic.hpp>
+#include <evenflow/engine/noise.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/quantizer.hpp>
 #include <evenflow/engine/rectifier.hpp>
+#include <evenflow/engine/slew.hpp>
 #include <evenflow/engine/vca.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -395,8 +399,10 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
         CHECK(names.size() == tool.output_count());
         CHECK_FALSE(project.has(ModuleOutput(id, tool.output_count())));
         // Any of its inputs can be patched, from itself too.
-        (void)project.add_offset(ModuleOutput(id, 0),
-                                 ModulatorSettingDestination{id, settings.size() - 1}, 1.0);
+        if (!settings.empty()) {
+            (void)project.add_offset(ModuleOutput(id, 0),
+                                     ModulatorSettingDestination{id, settings.size() - 1}, 1.0);
+        }
         CHECK_THROWS(project.add_offset(ModuleOutput(id, 0),
                                         ModulatorSettingDestination{id, settings.size()}, 1.0));
 
@@ -414,6 +420,10 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Compare{}, "P1", "Project CMP 1");
     check(Divider{.divisions = {{}, {}}}, "D1", "Project DIV 1");
     check(Chance{.outputs = std::vector<Chance::Output>(3), .sequence = 5}, "B1", "Project CHN 1");
+    check(Noise{.sequence = 3}, "Z1", "Project NOI 1");
+    check(Hold{}, "H1", "Project HLD 1");
+    check(Slew{}, "S1", "Project SLW 1");
+    check(Quantizer{}, "U1", "Project QNT 1");
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::all) == cv_unipolar);
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::higher) == cv_bipolar);
 }

@@ -160,17 +160,32 @@ struct TrackNode;
 struct LateNotes final : SourceFeed {
     LateNotes(RenderGraph& in, TrackNode& of) : graph(in), track(of) {}
 
+    // Notes that the patch makes for it: those of its jacks, or of a module by a cable; and which
+    // of them sound.
+    struct Made {
+        std::uint64_t by = 0; // the id of the cable, or of the track for its jacks
+        DestinationValues::NotesIndex notes = 0;
+        std::bitset<MidiNote::max_pitch + 1U> held{};
+    };
+
     RenderGraph& graph;
     TrackNode& track;
-    // The Destinations that have to be known: its jacks and those of the tracks before it.
-    std::vector<DestinationValues::Index> needs;
-    // What CV makes, if anything is patched to its jacks, and those notes of the block.
-    std::array<DestinationValues::Index, CvNotes::inputs> jacks{};
-    std::optional<DestinationValues::NotesIndex> made;
-    NoteTape tape;
+    // What has to be known: what is made for it, and for the tracks before it.
+    DestinationValues::Needs needs;
+    std::vector<Made> made;
+    // What still has to end, of a cable that was taken out.
+    std::bitset<MidiNote::max_pitch + 1U> ended{};
+    NoteTape tape; // those notes of the block
     bool dealt = false; // in this device block
     bool due = false;   // in the frames being rendered
 
+    [[nodiscard]] bool sounds(std::size_t pitch) const noexcept EVENFLOW_REALTIME
+    {
+        return std::ranges::any_of(made, [pitch](const Made& each) noexcept EVENFLOW_REALTIME {
+            return each.held[pitch];
+        });
+    }
+    void take_over_from(const LateNotes& old) noexcept EVENFLOW_REALTIME;
     void feed() noexcept EVENFLOW_REALTIME override;
 };
 
@@ -181,20 +196,19 @@ struct HeardNotes final : SourceFeed {
     HeardNotes(RenderGraph& in, const NotesInput& at) : graph(in), input(at) {}
 
     // Who plays the notes, as an Instrument tells players apart: by the id of the cable, or of
-    // the input for those that CV makes.
+    // the input for those of its jacks.
     struct From {
         TrackId player{};
-        TrackNode* track = nullptr; // null: CV
+        TrackNode* track = nullptr;
+        // Without one: those that the patch makes, by its jacks or in a module.
+        DestinationValues::NotesIndex made = 0;
         std::bitset<MidiNote::max_pitch + 1U> held{};
     };
 
     RenderGraph& graph;
     NotesInput input;
     std::vector<From> from;
-    // As those of LateNotes.
-    std::vector<DestinationValues::Index> needs;
-    std::array<DestinationValues::Index, CvNotes::inputs> jacks{};
-    std::optional<DestinationValues::NotesIndex> made;
+    DestinationValues::Needs needs; // as those of LateNotes
     // Where they go: to a module, or to what is in the Layer, with the zones from that Layer in.
     std::optional<DestinationValues::SourceIndex> module;
     std::vector<TrackInstrument> instruments;

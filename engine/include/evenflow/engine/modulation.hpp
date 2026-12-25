@@ -227,12 +227,14 @@ using ModulationDestination =
                  LayerSelectorDestination, MacroDestination, MainVolumeDestination,
                  NotesJackDestination>;
 
-// A cable that carries notes, any number at once (TOOL-49), from those that a MIDI Track sends.
+// What sends notes: a MIDI Track, or a module.
+using NotesSource = std::variant<TrackId, ModulatorId>;
+// A cable that carries notes, any number at once (TOOL-49).
 // One that carries CV is a ModulationAmount: so a cable stays what it is (TOOL-50).
 enum class NotesCableId : std::uint64_t {};
 struct NotesCable {
     NotesCableId id{};
-    TrackId from{};
+    NotesSource from{};
     NotesInput to{};
 
     friend bool operator==(const NotesCable&, const NotesCable&) = default;

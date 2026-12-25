@@ -105,7 +105,7 @@ struct Entry<NotesJackDestination> {
 
     static bool exists(const Project& project, const NotesJackDestination& jack) noexcept
     {
-        return project.takes_notes(jack.to);
+        return project.has_notes_jacks(jack.to);
     }
 
     static std::optional<NotesJackDestination> copied(const NotesJackDestination& jack,

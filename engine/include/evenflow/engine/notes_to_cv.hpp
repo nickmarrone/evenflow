@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 
@@ -40,6 +41,7 @@ struct NotesToCv {
     {
         return output == gate || output == velocity;
     }
+    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
     friend bool operator==(const NotesToCv&, const NotesToCv&) = default;
 };

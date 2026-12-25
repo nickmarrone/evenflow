@@ -95,7 +95,7 @@ TEST_CASE("A gate and a pitch make notes on their frames", "[engine][cv][TOOL-51
                                  {403, 60, 100}, {500, 60, 0}, {500, 67, 100}, // another semitone
                                  {703, 67, 0}, {703, 67, 100}, {801, 67, 0}});
     // And no more than that.
-    notes.clear();
+    notes.made().drop(notes.made().written());
     CHECK(notes.events().empty());
 }
 

@@ -162,6 +162,7 @@ add_executable(evenflow_tests
     engine/cv_step_sequencer_test.cpp
     engine/attenuverter_test.cpp
     engine/cv_chance_test.cpp
+    engine/cv_holding_test.cpp
     engine/cv_mixing_test.cpp
     engine/cv_notes_test.cpp
     engine/cv_notes_to_cv_test.cpp

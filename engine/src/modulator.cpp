@@ -6,6 +6,7 @@
 #include <evenflow/engine/destination_range.hpp>
 
 #include "setting_limits.hpp"
+#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -30,14 +31,7 @@ constexpr std::array<EffectSettingChoice, lfo_waveform_words.size()> waveform_ch
     {.word = "random", .name = "Random"},
 }};
 
-// The words of the cycles are their names too.
-constexpr auto cycle_choices = [] {
-    std::array<EffectSettingChoice, lfo_cycle_words.size()> choices{};
-    for (std::size_t n = 0; n < choices.size(); ++n) {
-        choices[n] = {.word = lfo_cycle_words[n].word, .name = lfo_cycle_words[n].word};
-    }
-    return choices;
-}();
+using detail::cycle_choices;
 
 // Off, then from Lfo::min_steps to Lfo::max_steps.
 constexpr std::array<EffectSettingChoice, Lfo::max_steps - Lfo::min_steps + 2> steps_choices{{
@@ -360,6 +354,10 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"compare", "Compare", "CMP", 'P'},
     {"divider", "Divider", "DIV", 'D'},
     {"chance", "Chance", "CHN", 'B'}, // for branch
+    {"noise", "Noise", "NOI", 'Z'},   // for the hiss
+    {"hold", "Hold", "HLD", 'H'},
+    {"slew", "Slew", "SLW", 'S'},
+    {"quantizer", "Quantizer", "QNT", 'U'}, // for tune
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept
@@ -547,14 +545,14 @@ std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noex
 
 double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept
 {
-    if (setting == gate_setting(modulator.kind)
-        || setting == gate_velocity_setting(modulator.kind)) {
-        return 0.0; // what is patched there
-    }
     if (!has_level_and_bias(modulator.kind)) {
         return of_tool<double>(modulator.kind, 0.0, [setting](const auto& tool) {
             return setting_of(tool, setting);
         });
+    }
+    if (setting == gate_setting(modulator.kind)
+        || setting == gate_velocity_setting(modulator.kind)) {
+        return 0.0; // what is patched there
     }
     if (setting == ModulatorSetting::level) {
         return modulator.level;

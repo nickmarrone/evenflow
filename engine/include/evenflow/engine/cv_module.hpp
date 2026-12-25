@@ -111,6 +111,11 @@ public:
     {
         return settled_ && !inputs_[input].patched;
     }
+    // Whether a cable goes in there.
+    [[nodiscard]] bool patched(std::size_t input) const noexcept EVENFLOW_REALTIME
+    {
+        return inputs_[input].patched;
+    }
     // Where the output has got to: the end of its last line, as far as that came.
     [[nodiscard]] double last(std::size_t output) const noexcept EVENFLOW_REALTIME
     {

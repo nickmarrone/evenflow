@@ -7,10 +7,12 @@
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/destination_range.hpp>
+#include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -79,6 +81,42 @@ joined(const std::array<EffectSetting, First>& first, const std::array<EffectSet
     return all;
 }
 
+// The lengths of something synced. Their words are their names too.
+inline constexpr auto cycle_choices = [] {
+    std::array<EffectSettingChoice, lfo_cycle_words.size()> choices{};
+    for (std::size_t n = 0; n < choices.size(); ++n) {
+        choices[n] = {.word = lfo_cycle_words[n].word, .name = lfo_cycle_words[n].word};
+    }
+    return choices;
+}();
+
+// A time from 0, fine at the bottom, where most are; one that is synced instead; and a bend.
+[[nodiscard]] constexpr EffectSetting time_setting(std::string_view key, std::string_view name,
+                                                   double most, double initial = 0.0)
+{
+    return {.key = key,
+            .name = name,
+            .max = most,
+            .initial = initial,
+            .unit = "s",
+            .decimals = 3,
+            .curve = EffectSetting::Curve::cubic};
+}
+[[nodiscard]] constexpr EffectSetting cycle_setting(std::string_view key, std::string_view name,
+                                                    double initial)
+{
+    return {.key = key,
+            .name = name,
+            .type = EffectSetting::Type::list,
+            .max = static_cast<double>(cycle_choices.size() - 1),
+            .initial = initial,
+            .choices = cycle_choices};
+}
+[[nodiscard]] constexpr EffectSetting bend_setting(std::string_view key, std::string_view name)
+{
+    return {.key = key, .name = name, .min = -1.0, .decimals = 2};
+}
+
 // An input for a voltage.
 [[nodiscard]] constexpr EffectSetting volts_input(std::string_view key, std::string_view name,
                                                   double most, double least)
@@ -107,12 +145,18 @@ public:
 
 protected:
     // `gates` are the inputs in volts that are read as on or off.
+    using Gates = std::bitset<64>;
+    static constexpr Gates all_gates{~0ULL};
+    [[nodiscard]] static constexpr Gates gate_at(std::size_t input) noexcept
+    {
+        return Gates{1ULL << input};
+    }
     template <CvTool Kind>
-    explicit CvToolModule(const Kind& tool, bool gates = false)
+    explicit CvToolModule(const Kind& tool, Gates gates = {})
     {
         for (const EffectSetting& setting : tool.settings()) {
             ranges_.push_back(setting.range());
-            in_.push_back({.kind = setting.volts ? (gates ? CvInputKind::gate : CvInputKind::voltage)
+            in_.push_back({.kind = setting.volts ? (gates[in_.size()] ? CvInputKind::gate : CvInputKind::voltage)
                                    : ranges_.back().steps > 0 ? CvInputKind::choice
                                                               : CvInputKind::control});
         }

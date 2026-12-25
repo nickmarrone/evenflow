@@ -1129,7 +1129,8 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
 void Project::hear_usual_notes(ModulatorId modulator)
 {
     const std::optional<TrackId> on = modulator_track(modulator);
-    if (takes_notes(modulator) && on && has(NoteValueSource{.track = *on})) {
+    // One that takes volts as well waits for a cable.
+    if (has_notes_jacks(modulator) && on && has(NoteValueSource{.track = *on})) {
         (void)add_notes_cable(*on, modulator);
     }
 }
@@ -1657,7 +1658,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
     // So with the notes that it takes.
     if (was_on && was_on != modulator_track(modulator)
         && std::erase_if(notes_cables_, [&](const NotesCable& cable) {
-               return cable.to == NotesInput{modulator} && cable.from == *was_on;
+               return cable.to == NotesInput{modulator} && cable.from == NotesSource{*was_on};
            }) > 0
         && !hears_notes(modulator)) {
         hear_usual_notes(modulator);
@@ -1981,7 +1982,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     // And what starts it, or plays it.
     set_gate(modulator, std::nullopt);
     std::erase_if(notes_cables_, [modulator](const NotesCable& cable) {
-        return cable.to == NotesInput{modulator};
+        return cable.to == NotesInput{modulator} || cable.from == NotesSource{modulator};
     });
     std::erase_if(amounts_, [&](const ModulationAmount& amount) {
         const auto velocity = gate_velocity_setting(kept.kind);
@@ -2236,12 +2237,64 @@ bool Project::takes_notes(const NotesInput& input) const noexcept
     return track != nullptr && track->kind == TrackKind::midi;
 }
 
-void Project::check_notes_cable(TrackId from, const NotesInput& to) const
+bool Project::has_notes_jacks(const NotesInput& input) const noexcept
 {
-    if (find_track(tracks_, from).kind != TrackKind::midi) {
-        throw std::invalid_argument("Project: only a MIDI Track sends notes");
+    const auto* const module = std::get_if<ModulatorId>(&input);
+    const Modulator* const found = module != nullptr ? find_modulator(*module) : nullptr;
+    return takes_notes(input) && (module == nullptr || engine::has_notes_jacks(found->kind));
+}
+
+bool Project::sends_notes(const NotesSource& source) const noexcept
+{
+    if (const auto* const track = std::get_if<TrackId>(&source)) {
+        return has(NoteValueSource{.track = *track});
     }
-    if (std::holds_alternative<TrackId>(to)) {
+    const Modulator* const found = find_modulator(std::get<ModulatorId>(source));
+    return found != nullptr && engine::sends_notes(found->kind);
+}
+
+bool Project::notes_lead(const NotesInput& from, const NotesSource& to) const
+{
+    std::vector<NotesInput> next{from};
+    for (std::size_t n = 0; n < next.size(); ++n) {
+        const NotesInput at = next[n];
+        const auto also = [&next](const NotesInput& input) {
+            if (std::ranges::find(next, input) == next.end()) {
+                next.push_back(input);
+            }
+        };
+        const auto goes_on = [&](const NotesSource& source) {
+            for (const NotesCable& cable : notes_cables_) {
+                if (cable.from == source) {
+                    also(cable.to);
+                }
+            }
+            return source == to;
+        };
+        if (const auto* const module = std::get_if<ModulatorId>(&at)) {
+            if (goes_on(*module)) {
+                return true;
+            }
+        } else if (const auto* const track = std::get_if<TrackId>(&at)) {
+            if (goes_on(*track)) {
+                return true;
+            }
+            for (const Track& each : tracks_) {
+                if (each.midi_input.track == *track) {
+                    also(each.id);
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void Project::check_notes_cable(const NotesSource& from, const NotesInput& to) const
+{
+    if (!sends_notes(from)) {
+        throw std::invalid_argument("Project: only a MIDI Track and some modules send notes");
+    }
+    if (std::holds_alternative<TrackId>(to) && std::holds_alternative<TrackId>(from)) {
         throw std::invalid_argument("Project: a track takes another's notes as its MIDI input");
     }
     if (!takes_notes(to)) {
@@ -2252,9 +2305,12 @@ void Project::check_notes_cable(TrackId from, const NotesInput& to) const
         })) {
         throw std::invalid_argument("Project: those are joined already");
     }
+    if (notes_lead(to, from)) {
+        throw std::invalid_argument("Project: the notes would go round for ever");
+    }
 }
 
-NotesCableId Project::add_notes_cable(TrackId from, const NotesInput& to)
+NotesCableId Project::add_notes_cable(const NotesSource& from, const NotesInput& to)
 {
     check_notes_cable(from, to);
     notes_cables_.push_back({.id = NotesCableId{new_id()}, .from = from, .to = to});
@@ -2272,7 +2328,7 @@ void Project::remove_notes_cable(NotesCableId cable)
 void Project::drop_loose_amounts()
 {
     std::erase_if(notes_cables_, [this](const NotesCable& cable) {
-        return !has(NoteValueSource{.track = cable.from}) || !takes_notes(cable.to);
+        return !sends_notes(cable.from) || !takes_notes(cable.to);
     });
     const auto loose = [this](const ModulationAmount& amount) {
         return !has(amount.source) || !has(amount.destination);
@@ -3046,10 +3102,15 @@ void Project::copy_notes_cables(const std::vector<NotesCable>& originals,
     std::vector<NotesCable> made;
     for (const NotesCable& cable : originals) {
         if (const auto to = copied_notes_input(cable.to, copies)) {
-            made.push_back({.id = NotesCableId{new_id()},
-                            .from = among(copies.tracks, cable.from)
-                                        .value_or(among(notes, cable.from).value_or(cable.from)),
-                            .to = *to});
+            NotesSource source = cable.from;
+            if (const auto* const track = std::get_if<TrackId>(&source)) {
+                source = among(copies.tracks, *track)
+                             .value_or(among(notes, *track).value_or(*track));
+            } else if (const auto copy =
+                           copied_notes_input(std::get<ModulatorId>(source), copies)) {
+                source = std::get<ModulatorId>(*copy);
+            }
+            made.push_back({.id = NotesCableId{new_id()}, .from = source, .to = *to});
         }
     }
     notes_cables_.insert(notes_cables_.end(), made.begin(), made.end());
