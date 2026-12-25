@@ -52,9 +52,10 @@ void CvShape::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const CvReading way = stretch.in(one_way);
     stretch.out(0, shaped(in.from, bend.from, way.from), shaped(in.to, bend.to, way.to));
     stretch.rest();
-    if (bend.from == 0.0 && bend.to == 0.0) {
+    if (bend.from == 0.0 && bend.to == 0.0 && stretch.sums()) {
         const double add = shaped(0.0, 0.0, way.from);
-        stretch.follow(0, signal, shaped(1.0, 0.0, way.from) - add, add);
+        stretch.add(0, add);
+        stretch.gain(0, signal, shaped(1.0, 0.0, way.from) - add);
     }
 }
 
@@ -174,8 +175,8 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         if (layer.share.target == 0.0) {
             layer.at.forget();
             from = to = layer.at.now();
-        } else if ((edited || (layer.off && !at_once)) && layer.share.value > 0.0 && !goes_at_once(part)
-                   && std::abs(layer.at.now() - from) > slack) {
+        } else if ((edited || (layer.off && !at_once)) && layer.share.value > 0.0
+                   && !goes_at_once(part) && std::abs(layer.at.now() - from) > slack) {
             layer.at.leave(from);
         }
         layer.off = layer.share.target == 0.0;
@@ -222,9 +223,11 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
                return there(layer.share) && layer.at.settled();
            })) {
         stretch.rest();
-        if (!beyond_) {
-            stretch.follow(base_value, offsets, 0.0, sum_of_base);
-            stretch.follow(value, offsets, 1.0, sum_of_base, 0.0, 1.0);
+        if (!beyond_ && stretch.sums()) {
+            stretch.add(base_value, sum_of_base);
+            stretch.add(value, sum_of_base);
+            stretch.gain(value, offsets, 1.0);
+            stretch.within(value, 0.0, 1.0);
         }
     }
 }

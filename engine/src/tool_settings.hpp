@@ -180,10 +180,13 @@ protected:
     {
         for (const EffectSetting& setting : tool.settings()) {
             ranges_.push_back(setting.range());
-            in_.push_back({.kind = setting.volts ? (gates.has(in_.size()) ? CvInputKind::gate : CvInputKind::voltage)
+            const CvInputKind in_volts =
+                gates.has(in_.size()) ? CvInputKind::gate : CvInputKind::voltage;
+            in_.push_back({.kind = setting.volts                ? in_volts
                                    : ranges_.back().steps > 0 ? CvInputKind::choice
                                                               : CvInputKind::control});
         }
+        known_.resize(ranges_.size());
         for (std::size_t n = 0; n < tool.output_count(); ++n) {
             out_.push_back(Kind::one_way(n) ? cv_unipolar : cv_bipolar);
         }
@@ -198,12 +201,34 @@ protected:
         if (ranges_[input].volts) {
             return {in.from, in.to};
         }
-        const double from = ranges_[input].value_at(in.from);
+        // Most settings stand, and a range may take a power.
+        Known& known = known_[input];
+        if (in.from != known.at) {
+            known = {.at = in.from, .value = ranges_[input].value_at(in.from)};
+        }
+        const double from = known.value;
         return {from, in.to == in.from ? from : ranges_[input].value_at(in.to)};
     }
 
+    // Adds the volts of an input to an output that is a sum (CvStretch::sums()).
+    void sum_up(CvStretch& stretch, std::size_t output, std::size_t input,
+                double by) const noexcept EVENFLOW_REALTIME
+    {
+        if (stretch.patched(input)) {
+            stretch.gain(output, input, by);
+        } else {
+            stretch.add(output, by * value(stretch, input).first);
+        }
+    }
+
 private:
+    struct Known {
+        double at = std::numeric_limits<double>::quiet_NaN();
+        double value = 0.0;
+    };
+
     std::vector<DestinationRange> ranges_;
+    mutable std::vector<Known> known_; // the last worked out, by the input
     std::vector<CvInputPort> in_;
     std::vector<CvRange> out_;
 };

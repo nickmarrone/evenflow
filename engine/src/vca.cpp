@@ -79,6 +79,9 @@ public:
         if (straight) {
             stretch.lengthen();
         }
+        if (straight && stretch.sums()) {
+            tell_sums(stretch);
+        }
         CvReading sum;
         for (std::size_t n = 0; n < channels_; ++n) {
             const auto of = [&](std::size_t setting) noexcept EVENFLOW_REALTIME {
@@ -104,6 +107,27 @@ public:
     }
 
 private:
+    // While no level moves, each output adds up the inputs before it, back to the last output
+    // that was not to go on into the next.
+    void tell_sums(CvStretch& stretch) const noexcept EVENFLOW_REALTIME
+    {
+        std::size_t first = 0;
+        for (std::size_t n = 0; n < channels_; ++n) {
+            for (std::size_t channel = first; channel <= n; ++channel) {
+                const auto of = [&](std::size_t setting) noexcept EVENFLOW_REALTIME {
+                    return value(stretch, channel * each_ + setting).first;
+                };
+                sum_up(stretch, n, channel * each_ + Vca::signal,
+                       let_through(of(Vca::opened) + of(Vca::by) * of(Vca::cv) / Vca::max_volts,
+                                   of(Vca::curve)));
+            }
+            if (each_ == Vca::count
+                || value(stretch, n * each_ + Mixer::Channel::add).first < 0.5) {
+                first = n + 1;
+            }
+        }
+    }
+
     std::size_t channels_;
     std::size_t each_; // how many settings a channel has
 };

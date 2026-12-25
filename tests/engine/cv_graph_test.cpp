@@ -637,3 +637,174 @@ TEST_CASE("What is straight is worked out once for all of it, whatever the block
     CHECK(rises.runs <= 8);
     CHECK(hears.runs <= 16);
 }
+
+namespace {
+
+inline constexpr std::array<CvInputPort, 3> three_inputs{};
+inline constexpr std::array<CvRange, 2> two_outputs{cv_bipolar, cv_bipolar};
+
+// Two mixes of its inputs, of which the first ends in the limit now and then. It tells the graph
+// so, or does not.
+class Mixes final : public CvModule {
+public:
+    explicit Mixes(bool tells) : tells_(tells) {}
+    [[nodiscard]] CvPorts ports() const noexcept override
+    {
+        return {.inputs = three_inputs, .outputs = two_outputs};
+    }
+    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
+    {
+        constexpr std::array<std::array<double, 3>, 2> gains{{{1.5, -0.5, 1.0}, {0.0, 0.25, 0.5}}};
+        ++runs;
+        const bool sums = tells_ && stretch.sums();
+        for (std::size_t output = 0; output < gains.size(); ++output) {
+            double from = 0.125;
+            double to = 0.125;
+            for (std::size_t n = 0; n < three_inputs.size(); ++n) {
+                const CvReading in = stretch.in(n);
+                from += gains[output][n] * in.from;
+                to += gains[output][n] * in.to;
+                if (sums && stretch.patched(n)) {
+                    stretch.gain(output, n, gains[output][n]);
+                } else if (sums) {
+                    stretch.add(output, gains[output][n] * in.from);
+                }
+            }
+            if (sums) {
+                stretch.add(output, 0.125);
+            }
+            stretch.out(output, from, to);
+        }
+    }
+    int runs = 0;
+
+private:
+    bool tells_;
+};
+
+} // namespace
+
+TEST_CASE("What only adds up its inputs is worked out without running it, and is the same",
+          "[engine][cv][TOOL-2][TOOL-38][TOOL-39]")
+{
+    const std::size_t output = GENERATE(0U, 1U);
+    const double strength = GENERATE(1.0, 4.0); // with which it gets to the limit
+    const bool one_signal = GENERATE(true, false);
+    const bool loops = GENERATE(false, true);
+    CAPTURE(output, strength, one_signal, loops);
+    std::array<std::vector<double>, 2> out;
+    std::array<int, 2> runs{};
+    for (const bool tells : {false, true}) {
+        Built built;
+        Mixes& mixes = built.add<Mixes>({0.0, 0.0, 0.7}, tells);
+        built.add<Saw>({}, 1777, 0.001);
+        built.add<Saw>({}, 911, -0.002);
+        built.add<Gates>({}, std::vector<std::int64_t>{300, 1000, 1100, 4000}, 250);
+        built.add<Through>({0.0});
+        built.join(1, 0, strength / 4.0);
+        built.join(1, 0, 0.3);
+        built.patch.cables.back().input = 1;
+        if (one_signal) {
+            built.join(4, 0, 0.2); // which stands
+        } else {
+            built.join(2, 0, -strength / 8.0);
+            built.join(3, 0, 0.1);
+            built.join(2, 0, 0.2);
+            built.patch.cables.back().input = 1;
+            built.patch.cables.back().delay = 37;
+        }
+        if (loops) {
+            built.join(0, 0, 0.3);
+            built.patch.cables.back().output = 1;
+        }
+        built.add<Through>({0.5});
+        built.join(0, 5);
+        built.patch.cables.back().output = output;
+        const auto graph = built.graph();
+        // Something is set on the way, which glides.
+        constexpr std::array<std::size_t, 4> blocks{128, 1, 90, 64};
+        out[tells] = heard(*graph, 5, 5000, blocks);
+        graph->set(0, 2, -1.0);
+        std::vector<double> later = heard(*graph, 5, 2500, blocks, 5000);
+        out[tells].insert(out[tells].end(), later.begin(), later.end());
+        graph->set(4, 0, 1.5);
+        later = heard(*graph, 5, 2500, blocks, 7500);
+        out[tells].insert(out[tells].end(), later.begin(), later.end());
+        runs[tells] = mixes.runs;
+    }
+    for (std::size_t n = 0; n < out[0].size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE_THAT(out[1][n], WithinAbs(out[0][n], 1e-9));
+    }
+    CHECK(runs[1] < runs[0] / 3);
+}
+
+TEST_CASE("An output that is only shown is right at the end of each block",
+          "[engine][cv][TOOL-2][TOOL-38]")
+{
+    const bool cabled = GENERATE(false, true); // then a cable hears it, and it is kept whole
+    std::array<std::unique_ptr<CvGraph>, 2> graphs;
+    for (const bool only : {false, true}) {
+        Built built;
+        built.add<Mixes>({0.0, 0.0, 0.7}, true);
+        built.add<Saw>({}, 1777, 0.001);
+        built.join(1, 0, 0.6);
+        built.patch.cables.back().input = 1;
+        built.add<Through>({0.0});
+        if (cabled) {
+            built.join(0, 2);
+            built.patch.cables.back().output = 1;
+        }
+        if (only) {
+            built.patch.modules[0].only_shown = {1};
+        }
+        graphs[only] = built.graph();
+    }
+    constexpr std::array<std::size_t, 4> blocks{128, 1, 90, 64};
+    for (std::size_t n = 0; n < 200; ++n) {
+        const std::size_t frames = blocks[n % blocks.size()];
+        INFO("block " << n);
+        for (const auto& graph : graphs) {
+            graph->start(frames, 0);
+            graph->finish();
+        }
+        REQUIRE(graphs[1]->at(0, 1, frames - 1) == graphs[0]->at(0, 1, frames - 1));
+        std::array<std::vector<double>, 2> heard_there;
+        for (const std::size_t each : {0U, 1U}) {
+            heard_there[each].resize(frames);
+            graphs[each]->read(2, 0, heard_there[each]);
+        }
+        REQUIRE(heard_there[1] == heard_there[0]);
+    }
+}
+
+TEST_CASE("A late cable from an output that was only shown does not start from nothing",
+          "[engine][cv][TOOL-2][TOOL-38]")
+{
+    const auto graph_of = [](bool cabled) {
+        Built built;
+        built.add<Mixes>({0.0, 0.0, 0.7}, true);
+        built.add<Saw>({}, 100000, 0.00001);
+        built.join(1, 0, 0.6);
+        built.patch.cables.back().input = 1;
+        built.add<Through>({0.0});
+        if (cabled) {
+            built.join(0, 2);
+            built.patch.cables.back().output = 1;
+            built.patch.cables.back().delay = 700;
+        }
+        built.patch.modules[0].only_shown = {1};
+        return built.graph();
+    };
+    const auto before = graph_of(false);
+    (void)heard(*before, 0, 6400);
+    const auto after = graph_of(true);
+    after->take_over_from(*before);
+    constexpr std::array<std::size_t, 1> blocks{128};
+    const std::vector<double> out = heard(*after, 2, 6400, blocks, 6400);
+    REQUIRE(std::abs(out.back()) > 0.1);
+    for (std::size_t n = 1; n < out.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(std::abs(out[n] - out[n - 1]) < 0.01);
+    }
+}
