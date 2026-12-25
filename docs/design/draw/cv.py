@@ -211,8 +211,9 @@ STRIPS = {
     'V1': dict(name='VCA', sets=[('channel', '1', .1, 'Exp', ''), ('channel', '2', .8, 'Linear', ''), ('channel', '3', 1., 'Linear', ''), ('channel', 'Mix', 0., 'Log', '2.4 V')], sw=342),
     'W1': dict(name='Rectifier', ins=[('In', 'cv')], outs=[('Positive', '0–10 V', 'cv'), ('Negative', '0–10 V', 'cv'), ('Full', '0–10 V', 'cv')], sets=[('Zero', '0.0 V', .5)], sw=130),
     'S1': dict(name='Slew', ins=[('In', 'cv')], outs=[('Out', '±10 V', 'cv')], sets=[('Rise', '40 ms', .3), ('Rise bend', '50 %', .75), ('Fall', '1.2 s', .6), ('Fall bend', '50 %', .75)], pic=p_slew, sw=276, cols=2),
-    'G1': dict(name='Logic', ins=[('A', 'gate'), ('B', 'gate')], outs=[('And', '', 'gate'), ('Or', 'on', 'gate'), ('Xor', 'on', 'gate'), ('Not and', 'on', 'gate'), ('Not or', '', 'gate'), ('Not xor', '', 'gate')], sets=[]),
-    'P1': dict(name='Compare', ins=[('A', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate'), ('Higher', '3.1 V', 'cv'), ('Lower', '2.0 V', 'cv')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
+    'G1': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '', 'gate'), ('Or', 'on', 'gate'), ('Xor', 'on', 'gate'), ('Not and', 'on', 'gate'), ('Not or', '', 'gate'), ('Not xor', '', 'gate')], sets=[('Gates | CV', 'Gates', 'either')], sw=110),
+    'G2': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '1.2 V', 'cv'), ('Or', '4.0 V', 'cv'), ('Xor', '2.8 V', 'cv'), ('Not and', '-1.2 V', 'cv'), ('Not or', '-4.0 V', 'cv'), ('Not xor', '-2.8 V', 'cv')], sets=[('Gates | CV', 'CV', 'either')], sw=110),
+    'P1': dict(name='Compare', ins=[('A', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
     'D1': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], sets=[('ratio', '1', '÷', '2', '0', 'on'), ('ratio', '2', '÷', '3', '1', ''), ('ratio', '3', '×', '2', '50 %', 'on'), ('ratio', '4', '×', '4', '25 %', '')], sw=286, free=[(f'Out of {k}', '', 'gate') for k in (1, 2, 3, 4)]),
     'B1': dict(name='Chance', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
     'K1': dict(name='Notes to CV', ins=[('In', 'notes')], outs=[('Pitch', 'D#4', 'cv'), ('Gate', 'on', 'gate'), ('Velocity', '7.9 V', 'cv'), ('Random', '-2.1 V', 'cv')], sets=[('Puts out', 'Most recent', 'menu')], sw=176),
@@ -233,7 +234,7 @@ def envelope(mode, now, *on):
 
 
 STRIPS['E1'] = envelope('ADSR', '5.50 V')
-FIXED = ('Color', 'Input', 'Passes', 'Puts out', 'Sample | Track')  # no jack: CV does not choose these
+FIXED = ('Color', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack: CV does not choose these
 
 
 def side_width(rows, k):
@@ -766,16 +767,16 @@ def beside_the_button(content):
 
 # ---------------------------------------------------------------- the sheets
 def every_strip():
-    c = Canvas('cv-10-every-module', 1920, 1610)
+    c = Canvas('cv-10-every-module', 2230, 1610)
     H, y = 214, 84
     c.text(24, 28, 'Every CV module as a strip', 22, 700)
     c.text(24, 54, 'Open, with all its settings, and folded. What goes in is at the left, what comes out at the right. A picture only where it says what the module does.', 14, fill='muted')
-    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1']), ('Gates and chance', ['D1', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1'])):
+    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1', 'G2']), ('Gates and chance', ['D1', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1'])):
         c.text(24, y + 8, title, 15, 600)
         x = 24
         for tag in tags:
             x = opened(c, x, y + 24, H, tag) + 8
-        for tag in tags:
+        for tag in (q for q in tags if q != 'G2'):  # the same module as G1, in its other mode
             x = folded(c, x, y + 24, H, tag)
         if x > c.w:
             print('   too wide:', title, x)

@@ -137,7 +137,7 @@ What the user asked for on 2026-12-25, after the first drawings:
 
 - A module is a strip as high as the tab, like an effect in the Chain. Open it shows all settings, folded only its tag, its name and its jacks.
 - There is one input and one output where these mean one thing. Any number of cables goes into a jack, and any number out of it.
-- That is a short way to split and to mix. What a module has to tell apart has a jack each: Logic has *A* and *B*.
+- That is a short way to split and to mix. What a module has to tell apart has a jack each: Logic has *A* and *B*. It works on CV as well as on gates.
 - Noise has a color.
 - A module has a picture only where that helps to understand it. The Quantizer shows the notes that are chosen and the one that sounds, Noise how strong each frequency is. The Attenuverter has none.
 - The Scope is a window into which points are dragged. No cable is drawn to it.
@@ -149,7 +149,7 @@ What the user asked for on 2026-12-25, after the first drawings:
 What the drawings propose beside that:
 
 - In the Attenuverter and the VCA a channel is a row: its input, its level with a jack, its switch or response, and its output. A channel whose output is free goes on into the next one, which the arrow says. So the last output is the *Mix*.
-- *Higher* and *Lower* are in Compare, which has *A* and *B* as well, and no longer in Logic, which has only gates.
+- In Logic, *Gates | CV* says what comes out. With CV, *And* is the lower voltage, *Or* the higher and *Xor* the difference, so *Higher* and *Lower* are not needed beside them, there or in Compare.
 - The strips stand in the order the user gives them. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
 - Each setting that CV can move has its jack beside it. A folded strip has the first jack of each side and those with a cable.
 - An Envelope shows only the stages of its mode, and under the curve how long the gate is on. *DAHDSR* has them all. *Loop* is a button of its own.

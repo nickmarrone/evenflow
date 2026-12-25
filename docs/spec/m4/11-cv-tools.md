@@ -74,8 +74,8 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Gates
 
-- **TOOL-13** *Logic*: two gate inputs, *A* and *B*, and outputs for *And*, *Or* and *Xor* and for the opposite of each. *Xor* is on while one of the two is on and the other off.
-- **TOOL-14** Compare also has *Higher* and *Lower*: the higher and the lower of its two voltages as they arrive, not as gates.
+- **TOOL-13** *Logic*: two inputs, *A* and *B*, which take gates and CV, and outputs for *And*, *Or* and *Xor* and for the opposite of each. A switch says what they put out. With *Gates* (default), A and B are read as gates (TOOL-3), and *Xor* is on while one of the two is on and the other off.
+- **TOOL-14** With *CV*, the outputs of Logic are voltages: *And* is the lower of A and B, *Or* the higher, *Xor* how far they are apart, and the opposite of each is the same turned over *(proposed)*.
 - **TOOL-15** *Compare*: a gate that is on while its input *A* is above its input *B*, with a margin from 0 to 5 V that keeps it from chattering, and the opposite gate. *B* also has a control, so that A can be compared with a steady voltage.
 - **TOOL-16** *Div / Mult*: makes slower or faster gates of those that come in. It has one input, a reset, and 1 to 8 rows, 4 to begin with *(proposed)*, each with an output and a choice:
   - *÷* counts the gates and lets every 2nd to 64th through, with a *shift*. The first gate after a reset goes through, or with a shift one so many later *(proposed)*;
