@@ -66,7 +66,7 @@ private:
 
     ExportModel& model_;
 
-    std::array<juce::Label, 7> captions_; // of the rows of choices
+    std::array<juce::Label, 8> captions_; // of the rows of choices
     std::array<juce::TextButton, 3> what_;
     std::array<juce::TextButton, 3> range_;
     ChoiceBox format_;
@@ -75,6 +75,7 @@ private:
     juce::ToggleButton dither_{"Dither"};
     juce::ToggleButton tail_{"Tail"};
     juce::ToggleButton as_loop_{"As a loop"};
+    juce::ToggleButton in_real_time_{"In real time"}; // where hardware is in it (EXP-17)
     juce::TextEditor tail_seconds_;
     juce::Label tail_note_;
     juce::ToggleButton inside_groups_{"Also the tracks inside them"};
@@ -93,6 +94,7 @@ private:
     juce::TextButton cancel_{"Cancel"};
     juce::TextButton export_{"Export"};
     juce::TextButton open_folder_{"Open folder"};
+    juce::TextButton again_{"Do it again"};
     juce::TextButton close_{"Close"};
     std::unique_ptr<juce::FileChooser> chooser_;
 };

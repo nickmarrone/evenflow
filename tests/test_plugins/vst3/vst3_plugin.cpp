@@ -271,6 +271,11 @@ private:
                                       {"channel", std::int64_t{note.channel}},
                                       {"key", std::int64_t{note.pitch}},
                                       {"velocity", static_cast<double>(note.velocity)}});
+                if (note.tuning != 0.0f) {
+                    log.event("note_tuning", {{"offset", offset},
+                                              {"note_id", std::int64_t{note.noteId}},
+                                              {"cents", static_cast<double>(note.tuning)}});
+                }
                 core_.note_on(note.pitch, static_cast<double>(note.velocity));
                 core_.crash_if_commanded_by_note(note.pitch);
                 break;

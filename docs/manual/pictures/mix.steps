@@ -83,7 +83,7 @@ click Chain > + Device
 pick Compressor
 wait Chain > component:Effect 1
 click Chain > component:Effect 1 sidechain > Open Sidechain
-click Chain > component:Effect 1 sidechain > Source
+click Chain > component:Effect 1 sidechain > Track
 pick Audio 1
 set Chain > component:Effect 1 settings > slider:Threshold = -30
 resize Untitled - Evenflow to 2880,1800
@@ -110,26 +110,26 @@ click Mixer > Show all rows
 
 # Modulators
 click Grid > track:MIDI 1
-click Show the Source
-click + Source
+click Show the CV
+click + CV module
 pick Envelope
-wait component:Source > Envelope name
+wait component:CV > Envelope name
 picture modulation-envelope.png of Lower area
 click Grid > track:Audio 1
-click Show the Source
-click + Source
+click Show the CV
+click + CV module
 pick Follower
-wait component:Source > Follows
+wait component:CV > Follows
 picture modulation-follower.png of Lower area
-click + Source
+click + CV module
 pick Step sequencer
-wait component:Source > Steps
-move component:Source > Steps by 300,-40
+wait component:CV > Steps
+move component:CV > Steps by 300,-40
 picture modulation-sequencer.png of Lower area
-click + Source
+click + CV module
 pick Random
-wait component:Source > Character
-choose component:Source > Character = Wander
+wait component:CV > Character
+choose component:CV > Character = Wander
 picture modulation-random.png of Lower area
 
 # An Instrument Stack with a split keyboard

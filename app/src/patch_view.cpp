@@ -469,7 +469,7 @@ juce::String PatchView::getTooltip()
     }
     if (const Jack* const jack = jack_at(at)) {
         return utf8(model_.destination_name(jack->destination))
-               + (jack->tag.isEmpty() ? juce::String(". Drag to a Source to map it")
+               + (jack->tag.isEmpty() ? juce::String(". Drag to a module to map it")
                                       : ", moved by " + jack->tag
                                             + ". Drag the plug off to remove or move the mapping");
     }

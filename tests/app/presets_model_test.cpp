@@ -299,7 +299,9 @@ TEST_CASE("The presets that come with an effect are loaded and added, and stay a
     REQUIRE(rig.presets.load(subject, "Slapback") == "");
     REQUIRE(rig.presets.save_as_default(subject) == "");
     const auto groups = rig.presets.groups(false);
-    CHECK(groups.size() == engine::effect_types().size());
+    CHECK(groups.size()
+          == static_cast<std::size_t>(std::ranges::count(engine::effect_types(), false,
+                                                         &engine::EffectType::instrument)));
     REQUIRE(rig.presets.add_built_in(rig.target(), "delay", "Slapback") == "");
     const engine::DeviceId added = rig.chain.view().effects.back().id;
     CHECK(effect(added).values[engine::DelaySetting::left_time] == 95.0);

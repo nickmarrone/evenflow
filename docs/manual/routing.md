@@ -81,7 +81,7 @@ Under **Notes in**, at the left of the chain, the box with the ports also lists 
 A **sidechain** lets a device listen to another track. The usual use is a bass that gets out of the way of the kick:
 
 1. Put a **Compressor** on the bass.
-2. On its card, open **Sidechain** with the arrows and choose the kick's track as the **Source**.
+2. On its card, open **Sidechain** with the arrows and choose the kick's track as the **Track**.
 3. Lower the **Threshold** until the graph shows the bass turned down on each beat, and set the **Release** to taste.
 
 **Gain** makes the source louder for the device. **Listen** lets you hear what the device hears; click it again when you are done. **Mix** there blends the source with the device's own sound.

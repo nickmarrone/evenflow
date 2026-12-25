@@ -12,7 +12,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | `app/main_input_test.cpp`; `app/mixer_model_test.cpp`; `app/takes_model_test.cpp`; `ui/mixer_view_test.cpp` |
 | IO-7 | `engine/hardware_input_test.cpp` |
-| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
+| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`; `ui/settings_window_test.cpp` |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-35 | `engine/live_midi_input_test.cpp` |
 | TRK-36 | `engine/hardware_input_test.cpp` |
@@ -22,10 +22,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
-| LAT-9 | Not built yet: #495 |
-| LAT-10 | Not built yet: #495 |
-| LAT-11 | Not built yet: #495 |
-| SYNC-16 | Not built yet: #495 |
+| LAT-9 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
+| LAT-10 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp` |
+| LAT-11 | `engine/outboard_test.cpp` |
+| SYNC-16 | `engine/outboard_test.cpp` |
 | MID-41 | `engine/live_midi_input_test.cpp`; `plugins/instrument_playback_test.cpp` |
 | MID-42 | `engine/pitch_gate_output_test.cpp`; `plugins/instrument_playback_test.cpp` |
 | CV-34 | `engine/pitch_gate_output_test.cpp` |
@@ -69,7 +69,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-31 | `engine/sound_recorder_test.cpp`; `app/input_model_test.cpp` |
 | REC-32 | `app/record_sound_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | REC-33 | `app/record_sound_test.cpp` |
-| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp`. Not built yet: controllers, #491 |
+| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp` |
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
@@ -133,23 +133,23 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| HWD-1 | Not built yet: #504 |
-| HWD-2 | Not built yet: #504 |
-| HWD-3 | Not built yet: #504 |
-| HWD-4 | Not built yet: #505 |
-| HWD-5 | Not built yet: #505 |
-| HWD-6 | Not built yet: #505 |
-| HWD-7 | Not built yet: #504 |
-| HWD-8 | Not built yet: #504 |
-| HWD-9 | Not built yet: #504 |
-| HWD-10 | Not built yet: #504 |
-| HWD-11 | Not built yet: #504 |
-| HWD-12 | Not built yet: #504 |
-| EXP-17 | Not built yet: #506 |
-| EXP-18 | Not built yet: #506 |
-| EXP-19 | Not built yet: #506 |
-| EXP-20 | Not built yet: #506 |
-| EXP-21 | Not built yet: #506 |
+| HWD-1 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-2 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-3 | `engine/hardware_instrument_test.cpp` |
+| HWD-4 | `engine/hardware_effect_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-5 | `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-6 | `engine/hardware_effect_test.cpp` |
+| HWD-7 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp` |
+| HWD-8 | `app/control_model_test.cpp`, `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-9 | `engine/hardware_instrument_test.cpp` |
+| HWD-10 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-11 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-12 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| EXP-17 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-18 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-19 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-20 | `engine/real_time_export_test.cpp`, `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
+| EXP-21 | `engine/real_time_export_test.cpp` |
 
 ## The oscillator tuner
 
@@ -174,8 +174,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
-| PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
+| PRJ-48 | `app/count_in_test.cpp`; `app/milestone_4_scenarios_test.cpp` |
+| PRJ-49 | `engine/takes_test.cpp`; `engine/controller_curve_test.cpp` |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
 | PRJ-52 | `app/unsaved_changes_guard_test.cpp` |
@@ -193,7 +193,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | UI-140 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
-| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
+| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp` |
 | UI-143 | `ui/recording_test.cpp` |
 | UI-144 | `app/input_model_test.cpp`; `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | UI-145 | `ui/recording_test.cpp`; `ui/transport_bar_test.cpp` |
@@ -202,13 +202,13 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
-| UI-151 | `ui/tuner_window_test.cpp`. The cards of the Hardware Devices come with #505 |
-| UI-152 | Not built yet: #498 |
-| UI-153 | Not built yet: #511 |
-| UI-154 | Not built yet: #511 |
-| UI-155 | Not built yet: #511 |
-| UI-156 | Not built yet: #512 |
-| UI-157 | Not built yet: #512 |
+| UI-151 | `ui/tuner_window_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| UI-152 | `ui/settings_window_test.cpp` |
+| UI-153 | `ui/take_rows_test.cpp`; `app/slot_recording_test.cpp` |
+| UI-154 | `app/takes_model_test.cpp`; `app/kept_model_test.cpp`; `app/slot_recording_test.cpp` |
+| UI-155 | `app/find_test.cpp`; `ui/take_rows_test.cpp`; `ui/patch_view_test.cpp` |
+| UI-156 | `ui/recording_test.cpp`; `ui/take_rows_test.cpp`; `ui/clip_view_test.cpp`; `app/input_model_test.cpp` |
+| UI-157 | `ui/recording_test.cpp` |
 
 ## CV
 
@@ -222,101 +222,101 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
 | TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
 | TOOL-40 | `engine/cv_follower_test.cpp` |
-| TOOL-46 | Not built yet: #539 |
+| TOOL-46 | `app/window_controls_test.cpp`; `ui/left_panel_test.cpp` |
 | TOOL-1 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | TOOL-2 | `engine/cv_graph_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-4 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `app/modulation_model_test.cpp` |
-| TOOL-5 | `engine/cv_graph_test.cpp`, `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
+| TOOL-5 | `engine/cv_graph_test.cpp`, `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
-| TOOL-7 | `engine/cv_random_test.cpp` |
+| TOOL-7 | `engine/cv_random_test.cpp`, `engine/cv_chance_test.cpp`, `engine/cv_holding_test.cpp` |
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
-| TOOL-48 | Not built yet: #530 |
-| TOOL-49 | Not built yet: #530 |
-| TOOL-50 | Not built yet: #530 |
-| TOOL-51 | Not built yet: #530 |
-| TOOL-52 | Not built yet: #530 |
-| TOOL-53 | Not built yet: #530 |
-| TOOL-54 | Not built yet: #530 |
-| TOOL-8 | `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
-| TOOL-9 | `engine/cv_attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
-| TOOL-37 | Not built yet: #531 |
-| TOOL-36 | Not built yet: #531 |
-| TOOL-10 | Not built yet: #531 |
-| TOOL-11 | Not built yet: #532 |
-| TOOL-12 | Not built yet: #532 |
-| TOOL-13 | Not built yet: #531 |
-| TOOL-14 | Not built yet: #531 |
-| TOOL-15 | Not built yet: #531 |
-| TOOL-16 | Not built yet: #533 |
-| TOOL-17 | Not built yet: #533 |
-| TOOL-18 | Not built yet: #533 |
-| TOOL-55 | Not built yet: #536 |
-| TOOL-56 | Not built yet: #536 |
-| TOOL-57 | Not built yet: #536 |
-| TOOL-58 | Not built yet: #536 |
-| TOOL-59 | Not built yet: #536 |
-| TOOL-19 | Not built yet: #532 |
-| TOOL-20 | Not built yet: #532 |
-| TOOL-60 | Not built yet: #532 |
-| TOOL-21 | Not built yet: #534 |
-| TOOL-22 | Not built yet: #534 |
-| TOOL-23 | Not built yet: #534 |
-| TOOL-24 | Not built yet: #534 |
-| TOOL-25 | Not built yet: #534 |
-| TOOL-26 | Not built yet: #535 |
-| TOOL-27 | Not built yet: #535 |
-| TOOL-28 | Not built yet: #535 |
-| TOOL-29 | Not built yet: #535 |
-| TOOL-30 | Not built yet: #535 |
-| TOOL-31 | Not built yet: #535 |
-| TOOL-32 | Not built yet: #540 |
-| TOOL-41 | Not built yet: #540 |
-| TOOL-33 | Not built yet: #540 |
-| TOOL-34 | Not built yet: #539 |
+| TOOL-48 | `engine/notes_cable_test.cpp`. Not built yet, joining them in the window: #539 |
+| TOOL-49 | `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp` |
+| TOOL-50 | `engine/notes_cable_test.cpp`. Not built yet, its look and the switch: #539 |
+| TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`. The jacks in the window: #539 |
+| TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
+| TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |
+| TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
+| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
+| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
+| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-10 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-11 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
+| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
+| TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
+| TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
+| TOOL-55 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-56 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-57 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-58 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-59 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-21 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-22 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-23 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-24 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-25 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
+| TOOL-26 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-27 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-28 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-29 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-30 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-31 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-32 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
+| TOOL-41 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`. Not built yet, the cards: #540 |
+| TOOL-33 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
+| TOOL-34 | `engine/hardware_cv_out_test.cpp`. Not built yet, the card of a CV level: #539 |
 | TOOL-35 | Not built yet: #541 |
-| TOOL-61 | Not built yet: #547 |
-| TOOL-62 | Not built yet: #547 |
-| TOOL-63 | Not built yet: #547 |
-| TOOL-64 | Not built yet: #547 |
-| TOOL-65 | Not built yet: #547 |
-| CV-36 | Not built yet: #542 |
-| CV-37 | Not built yet: #542 |
-| CV-38 | Not built yet: #542 |
-| CV-40 | Not built yet: #542 |
-| CV-39 | Not built yet: #542 |
-| SYNC-17 | Not built yet: #543 |
-| SYNC-18 | Not built yet: #543 |
-| PERF-20 | Not built yet: #537 |
+| TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-62 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-63 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-64 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
+| CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
+| CV-37 | `engine/hardware_cv_in_test.cpp` |
+| CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |
+| CV-40 | `engine/hardware_cv_in_test.cpp` |
+| CV-39 | `engine/hardware_cv_in_test.cpp`. Its name as missing in the window, not built yet: #540 |
+| SYNC-17 | `engine/cv_clock_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
+| SYNC-18 | `engine/cv_clock_test.cpp`, `ui/settings_window_test.cpp` |
+| PERF-20 | The benchmark `cv-modules` |
 
 ## Acceptance
 
 | Requirement | Checked by |
 |---|---|
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
-| TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
+| TEST-19 | `engine/sound_recorder_test.cpp`; `engine/from_disk_test.cpp` |
 | TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
 | TEST-21 | `engine/transients_test.cpp`; `engine/beats_test.cpp` |
 | TEST-22 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
-| TEST-23 | Not built yet: #512 |
-| TEST-24 | Not built yet: #514 |
+| TEST-23 | `ui/recording_test.cpp` |
+| TEST-24 | `engine/outboard_test.cpp`; `engine/hardware_instrument_test.cpp`; a person: [An evening with the modular](../../hardware/recording-a-modular.md) |
 | TEST-25 | A person, by [the list of what to play](listening.md) |
-| 44 | Not built yet: #514 |
-| 45 | Not built yet: #514 |
-| 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |
+| 44 | `app/milestone_4_scenarios_test.cpp` |
+| 45 | `app/milestone_4_scenarios_test.cpp` |
+| 46 | `app/loop_takes_test.cpp`; `ui/take_rows_test.cpp` |
 | 47 | `app/count_in_test.cpp` |
-| 48 | Not built yet: #514 |
-| 49 | Not built yet: #514 |
-| 50 | Not built yet: #514 |
-| 51 | Not built yet: #514 |
-| 52 | Not built yet: #514 |
-| 53 | Not built yet: #514 |
-| 54 | Not built yet: #514 |
-| 55 | Not built yet: #514 |
-| 56 | Not built yet: #514 |
-| 57 | Not built yet: #514 |
-| 58 | Not built yet: #514 |
-| 59 | Not built yet: #514 |
-| 60 | Not built yet: #514 |
-| 61 | Not built yet: #514 |
-| 62 | Not built yet: #514 |
-| 63 | Not built yet: #514 |
+| 48 | `app/milestone_4_scenarios_test.cpp` |
+| 49 | `app/kept_model_test.cpp` |
+| 50 | `engine/sound_recorder_test.cpp` |
+| 51 | `app/record_sound_test.cpp`; `app/recording_killed_test.cpp` |
+| 52 | `engine/from_disk_test.cpp` |
+| 53 | `engine/slices_test.cpp` |
+| 54 | `engine/outboard_test.cpp`; `engine/hardware_instrument_test.cpp` |
+| 55 | `engine/hardware_instrument_test.cpp`; `engine/hardware_effect_test.cpp` |
+| 56 | `engine/real_time_export_test.cpp` |
+| 57 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
+| 58 | `engine/pitch_gate_output_test.cpp` |
+| 59 | `app/milestone_4_scenarios_test.cpp` |
+| 60 | A person: [An evening with the modular](../../hardware/recording-a-modular.md) |
+| 61 | `app/cv_scenarios_test.cpp`. Not built yet, in VCV Rack: #540 |
+| 62 | `app/cv_scenarios_test.cpp` |
+| 63 | `engine/cv_clock_test.cpp` |

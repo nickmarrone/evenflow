@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include <evenflow/app/pitch_names.hpp>
+#include <evenflow/app/scope_watch.hpp>
+
+#include <evenflow/engine/project.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace evenflow::app {
+
+ScopeWatch::ScopeWatch(ProjectEditor& editor, engine::Engine& engine)
+    : editor_(editor), engine_(engine)
+{
+    follow_settings();
+}
+
+ScopeWatch::~ScopeWatch()
+{
+    open(false);
+}
+
+void ScopeWatch::open(bool on)
+{
+    if (on == open_) {
+        return;
+    }
+    open_ = on;
+    if (on) {
+        // What came last time is no longer next to what comes now.
+        while (engine_.read_scope(part_)) {}
+        for (std::size_t trace = 0; trace < anew_.size(); ++trace) {
+            picture_.forget(trace);
+        }
+        picture_.hold(false);
+        follow_settings();
+    } else {
+        watched_ = {};
+        engine_.watch({});
+    }
+}
+
+const engine::ScopeSettings& ScopeWatch::settings() const
+{
+    return editor_.project().scope();
+}
+
+bool ScopeWatch::shows(std::size_t trace) const
+{
+    const std::optional<engine::ScopeSignal>& signal = settings().signals[trace];
+    return signal && editor_.project().has_signal(*signal);
+}
+
+void ScopeWatch::follow_settings()
+{
+    const engine::ScopeSettings& now = settings();
+    if (now.span != picture_.span()) {
+        picture_.set_span(now.span);
+    }
+    if (now.trigger != picture_.trigger()) {
+        picture_.set_trigger(now.trigger);
+    }
+    if (!open_) {
+        return;
+    }
+    engine::ScopeSignals signals;
+    for (std::size_t trace = 0; trace < signals.size(); ++trace) {
+        if (shows(trace)) {
+            signals[trace] = now.signals[trace];
+        }
+        anew_[trace] = anew_[trace] || signals[trace] != watched_[trace];
+    }
+    if (signals != watched_) {
+        number_ = engine_.watch(signals);
+        watched_ = signals;
+    }
+}
+
+void ScopeWatch::tick()
+{
+    if (!open_) {
+        return;
+    }
+    follow_settings();
+    while (engine_.read_scope(part_)) {
+        for (std::size_t trace = 0; trace < anew_.size(); ++trace) {
+            if (!anew_[trace]) {
+                continue;
+            }
+            // Until then it is of the signal before.
+            part_.volts[trace].resize(part_.number == number_ ? part_.volts[trace].size() : 0);
+            if (!picture_.holds()) {
+                picture_.forget(trace);
+                anew_[trace] = part_.number != number_;
+            }
+        }
+        picture_.set_sample_rate(part_.sample_rate);
+        picture_.take(part_);
+    }
+}
+
+void ScopeWatch::change(engine::ScopeSettings settings)
+{
+    editor_.project().set_scope(std::move(settings));
+    follow_settings();
+}
+
+std::size_t ScopeWatch::show(const engine::ScopeSignal& signal)
+{
+    const engine::ScopeSettings& now = settings();
+    std::size_t trace = now.follows == engine::scope_traces - 1 ? engine::scope_traces - 2
+                                                                : engine::scope_traces - 1;
+    // From the last to the first, so that the first that will do is taken.
+    bool had = false;
+    for (std::size_t n = engine::scope_traces; n-- > 0;) {
+        if (n == now.follows) {
+            continue;
+        }
+        if (now.signals[n] == signal) {
+            trace = n;
+            had = true;
+        } else if (!had && !shows(n)) {
+            trace = n;
+        }
+    }
+    show(trace, signal);
+    return trace;
+}
+
+void ScopeWatch::show(std::size_t trace, const engine::ScopeSignal& signal)
+{
+    engine::ScopeSettings changed = settings();
+    changed.signals[trace] = signal;
+    if (changed.follows == trace) {
+        changed.follows.reset(); // it stays with what was put there
+    }
+    change(std::move(changed));
+}
+
+void ScopeWatch::clear(std::size_t trace)
+{
+    engine::ScopeSettings changed = settings();
+    changed.signals[trace].reset();
+    if (changed.follows == trace) {
+        changed.follows.reset();
+    }
+    if (changed.trigger && changed.trigger->trace == trace) {
+        changed.trigger.reset();
+    }
+    change(std::move(changed));
+}
+
+void ScopeWatch::follow(const std::optional<std::size_t>& trace)
+{
+    engine::ScopeSettings changed = settings();
+    changed.follows = trace;
+    if (trace && selected_) {
+        changed.signals[*trace] = selected_;
+    }
+    change(std::move(changed));
+}
+
+void ScopeWatch::select(const std::optional<engine::ScopeSignal>& signal)
+{
+    if (!signal || signal == selected_) {
+        return;
+    }
+    selected_ = signal;
+    if (const std::optional<std::size_t> trace = settings().follows) {
+        engine::ScopeSettings changed = settings();
+        changed.signals[*trace] = signal;
+        change(std::move(changed));
+    }
+}
+
+void ScopeWatch::set_span(const engine::ScopeSpan& span)
+{
+    picture_.set_span(span); // which keeps it within what there is
+    engine::ScopeSettings changed = settings();
+    changed.span = picture_.span();
+    change(std::move(changed));
+}
+
+void ScopeWatch::set_trigger(const std::optional<engine::ScopeTrigger>& trigger)
+{
+    engine::ScopeSettings changed = settings();
+    changed.trigger = trigger;
+    change(std::move(changed));
+}
+
+std::string note_of_volts(double volts)
+{
+    const double pitch = 60.0 + 12.0 * volts;
+    const double nearest = std::round(pitch);
+    if (!(nearest >= 0.0 && nearest <= 127.0)) {
+        return {};
+    }
+    const auto cents = static_cast<int>(std::lround((pitch - nearest) * 100.0));
+    return pitch_name(static_cast<int>(nearest))
+           + (cents == 0 ? "" : (cents > 0 ? " +" : " ") + std::to_string(cents));
+}
+
+} // namespace evenflow::app

@@ -29,6 +29,7 @@
 //     reset         the host had it forget what it heard: CLAP's reset(), or VST3's
 //                   setProcessing() off and on again while it stays active
 //     note_on       offset note_id port channel key velocity
+//     note_tuning   offset note_id cents: after its note_on, if it is tuned   (VST3)
 //     note_off      offset note_id port channel key velocity
 //     note_choke    offset note_id port channel key              (CLAP)
 //     note_expr     offset note_id port channel key expr value   (CLAP, VST3)

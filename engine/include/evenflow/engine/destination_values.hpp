@@ -33,6 +33,9 @@
 #include <evenflow/engine/cv_follower.hpp>
 #include <evenflow/engine/cv_given.hpp>
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_note_events.hpp>
+#include <evenflow/engine/cv_notes_to_cv.hpp>
+#include <evenflow/engine/cv_notes.hpp>
 #include <evenflow/engine/cv_trigger.hpp>
 #include <evenflow/engine/cv_voices.hpp>
 #include <evenflow/engine/destination_block.hpp>
@@ -45,7 +48,9 @@
 #include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/scope_feed.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -97,17 +102,67 @@ public:
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
     // Of one that it has.
     [[nodiscard]] SourceIndex source_of(const ModulationSource& source) const noexcept;
+    // What a SourceFeed has to know: the values of Destinations, and notes (add_notes()).
+    using NotesIndex = std::size_t;
+    struct Needs {
+        std::vector<Index> values{};
+        std::vector<NotesIndex> notes{};
+
+        [[nodiscard]] bool empty() const noexcept { return values.empty() && notes.empty(); }
+        void add(const Needs& more)
+        {
+            values.insert(values.end(), more.values.begin(), more.values.end());
+            notes.insert(notes.end(), more.notes.begin(), more.notes.end());
+        }
+    };
     // One that every note has a value of (VOX-2). It needs set_voices().
+    // With a feed, the notes come only in the run, as with add_source() below.
     SourceIndex add_note_value(const NoteValueSource& source);
+    SourceIndex add_note_value(const NoteValueSource& source, const Needs& needs,
+                               SourceFeed& feed);
     // Makes the Source per voice (VOX-1): a copy for each of `voices`, which must outlive
     // this. What has one value for all notes hears the voice they follow (VOX-4). Before
     // reserve_block(); not for a follower.
     void set_voices(SourceIndex source, const NoteVoices& voices);
-    // One whose output depends on `needs`, Destinations added before: `feed`, which must
+    // One whose output depends on `needs`, added before: `feed`, which must
     // outlive this, hands it over when they are known. In a loop it goes by where they were
     // in the block before.
-    SourceIndex add_source(const ModulationSource& source, std::span<const Index> needs,
+    SourceIndex add_source(const ModulationSource& source, const Needs& needs,
                            SourceFeed& feed);
+    // The same of one that it has, all its outputs: it is told of what `feed` knows.
+    void set_feed(SourceIndex source, const Needs& needs, SourceFeed& feed);
+    // Notes that the patch makes: those of the CV at the three jacks of `input` (TOOL-51), or
+    // those that a module sends, for the cable `reader`, which tells it from its others. Before
+    // connect(). A SourceFeed that needs them hears of them with take_notes(), and gives them to
+    // what follows the track's notes with hear_voices(), press() and let_go().
+    NotesIndex add_notes(const NotesInput& input);
+    NotesIndex add_notes(ModulatorId module, std::uint64_t reader);
+    // How many frames late they are taken, as with set_lateness().
+    void set_notes_lateness(NotesIndex index, std::size_t frames);
+    // In feed(): calls `visit(frame, event)` for each start and end before the frame `end`, in
+    // order, that no call has had yet. Frames count from the start of the device block.
+    template <typename Visit>
+    void take_notes(NotesIndex index, std::uint32_t end, const Visit& visit) noexcept
+        EVENFLOW_REALTIME
+    {
+        Made& made = made_[index];
+        if (made.log == nullptr) {
+            return;
+        }
+        const std::int64_t block =
+            graph_->now() - static_cast<std::int64_t>(first_ + made.delay);
+        for (const CvNoteEvent& event : made.log->after(made.had)) {
+            if (event.frame - block >= static_cast<std::int64_t>(end)) {
+                break;
+            }
+            visit(static_cast<std::uint32_t>(std::max<std::int64_t>(event.frame - block, 0)),
+                  event);
+            ++made.had;
+        }
+    }
+    // In feed(): the events of these voices in the frames being run are known now. Of those
+    // that no feed hands over they are as run() is called.
+    void hear_voices(const NoteVoices& voices) noexcept EVENFLOW_REALTIME;
     // A Macro (MAC-1), set to `value`: a Source that puts out what its own Destination,
     // the one returned, is at.
     Index add_macro(MacroId macro, double value);
@@ -171,9 +226,23 @@ public:
     void reserve_block(std::size_t frames, double sample_rate = 48000.0);
     // Where all CV stops (TOOL-42), in volts either way. Before reserve_block().
     void set_limit(double volts) noexcept { limit_ = volts; }
+    // The Hardware CV ins there are, for the modules that name them (CV-36). Before
+    // reserve_block() too.
+    void set_cv_inputs(std::span<const CvInput> inputs)
+    {
+        cv_inputs_.assign(inputs.begin(), inputs.end());
+    }
+
+    // The outputs and cables that the Scope shows, each with its trace (TOOL-62). Before
+    // reserve_block().
+    void watch(std::span<const std::optional<ScopeSignal>> signals);
 
     // Audio thread.
 
+    // After reach_all(): what is watched as that trace, in volts, on each frame of the run.
+    // False if there is nothing of the kind.
+    [[nodiscard]] bool read_watched(std::size_t trace, std::span<double> volts) const noexcept
+        EVENFLOW_REALTIME;
     // The control's value, which is the Base Value without a Range mapping, from
     // the next run() on, in the Destination's units; also for its further readings.
     void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
@@ -198,6 +267,14 @@ public:
     // it was.
     void set_clip_parts(Index destination, std::span<const ClipPart> parts) noexcept
         EVENFLOW_REALTIME;
+    // For the next run(): what comes in at the channels of the audio device, null for one that is
+    // not there. Read during the run, from frame `first` on.
+    void hear_device(std::span<const float* const> channels, std::size_t first) noexcept
+        EVENFLOW_REALTIME
+    {
+        device_channels_ = channels;
+        device_first_ = first;
+    }
     // Starts the next `frames` frames, and works out every value that is at point 0. A Base
     // Value that nothing else moves gets to where it is going in `ramp_frames` frames; what
     // moves in the patch, in 5 ms. The events of the voices count from `first` frames before
@@ -226,6 +303,12 @@ public:
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
     // At the first frame of the next run(), however many hold it.
     void let_go_all(SourceIndex source) noexcept EVENFLOW_REALTIME;
+    // Notes for a Notes to CV module, on a frame of the next run(), and the end of all.
+    void note_on(SourceIndex module, std::size_t frame, std::uint8_t pitch, std::uint8_t velocity,
+                 double tune) noexcept EVENFLOW_REALTIME;
+    void note_off(SourceIndex module, std::size_t frame, std::uint8_t pitch) noexcept
+        EVENFLOW_REALTIME;
+    void end_notes(SourceIndex module) noexcept EVENFLOW_REALTIME;
     // The same as press() and let_go() by hand, at the first frame of the next run(), if it is
     // here.
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
@@ -309,9 +392,9 @@ private:
         // A follower's: where it hears, and how late its sound is.
         std::optional<DestinationUse> tap{};
         std::size_t tap_lateness = 0;
-        // What hands it over during the run, and the Destinations that it needs for it.
+        // What hands it over during the run, and what it needs for it.
         SourceFeed* feed = nullptr;
-        std::vector<Index> needs{};
+        Needs needs{};
         std::optional<Index> macro{}; // the Destination that it puts out
 
         [[nodiscard]] bool on() const noexcept { return switched_on; }
@@ -335,7 +418,12 @@ private:
         CvFollower* follower = nullptr;
         CvClipModulation* plays = nullptr;
         CvGiven* given = nullptr;
+        // Of a Hardware CV in, and the channel it hears, if it is there.
+        CvFromDevice* from_device = nullptr;
+        std::optional<std::uint32_t> device_channel{};
         CvFollowedVoice* followed = nullptr;
+        CvHeldNotes* hears = nullptr; // of a module that takes notes
+        CvNoteLog* sends = nullptr;   // of one that sends them
         std::vector<const CvEnvelope*> envelopes{};
         // The stage from which a feed can hand it over.
         std::size_t stage = 0;
@@ -449,6 +537,20 @@ private:
         // All modules there are for a voice.
         std::vector<std::vector<std::size_t>> nodes{};
         std::bitset<NoteVoices::count> awake{};
+        bool fed = false; // their events come in the run (hear_voices())
+    };
+
+    // add_notes()
+    struct Made {
+        // Those of the CV at this input's jacks, or of the module for that cable.
+        NotesInput input{};
+        std::array<Index, CvNotes::inputs> jacks{};
+        std::optional<ModulatorId> module{};
+        std::uint64_t reader = 0;
+        std::size_t lateness = 0;
+        CvNoteLog* log = nullptr; // none while nothing is patched to the jacks
+        std::size_t delay = 0;    // in frames, after they were made
+        std::uint64_t had = 0;    // how many it has taken
     };
 
     struct Building; // the patch being put together
@@ -463,6 +565,13 @@ private:
     // Whether it is the gate that starts a Modulator, or how hard.
     [[nodiscard]] bool is_gate(Index destination) const noexcept;
     void find_voices();
+    // What each Source's feed needs: values, those at the jacks of the notes that CV makes among
+    // them, and the modules that send it notes.
+    struct FedBy {
+        std::vector<Index> values{};
+        std::vector<SourceIndex> modules{};
+    };
+    [[nodiscard]] std::vector<FedBy> all_fed_by() const;
     // Which Destinations need a Source whose output it makes itself, through whatever is in
     // between.
     [[nodiscard]] std::vector<bool> led_to_by(SourceIndex source) const;
@@ -475,6 +584,11 @@ private:
     // `of` or its one copy, into its input at `place` (TOOL-2).
     void patch_input(Building& building, const Destination& input, const Source& of,
                      std::size_t voice, std::size_t node, std::size_t place);
+    // One of them. A `probe` other than 0 is a further cable that only the Scope hears.
+    void patch_cable(Building& building, const Connection& connection, const Destination& input,
+                     const Source& of, std::size_t voice, std::size_t node, std::size_t place,
+                     std::uint64_t probe = 0);
+    void build_watched(Building& building);
     void patch_velocity(Building& building, const Source& of, std::size_t voice,
                         std::size_t node);
     [[nodiscard]] CvControl* build_control(Building& building, Index destination,
@@ -488,13 +602,15 @@ private:
     // Audio thread. What was left of the run before is done first.
     void settle() noexcept EVENFLOW_REALTIME
     {
-        if (running_) {
+        if (running_ && !feeding_) {
             reach_all();
         }
     }
     void send_bases() noexcept EVENFLOW_REALTIME;
     void start_voices(Notes& notes) noexcept EVENFLOW_REALTIME;
     void reach_stage(std::size_t stage) noexcept EVENFLOW_REALTIME;
+    // What all have taken makes room for more.
+    void drop_taken_notes() noexcept EVENFLOW_REALTIME;
     void read(Destination& destination, double base) noexcept EVENFLOW_REALTIME;
     // With only its Base Value, and what still fades out.
     void read_own(Destination& destination, double base) noexcept EVENFLOW_REALTIME;
@@ -516,10 +632,18 @@ private:
     std::vector<Connection> connections_;
     std::vector<std::size_t> stages_; // of the users
     std::vector<Notes> notes_;
+    std::vector<Made> made_;
     double sample_rate_ = 48000.0;
     double limit_ = cv_default_limit;
 
     std::unique_ptr<CvGraph> graph_;
+    struct Watched {
+        std::optional<ScopeSignal> signal{};
+        std::size_t node = none; // in the patch
+        std::size_t output = 0;
+        double scale = 1.0; // to volts
+    };
+    std::array<Watched, scope_traces> watched_{};
     std::size_t room_ = 0;            // the longest block it takes
     std::size_t stages_in_point_ = 1; // one more than there are feeds in a row at most
     // The active Destinations, and the feeds, by the stage they are there from.
@@ -529,6 +653,10 @@ private:
     std::vector<std::size_t> stops_; // the stages at which there is anything to do
 
     bool running_ = false;
+    std::vector<CvInput> cv_inputs_;
+    std::span<const float* const> device_channels_;
+    std::size_t device_first_ = 0;
+    bool feeding_ = false; // in a SourceFeed's feed()
     std::size_t next_read_ = 0;
     std::size_t next_feed_ = 0;
     std::size_t next_stop_ = 0;

@@ -42,18 +42,18 @@ inline void wait_off(const AppWindow& app, const Path& path)
 // Opens a tab of the lower area.
 inline void show_source(AppWindow& app)
 {
-    app.click({"Show the Source"});
-    app.wait_for({"component:Source"});
+    app.click({"Show the CV"});
+    app.wait_for({"component:CV"});
 }
 
-// Adds a Modulator to the selected track, with "+ Source", and waits until its settings show.
+// Adds a Modulator to the selected track, with "+ CV module", and waits until its settings show.
 // Without a track selected it goes to the Project.
 inline void add_source(AppWindow& app, const std::string& kind, const std::string& name)
 {
     show_source(app);
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({kind});
-    app.wait_value({"Source name"}, name);
+    app.wait_value({"Module name"}, name);
 }
 
 // A Source in the left panel; a click selects it.

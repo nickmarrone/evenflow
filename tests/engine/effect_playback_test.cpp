@@ -141,6 +141,9 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
 {
     for (const EffectType& type : effect_types()) {
         INFO(type.name);
+        if (type.instrument) {
+            continue;
+        }
         for (const Place& place : places) {
             INFO(place.name);
             RenderedChannels heard[2];

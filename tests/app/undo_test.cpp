@@ -302,7 +302,7 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
                  }
              });
          }},
-        {"Change CV Output",
+        {"Change Hardware CV Out",
          [&] {
              const auto target = rig.select_track(midi);
              CHECK(rig.chain.set_cv_output(target, rig.chain.view().cv_devices.at(0).id, std::nullopt)

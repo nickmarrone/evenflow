@@ -36,7 +36,7 @@ std::size_t NoteVoices::voice_for_new() const noexcept EVENFLOW_REALTIME
 
 std::optional<NoteVoices::Place>
 NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
-                    std::uint32_t frame) noexcept EVENFLOW_REALTIME
+                    std::uint32_t frame, double tune) noexcept EVENFLOW_REALTIME
 {
     note_off(player, pitch, frame);
     if (events_size_ + held_ + 2 > events_.size()) {
@@ -51,13 +51,14 @@ NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
              .held = true,
              .pitch = pitch,
              .velocity = velocity,
+             .tune = tune,
              .random = draw(),
              .player = player,
              .began = ++moments_};
     ++held_;
     followed_ = place;
     put(place, frame, true);
-    return Place{.voice = static_cast<std::uint8_t>(place), .began = voice.began};
+    return Place{.voice = static_cast<std::uint8_t>(place), .began = voice.began, .tune = tune};
 }
 
 void NoteVoices::note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept
@@ -108,6 +109,7 @@ void NoteVoices::put(std::size_t voice, std::uint32_t frame, bool starts) noexce
                                    .starts = starts,
                                    .pitch = voices_[voice].pitch,
                                    .velocity = voices_[voice].velocity,
+                                   .tune = voices_[voice].tune,
                                    .random = voices_[voice].random};
     }
 }

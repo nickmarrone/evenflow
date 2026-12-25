@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace evenflow::app {
@@ -42,6 +43,9 @@ struct JackClient::Impl {
     static int process(jack_nframes_t frames, void* arg) noexcept;
     // JACK reports an xrun (RT-4).
     static int xrun(void* arg) noexcept;
+    // Whether periods went by without this client, going by JACK's own clock: PipeWire says
+    // nothing of the first ones that a client misses.
+    void find_missed(jack_nframes_t frames) noexcept;
 
     static void read_midi(void* port, std::uint32_t offset, std::uint32_t frames,
                           engine::MidiBuffer& buffer) noexcept;
@@ -71,6 +75,10 @@ struct JackClient::Impl {
     std::vector<jack_port_t*> midi_input_ports;
     std::vector<engine::MidiBuffer> midi_inputs;
     std::vector<const engine::MidiBuffer*> midi_input_pointers;
+    // Where the next period starts on JACK's clock, once one was processed, and the xruns
+    // that were known then.
+    std::optional<jack_nframes_t> next_period;
+    std::uint64_t known_xruns = 0;
     bool active = false;
 };
 
@@ -198,9 +206,26 @@ void JackClient::Impl::read_midi(void* port, std::uint32_t offset, std::uint32_t
     }
 }
 
+void JackClient::Impl::find_missed(jack_nframes_t frames) noexcept
+{
+    if (monitor == nullptr) {
+        return;
+    }
+    const jack_nframes_t start = jack_last_frame_time(client.get());
+    // The clock goes round. A step back, or one of more than a minute, is another device's.
+    const jack_nframes_t gap = next_period ? start - *next_period : 0;
+    if (gap > 0 && static_cast<double>(gap) < 60.0 * format.sample_rate
+        && monitor->xruns() == known_xruns) {
+        monitor->report_xrun();
+    }
+    known_xruns = monitor->xruns();
+    next_period = start + frames;
+}
+
 int JackClient::Impl::process(jack_nframes_t frames, void* arg) noexcept
 {
     auto& self = *static_cast<Impl*>(arg);
+    self.find_missed(frames);
 
     // JACK may run longer periods than it announced at start (its buffer size
     // can change while running), so hand the engine at most the frames it was

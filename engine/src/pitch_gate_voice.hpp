@@ -37,7 +37,7 @@ public:
     // The pitch, in volts, of `note` with the device's settings and `bend`
     // (-1 to +1 of the bend range): 1 V per octave from the reference note
     // (CV-11, CV-12).
-    [[nodiscard]] static double pitch_volts(int note, const PitchGateDevice& settings,
+    [[nodiscard]] static double pitch_volts(double note, const PitchGateDevice& settings,
                                             double bend) noexcept EVENFLOW_REALTIME;
     // How far a velocity is from the lowest to the highest (CV-14): 0 for 1, and 1
     // for 127.

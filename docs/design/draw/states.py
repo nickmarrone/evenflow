@@ -284,6 +284,8 @@ def told_apart(c, png, least=24):
     T = [(v / 3294.6 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) + .05 for v in range(256)]
     bad = 0
     for g, cells in c.cells.items():
+        if len(cells) < 2:
+            continue
         pics = [(n, list(im.crop(tuple(round(v) for v in b)).getdata())) for n, b in cells]
         worst = min((sum(1 for p, q in zip(a, b) if max(T[p], T[q]) / min(T[p], T[q]) >= 3), n, m) for i, (n, a) in enumerate(pics) for m, b in pics[i + 1:])
         print(f'   {g}: {len(cells)} states; the two most alike, "{worst[1]}" and "{worst[2]}", differ in {worst[0]} points')

@@ -270,6 +270,7 @@ std::string PerformModel::set(const engine::ModulationDestination& destination, 
                 return std::string("The plugin is not running, so the value was not sent.");
             },
             [](const engine::VoicePitchDestination&) { return std::string(gone); },
+            [](const engine::NotesJackDestination&) { return std::string(gone); },
         },
         destination);
 }

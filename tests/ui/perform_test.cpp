@@ -71,11 +71,11 @@ TEST_CASE("Changing the layout leaves what plays, waits and is selected, and Loc
     app.wait_until({"Grid", "slot:MIDI 1, 2"}, "waits", waits);
     // A control held by hand.
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map MIDI 1 volume"});
     const std::string mapped = "MIDI 1: Volume as a Range";
     show_source(app);
-    const Path range{"component:Source", mapped};
+    const Path range{"component:CV", mapped};
     app.wait_for(range);
     app.click(range);
     wait_on(app, range);

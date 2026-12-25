@@ -659,7 +659,7 @@ public:
         } else if (model.slot(cell->track, cell->scene).filled) {
             if (on_launch_zone(*cell, event.x)) {
                 model.press_launch(cell->track, cell->scene);
-            } else {
+            } else if (model.holds_clip(cell->track, cell->scene)) {
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
             }
@@ -717,8 +717,8 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
         const auto cell = owner_.cell_at(event.getPosition());
-        if (cell && !event.mods.isPopupMenu() && !owner_.model_.is_group(cell->track)
-            && owner_.model_.slot(cell->track, cell->scene).filled
+        if (cell && !event.mods.isPopupMenu()
+            && owner_.model_.holds_clip(cell->track, cell->scene)
             && !on_launch_zone(*cell, event.x)) {
             owner_.begin_rename({RenameTarget::Kind::clip, owner_.model_.track_id(cell->track),
                                  owner_.model_.scene_id(cell->scene)});
@@ -2655,7 +2655,7 @@ void GridView::finish_rename(bool apply)
         case RenameTarget::Kind::clip:
             if (const auto track = model_.track_position(target.track),
                 scene = model_.scene_position(target.scene);
-                track && scene && !name.empty() && model_.slot(*track, *scene).filled) {
+                track && scene && !name.empty() && model_.holds_clip(*track, *scene)) {
                 model_.rename_clip(*track, *scene, name);
             }
             break;

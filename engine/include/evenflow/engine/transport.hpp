@@ -305,6 +305,11 @@ private:
     void place(TickPosition position) noexcept EVENFLOW_REALTIME;
     // What the clock source did in this block.
     void obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME;
+    void obey_modular(const IncomingClock& clock) noexcept EVENFLOW_REALTIME;
+    // Playing starts at `tick`, on that frame of the block.
+    void start_within(std::uint32_t frame, Tick tick) noexcept EVENFLOW_REALTIME;
+    // While it plays: elsewhere from the block's first sample on.
+    void move_by(Tick ticks) noexcept EVENFLOW_REALTIME;
     // The tempo that keeps in time with the clock source, whose own is `tempo`.
     [[nodiscard]] Tempo keep_in_time(const IncomingClock* clock, Tempo tempo,
                                      std::uint32_t frames) noexcept EVENFLOW_REALTIME;
@@ -395,6 +400,9 @@ private:
     TransportBlock::Events events_;
     // A launch waits for the clock source to play.
     bool launch_waits_ = false;
+    // Playing starts with the modular's next pulse: the user asked for it, or its run did.
+    enum class Waits : std::uint8_t { no, for_user, for_run };
+    Waits waits_ = Waits::no;
     // How many bars there would be to count in, and the count-in there is.
     int count_in_bars_ = 0;
     struct CountIn {

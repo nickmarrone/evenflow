@@ -71,6 +71,7 @@ struct EveryKind {
         LayerSelectorDestination{stack},
         MacroDestination{macro},
         MainVolumeDestination{},
+        NotesJackDestination{.to = midi, .jack = NotesJack::gate},
     };
 
     EveryKind()
@@ -88,7 +89,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 14,
+    static_assert(std::variant_size_v<ModulationDestination> == 15,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -215,8 +216,10 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
             {.tick = 0, .value = value, .curve = 0.5},
             {.tick = 480 + static_cast<Tick>(automated), .value = value, .hold = true},
             {.tick = 480 + static_cast<Tick>(automated), .value = value}};
-        // All but the pitch of a voice, which has no value of its own.
-        if (std::holds_alternative<VoicePitchDestination>(destination)) {
+        // All but the pitch of a voice and what makes notes of CV, which have no value of
+        // their own.
+        if (std::holds_alternative<VoicePitchDestination>(destination)
+            || std::holds_alternative<NotesJackDestination>(destination)) {
             CHECK_FALSE(can_be_automated(destination));
             CHECK_THROWS_AS(project.set_automation(destination, points), std::invalid_argument);
             continue;
@@ -227,7 +230,7 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
         CHECK(project.lane(destination)->points() == points);
         ++automated;
     }
-    REQUIRE(project.lanes().size() == every.destinations.size() - 1);
+    REQUIRE(project.lanes().size() == every.destinations.size() - 2);
     CHECK(automated == project.lanes().size());
 
     SECTION("saved and opened")

@@ -21,10 +21,12 @@ double value_of(const StepSequencer& sequencer, std::uint64_t played,
 {
     const double own =
         sequencer.steps[static_cast<std::size_t>(step_played(sequencer, played, seed))];
-    if (sequencer.randomness <= 0.0) {
-        return own;
-    }
-    return own + sequencer.randomness * (random_value(seed, played) - own);
+    const double value =
+        sequencer.randomness > 0.0
+            ? own + sequencer.randomness * (random_value(seed, played) - own)
+            : own;
+    constexpr double semitones = StepSequencer::semitones_each_way;
+    return sequencer.semitones ? std::round(value * semitones) / semitones : value;
 }
 
 } // namespace
@@ -37,26 +39,25 @@ void check_settings(const StepSequencer& sequencer)
 int step_played(const StepSequencer& sequencer, std::uint64_t played,
                 std::uint64_t seed) noexcept EVENFLOW_REALTIME
 {
-    const auto count = static_cast<std::uint64_t>(std::clamp(sequencer.count, 1,
-                                                             StepSequencer::max_steps));
-    switch (sequencer.direction) {
+    const auto count =
+        static_cast<std::size_t>(std::clamp(sequencer.count, 1, StepSequencer::max_steps));
+    return static_cast<int>(step_played(sequencer.direction, count, played, seed));
+}
+
+std::size_t step_played(StepDirection direction, std::size_t count, std::uint64_t played,
+                        std::uint64_t seed) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t place = played % steps_in_a_round(direction, count);
+    switch (direction) {
     case StepDirection::forward: break;
-    case StepDirection::backward: return static_cast<int>(count - 1 - played % count);
-    case StepDirection::there_and_back: {
-        if (count == 1) {
-            return 0;
-        }
-        const std::uint64_t round = 2 * count - 2;
-        const std::uint64_t place = played % round;
-        return static_cast<int>(place < count ? place : round - place);
-    }
+    case StepDirection::backward: return count - 1 - place;
+    case StepDirection::there_and_back: return place < count ? place : 2 * count - 2 - place;
     case StepDirection::random_order: {
         const double chance = 0.5 * (random_value(seed ^ order_series, played) + 1.0);
-        return std::min(static_cast<int>(chance * static_cast<double>(count)),
-                        static_cast<int>(count) - 1);
+        return std::min(static_cast<std::size_t>(chance * static_cast<double>(count)), count - 1);
     }
     }
-    return static_cast<int>(played % count);
+    return place;
 }
 
 double step_output(const StepSequencer& sequencer, std::uint64_t played, double into,

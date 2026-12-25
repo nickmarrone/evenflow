@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/answer_test.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/cv_clock.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/held_back.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -22,6 +25,7 @@
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/scope_feed.hpp>
 #include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/slot_recording.hpp>
@@ -57,6 +61,7 @@ struct HeldStart;
 struct PitchSetting;
 struct TrackNode;
 struct SceneNode;
+struct InputChannels;
 struct TakenIn;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
@@ -286,6 +291,7 @@ public:
     // thread. It follows the time signature of the Project last handed over
     // by update() (TR-5).
     [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
+    [[nodiscard]] const Metronome& metronome() const noexcept { return metronome_; }
 
     // ---- UI thread ----------------------------------------------------------
 
@@ -332,11 +338,32 @@ public:
     // over by update() is compiled again for them. A track whose input is not among them
     // hears nothing of it (TRK-32). Throws std::invalid_argument, changing nothing, for one
     // without a name, and for a name or a channel two of them use.
-    void set_hardware_inputs(std::vector<HardwareInput> inputs);
+    // With them the Hardware CV ins (CV-36), which are for the modules of the Project that name
+    // them. They have channels of their own; their spans and calibrations are as with
+    // set_cv_outputs().
+    // The transport follows `clock`, whatever the MIDI ports say, if the input it names is there
+    // (SYNC-17). Throws likewise if its pulses are not among the choices or its offset is beyond
+    // max_midi_offset_ms.
+    void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {},
+                             std::optional<CvClockSource> clock = {});
+    [[nodiscard]] const std::vector<CvInput>& cv_inputs() const noexcept { return cv_inputs_; }
+    [[nodiscard]] const std::vector<MidiOutputPort>& midi_outputs() const noexcept
+    {
+        return midi_outputs_;
+    }
     [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
     {
         return hardware_inputs_;
     }
+    // The gear that is cabled to the device (LAT-9). The Project last handed over by update() is
+    // compiled again for them. Throws std::invalid_argument, changing nothing, as
+    // check_outboards() does.
+    static constexpr double max_trip_seconds = 2.0;
+    void set_outboards(std::vector<Outboard> outboards);
+    [[nodiscard]] const std::vector<Outboard>& outboards() const noexcept { return outboards_; }
+    // Whether what goes to it leaves early: it is in time, and a track takes in one of its
+    // inputs that is heard, or records it (LAT-11).
+    [[nodiscard]] bool leaves_early(const Outboard& outboard) const;
     // The levels of the device's input channels (IO-8), whatever takes them.
     [[nodiscard]] InputMeters& input_meters() noexcept { return input_meters_; }
 
@@ -346,6 +373,15 @@ public:
     // plays or a test runs, for a CV output, and for a channel the device does not have.
     bool begin_round_trip_test(std::uint32_t output, std::uint32_t input);
     [[nodiscard]] RoundTripTest& round_trip_test() noexcept { return round_trip_test_; }
+
+    // Plays one short note at pitch 60 on a MIDI Track, as preview_note() does, and listens to
+    // a hardware input, by name, for the gear's answer (HWD-8): answer_test() has what comes of
+    // it. False, doing nothing, while the transport plays or a test runs, and without such an
+    // input.
+    bool begin_answer_test(TrackId track, const std::string& input);
+    // The same with a click on a hardware output, by name, for a Hardware Effect.
+    bool begin_click_test(const std::string& output, const std::string& input);
+    [[nodiscard]] AnswerTest& answer_test() noexcept { return answer_test_; }
 
     // Takes these CV outputs, by name, from the graph for the tuner, and hears the input
     // channel (TUN-3, TUN-13): oscillator_link() plays them, in that order. False, doing
@@ -370,7 +406,7 @@ public:
     [[nodiscard]] const std::vector<TrackId>& armed_tracks() const noexcept { return armed_; }
     [[nodiscard]] bool is_armed(TrackId track) const noexcept;
 
-    // What a track sends on, after its volume, pan and Mute, on two channels of the device that
+    // What a track sends on, after its volume, pan and Mute, or Main puts out, on two channels of the device that
     // nothing else goes to, whether or not it is in a Group (EXP-4). It adds to what is there.
     struct TrackOutput {
         TrackId track{};
@@ -383,6 +419,54 @@ public:
     void set_track_outputs(std::vector<TrackOutput> outputs) { track_outputs_ = std::move(outputs); }
     // How many frames late that comes, for what is compensated for; as update() left it.
     [[nodiscard]] std::size_t output_latency(TrackId track) const;
+    // What an engine must have to play on a device in another's place, as that has it: all but
+    // the metronome, the MIDI inputs and a clock to follow. Empty format: it has no device.
+    struct DeviceSetup {
+        AudioFormat format{.sample_rate = 0.0};
+        MainOutputs main{};
+        std::vector<CvOutput> cv_outputs{};
+        std::vector<HardwareOutput> hardware_outputs{};
+        std::vector<HardwareInput> hardware_inputs{};
+        std::vector<CvInput> cv_inputs{};
+        std::vector<MidiOutputPort> midi_outputs{};
+        std::vector<Outboard> outboards{};
+        std::size_t render_threads = 0;
+    };
+    [[nodiscard]] DeviceSetup device_setup() const;
+    // Before prepare().
+    void take_setup(const DeviceSetup& setup);
+    // Compiles the Project so that nothing but the plugins goes on from what played before:
+    // the next block is as the first of a new engine, but that the sound of the clips has been
+    // read from the disk. Before play(), for an export.
+    void update_anew(const Project& project);
+
+    // Has `guest` play on the device in place of this engine from the next block on, for an
+    // export in real time (EXP-18), until take_device_back() or until the device stops: then it
+    // is not lent any more. `guest` is prepared by who lends, for device_setup().format or more
+    // outputs than that. Any thread but the audio thread.
+    void lend_device(AudioCallback& guest) noexcept
+    {
+        guest_.store(&guest, std::memory_order_seq_cst);
+    }
+    // No block of the guest's runs any more when it returns.
+    void take_device_back() noexcept;
+    [[nodiscard]] bool device_is_lent() const noexcept
+    {
+        return guest_.load(std::memory_order_acquire) != nullptr;
+    }
+    // Rises whenever the device begins or stops. Any thread.
+    [[nodiscard]] std::uint64_t device_runs() const noexcept
+    {
+        return device_runs_.load(std::memory_order_acquire);
+    }
+    // Whether sound that has yet to come from the disk is waited for in a block. While none runs.
+    void wait_for_disk(bool waits) noexcept { waits_for_disk_ = waits; }
+    // How many frames the device has asked for in all. Any thread.
+    [[nodiscard]] std::uint64_t device_frames() const noexcept
+    {
+        return told_until_.load(std::memory_order_acquire);
+    }
+
     // The transport stops by itself where it comes to this tick, on the sample. Before
     // prepare(), for an export.
     void stop_at(Tick tick) noexcept { stop_at_ = tick; }
@@ -422,7 +506,7 @@ public:
     // more than max_midi_inputs ports.
     static constexpr std::size_t max_midi_inputs = 64;
     void set_midi_inputs(std::vector<MidiInputPort> ports);
-    // Whether one of them is the clock source: Transport::state() then has the
+    // Whether one of them, or the modular, is the clock source: Transport::state() then has the
     // tempo being played, and the Project's has no effect. UI thread.
     [[nodiscard]] bool follows_clock() const noexcept;
 
@@ -815,12 +899,20 @@ public:
     // The Modulator's output at the last frame rendered, from -1 to +1, after its
     // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
+    // From now on these signals are there for read_scope(), until others are asked for or none
+    // (TOOL-62). It is no edit, and changes nothing that sounds (TOOL-65). Returns the number
+    // that their parts will have: those of the signals before may still come. UI thread.
+    std::uint32_t watch(const ScopeSignals& signals);
+    // The next part of them, or false if that is all until now. UI thread.
+    [[nodiscard]] bool read_scope(ScopePart& into);
     // The same for each voice that is in use, of one that is per voice (VOX-1).
     [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator);
     // What an effect that comes with Evenflow published for its panel since the
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    // How loud a Hardware Device sent and was answered since the last call. UI thread.
+    [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // The latest `into.size()` frames (at most a few thousand) of what goes into or
     // comes out of a parametric EQ, for its panel's spectrum (PEQ-7): the middle of
     // the two sides, oldest first. None if no graph plays or the device keeps none.
@@ -873,6 +965,9 @@ private:
     [[nodiscard]] bool plays_live(const Track& track) const;
     // Those tracks, and those of `live_` on which a clip still plays.
     [[nodiscard]] std::vector<TrackId> live_now() const;
+    [[nodiscard]] std::vector<Outboard> outboards_now() const;
+    // The Outboard that the hardware input belongs to and that is ahead, if there is one.
+    [[nodiscard]] const Outboard* outboard_of(const InputChannels& input) const;
     // Compiles again if those have changed and it makes a difference. Returns whether it did.
     bool follow_live();
     // The range that alone is recorded, if there is one.
@@ -984,6 +1079,10 @@ private:
     static_assert(std::atomic<MainOutputs>::is_always_lock_free);
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
+    std::atomic<AudioCallback*> guest_{nullptr}; // who plays on the device instead
+    std::atomic<std::uint64_t> device_runs_{0};
+    AudioFormat format_{.sample_rate = 0.0};     // UI thread: of the last prepare()
+    bool compiles_anew_ = false;                 // UI thread: update_anew()
     // Audio thread (and prepare()): the notes were ended after release().
     bool midi_silenced_ = false;
 
@@ -1075,12 +1174,32 @@ private:
     std::vector<CvOutput> cv_outputs_;
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;
+    std::vector<CvInput> cv_inputs_;
+    std::vector<Outboard> outboards_;
+    // Those of the graph compiled last, and its output of the metronome.
+    std::vector<Outboard> outboards_early_;
+    std::int32_t click_output_ = -1;
+    std::size_t main_takes_ = 0; // RenderGraph::main_takes()
+    std::optional<CvClockSource> cv_clock_;
+    // With the inputs it names, if it can be followed; and how many there have been.
+    std::optional<CvClockInputs> cv_clock_inputs_;
+    std::uint64_t cv_clocks_ = 0;
+    ScopeSignals watched_{};
+    std::uint32_t watched_number_ = 0;
+    std::shared_ptr<ScopeFeed> scope_{}; // from the first signal on
     std::vector<TrackId> armed_; // in the order they were
     // Those that are played live, or were and have not come to rest since: nothing holds them
     // back in the graph (LAT-8).
     std::vector<TrackId> live_;
     InputMeters input_meters_;
     RoundTripTest round_trip_test_;
+    AnswerTest answer_test_;
+    bool begin_test(const std::string& input, TrackId track, std::optional<HardwareOutput> clicks);
+    // Audio thread: a short one, on the output that is tested.
+    void click(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
+    TrackId answers_{};       // written while that does not run
+    std::optional<HardwareOutput> clicks_; // instead of a note: the same
+    bool answer_due_ = false; // in this block: the audio thread's
     OscillatorLink oscillator_link_;
     std::vector<const float*> heard_inputs_; // while that runs
     bool played_ = false;                    // the transport, in the block before
@@ -1152,10 +1271,11 @@ private:
     // send, held back until the audio of the same time leaves (LAT-1).
     std::vector<MidiDelay> midi_delays_;
     std::vector<MidiClock> midi_clocks_;
-    // Audio thread only once prepared: the clock source (SYNC-10). Its index, if
-    // there is one; the tempo of its clock; and the frames since prepare().
-    std::optional<std::size_t> clock_source_;
+    // Audio thread only once prepared: the clock source (SYNC-10, SYNC-17), and what
+    // hears it.
+    ClockSource clock_source_;
     IncomingClock incoming_clock_;
+    CvClockGates cv_clock_gates_;
     // Its messages in the block, as late as the port's offset makes them (SYNC-3).
     MidiBuffer clock_messages_;
     MidiDelay clock_delay_;

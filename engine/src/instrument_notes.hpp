@@ -30,6 +30,7 @@
 //   plugin is playing are owed, and go first in the next part it takes. So does the last of
 //   what each controller sent meanwhile (MID-41), or a bend or a pedal would hang.
 
+#include "hardware_notes.hpp"
 #include "note_zones.hpp"
 
 #include <evenflow/engine/devices.hpp>
@@ -57,10 +58,14 @@ class InstrumentNotes {
 
 public:
     explicit InstrumentNotes(const HostedPlugin& plugin) noexcept : plugin_(&plugin) {}
+    // Those of a Hardware Instrument (HWD-1), which go to a MIDI port.
+    explicit InstrumentNotes(DeviceId hardware) noexcept : hardware_(hardware) {}
 
     // Whether these are the notes of that plugin instance. Only compared,
     // never dereferenced.
     [[nodiscard]] bool play(const HostedPlugin* plugin) const noexcept { return plugin == plugin_; }
+
+    [[nodiscard]] bool play(DeviceId hardware) const noexcept { return hardware_ == hardware; }
 
     // A device block begins. What was not sent of the last one counts as not
     // taken.
@@ -71,8 +76,8 @@ public:
     // that was left out, or never came, does nothing.
     [[nodiscard]] bool note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                                std::uint8_t velocity, std::uint32_t frame,
-                               std::optional<NoteVoices::Place> voice = std::nullopt) noexcept
-        EVENFLOW_REALTIME;
+                               std::optional<NoteVoices::Place> voice = std::nullopt,
+                               double tune = 0.0) noexcept EVENFLOW_REALTIME;
     void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                   std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     // What a controller sends, with the channel it is to come on. Left out if there is no room.
@@ -83,6 +88,10 @@ public:
     // block. Only those that `choices` let in, by where `values` have the selectors in
     // these frames.
     void send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t first, std::uint32_t frames,
+              std::span<const LayerChoice> choices,
+              const DestinationValues& values) noexcept EVENFLOW_REALTIME;
+    // The same to a MIDI port.
+    void send(PortNotes& port, std::uint32_t first, std::uint32_t frames,
               std::span<const LayerChoice> choices,
               const DestinationValues& values) noexcept EVENFLOW_REALTIME;
     // The Sandbox does not take that part of the block.
@@ -163,6 +172,7 @@ private:
         std::uint8_t velocity = 0; // 0: it ends
         TrackId from{};
         std::optional<NoteVoices::Place> voice{}; // of one that starts
+        double tune = 0.0; // of that, in semitones above its pitch (TOOL-53)
         MidiMessage control{}; // with a status, this and no note
     };
 
@@ -175,6 +185,11 @@ private:
         return notes;
     }
 
+    // Hands each of the events that send() sends to `add`, as the plugin would get it.
+    template <typename Add>
+    void send_through(const Add& add, std::uint32_t first, std::uint32_t frames,
+                      std::span<const LayerChoice> choices,
+                      const DestinationValues& values) noexcept EVENFLOW_REALTIME;
     void push(std::uint32_t frame, const Held& note, std::uint8_t velocity,
               std::optional<NoteVoices::Place> voice = std::nullopt) noexcept EVENFLOW_REALTIME;
     void add_sounding(const Event& event, std::uint32_t offset) noexcept EVENFLOW_REALTIME;
@@ -191,7 +206,8 @@ private:
     // The plugin must still be told to end the note it plays there, if any.
     void owe_end(Key key) noexcept EVENFLOW_REALTIME;
 
-    const HostedPlugin* plugin_;
+    const HostedPlugin* plugin_ = nullptr;
+    std::optional<DeviceId> hardware_{};
     // This device block's notes, and how far they have been sent. Always
     // size_ + held_ <= capacity.
     std::array<Event, capacity> events_{};

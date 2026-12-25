@@ -99,6 +99,41 @@ struct Entry<MainVolumeDestination> {
     }
 };
 
+template <>
+struct Entry<NotesJackDestination> {
+    static constexpr std::string_view key = "notes_jack";
+
+    static bool exists(const Project& project, const NotesJackDestination& jack) noexcept
+    {
+        return project.has_notes_jacks(jack.to);
+    }
+
+    static std::optional<NotesJackDestination> copied(const NotesJackDestination& jack,
+                                                      const DestinationCopies& copies)
+    {
+        const auto to = copied_notes_input(jack.to, copies);
+        return to ? std::optional<NotesJackDestination>(
+                        NotesJackDestination{.to = *to, .jack = jack.jack})
+                  : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const NotesJackDestination&) noexcept { return false; }
+
+    static std::optional<std::string> refusal(const Project&, const NotesJackDestination& jack,
+                                              double end)
+    {
+        const DestinationRange range = DestinationRange::notes_jack(jack.jack);
+        return unless(end >= range.min && end <= range.max, "a jack takes from -10 to +10 V");
+    }
+
+    // It has no control of its own: nothing patched is 0 V.
+    static std::optional<DestinationReach> reach(const Project&, const DestinationSurroundings&,
+                                                 const NotesJackDestination& jack)
+    {
+        return DestinationReach{DestinationRange::notes_jack(jack.jack), 0.0};
+    }
+};
+
 // The kinds that are a value of a track: its volume, pan and mute.
 template <typename Kind>
 struct OfTrack {
@@ -444,12 +479,14 @@ struct Entry<EffectSettingDestination> {
     {
         const EffectSetting* const setting = project.effect_setting(set);
         const Track* const track = project.track_with(set.device);
-        const auto* const device =
-            track != nullptr ? track->device<EffectDevice>(set.device) : nullptr;
-        if (setting == nullptr || device == nullptr) {
+        if (setting == nullptr || track == nullptr) {
             return std::nullopt;
         }
-        return DestinationReach{setting->range(), device->values[set.setting]};
+        const auto* const device = track->device<EffectDevice>(set.device);
+        const auto* const gates = track->device<PitchGateDevice>(set.device);
+        return DestinationReach{setting->range(),
+                                (device != nullptr ? device->values
+                                                   : audio_input_of(*gates).values)[set.setting]};
     }
 };
 
@@ -734,6 +771,20 @@ std::optional<DestinationReach> destination_reach(const Project& project,
             return EntryOf<decltype(kind)>::reach(project, surroundings, kind);
         },
         destination);
+}
+
+std::optional<NotesInput> copied_notes_input(const NotesInput& input,
+                                             const DestinationCopies& copies)
+{
+    std::optional<NotesInput> copy;
+    if (const auto* const track = std::get_if<TrackId>(&input)) {
+        copy = copy_of(copies.tracks, *track);
+    } else if (const auto* const layer = std::get_if<LayerId>(&input)) {
+        copy = copy_of(copies.layers, *layer);
+    } else {
+        copy = copy_of(copies.modulators, std::get<ModulatorId>(input));
+    }
+    return copy;
 }
 
 } // namespace evenflow::engine

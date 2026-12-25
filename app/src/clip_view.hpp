@@ -53,6 +53,9 @@ public:
     // Crop: to the part of the waveform or the notes that are selected (TED-8).
     [[nodiscard]] bool can_crop() const;
     void crop();
+    // Quantize as its button does, while that is in sight (AUD-60).
+    [[nodiscard]] bool can_quantize() const;
+    void quantize();
 
     // For the row of the tabs.
     [[nodiscard]] TabHead& head() { return head_; }

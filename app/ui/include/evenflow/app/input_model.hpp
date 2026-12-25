@@ -51,6 +51,9 @@ public:
     // Arms the track, or disarms it; with `only` it arms this one and disarms all others
     // (TRK-37). Why not, or nothing.
     std::string click(engine::TrackId track, bool only);
+    // Arms all of these that can be, or disarms them if they are armed already (UI-156). Why
+    // none could be, or nothing.
+    std::string switch_armed(const std::vector<engine::TrackId>& tracks);
     void disarm_all();
     [[nodiscard]] std::size_t armed_count() const { return engine_.armed_tracks().size(); }
     // Of the hardware input it takes, wherever else that is shown.

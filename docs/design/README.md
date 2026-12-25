@@ -118,6 +118,32 @@ What they settle, where the spec leaves it open:
 - In Perform the row *Next Actions* also says when a recording starts, and when it ends.
 - The bright button of the tuner is always the one that Space or Return presses.
 
+## CV (#538)
+
+For [CV](../spec/m4/11-cv-tools.md). **Waiting for the user's approval.** `cv.figcraft` holds them.
+
+| Picture | Shows |
+| --- | --- |
+| [1](cv-1-patch-1440x800.png) | The CV tab: random notes of a scale for a synth, the same pitch for an oscillator of the modular, and an LFO turned over |
+| [2](cv-2-usual-height-1440x800.png) | The same at the height that the lower area usually has |
+| [3](cv-3-smallest-1280x720.png) | In the smallest window |
+| [4](cv-4-dragging-a-cable-1440x800.png) | A cable being dragged from an LFO to a clock |
+| [5](cv-5-segments-1440x800.png), [6](cv-6-keyframes-1440x800.png), [7](cv-7-gate-sequencer-1440x800.png) | Segments, Keyframes and a Gate sequencer, opened |
+| [8](cv-8-scope-1440x800.png), [9](cv-9-scope-beside-the-chain-1440x800.png) | The Scope beside the patch, and beside the Chain |
+| [10](cv-10-every-module.png) | A card of every module, the card of a CV level, and what is patched straight to a Hardware CV out |
+| [11](cv-11-every-state.png), [12](cv-12-every-state-in-grey.png) | Every state of jacks, cables and modules, the menu of a cable and the settings, and the same in grey |
+
+What they propose, where the spec leaves it open:
+
+- The tab *CV* takes the place of *Source*. A module is opened from its card, or by a click in the list at the left, and then fills the tab: its settings at the left, its outputs and where they go at the right, *Patch* back to the cables. So there are still four tabs.
+- *Pad | Project* beside the tabs says whose CV it is. The small picture beside it is the whole patch, with what is in sight.
+- What comes in stands still at the left, what is driven at the right, while the patch between them is moved. A control gets there by a cable to *+ a control...*, by *Map*, or in Patch view.
+- A cable lies over the cards, with the opacity of Patch view. One from a module out of sight ends in a short piece with its tag.
+- An input's plug has the tag of what comes in, or a number if several add up. The transport, launches and notes have a triangle.
+- While a cable is dragged, what takes it has a ring, the rest is dim, and a line says what letting go does.
+- The colour says the family: green shapes, pink are gates, violet is chance, blue are curves. The user can change it, and the tag says the same without it.
+- The Scope stands at the right of the lower area, beside any tab. A trace has its module's colour, or the next free one, and a dash of its own.
+
 ## What was agreed
 
 **Two layouts of one window.** Perform is for playing live with a modular, Build for making tracks. The transport, track order, colours, Sources, clicks and shortcuts are the same in both, and switching never interrupts the sound. Evenflow opens in the layout used last, remembered on the computer; the first time, in Build.
@@ -221,7 +247,7 @@ IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [S
 
 ## Drawing and measuring
 
-The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/timeline.py` and `draw/recording.py` what milestones 3 and 4 add, `draw/projects.py` has the invented Projects.
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/timeline.py`, `draw/recording.py` and `draw/cv.py` what milestones 3 and 4 add, `draw/projects.py` has the invented Projects.
 
 ```sh
 python3 docs/design/draw/build.py --check   # only measures

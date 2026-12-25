@@ -43,7 +43,26 @@ add_library(evenflow_engine
     src/cv_lfo.cpp
     src/cv_random.cpp
     src/cv_step_sequencer.cpp
-    src/cv_attenuverter.cpp
+    src/attenuverter.cpp
+    src/chance.cpp
+    src/divider.cpp
+    src/gate_sequencer.cpp
+    src/hardware_cv_in.cpp
+    src/hardware_cv_out.cpp
+    src/hardware_devices.cpp
+    src/hardware_notes.cpp
+    src/hold.cpp
+    src/keyframes.cpp
+    src/logic.cpp
+    src/noise.cpp
+    src/quantizer.cpp
+    src/segments.cpp
+    src/slew.cpp
+    src/rectifier.cpp
+    src/vca.cpp
+    src/cv_note_events.cpp
+    src/cv_notes.cpp
+    src/cv_notes_to_cv.cpp
     src/cv_trigger.cpp
     src/cv_voices.cpp
     src/destination_kinds.cpp
@@ -66,10 +85,13 @@ add_library(evenflow_engine
     src/pitch_gate_voices.cpp
     src/json.cpp
     src/live_midi.cpp
+    src/live_capture.cpp
     src/loopback_device.cpp
     src/media.cpp
     src/media_search.cpp
     src/clock_tempo.cpp
+    src/cv_clock.cpp
+    src/outboard.cpp
     src/incoming_clock.cpp
     src/midi_clock.cpp
     src/midi_delay.cpp
@@ -105,8 +127,10 @@ add_library(evenflow_engine
     src/strip_gains.cpp
     src/render_graph.cpp
     src/scene_player.cpp
+    src/scope_feed.cpp
     src/resample.cpp
     src/heard_pitch.cpp
+    src/answer_test.cpp
     src/round_trip_test.cpp
     src/rubber_band_engine.cpp
     src/plugin_host.cpp

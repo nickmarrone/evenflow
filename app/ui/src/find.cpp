@@ -83,8 +83,8 @@ const char* kind_of(const engine::Track& track)
 
 class Search {
 public:
-    Search(const engine::Project& project, std::string_view text)
-        : project_(project), wanted_(without_case(text))
+    Search(const engine::Project& project, std::string_view text, const FindHardware& hardware)
+        : project_(project), wanted_(without_case(text)), hardware_(hardware)
     {
     }
 
@@ -113,15 +113,23 @@ public:
                 add({.kind = Found::Kind::clip,
                      .name = placed.clip->name,
                      .what = "Clip",
-                     .where = track.name + ", bar "
-                              + std::to_string(
-                                    engine::bar_beat_tick(
-                                        placed.position,
-                                        project_.tempo_map().meter_at(placed.position))
-                                        .bar),
+                     .where = at_bar(track, placed.position),
                      .track = track.id,
                      .clip = placed.id(),
                      .position = placed.position});
+            }
+        }
+        for (const engine::Track& track : project_.tracks()) {
+            for (const auto& row : track.takes) {
+                for (const engine::TimelineClip& take : row) {
+                    add({.kind = Found::Kind::take,
+                         .name = take.clip->name,
+                         .what = "Take",
+                         .where = at_bar(track, take.position),
+                         .track = track.id,
+                         .clip = take.id(),
+                         .position = take.position});
+                }
             }
         }
         for (const engine::Track& track : project_.tracks()) {
@@ -134,6 +142,12 @@ public:
         modulators(project_.main(), engine::main_track, "Main");
         for (const engine::Modulator& modulator : project_.modulators()) {
             add_source(modulator, "Project", {});
+        }
+        for (const engine::Outboard& outboard : hardware_.outboards) {
+            for (const engine::Track& track : project_.tracks()) {
+                hears(track, track.name, outboard);
+            }
+            hears(project_.main(), "Main", outboard);
         }
         std::ranges::stable_sort(found_, {}, &Ranked::rank);
         std::vector<Found> found;
@@ -162,7 +176,7 @@ private:
                     engine::TrackId track)
     {
         const std::string tag = project_.tag_of(modulator.id);
-        Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "Source " + tag,
+        Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "CV " + tag,
                     .where = where, .track = track, .modulator = modulator.id};
         if (without_case(tag) == wanted_) {
             found_.push_back({0, std::move(found)});
@@ -174,6 +188,34 @@ private:
             found_.push_back({*by_kind, std::move(found)});
         } else {
             add(std::move(found));
+        }
+    }
+
+    [[nodiscard]] std::string at_bar(const engine::Track& track, engine::Tick position) const
+    {
+        return track.name + ", bar "
+               + std::to_string(engine::bar_beat_tick(position,
+                                                      project_.tempo_map().meter_at(position))
+                                    .bar);
+    }
+
+    // By the input of the track, or by a Device that plays the Outboard.
+    void hears(const engine::Track& track, const std::string& name,
+               const engine::Outboard& outboard)
+    {
+        const auto input = std::ranges::find(hardware_.inputs, track.audio_input.hardware,
+                                             &engine::HardwareInput::name);
+        bool heard = input != hardware_.inputs.end()
+                     && (std::ranges::count(outboard.inputs, input->left) > 0
+                         || (input->right && std::ranges::count(outboard.inputs, *input->right) > 0));
+        engine::for_each_device(track.devices, [&](const engine::Device& device) {
+            const engine::Outboard* const plays = engine::outboard_of(
+                device, hardware_.outboards, hardware_.cv_outputs, hardware_.outputs);
+            heard = heard || plays == &outboard;
+        });
+        if (heard) {
+            add({.kind = Found::Kind::outboard, .name = outboard.name, .what = "Outboard",
+                 .where = name, .track = track.id});
         }
     }
 
@@ -222,6 +264,7 @@ private:
 
     const engine::Project& project_;
     std::string wanted_;
+    FindHardware hardware_;
     std::vector<Ranked> found_;
 };
 
@@ -247,14 +290,15 @@ std::string device_name(const engine::Device& device)
         device);
 }
 
-std::vector<Found> find_in(const engine::Project& project, std::string_view text)
+std::vector<Found> find_in(const engine::Project& project, std::string_view text,
+                           const FindHardware& hardware)
 {
     const auto first = text.find_first_not_of(' ');
     if (first == std::string_view::npos) {
         return {};
     }
     const auto last = text.find_last_not_of(' ');
-    return Search(project, text.substr(first, last - first + 1)).all();
+    return Search(project, text.substr(first, last - first + 1), hardware).all();
 }
 
 } // namespace evenflow::app

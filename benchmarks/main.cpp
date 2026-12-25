@@ -48,6 +48,7 @@ constexpr Benchmark benchmarks[] = {
     {"sound-in-memory", "PERF-16", sound_in_memory},
     {"found-transients", "PERF-17", found_transients},
     {"slices", "PERF-18", slices},
+    {"cv-modules", "PERF-20", cv_modules},
 };
 
 int usage(std::ostream& out)

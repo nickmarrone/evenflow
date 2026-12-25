@@ -70,6 +70,8 @@ struct PluginEvent {
     // The velocity (notes), the parameter's plain value, the modulation amount,
     // or the expression's value.
     double value = 0.0;
+    // Of a note_on: how far above its key the note is, in semitones (TOOL-53).
+    double tune = 0.0;
     // A MIDI message's three bytes (midi).
     std::array<std::uint8_t, 3> midi{};
 };

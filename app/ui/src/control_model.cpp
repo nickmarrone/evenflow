@@ -130,7 +130,11 @@ bool ControlModel::set_text(std::string_view text)
     const std::string_view rest = trim(text.substr(number->second));
 
     double scale = 1.0;
-    if (!rest.empty() && !equal_ignoring_case(rest, spec_.unit)) {
+    if (spec_.per_sample > 0.0
+        && (equal_ignoring_case(rest, "samples") || equal_ignoring_case(rest, "sample")
+            || equal_ignoring_case(rest, "smp"))) {
+        scale = spec_.per_sample;
+    } else if (!rest.empty() && !equal_ignoring_case(rest, spec_.unit)) {
         // Not the bare unit, so a prefix must come first. A unit that itself
         // starts with a prefix letter ("ms") was matched above.
         const auto prefix = prefix_scale(rest.front());

@@ -139,7 +139,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
 }
 
 TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their menu",
-          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148]")
+          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -204,7 +204,7 @@ TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their m
 }
 
 TEST_CASE("The next take is put in place of a clip while the loop range goes round",
-          "[ui][TAKE-7]")
+          "[ui][TAKE-7][scenario-46]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -223,4 +223,30 @@ TEST_CASE("The next take is put in place of a clip while the loop range goes rou
     app.pick_from_menu({"Edit", "Takes", "Previous Take"});
     wait_used(app, "Take 2", "used 1.1.1 to 5.1.1");
     app.click({"Transport", "button:Stop"});
+}
+
+TEST_CASE("A take is found by its name, and take rows are closed in Perform",
+          "[ui][UI-153][UI-155][serial]")
+{
+    AppWindow app{takes_of_a_voice()};
+    open_song(app);
+    const Path rows{"Timeline", "button:Takes: Voice"};
+    CHECK_FALSE(app.shows(strip("Take 2")));
+    app.press("ctrl+f");
+    const Path field{"Find", "editor:Name"};
+    app.wait_until(field, "has the keyboard", [](const Part& part) { return part.focused; });
+    app.type("Voice 2");
+    app.wait_for({"Find", "Voice 2, Take, Voice, bar 1"});
+    app.click({"Find", "Voice 2, Take, Voice, bar 1"});
+    app.wait_gone(field);
+    app.wait_for(strip("Take 2"));
+    app.wait_until(take("Take 2"), "is selected",
+                   [](const Part& part) { return part.selected; });
+
+    app.click({"Transport", "button:Perform"});
+    app.wait_gone(strip("Take 2"));
+    CHECK_FALSE(app.shows(rows));
+    CHECK(app.shows({"Timeline", "button:Voice arm"}));
+    app.click({"Transport", "button:Build"});
+    app.wait_for(strip("Take 2"));
 }

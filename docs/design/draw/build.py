@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clips  # noqa: E402
+import cv  # noqa: E402
 import devices  # noqa: E402
 import kit  # noqa: E402
 import patch  # noqa: E402
@@ -84,6 +85,8 @@ def pictures():
     out.append(timeline.every_state())
     recording.pictures(add, small)
     out += [recording.tuner(), recording.settings(), recording.files(), recording.every_state()]
+    cv.pictures(add, small)
+    out += [cv.every_card(), cv.every_state()]
     return out
 
 
@@ -123,7 +126,7 @@ def fonts_conf(folder):
 
 def main():
     only = [a[7:] for a in sys.argv if a.startswith('--only=')]
-    cs = [c for c in pictures() if not only or any(o in c.name for o in only)]
+    cs = [c for c in pictures() if not only or any(c.name.startswith(o) for o in only)]
     bad = report(cs)
     if '--check' in sys.argv:
         return 1 if bad else 0

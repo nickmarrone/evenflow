@@ -20,6 +20,7 @@ add_library(evenflow_app_ui
     ui/src/crash_report.cpp
     ui/src/control_modulation.cpp
     ui/src/cv_calibration_flow.cpp
+    ui/src/cv_input_flows.cpp
     ui/src/engine_hand_over.cpp
     ui/src/grid_columns.cpp
     ui/src/grid_model.cpp
@@ -55,6 +56,7 @@ add_library(evenflow_app_ui
     ui/src/project_session.cpp
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
+    ui/src/hardware_cables.cpp
     ui/src/status_model.cpp
     ui/src/find.cpp
     ui/src/perform_model.cpp
@@ -68,6 +70,9 @@ add_library(evenflow_app_ui
     ui/src/held_back_text.cpp
     ui/src/input_model.cpp
     ui/src/record_model.cpp
+    ui/src/cv_patch_model.cpp
+    ui/src/scope_model.cpp
+    ui/src/scope_watch.cpp
     ui/src/slot_notes.cpp
     ui/src/kept_model.cpp
     ui/src/unused_files_model.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <evenflow/engine/pitch_table.hpp>
 
 #include <cmath>
@@ -101,6 +102,45 @@ struct CvOutput {
     std::vector<PitchTable> pitch_tables;
 
     friend bool operator==(const CvOutput&, const CvOutput&) = default;
+};
+
+// What an input channel lets through (CV-38): one that is coupled for sound loses a steady
+// voltage in a moment.
+enum class CvInputPasses : std::uint8_t { steady_voltages, changes_only };
+
+// An input channel that the user marked as a Hardware CV in (CV-36), likewise. Its calibration
+// says what is read of a voltage: `offset_volts + gain * volts`, in volts of the span.
+struct CvInput {
+    std::string name;
+    std::uint32_t channel = 0;
+    double span_volts = default_cv_span_volts;
+    CvCalibration calibration{};
+    CvInputPasses passes = CvInputPasses::steady_voltages;
+
+    // The voltage that a sample stands for.
+    [[nodiscard]] double volts(double sample) const noexcept
+    {
+        return (sample * span_volts - calibration.offset_volts) / calibration.gain;
+    }
+
+    friend bool operator==(const CvInput&, const CvInput&) = default;
+};
+
+// The clock of a modular as what the transport follows (SYNC-17, SYNC-18), by the names of
+// Hardware CV ins. A device setting too.
+struct CvClockSource {
+    static constexpr std::array<int, 7> pulse_choices{1, 2, 4, 8, 12, 24, 48};
+
+    std::string clock;
+    int pulses = 4;    // to the quarter note, one of those
+    std::string reset{}; // empty for none, like the next
+    std::string run{};
+    // Without a `run`: whether the first pulse after a silence starts the transport.
+    bool starts = false;
+    // As much later than they come do its pulses count, or with a minus earlier (SYNC-3).
+    double offset_ms = 0.0;
+
+    friend bool operator==(const CvClockSource&, const CvClockSource&) = default;
 };
 
 } // namespace evenflow::engine

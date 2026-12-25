@@ -20,6 +20,8 @@
 //   flag(key, value, fallback)     written only when it is not `fallback`
 //   track(key, track)              a track, or none; written only when there is one
 //   each(key, items, max)          1 to max items that describe themselves
+//   id(key, number)                tells an item of a list from the others: no setting of it
+//   any(key, items, max)           0 to max such items, written only when there are some
 //   numbers(key, values, count, min, max)
 //                                  the first `count` of an array, 1 to its size,
 //                                  each from min to max; written as a list

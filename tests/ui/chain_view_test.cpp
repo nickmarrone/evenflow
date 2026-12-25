@@ -145,14 +145,14 @@ TEST_CASE("A plugin's sidechain is set up from its card",
     app.pick({"Evenflow Test Sidechain (CLAP)"});
     const std::string card = "component:Effect 1 sidechain";
     const Path text{"Chain", card, "Heading"};
-    const Path source{"Chain", card, "Source"};
+    const Path source{"Chain", card, "Track"};
     const Path tap{"Chain", card, "choice:Tap point"};
     const Path gain{"Chain", card, "slider:Gain"};
     const Path listen{"Chain", card, "Listen"};
     app.wait_value(text, "Sidechain");
     CHECK_FALSE(app.shows(source)); // folded while there is none
     app.click({"Chain", card, "Open Sidechain"});
-    app.wait_value(source, "No source");
+    app.wait_value(source, "No track");
     CHECK_FALSE(app.part(listen).enabled);
     CHECK_FALSE(app.part(tap).enabled);
     CHECK(app.part(source).y < app.part(tap).y);
@@ -177,7 +177,7 @@ TEST_CASE("A plugin's sidechain is set up from its card",
     // Its own track's sound comes back to it.
     pick_for(app, source, "Audio 1", "Audio 1");
     app.wait_value(text, "Sidechain: 1 block late");
-    pick_for(app, source, "None: only what it plays", "No source");
+    pick_for(app, source, "None: only what it plays", "No track");
     app.wait_value(text, "Sidechain");
 
     pick_from_card(app, "Effect 1", "Remove");
@@ -547,10 +547,10 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Compressor");
 
     const std::string card = "component:Effect 1 sidechain";
-    const Path source{"Chain", card, "Source"};
+    const Path source{"Chain", card, "Track"};
     const Path listen{"Chain", card, "Listen"};
     app.click({"Chain", card, "Open Sidechain"});
-    app.wait_value(source, "No source");
+    app.wait_value(source, "No track");
     CHECK_FALSE(app.part(listen).enabled);
     pick_for(app, source, "Audio 2", "Audio 2");
     app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
@@ -579,7 +579,7 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
     app.click({"Chain", "+ Device"});
     app.pick({"Filter"});
     app.click({"Chain", "component:Effect 2 sidechain", "Open Sidechain"});
-    app.wait_value({"Chain", "component:Effect 2 sidechain", "Source"}, "No source");
+    app.wait_value({"Chain", "component:Effect 2 sidechain", "Track"}, "No track");
     app.wait_value({"Chain", "component:Effect 2 sidechain", "slider:Sidechain Mix"}, "100%");
 }
 
@@ -839,6 +839,69 @@ TEST_CASE("A voice of the pitch and gate device takes a pitch table", "[ui][TUN-
     app.click(table);
     app.pick({"None: 1 V per octave"});
     app.wait_gone(table); // there is none to choose
+}
+
+TEST_CASE("A Hardware Instrument is joined to a port and an input", "[ui][HWD-1][HWD-2][HWD-8]")
+{
+    AppWindow app{{.prepare = offer_cv_outputs}};
+    add_midi_track(app);
+    widen(app);
+    choose_instrument(app, "Hardware Instrument");
+    const auto on_card = [](const std::string& part) {
+        return Path{"Chain", "component:Instrument", part};
+    };
+    app.wait_value(on_card("Caption"), "Hardware Instrument");
+    app.wait_value(on_card("button:MIDI port"), "MIDI Out");
+    pick_for(app, on_card("button:MIDI channel"), "10", "Ch 10");
+    app.wait_value(on_card("button:Audio in"), "No audio in");
+    pick_for(app, on_card("button:Audio in"), "In 1", "In: In 1");
+    pick_for(app, on_card("button:MIDI port"), "None", "No MIDI port");
+    app.set(on_card("slider:Gain"), "6");
+    app.wait_value(on_card("slider:Gain"), "6.0 dB");
+    app.set(on_card("slider:Time"), "2.5");
+    app.wait_value(on_card("slider:Time"), "2.5 ms");
+    app.click(on_card("button:Measure"));
+    app.wait_until({"Chain", "Message"}, "says what is needed first", [](const Part& part) {
+        return part.value.find("Choose where it sends to") != std::string::npos;
+    });
+    app.keep_picture("hardware-instrument");
+
+    // The pitch and gate device has such an input too.
+    choose_instrument(app, pitch_and_gate);
+    app.wait_value(on_card("Caption"), "Pitch and gate");
+    CHECK_FALSE(app.part(on_card("button:Measure")).enabled);
+    pick_for(app, on_card("button:Audio in"), "In 2", "In: In 2");
+    app.set(on_card("slider:Gain"), "-6");
+    app.wait_value(on_card("slider:Gain"), "-6.0 dB");
+    app.keep_picture("pitch-gate-audio-in");
+}
+
+TEST_CASE("A Hardware Effect is joined to an output and an input",
+          "[ui][HWD-4][HWD-5][HWD-8][UI-151]")
+{
+    AppWindow app{{.prepare = offer_cv_outputs}};
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Hardware Effect"});
+    const auto on_card = [](const std::string& part) {
+        return Path{"Chain", "component:Effect 1", part};
+    };
+    app.wait_value(on_card("Caption"), "Hardware Effect");
+    app.wait_value(on_card("button:Audio out"), "No audio out");
+    pick_for(app, on_card("button:Audio in"), "In 1", "In: In 1");
+    for (const char* const setting : {"Send", "Return"}) {
+        app.set(on_card("slider:" + std::string(setting)), "-6");
+        app.wait_value(on_card("slider:" + std::string(setting)), "-6.0 dB");
+    }
+    app.set(on_card("slider:Mix"), "50");
+    app.wait_for(on_card("Level out"));
+    app.wait_for(on_card("Level in"));
+    app.click(on_card("button:Measure"));
+    app.wait_until({"Chain", "Message"}, "says what is needed first", [](const Part& part) {
+        return part.value.find("Choose where it sends to") != std::string::npos;
+    });
+    app.keep_picture("hardware-effect");
 }
 
 TEST_CASE("The pitch and gate device has voices, outputs and settings",
@@ -1546,13 +1609,13 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
 
     // A Modulator, on the track pasted.
     show_source(app);
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "LFO"});
-    app.wait_value({"Source name"}, "Project LFO 1");
-    app.click({"component:Source", "Mappings title"});
+    app.wait_value({"Module name"}, "Project LFO 1");
+    app.click({"component:CV", "Mappings title"});
     app.press("ctrl+c");
     app.press("ctrl+v");
-    app.wait_value({"Source owner"}, "Audio 1 copy");
+    app.wait_value({"Module owner"}, "Audio 1 copy");
     app.pick_from_menu({"Edit", "Undo Paste LFO"});
     show_chain(app);
 
@@ -1662,7 +1725,7 @@ TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another"
     AppWindow app;
     widen(app);
     add_source(app, "LFO", "Project LFO 1");
-    const Path presets{"component:Source", "Presets"};
+    const Path presets{"component:CV", "Presets"};
     app.wait_for(presets);
     app.click(presets);
     app.pick({"Save..."});
@@ -1670,18 +1733,18 @@ TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another"
     app.enter({"dialog:Save Preset", "Preset name"}, "Plain");
     app.wait_gone({"dialog:Save Preset"});
     add_source(app, "LFO", "Project LFO 2");
-    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
-    const Path sine{"component:Source", "button:Sine"};
-    const Path square{"component:Source", "button:Square"};
+    app.wait_value({"component:CV", "LFO name"}, "Project LFO 2");
+    const Path sine{"component:CV", "button:Sine"};
+    const Path square{"component:CV", "button:Square"};
     app.click(square);
     wait_on(app, square);
     app.click(presets);
     app.pick({"Plain"});
     wait_on(app, sine);
-    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
+    app.wait_value({"component:CV", "LFO name"}, "Project LFO 2");
     app.pick_from_menu({"Edit", "Undo Load Preset"});
     wait_on(app, square);
-    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
+    app.wait_value({"component:CV", "LFO name"}, "Project LFO 2");
 }
 
 TEST_CASE("The presets that come with an effect are in its menus", "[ui][DEV-7][UI-20]")

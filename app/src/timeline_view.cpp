@@ -2305,6 +2305,10 @@ void TimelineView::switch_lanes()
 
 void TimelineView::switch_takes()
 {
+    if (large()) {
+        say("Take rows are closed in Perform.");
+        return;
+    }
     std::vector<engine::TrackId> tracks;
     for (const Row& row : rows_) {
         if (row.selected) {
@@ -2401,6 +2405,28 @@ void TimelineView::go_to(engine::ClipId clip)
                 return;
             }
         }
+    }
+}
+
+void TimelineView::go_to_take(engine::TrackId track, engine::ClipId take, Tick position)
+{
+    const auto row = std::ranges::find(rows_, track, &Row::track);
+    if (row == rows_.end()) {
+        return;
+    }
+    if (!takes_model_.open(track)) {
+        takes_model_.switch_track(track);
+        place_rows();
+    }
+    takes_model_.select(take);
+    reveal(row->position);
+    set_sight(layout::following(look_.sight, position, time_width()), true);
+    if (large()) {
+        say("Take rows are closed in Perform.");
+        return;
+    }
+    if (const auto& selected = takes_model_.selected()) {
+        takes_->focus_on(track, selected->row);
     }
 }
 

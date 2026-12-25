@@ -121,10 +121,43 @@ std::string InputModel::click(engine::TrackId id, bool only)
                    + track->name + " takes.";
         }
     }
+    // What was armed before stays so, and can be let go (UI-154).
+    if (!armed && editor_.holds_back()) {
+        return {};
+    }
     if (only) {
         disarm_all();
     }
     engine_.arm(id, only || !armed);
+    return {};
+}
+
+std::string InputModel::switch_armed(const std::vector<engine::TrackId>& tracks)
+{
+    std::vector<engine::TrackId> off;
+    bool any = false;
+    std::string refused;
+    for (const engine::TrackId id : tracks) {
+        const engine::Track* const track = find(id);
+        if (engine_.is_armed(id)) {
+            any = true;
+        } else if (engine_.can_arm(id)) {
+            off.push_back(id);
+        } else if (track != nullptr && refused.empty()
+                   && (track->kind == engine::TrackKind::audio
+                       || track->kind == engine::TrackKind::midi)) {
+            refused = click(id, false); // which says why
+        }
+    }
+    if (off.empty() && !any) {
+        return refused.empty() ? "Select an Audio Track or a MIDI Track to arm it." : refused;
+    }
+    if (!off.empty() && editor_.holds_back()) {
+        return {};
+    }
+    for (const engine::TrackId id : off.empty() ? tracks : off) {
+        engine_.arm(id, !off.empty());
+    }
     return {};
 }
 

@@ -347,7 +347,7 @@ TEST_CASE("A clip's curve for Clip Modulation is drawn under it, and in the Sour
     app.wait_for({"component:Clip", curve, "point:2.1"});
 
     app.click(listed("Clip Modulation 1"));
-    const Path there{"component:Source", curve, "point:2.1"};
+    const Path there{"component:CV", curve, "point:2.1"};
     app.wait_for(there);
     app.press("ctrl+z");
     app.wait_gone(there);
@@ -604,7 +604,7 @@ TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AU
 }
 
 TEST_CASE("Anchors are set on the transients, and the hits quantized, from the bar over the "
-          "waveform", "[ui][AUD-59][AUD-60][UI-149]")
+          "waveform", "[ui][AUD-59][AUD-60][UI-149][UI-156]")
 {
     AppWindow app;
     write_struck(app.home() / "struck.wav");
@@ -634,6 +634,12 @@ TEST_CASE("Anchors are set on the transients, and the hits quantized, from the b
     app.wait_until(place, "is on the step", [](const Part& part) {
         return part.value == "Anchor 4 of 6, at 1.3.3";
     });
+
+    // And with its key.
+    app.press("ctrl+z");
+    app.wait_gone(anchor(6));
+    app.press("ctrl+u");
+    app.wait_for(anchor(6));
 }
 
 TEST_CASE("A clip is cut into slices, which the waveform shows, and how they play is set",

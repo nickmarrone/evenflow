@@ -274,8 +274,11 @@ TEST_CASE("Every kind of parameter is a word for the computer to remember", "[ap
         LayerSelectorDestination{DeviceId{15}},
         MacroDestination{MacroId{16}},
         MainVolumeDestination{},
+        NotesJackDestination{TrackId{17}, NotesJack::gate},
+        NotesJackDestination{LayerId{18}, NotesJack::pitch},
+        NotesJackDestination{ModulatorId{19}, NotesJack::velocity},
     };
-    REQUIRE(all.size() == std::variant_size_v<ModulationDestination>);
+    REQUIRE(all.back().index() + 1 == std::variant_size_v<ModulationDestination>);
     for (const ModulationDestination& one : all) {
         // The voice is not said: it can have no Lane.
         if (!std::holds_alternative<VoicePitchDestination>(one)) {
@@ -284,7 +287,8 @@ TEST_CASE("Every kind of parameter is a word for the computer to remember", "[ap
         }
     }
     for (const char* const none : {"", "track_volume", "track_volume x", "track_volume 1 2",
-                                   "main_volume 1", "plugin_parameter 1 99999999999"}) {
+                                   "main_volume 1", "plugin_parameter 1 99999999999",
+                                   "notes_jack 3 17 1"}) {
         CAPTURE(none);
         CHECK_FALSE(LanesModel::destination_from(none));
     }

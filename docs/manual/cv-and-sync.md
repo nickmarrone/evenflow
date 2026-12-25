@@ -5,11 +5,11 @@ Evenflow can send control voltages from the outputs of an audio interface, and t
 **Before you use CV on an interface:**
 
 - The outputs must be **DC-coupled**, or they cannot hold a voltage. The interface's manual says whether they are.
-- **Unplug speakers and headphones from an output before you make it a CV output.** A steady voltage can damage them.
+- **Unplug speakers and headphones from an output before you make it a Hardware CV out.** A steady voltage can damage them.
 
-## Set up CV outputs
+## Set up Hardware CV outs
 
-![The audio settings with four CV outputs](pictures/settings-audio.png)
+![The audio settings with four Hardware CV outs](pictures/settings-audio.png)
 
 1. Open **Settings... > Audio**.
 2. Under *Outputs*, choose how many channels you need: the first two are Main, so 4 gives you two more.
@@ -113,8 +113,59 @@ It takes a beat or two until a new tempo is followed exactly.
 
 **Offset** moves a port by up to 100 ms either way, if a device sounds too early or too late. A negative offset on an output makes everything else wait for it. One on an input cannot play notes before they arrive.
 
+## Follow the clock of a modular
+
+Evenflow can follow a clock that comes in as a voltage, from the modular or from VCV Rack.
+
+1. Open **Settings... > Audio**. Under *Inputs*, tick **CV** beside the input that the clock comes to, and beside others for a reset and a run gate if you have them.
+2. Set **Span**: the voltage that the input reads as full level. 10 V suits VCV Rack.
+3. Many inputs are made for sound and lose a steady voltage within a second. Set **Passes** to **Changes only** for those: clocks and gates then work all the same. If you do not know, click **Apply**, then **Test...**, and plug in a steady voltage of a few volts. Evenflow finds out in 5 seconds.
+4. In the row **CV clock**, choose the input, and how many **pulses** the clock has to the beat.
+5. Click **Apply**.
+
+| Setting | |
+| --- | --- |
+| **Offset** | The pulses count as this many milliseconds later than they come, or with a minus earlier |
+| **Reset** | After a gate at this input, the next pulse is the start of the song, or of the loop |
+| **Run** | Playing starts with the next pulse when this gate goes on, and stops when it goes off |
+| **Starts with the first pulse** | Without *Run*: the first pulse after a silence starts playing |
+
+Evenflow starts from where it stands. Play, and launches from standing, wait for the next pulse. While Evenflow follows the modular, the *Sync* switches of the MIDI inputs do nothing.
+
+**Calibrate...** makes an input exact: plug in two voltages, one after the other, and type what a meter reads of each. A clock does not need it.
+
+## Play your gear in time
+
+A synthesizer that Evenflow plays, and hears on an input, comes late by the way out and in again. Tell Evenflow what belongs to it, and it sends to it earlier by just that much.
+
+1. Open **Settings... > Audio** and measure the round trip once with **Measure round trip...**.
+2. At the bottom, click **+ Outboard** and give it a name.
+3. Click **Outputs**, **MIDI** and **Inputs**, and tick what the gear is cabled to: the CV or sound outputs and MIDI ports that go to it, and the inputs it comes back on. Each belongs to one Outboard.
+4. If the gear itself takes time, as a synthesizer with a slow MIDI input does, enter it under **Takes itself**.
+5. Click **Apply**.
+
+This is so while an Audio Track takes in one of its inputs and is monitored or armed. Turn off **In time** for gear that you hear through a mixer of its own and not through Evenflow. What you play live is always sent at once.
+
+## Use a synthesizer as an Instrument
+
+A Hardware Instrument plays a synthesizer from a MIDI Track and brings its sound back into that track's chain, so effects, volume and Sends work on it as on a plugin.
+
+1. Measure the round trip once, as above.
+2. Add a MIDI Track. In its chain, click **+ Device** and pick **Hardware Instrument**.
+3. On its card, choose the MIDI port and the channel that the synthesizer listens to.
+4. Click **No audio in** and choose the input that it is cabled to.
+5. While the transport is stopped, click **Measure time**. Evenflow plays one note and sets **Time** to how long the synthesizer took to answer. Use a sound that starts at once.
+
+You can also type **Time** yourself, in milliseconds or as `96 samples`.
+
+What clips play is now in time with every other track. What you play live is sent at once.
+
+For a voice of a modular, pick **Pitch and gate device (CV)** instead, and choose its input with **Audio in** on the card. **Measure time** works there too.
+
+If the synthesizer belongs to an Outboard, the time of that Outboard is used, and the card says so in place of **Measure time**. If a port or an input is not there, the card and the list of problems tell you which, and it is used again when it is back.
+
 ## With VCV Rack
 
 1. Start Rack under PipeWire with `pw-jack` as well, or choose JACK as the driver in its audio module.
-2. Connect Evenflow's CV outputs to the audio module's inputs in a patchbay.
+2. Connect Evenflow's Hardware CV outs to the audio module's inputs in a patchbay.
 3. Leave the span of those outputs at 10 V, which is what Rack's audio modules expect.

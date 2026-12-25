@@ -38,6 +38,7 @@ public:
         bool held = false;
         std::uint8_t pitch = 0;
         std::uint8_t velocity = 0;
+        double tune = 0.0; // how far above the pitch it is, in semitones (TOOL-53)
         // Drawn when its note started, from -1 to +1 (VOX-2).
         double random = 0.0;
         Player player = 0;
@@ -56,6 +57,7 @@ public:
         // The note's, as Voice has them: the voice may be another note's by the block's end.
         std::uint8_t pitch = 0;
         std::uint8_t velocity = 0;
+        double tune = 0.0;
         double random = 0.0;
     };
 
@@ -68,6 +70,7 @@ public:
     struct Place {
         std::uint8_t voice = 0;
         std::uint64_t began = 0;
+        double tune = 0.0; // the note's, as Voice has it
     };
 
     // The events of the block before are done with.
@@ -76,7 +79,8 @@ public:
     // In the order of their frames. A pitch that the same player still holds ends first.
     // Nothing if there is no room for the note, which then has no voice.
     std::optional<Place> note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
-                                 std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+                                 std::uint32_t frame, double tune = 0.0) noexcept
+        EVENFLOW_REALTIME;
     void note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     // Every note at the pitch ends, whoever plays it.

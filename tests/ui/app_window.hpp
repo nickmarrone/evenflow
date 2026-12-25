@@ -161,6 +161,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // Whether the keys go to that area, or to something in it.
+    [[nodiscard]] bool keys_in(const std::string& area);
     // Presses Tab until the control has the keys.
     void tab_to(const Path& path);
     void type(const std::string& text);
@@ -201,6 +203,8 @@ public:
     [[nodiscard]] support::ChildProcess& process() noexcept { return *app_; }
     // Ends the app at once, as a crash would, and starts it again.
     void crash_and_restart();
+    // Nothing of the app runs for so long, its sound included.
+    void hold_up(std::chrono::milliseconds time);
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }

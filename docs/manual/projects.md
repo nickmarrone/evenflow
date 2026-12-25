@@ -68,6 +68,8 @@ What you look at and what plays are not steps: undo does not change the selectio
 
 Turn on **Lock**, at the right of the top bar or in **View**, when you play a set, so that a stray click or key changes nothing in it. Nothing can then be added, moved, deleted, renamed, copied, imported, grouped or mapped, no clip, note or zone changes, the inputs and outputs of the strips stay as they are, and **Undo** and **Redo** do nothing. The status bar says so whenever Lock holds something back.
 
-Playing goes on as always: launching and stopping, tempo, volumes, pan, Sends, Mute, Solo and monitoring, every setting of a Device or a Source, Macros, **Release**, **Clear sound** and **Stop all sound**. So do saving, selecting and finding.
+Playing goes on as always: launching and stopping, tempo, volumes, pan, Sends, Mute, Solo and monitoring, every setting of a Device or a CV module, Macros, **Release**, **Clear sound** and **Stop all sound**. So do saving, selecting and finding.
+
+Lock also holds back arming, **Record**, **Punch**, **Add notes**, the choice of takes and putting what was played into the Timeline. A track that you armed before still records into its empty Slots, since that changes nothing that is there, and it can be disarmed.
 
 Lock is off each time Evenflow starts, and is not part of the Project.

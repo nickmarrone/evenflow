@@ -189,6 +189,8 @@ inline constexpr std::array<SettingWord<VoiceAllocation>, 3> voice_allocation_wo
 //
 // It has 1 to 16 voices. With one it is monophonic, with last-note priority;
 // with more, each plays a note of its own, shared out by `allocation`.
+// With an audio input (HWD-2) it brings the sound of the gear into the chain, as a Hardware
+// Instrument does.
 struct PitchGateDevice {
     // How many voices the device can have (CV-10).
     static constexpr std::size_t max_voices = 16;
@@ -226,6 +228,11 @@ struct PitchGateDevice {
     double gate_volts = default_gate_volts;
     double retrigger_ms = default_retrigger_ms;
     double velocity_max_volts = default_velocity_max_volts;
+    // The hardware input that the voices come back on, by name, or none; and as with a Hardware
+    // Instrument how loud, and what the gear itself takes (HardwareInstrumentSetting).
+    std::optional<std::string> audio_input{};
+    double input_gain_db = 0.0;
+    double input_time_ms = 0.0;
 
     static constexpr std::string_view kind = "pitch_gate";
     template <typename Self, typename Settings>
@@ -242,6 +249,9 @@ struct PitchGateDevice {
                         max_velocity_max_volts);
         settings.word("allocation", device.allocation, voice_allocation_words);
         settings.each("voices", device.voices, max_voices);
+        settings.table("audio_input", device.audio_input);
+        settings.level("input_gain_db", device.input_gain_db, 24.0);
+        settings.number("input_time_ms", device.input_time_ms, -20.0, 100.0);
     }
 
     friend bool operator==(const PitchGateDevice&, const PitchGateDevice&) = default;
@@ -308,7 +318,32 @@ struct PluginDevice {
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
 };
 
-// An effect that comes with Evenflow (FX-1), in a track's chain.
+// How a Hardware Device is joined to the gear (HWD-1): by the names of the ports and inputs,
+// which are the computer's settings and not the Project's (HWD-11). None sends or brings
+// nothing.
+struct HardwareCables {
+    std::optional<std::string> midi_port{};
+    std::uint8_t channel = 1; // to 16
+    // Where an effect sends its sound (HWD-4).
+    std::optional<std::string> output{};
+    std::optional<std::string> input{};
+
+    template <typename Self, typename Settings>
+    static void describe(Self& cables, Settings& settings, bool instrument)
+    {
+        if (instrument) {
+            settings.table("midi_port", cables.midi_port);
+            settings.whole("channel", cables.channel, 1, 16);
+        } else {
+            settings.table("output", cables.output);
+        }
+        settings.table("input", cables.input);
+    }
+    friend bool operator==(const HardwareCables&, const HardwareCables&) = default;
+};
+
+// An effect that comes with Evenflow (FX-1), in a track's chain; or a Hardware Instrument
+// (HWD-1), which has its settings, its states and its presets as an effect has.
 struct EffectDevice {
     DeviceId id{};
     EffectKind effect = EffectKind::utility;
@@ -319,6 +354,8 @@ struct EffectDevice {
     // What it listens to, if its effect has a sidechain (SIDE-1): none for one that
     // has not.
     Sidechain sidechain{};
+    // Of hardware only.
+    HardwareCables cables{};
     // Its two states (DEV-1), A and B, are two sets of `values`. It is in one of them, and
     // these are the other's; empty, as long as it was never in that, for the same.
     bool in_b = false;
@@ -349,6 +386,10 @@ struct EffectDevice {
         settings.flag("enabled", device.enabled, true);
         if (effect_type(device.effect).sidechain) {
             settings.sidechain("sidechain", device.sidechain);
+        }
+        if (effect_type(device.effect).hardware) {
+            HardwareCables::describe(device.cables, settings,
+                                     effect_type(device.effect).instrument);
         }
         settings.flag("in_b", device.in_b, false);
     }
@@ -542,6 +583,10 @@ void set_id(Device& device, DeviceId id) noexcept;
 // Whether the Device plays a MIDI Track's notes, and so goes in its Instrument
 // position (PLG-4, CV-10, STK-1): first in the chain, or in that of a Layer of an
 // Instrument Stack, one to each, and never on an Audio Track.
+// The Hardware Instrument (HWD-1), but without notes, that the audio input of a pitch and gate
+// device is (HWD-2).
+[[nodiscard]] EffectDevice audio_input_of(const PitchGateDevice& device);
+
 [[nodiscard]] bool takes_instrument_position(const Device& device) noexcept;
 // Whether such a Device is in this chain. It is first.
 [[nodiscard]] bool instrument_position_taken(const std::vector<Device>& devices) noexcept;

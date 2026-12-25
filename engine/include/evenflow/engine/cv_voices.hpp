@@ -9,6 +9,7 @@
 #include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -43,7 +44,7 @@ public:
 
 private:
     void find_next() noexcept EVENFLOW_REALTIME;
-    void set(std::uint8_t pitch, std::uint8_t velocity, double random) noexcept EVENFLOW_REALTIME;
+    void set(double pitch, std::uint8_t velocity, double random) noexcept EVENFLOW_REALTIME;
 
     std::size_t voice_;
     std::span<const NoteVoices::Event> events_{};
@@ -58,8 +59,12 @@ private:
 // One value of what is per voice: that of the voice the notes follow. Its inputs are the lanes.
 class CvFollowedVoice final : public CvModule {
 public:
+    // The first moves over to another voice in a few milliseconds (VOX-4), for controls. The
+    // second does it at once, for a note's pitch where something plays by it.
+    enum Output : std::size_t { smooth, at_once, outputs };
+
     // `range` is that of what it hears.
-    explicit CvFollowedVoice(CvRange range) : range_(range) {}
+    explicit CvFollowedVoice(CvRange range) : ranges_{range, range} {}
 
     // Before each run() of the graph, as with CvVoiceNote; also when nothing happens.
     void hear(const NoteVoices& notes, std::int64_t now) noexcept EVENFLOW_REALTIME
@@ -83,7 +88,7 @@ private:
     // To the next event at which a note starts.
     void find_next() noexcept EVENFLOW_REALTIME;
 
-    CvRange range_;
+    std::array<CvRange, outputs> ranges_;
     std::span<const NoteVoices::Event> events_{};
     std::size_t next_ = 0;
     std::int64_t block_ = 0;

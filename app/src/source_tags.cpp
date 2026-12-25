@@ -12,7 +12,7 @@ namespace evenflow::app {
 namespace {
 
 constexpr const char* list_tip =
-    "What moves this; click for the list, which leads to each Source";
+    "What moves this; click for the list, which leads to each module";
 
 juce::Font tag_font()
 {

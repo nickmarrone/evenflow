@@ -49,7 +49,7 @@ A clip can have a launch quantization of its own: right-click it and open **Laun
 
 ### Stop all sound
 
-When something howls, hangs or will not end, press the red button **Stop all sound**, or Ctrl+Shift+Space. It silences everything at once: the transport and every clip stop, held notes end, and the tails of all effects and plugins are gone. Gates and clocks on the CV outputs drop to 0 V, and your MIDI instruments are told to end their notes and sounds.
+When something howls, hangs or will not end, press the red button **Stop all sound**, or Ctrl+Shift+Space. It silences everything at once: the transport and every clip stop, held notes end, and the tails of all effects and plugins are gone. Gates and clocks on the Hardware CV outs drop to 0 V, and your MIDI instruments are told to end their notes and sounds.
 
 Your settings stay as they are, but each **Freeze** that is on is switched off; Undo brings it back.
 

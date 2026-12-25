@@ -69,6 +69,9 @@ void Engine::prepare(const AudioFormat& format)
     if (format.realtime) {
         bring_in_program();
     }
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    device_runs_.fetch_add(1, std::memory_order_acq_rel);
+    format_ = format;
     close_recording(); // which no block does now
     transport_.prepare(static_cast<std::uint32_t>(rate));
     midi_silenced_ = false;
@@ -79,6 +82,7 @@ void Engine::prepare(const AudioFormat& format)
     rest_inputs_.assign(format.input_channels, nullptr);
     heard_inputs_.assign(format.input_channels, nullptr);
     round_trip_test_.reset();
+    answer_test_.reset();
     oscillator_link_.reset();
     rest_midi_in_.assign(format.midi_input_ports, MidiBuffer{});
     rest_midi_out_.assign(format.midi_output_ports, MidiBuffer{});
@@ -90,7 +94,7 @@ void Engine::prepare(const AudioFormat& format)
     for (MidiBuffer& port : rest_midi_out_) {
         rest_midi_outputs_.push_back(&port);
     }
-    incoming_clock_.prepare(rate);
+    clock_source_ = {}; // it is prepared for when it is there
     clock_delay_ = MidiDelay{};
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
@@ -198,6 +202,10 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
         }
         return;
     }
+    if (AudioCallback* const guest = guest_.load(std::memory_order_seq_cst)) {
+        guest->process(block);
+        return;
+    }
     // A block that overruns is counted and nothing more (RT-4).
     const std::int64_t begin = performance_.begin_block();
     const std::uint64_t xruns = performance_.xruns();
@@ -221,6 +229,8 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
                        .midi_inputs = {}});
     } else {
         input_meters_.measure(block.inputs, block.frames);
+        answer_due_ = answer_test_.hear(block, played_);
+        const bool clicks = answer_due_ && clicks_;
         if (const auto tested = round_trip_test_.input()) {
             round_trip_test_.hear(block);
             const std::size_t inputs = std::min(heard_inputs_.size(), block.inputs.size());
@@ -236,6 +246,9 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
         } else {
             process_block(block);
         }
+        if (clicks) {
+            click(block);
+        }
     }
     oscillator_link_.process(block, rests || std::exchange(silenced_, false));
     sounds_->write(block.inputs, device_frame_, block.frames, device_lost_some_, device_lost_,
@@ -247,24 +260,48 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
     performance_.end_block(begin, block.frames);
 }
 
+void Engine::click(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    constexpr float level = 0.5F;
+    const std::uint32_t frames = std::min(block.frames, std::max(1U, device_rate_ / 1000));
+    const auto add = [&](std::uint32_t channel) noexcept EVENFLOW_REALTIME {
+        for (std::uint32_t n = 0; channel < block.outputs.size() && n < frames; ++n) {
+            block.outputs[channel][n] += level;
+        }
+    };
+    add(clicks_->left);
+    if (clicks_->right) {
+        add(*clicks_->right);
+    }
+}
+
 const IncomingClock* Engine::follow_clock(const AudioBlock& block,
                                           const RenderGraph* graph) noexcept EVENFLOW_REALTIME
 {
-    const std::optional<std::size_t> source =
-        graph != nullptr ? graph->clock_source() : std::nullopt;
+    const ClockSource source = graph != nullptr ? graph->clock_source() : ClockSource{};
+    const CvClockInputs* const modular = source.is_modular() ? graph->cv_clock() : nullptr;
     clock_messages_.clear();
     if (source != clock_source_) {
         clock_source_ = source;
-        incoming_clock_.prepare(device_rate_);
+        cv_clock_gates_.prepare(device_rate_);
+        incoming_clock_.prepare(
+            device_rate_,
+            modular != nullptr
+                ? std::optional(IncomingClock::Modular{.pulses = modular->source.pulses,
+                                                       .has_run = modular->run.has_value(),
+                                                       .starts = modular->source.starts})
+                : std::nullopt);
         // What waits of the other source's is not for this one.
         clock_delay_.finish(clock_messages_);
         clock_messages_.clear();
     }
-    if (!source) {
+    if (!source.exists()) {
         return nullptr;
     }
-    if (*source < block.midi_inputs.size()) {
-        for (const MidiEvent& event : block.midi_inputs[*source]->events()) {
+    if (modular != nullptr) {
+        cv_clock_gates_.hear(*modular, block.inputs, block.frames, clock_messages_);
+    } else if (*source.midi_input < block.midi_inputs.size()) {
+        for (const MidiEvent& event : block.midi_inputs[*source.midi_input]->events()) {
             if (event.frame < block.frames && event.message.is_clock_message()) {
                 clock_messages_.push(event.frame, event.message);
             }
@@ -758,16 +795,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                           instruments);
     });
     if (current != nullptr) {
-        tell_places(*current, transport); // first: what is played goes by that
-        tell_notes(*current);
-    }
-    // They leave with the audio of the same time (LAT-1), give or take what the
-    // user set for the port (SYNC-3).
-    for (std::size_t port = 0; port < ports; ++port) {
-        midi_delays_[port].process(
-            *block.midi_outputs[port], block.frames,
-            current != nullptr ? current->midi_output_delay(port) : 0,
-            current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
+        tell_places(*current, transport); // before tell_notes(): what is played goes by that
     }
 
     const std::size_t capacity = left_.size();
@@ -836,6 +864,15 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             current->add_hardware(block.outputs, done, count);
             for (const TrackOutput& output : track_outputs_) {
                 if (output.left < block.outputs.size() && output.right < block.outputs.size()) {
+                    if (output.track == main_track) {
+                        float* const left = block.outputs[output.left] + done;
+                        float* const right = block.outputs[output.right] + done;
+                        for (std::size_t n = 0; n < count; ++n) {
+                            left[n] = static_cast<float>(left_[n]);
+                            right[n] = static_cast<float>(right_[n]);
+                        }
+                        continue;
+                    }
                     current->add_track(output.track, block.outputs[output.left] + done,
                                        block.outputs[output.right] + done, count,
                                        output.before_strip);
@@ -854,9 +891,23 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             }
             if (capacity != 0) {
                 current->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
+                current->feed_scope(count);
             }
         }
         done += count;
+    }
+    // The modulation has run, and with it every note of the block is known.
+    if (current != nullptr) {
+        tell_notes(*current);
+        current->send_hardware(block.midi_outputs.first(ports));
+    }
+    // They leave with the audio of the same time (LAT-1), give or take what the
+    // user set for the port (SYNC-3).
+    for (std::size_t port = 0; port < ports; ++port) {
+        midi_delays_[port].process(
+            *block.midi_outputs[port], block.frames,
+            current != nullptr ? current->midi_output_delay(port) : 0,
+            current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
     }
     if (current != nullptr) {
         for (CvLine& line : current->cv_lines()) {
@@ -904,7 +955,40 @@ void Engine::release() noexcept
 {
     closed_.store(false, std::memory_order_release);
     released_.store(true, std::memory_order_seq_cst);
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    device_runs_.fetch_add(1, std::memory_order_acq_rel);
     oscillator_link_.end();
+}
+
+void Engine::take_device_back() noexcept
+{
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    while (in_block_.load(std::memory_order_seq_cst)) {
+        std::this_thread::yield();
+    }
+}
+
+Engine::DeviceSetup Engine::device_setup() const
+{
+    return {.format = released_.load(std::memory_order_relaxed) ? AudioFormat{.sample_rate = 0.0}
+                                                                : format_,
+            .main = main_outputs(),
+            .cv_outputs = cv_outputs_,
+            .hardware_outputs = hardware_outputs_,
+            .hardware_inputs = hardware_inputs_,
+            .cv_inputs = cv_inputs_,
+            .midi_outputs = midi_outputs_,
+            .outboards = outboards_,
+            .render_threads = render_threads()};
+}
+
+void Engine::take_setup(const DeviceSetup& setup)
+{
+    set_outputs(setup.main, setup.cv_outputs, setup.hardware_outputs);
+    set_hardware_inputs(setup.hardware_inputs, setup.cv_inputs);
+    set_midi_outputs(setup.midi_outputs);
+    set_outboards(setup.outboards);
+    set_render_threads(setup.render_threads);
 }
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
@@ -916,16 +1000,17 @@ namespace {
 
 // Refuses hardware inputs or outputs without a name, or with a name or a channel that is
 // another's or a CV output's.
-void require_channels(std::span<const HardwareOutput> hardware, std::span<const CvOutput> cv,
+template <typename Hardware, typename Cv>
+void require_channels(const std::vector<Hardware>& hardware, const std::vector<Cv>& cv,
                       const std::string& where)
 {
     std::vector<std::uint32_t> taken;
     for (std::size_t n = 0; n < hardware.size(); ++n) {
-        const HardwareOutput& each = hardware[n];
+        const Hardware& each = hardware[n];
         if (each.name.empty()) {
             throw std::invalid_argument(where + ": a hardware input or output has a name");
         }
-        if (std::ranges::count(hardware.first(n), each.name, &HardwareOutput::name) != 0) {
+        if (std::ranges::count(std::span(hardware).first(n), each.name, &Hardware::name) != 0) {
             throw std::invalid_argument(where + ": a name is used twice");
         }
         const std::optional<std::uint32_t> left = each.left;
@@ -934,10 +1019,34 @@ void require_channels(std::span<const HardwareOutput> hardware, std::span<const 
                 continue;
             }
             if (std::ranges::find(taken, *channel) != taken.end()
-                || std::ranges::find(cv, *channel, &CvOutput::channel) != cv.end()) {
+                || std::ranges::find(cv, *channel, &Cv::channel) != cv.end()) {
                 throw std::invalid_argument(where + ": a channel is another's or CV");
             }
             taken.push_back(*channel);
+        }
+    }
+}
+
+// The same of CV outputs or inputs that cannot be, by themselves.
+template <typename Cv>
+void require_cv(const std::vector<Cv>& all, const std::string& where)
+{
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        const Cv& each = all[n];
+        // `!(a && b)` also refuses NaN.
+        if (!(each.span_volts > 0.0 && std::isfinite(each.span_volts))) {
+            throw std::invalid_argument(where + ": a span is a positive voltage");
+        }
+        if (!is_valid(each.calibration)) {
+            throw std::invalid_argument(where + ": a calibration has a positive gain");
+        }
+        if (each.name.empty()) {
+            throw std::invalid_argument(where + ": a CV output or input has a name");
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (all[other].name == each.name || all[other].channel == each.channel) {
+                throw std::invalid_argument(where + ": a name or a channel is used twice");
+            }
         }
     }
 }
@@ -950,18 +1059,9 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     if (main.left == main.right) {
         throw std::invalid_argument("Engine::set_outputs: Main needs two different outputs");
     }
-    for (std::size_t n = 0; n < outputs.size(); ++n) {
-        const CvOutput& output = outputs[n];
+    for (const CvOutput& output : outputs) {
         if (main.contains(output.channel)) {
             throw std::invalid_argument("Engine::set_outputs: a CV output is one of Main's");
-        }
-        // `!(a && b)` also refuses NaN.
-        if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
-            throw std::invalid_argument("Engine::set_outputs: a span is a positive voltage");
-        }
-        if (!is_valid(output.calibration)) {
-            throw std::invalid_argument(
-                "Engine::set_outputs: a calibration has a positive gain");
         }
         if (output.test_volts && !std::isfinite(*output.test_volts)) {
             throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
@@ -971,16 +1071,8 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
             throw std::invalid_argument(
                 "Engine::set_outputs: a pitch table has a name and points that rise");
         }
-        if (output.name.empty()) {
-            throw std::invalid_argument("Engine::set_outputs: a CV output has a name");
-        }
-        for (std::size_t other = 0; other < n; ++other) {
-            if (outputs[other].name == output.name || outputs[other].channel == output.channel) {
-                throw std::invalid_argument(
-                    "Engine::set_outputs: a name or a channel is used twice");
-            }
-        }
     }
+    require_cv(outputs, "Engine::set_outputs");
     require_channels(hardware, outputs, "Engine::set_outputs");
     oscillator_link_.end(); // which may hold one that goes
     // Main first: until the graph compiled here plays, what is written to a CV
@@ -993,16 +1085,113 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     }
 }
 
-void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs)
+void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv,
+                                 std::optional<CvClockSource> clock)
 {
-    require_channels(inputs, {}, "Engine::set_hardware_inputs");
-    if (inputs == hardware_inputs_) {
+    if (clock
+        && (std::ranges::count(CvClockSource::pulse_choices, clock->pulses) == 0
+            || !(std::abs(clock->offset_ms) <= max_midi_offset_ms))) {
+        throw std::invalid_argument(
+            "Engine::set_hardware_inputs: a clock has some of the numbers of pulses, and an "
+            "offset within limits");
+    }
+    require_cv(cv, "Engine::set_hardware_inputs");
+    require_channels(inputs, cv, "Engine::set_hardware_inputs");
+    if (inputs == hardware_inputs_ && cv == cv_inputs_ && clock == cv_clock_) {
         return;
+    }
+    cv_inputs_ = std::move(cv);
+    cv_clock_ = std::move(clock);
+    const auto named = [this](const std::string& name) {
+        const auto found = std::ranges::find(cv_inputs_, name, &CvInput::name);
+        return found != cv_inputs_.end() ? std::optional(*found) : std::nullopt;
+    };
+    std::optional<CvClockInputs> followed;
+    if (const auto pulses = cv_clock_ ? named(cv_clock_->clock) : std::nullopt) {
+        followed = CvClockInputs{.clock = *pulses,
+                                 .reset = named(cv_clock_->reset),
+                                 .run = named(cv_clock_->run),
+                                 .source = *cv_clock_};
+    }
+    if (followed != cv_clock_inputs_) {
+        cv_clock_inputs_ = std::move(followed);
+        ++cv_clocks_;
     }
     hardware_inputs_ = std::move(inputs);
     if (compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+std::uint32_t Engine::watch(const ScopeSignals& signals)
+{
+    if (signals != watched_) {
+        watched_ = signals;
+        ++watched_number_;
+        if (!scope_) {
+            scope_ = std::make_shared<ScopeFeed>();
+        }
+        if (compiled_project_) {
+            compile(*compiled_project_);
+        }
+    }
+    return watched_number_;
+}
+
+bool Engine::read_scope(ScopePart& into)
+{
+    return scope_ && scope_->read(into);
+}
+
+void Engine::set_outboards(std::vector<Outboard> outboards)
+{
+    check_outboards(outboards,
+                    std::llround(max_trip_seconds * std::max(static_cast<double>(device_rate_),
+                                                             192'000.0)),
+                    "Engine::set_outboards");
+    if (outboards == outboards_) {
+        return;
+    }
+    outboards_ = std::move(outboards);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+bool Engine::leaves_early(const Outboard& outboard) const
+{
+    if (!outboard.in_time || !compiled_project_) {
+        return false;
+    }
+    const auto has = [&outboard](std::uint32_t channel) {
+        return std::ranges::count(outboard.inputs, channel) > 0;
+    };
+    return std::ranges::any_of(compiled_project_->tracks(), [&](const Track& track) {
+        const AudioInput& input = track.audio_input;
+        const auto from =
+            std::ranges::find(hardware_inputs_, input.hardware, &HardwareInput::name);
+        return track.kind == TrackKind::audio && !input.hardware.empty()
+               && from != hardware_inputs_.end()
+               && (has(from->left) || (from->right && has(*from->right)))
+               && (input.monitor != InputMonitor::off || is_armed(track.id));
+    });
+}
+
+std::vector<Outboard> Engine::outboards_now() const
+{
+    std::vector<Outboard> early;
+    std::ranges::copy_if(outboards_, std::back_inserter(early),
+                         [this](const Outboard& each) { return leaves_early(each); });
+    return early;
+}
+
+const Outboard* Engine::outboard_of(const InputChannels& input) const
+{
+    const auto found = std::ranges::find_if(outboards_early_, [&input](const Outboard& each) {
+        return std::ranges::count(each.inputs, input.left) > 0
+               || (input.right && std::ranges::count(each.inputs, *input.right) > 0);
+    });
+    return found != outboards_early_.end() ? &*found : nullptr;
 }
 
 bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
@@ -1014,6 +1203,30 @@ bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
         return false;
     }
     return round_trip_test_.begin(output, input, static_cast<double>(device_rate_));
+}
+
+bool Engine::begin_answer_test(TrackId track, const std::string& input)
+{
+    return begin_test(input, track, std::nullopt);
+}
+
+bool Engine::begin_click_test(const std::string& output, const std::string& input)
+{
+    const auto to = std::ranges::find(hardware_outputs_, output, &HardwareOutput::name);
+    return to != hardware_outputs_.end() && begin_test(input, TrackId{}, *to);
+}
+
+bool Engine::begin_test(const std::string& input, TrackId track,
+                        std::optional<HardwareOutput> clicks)
+{
+    const auto from = std::ranges::find(hardware_inputs_, input, &HardwareInput::name);
+    if (!prepared() || transport_.state().playing || from == hardware_inputs_.end()
+        || answer_test_.state() == AnswerTest::State::running) {
+        return false;
+    }
+    answers_ = track;
+    clicks_ = std::move(clicks);
+    return answer_test_.begin(from->left, from->right, static_cast<double>(device_rate_));
 }
 
 bool Engine::begin_oscillator_link(const std::vector<std::string>& outputs, std::uint32_t input)
@@ -1138,12 +1351,16 @@ std::optional<std::uint64_t> Engine::heard_late(TrackId id) const
 bool Engine::follow_live()
 {
     std::vector<TrackId> live = live_now();
-    if (live == live_) {
+    const bool gear_changes =
+        compiled_project_
+        && (outboards_now() != outboards_early_
+            || (!outboards_early_.empty() && metronome_.output() != click_output_));
+    if (live == live_ && !gear_changes) {
         return false;
     }
     live_ = std::move(live);
     // With nothing that is late, nobody waits, live or not.
-    if (compensated_latency_ == 0) {
+    if (compensated_latency_ == 0 && !gear_changes) {
         return false;
     }
     compile(*compiled_project_);
@@ -1234,7 +1451,7 @@ void Engine::set_midi_inputs(std::vector<MidiInputPort> ports)
 
 bool Engine::follows_clock() const noexcept
 {
-    return std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
+    return cv_clock_inputs_ || std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
 }
 
 bool Engine::sends_clock() const noexcept
@@ -1341,6 +1558,13 @@ void Engine::update(const Project& project)
     if (!project.tempo_map().changes_signature()) {
         transport_.release_time_signature();
     }
+}
+
+void Engine::update_anew(const Project& project)
+{
+    compiles_anew_ = true;
+    update(project);
+    compiles_anew_ = false;
 }
 
 void Engine::update_tempo(const Project& project) noexcept
@@ -1524,6 +1748,8 @@ void Engine::compile(const Project& project)
             by_hand.push_back(control.destination);
         }
     }
+    outboards_early_ = outboards_now();
+    click_output_ = metronome_.output();
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const AudioClip& clip) {
@@ -1541,7 +1767,14 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_);
+        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_, outboards_early_,
+        click_output_, outboards_);
+    if (cv_clock_inputs_) {
+        graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
+    }
+    if (watched_ != ScopeSignals{}) {
+        graph->watch(watched_, watched_number_, scope_);
+    }
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     std::erase_if(armed_, [&](TrackId id) {
@@ -1563,9 +1796,12 @@ void Engine::compile(const Project& project)
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
     compensated_latency_ = graph->latency();
+    main_takes_ = graph->main_takes();
     output_latencies_.clear();
     for (const TrackOutput& output : track_outputs_) {
-        output_latencies_[output.track] = graph->output_latency(output.track);
+        output_latencies_[output.track] = output.track == main_track
+                                              ? graph->latency()
+                                              : graph->output_latency(output.track);
     }
     starts_late_.clear();
     held_back_.clear();
@@ -1576,6 +1812,9 @@ void Engine::compile(const Project& project)
                 held_back_[track.id] = graph->held_back(*node);
             }
         }
+    }
+    if (compiles_anew_) {
+        graph->begin_anew();
     }
     graphs_.offer(std::move(graph));
 }
@@ -1843,6 +2082,12 @@ std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
+}
+
+GearLevels Engine::gear_levels(DeviceId device) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->gear_levels(device) : GearLevels{};
 }
 
 std::optional<EffectSound> Engine::effect_sound(DeviceId device, EffectSignal where,
@@ -2226,6 +2471,18 @@ void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
     using Kind = RecordedEvent::Kind;
     const std::uint64_t here = device_frame_ + part_from_;
     for (const TrackNode& track : graph.tracks()) {
+        if (track.late_notes && !track.late_notes->made.empty()
+            && (track.armed.load(std::memory_order_relaxed)
+                || track.playing.player.records_into_slot())) {
+            // What CV makes is as if it had been played (TOOL-52), at the time it was made for.
+            for (const LiveMidiEvent& event : track.late_notes->tape.events()) {
+                const std::uint64_t at = here + event.frame;
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = at - std::min<std::uint64_t>(at, track.input_latency),
+                      .message = event.message});
+            }
+        }
         if (track.kind != TrackKind::midi
             || !(track.block.hears_notes || track.armed.load(std::memory_order_relaxed)
                  || track.playing.player.records_into_slot())) {
@@ -2339,6 +2596,10 @@ std::unique_ptr<SoundTake> Engine::make_take(TrackId track,
     take->takes_tracks = from.tracks;
     take->takes_main = from.main;
     take->late = compensated_latency_ + (from.hardware ? round_trip : 0);
+    if (from.hardware && outboard_of(*from.hardware) != nullptr) {
+        // What it was played by left so early that it is in its place (LAT-10).
+        take->late = compensated_latency_ - main_takes_;
+    }
     if (from.hardware) {
         take->late = heard_late(track).value_or(take->late);
     }
@@ -2599,12 +2860,18 @@ bool Engine::preview_note(TrackId track, std::uint8_t pitch, std::uint8_t veloci
 void Engine::apply_previews() noexcept EVENFLOW_REALTIME
 {
     // Taken whether or not there is a graph, so that none waits for ever.
-    while (const auto command = previews_.try_pop()) {
+    const auto play = [this](const PreviewCommand& command) noexcept EVENFLOW_REALTIME {
         RenderGraph* const graph = graphs_.playing();
-        TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
+        TrackNode* const track = graph != nullptr ? graph->find(command.track) : nullptr;
         if (track != nullptr && track->kind == TrackKind::midi && !sounds_->records_main()) {
-            track->playing.previews.play(command->pitch, command->velocity, preview_frames_);
+            track->playing.previews.play(command.pitch, command.velocity, preview_frames_);
         }
+    };
+    if (std::exchange(answer_due_, false) && !clicks_) {
+        play({.track = answers_, .pitch = 60, .velocity = 100});
+    }
+    while (const auto command = previews_.try_pop()) {
+        play(*command);
     }
 }
 

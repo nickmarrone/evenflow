@@ -3,6 +3,7 @@
 #include <evenflow/app/status_model.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -26,6 +27,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::preferences:
         return false;
     case engine::ProblemKind::missing_media:
+    case engine::ProblemKind::missing_hardware:
     case engine::ProblemKind::missing_plugin:
     case engine::ProblemKind::sandbox_crash:
     case engine::ProblemKind::sandbox_late:
@@ -73,6 +75,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "Test problem: the status bar is working";
     case engine::ProblemKind::missing_media:
         return "A clip's file is missing (clip " + subject + ")";
+    case engine::ProblemKind::missing_hardware:
+        return "A port or an input is missing (device " + subject + ")";
     case engine::ProblemKind::missing_plugin:
         return "A plugin is not installed (plugin " + subject + ")";
     case engine::ProblemKind::sandbox_crash:
@@ -82,7 +86,7 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::lost_sync:
         return "The MIDI clock stopped coming: playing on at its last tempo";
     case engine::ProblemKind::cv_clipping:
-        return "A CV output is clipping (output " + subject + ")";
+        return "A Hardware CV out is clipping (output " + subject + ")";
     case engine::ProblemKind::audio_device:
         return "The audio device is not working";
     case engine::ProblemKind::autosave:
@@ -265,46 +269,67 @@ void StatusModel::sync_crashed_plugins(const engine::PluginHost& host, const eng
 
 bool StatusModel::sync_media(const engine::Project& project)
 {
-    struct Wanted {
-        std::uint32_t subject;
-        std::int64_t detail;
-        std::string message;
-    };
-    std::vector<Wanted> wanted;
+    std::vector<Lasting> wanted;
     for (const engine::OfflineMedia& media : project.offline_media()) {
         const std::size_t clips = media.clips.size();
-        wanted.push_back({static_cast<std::uint32_t>(media.clips.front()),
-                          static_cast<std::int64_t>(media.fault.kind),
+        wanted.push_back({{engine::ProblemKind::missing_media,
+                           static_cast<std::uint32_t>(media.clips.front()),
+                           static_cast<std::int64_t>(media.fault.kind)},
                           media.fault.message + "; " + std::to_string(clips)
                               + (clips == 1 ? " clip plays" : " clips play") + " silence"});
     }
-    const auto missing_kind = [](const Entry& entry) {
-        return entry.problem.kind == engine::ProblemKind::missing_media;
+    return sync(engine::ProblemKind::missing_media, wanted, media_seen_);
+}
+
+bool StatusModel::sync_hardware(const engine::Project& project, const HardwareThere& there)
+{
+    std::vector<Lasting> wanted;
+    const auto look_on = [&](const engine::Track& track) {
+        engine::for_each_device(track.devices, [&](const engine::Device& device) {
+            const auto* const effect = std::get_if<engine::EffectDevice>(&device);
+            const bool passes = effect != nullptr && !engine::effect_type(effect->effect).instrument;
+            if (std::string missing = missing_cables(device, there); !missing.empty()) {
+                missing.front() = static_cast<char>(std::toupper(
+                    static_cast<unsigned char>(missing.front())));
+                wanted.push_back({{engine::ProblemKind::missing_hardware,
+                                   static_cast<std::uint32_t>(engine::id_of(device)), 0},
+                                  missing + ": the hardware on " + track.name
+                                      + (passes ? " is passed by" : " is silent")});
+            }
+        });
     };
-    bool changed = false;
-    std::erase_if(media_seen_, [&](std::uint32_t subject) {
-        return std::ranges::none_of(wanted, [&](const Wanted& one) { return one.subject == subject; });
+    for (const engine::Track& track : project.tracks()) {
+        look_on(track);
+    }
+    look_on(project.main());
+    return sync(engine::ProblemKind::missing_hardware, wanted, hardware_seen_);
+}
+
+bool StatusModel::sync(engine::ProblemKind kind, const std::vector<Lasting>& wanted,
+                       std::vector<std::uint32_t>& seen)
+{
+    const auto holds = [&](std::uint32_t subject) {
+        return std::ranges::any_of(
+            wanted, [&](const Lasting& one) { return one.problem.subject == subject; });
+    };
+    std::erase_if(seen, [&](std::uint32_t subject) { return !holds(subject); });
+    bool changed = drop([&](const Entry& entry) {
+        return entry.problem.kind == kind && !holds(entry.problem.subject);
     });
-    changed |= drop([&](const Entry& entry) {
-        return missing_kind(entry) && std::ranges::none_of(wanted, [&](const Wanted& one) {
-                   return one.subject == entry.problem.subject;
-               });
-    });
-    for (const Wanted& one : wanted) {
-        const engine::Problem problem{engine::ProblemKind::missing_media, one.subject, one.detail};
-        if (std::ranges::find(media_seen_, one.subject) == media_seen_.end()) {
-            media_seen_.push_back(one.subject);
-            report(problem, one.message);
+    for (const Lasting& one : wanted) {
+        if (std::ranges::find(seen, one.problem.subject) == seen.end()) {
+            seen.push_back(one.problem.subject);
+            report(one.problem, one.message);
             changed = true;
             continue;
         }
         // Listed, or dismissed: a change of reason or of count shows if listed.
         const auto listed = std::ranges::find_if(entries_, [&](const Entry& entry) {
-            return missing_kind(entry) && entry.problem.subject == one.subject;
+            return entry.problem.kind == kind && entry.problem.subject == one.problem.subject;
         });
         if (listed != entries_.end() && listed->message != one.message) {
             listed->message = one.message;
-            listed->problem = problem;
+            listed->problem = one.problem;
             ++revision_;
             changed = true;
         }
@@ -348,6 +373,7 @@ void StatusModel::project_replaced()
     // others in this one.
     state_refused_seen_.clear();
     media_seen_.clear();
+    hardware_seen_.clear();
 }
 
 void StatusModel::dismiss(int id)
@@ -445,7 +471,8 @@ std::vector<StatusModel::Entry> StatusModel::worst_first() const
         case engine::ProblemKind::sandbox_crash: return 0;
         case engine::ProblemKind::cv_clipping: return 1;
         case engine::ProblemKind::lost_sync: return 2;
-        case engine::ProblemKind::missing_media: return 3;
+        case engine::ProblemKind::missing_media:
+        case engine::ProblemKind::missing_hardware: return 3;
         case engine::ProblemKind::dropouts:
         case engine::ProblemKind::slow_disk: return 4;
         default: return 5;

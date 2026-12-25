@@ -111,7 +111,7 @@ TEST_CASE("A follower listens to any track, or Main, at any tap point", "[app][F
 
     const auto kick_id = rig.session.project().tracks().at(kick).id;
     REQUIRE(rig.modulation.set_follower_source(rig.target(), id, kick_id).empty());
-    CHECK(rig.session.history().undo_name() == "Change Follower Source");
+    CHECK(rig.session.history().undo_name() == "Change What It Follows");
     CHECK(rig.follower().source_name == "Kick");
     REQUIRE(rig.modulation.set_follower_tap(rig.target(), id, TapPoint::after_strip).empty());
     CHECK(rig.session.history().undo_name() == "Change Follower Tap Point");

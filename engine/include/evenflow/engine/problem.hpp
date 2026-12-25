@@ -10,6 +10,8 @@ enum class ProblemKind : std::uint32_t {
     test,           // posted on request, to check the path to the status bar
     missing_media,  // a clip's file cannot be found or used (AUD-50): subject is the id of a
                     // clip that names it, detail the MediaFault::Kind; the UI finds it
+    missing_hardware, // a port or an input of a Hardware Device is not there (HWD-11): subject
+                      // is the Device; the UI finds it
     missing_plugin, // a plugin is not installed
     sandbox_crash,  // a Sandbox died
     sandbox_late,   // a Sandbox missed a block's deadline: its plugins played silence

@@ -66,7 +66,8 @@ void write_layout(std::ostringstream& out, std::string_view key, const ChannelLa
             << '\n';
     }
     for (const auto& mark : layout.cv_marks()) {
-        out << key << "_cv\t" << mark.channel << '\t' << exact_text(mark.span_volts) << '\n';
+        out << key << "_cv\t" << mark.channel << '\t' << exact_text(mark.span_volts)
+            << (mark.passes == engine::CvInputPasses::changes_only ? "\tchanges" : "") << '\n';
     }
 }
 
@@ -216,7 +217,7 @@ bool ChannelLayout::mark_cv(std::size_t channel, double span_volts)
     if (at != cv_marks_.end() && at->channel == channel) {
         at->span_volts = span_volts;
     } else {
-        cv_marks_.insert(at, CvMark{channel, span_volts});
+        cv_marks_.insert(at, CvMark{.channel = channel, .span_volts = span_volts});
     }
     return true;
 }
@@ -235,6 +236,32 @@ std::optional<double> ChannelLayout::cv_span(std::size_t channel) const noexcept
 {
     const auto found = std::ranges::find(cv_marks_, channel, &CvMark::channel);
     return found != cv_marks_.end() ? std::optional<double>(found->span_volts) : std::nullopt;
+}
+
+void ChannelLayout::set_cv_passes(std::size_t channel, engine::CvInputPasses passes)
+{
+    const auto found = std::ranges::find(cv_marks_, channel, &CvMark::channel);
+    if (found != cv_marks_.end()) {
+        found->passes = passes;
+    }
+}
+
+engine::CvInputPasses ChannelLayout::cv_passes(std::size_t channel) const noexcept
+{
+    const auto found = std::ranges::find(cv_marks_, channel, &CvMark::channel);
+    return found != cv_marks_.end() ? found->passes : engine::CvInputPasses::steady_voltages;
+}
+
+std::vector<engine::CvInput> ChannelLayout::cv_inputs() const
+{
+    std::vector<engine::CvInput> inputs;
+    for (const CvMark& mark : cv_marks_) {
+        inputs.push_back({.name = names_[mark.channel],
+                          .channel = static_cast<std::uint32_t>(mark.channel),
+                          .span_volts = mark.span_volts,
+                          .passes = mark.passes});
+    }
+    return inputs;
 }
 
 std::vector<engine::CvOutput> ChannelLayout::cv_outputs() const
@@ -306,16 +333,16 @@ std::optional<std::string> ChannelLayout::problem() const
     for (std::size_t i = 0; i < cv_marks_.size(); ++i) {
         const CvMark& mark = cv_marks_[i];
         if (mark.channel >= names_.size()) {
-            return "a CV output is not a channel";
+            return "a Hardware CV out or in is not a channel";
         }
         if (!std::isfinite(mark.span_volts) || mark.span_volts <= 0.0) {
             return "the span of \"" + names_[mark.channel] + "\" is not a positive voltage";
         }
         if (i > 0 && cv_marks_[i - 1].channel >= mark.channel) {
-            return "\"" + names_[mark.channel] + "\" is marked as a CV output twice";
+            return "\"" + names_[mark.channel] + "\" is marked as CV twice";
         }
         if (used[mark.channel]) {
-            return "\"" + names_[mark.channel] + "\" is a CV output and in a pair";
+            return "\"" + names_[mark.channel] + "\" is CV and in a pair";
         }
     }
     return std::nullopt;
@@ -331,30 +358,52 @@ AudioSettings::AudioSettings()
     outputs.make_pair(0, 1, "Main");
 }
 
-engine::CvCalibration AudioSettings::cv_calibration(std::string_view output) const
+engine::CvCalibration AudioSettings::calibration_of(std::string_view name, bool is_input) const
 {
     for (const auto& entry : cv_calibrations) {
-        if (entry.device == device && entry.output == output) {
+        if (entry.device == device && entry.output == name && entry.is_input == is_input) {
             return entry.calibration;
         }
     }
     return {};
 }
 
-bool AudioSettings::set_cv_calibration(std::string_view output,
-                                       const engine::CvCalibration& calibration)
+bool AudioSettings::keep_calibration(std::string_view name, bool is_input,
+                                     const engine::CvCalibration& calibration)
 {
     if (!engine::is_valid(calibration)) {
         return false;
     }
     for (auto& entry : cv_calibrations) {
-        if (entry.device == device && entry.output == output) {
+        if (entry.device == device && entry.output == name && entry.is_input == is_input) {
             entry.calibration = calibration;
             return true;
         }
     }
-    cv_calibrations.push_back({device, std::string(output), calibration});
+    cv_calibrations.push_back({device, std::string(name), calibration, is_input});
     return true;
+}
+
+engine::CvCalibration AudioSettings::cv_calibration(std::string_view output) const
+{
+    return calibration_of(output, false);
+}
+
+bool AudioSettings::set_cv_calibration(std::string_view output,
+                                       const engine::CvCalibration& calibration)
+{
+    return keep_calibration(output, false, calibration);
+}
+
+engine::CvCalibration AudioSettings::cv_input_calibration(std::string_view input) const
+{
+    return calibration_of(input, true);
+}
+
+bool AudioSettings::set_cv_input_calibration(std::string_view input,
+                                             const engine::CvCalibration& calibration)
+{
+    return keep_calibration(input, true, calibration);
 }
 
 std::vector<engine::PitchTable> AudioSettings::pitch_tables_of(std::string_view output) const
@@ -444,9 +493,72 @@ std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
     return outputs_by_name;
 }
 
+std::vector<engine::CvInput> AudioSettings::cv_inputs() const
+{
+    std::vector<engine::CvInput> marked = inputs.cv_inputs();
+    for (engine::CvInput& input : marked) {
+        input.calibration = cv_input_calibration(input.name);
+    }
+    return marked;
+}
+
+std::optional<engine::CvClockSource> AudioSettings::clock_source() const
+{
+    if (!cv_clock || !inputs.is_cv(cv_clock->clock)) {
+        return std::nullopt;
+    }
+    const auto named = [this](const std::optional<std::size_t>& channel) {
+        return channel && inputs.is_cv(*channel) ? inputs.names()[*channel] : std::string();
+    };
+    return engine::CvClockSource{.clock = named(cv_clock->clock),
+                                 .pulses = cv_clock->pulses,
+                                 .reset = named(cv_clock->reset),
+                                 .run = named(cv_clock->run),
+                                 .starts = cv_clock->starts,
+                                 .offset_ms = cv_clock->offset_ms};
+}
+
+std::vector<engine::Outboard>
+AudioSettings::outboards_at(double rate,
+                            const std::function<std::int64_t(std::size_t input)>& round_trip) const
+{
+    const auto channels = [](const std::vector<std::size_t>& chosen, const ChannelLayout& there) {
+        std::vector<std::uint32_t> found;
+        for (const std::size_t channel : chosen) {
+            if (channel < there.count()) {
+                found.push_back(static_cast<std::uint32_t>(channel));
+            }
+        }
+        return found;
+    };
+    std::vector<engine::Outboard> all;
+    for (const Outboard& each : outboards) {
+        engine::Outboard made{.name = each.name,
+                              .outputs = channels(each.outputs, outputs),
+                              .inputs = channels(each.inputs, inputs),
+                              .in_time = each.in_time};
+        std::ranges::copy_if(each.midi_outputs, std::back_inserter(made.midi_outputs),
+                             [this](const std::string& port) {
+                                 return std::ranges::count(midi_outputs, port) > 0;
+                             });
+        std::int64_t trip = 0;
+        for (const std::uint32_t input : made.inputs) {
+            trip = std::max(trip, round_trip(input));
+        }
+        made.trip_frames =
+            std::max<std::int64_t>(0, trip + std::llround(each.own_ms * rate / 1000.0));
+        all.push_back(std::move(made));
+    }
+    return all;
+}
+
 std::vector<engine::HardwareInput> AudioSettings::hardware_inputs() const
 {
-    return inputs.hardware_channels();
+    std::vector<engine::HardwareInput> made;
+    for (engine::HardwareOutput& each : inputs.hardware_channels()) {
+        made.push_back({.name = std::move(each.name), .left = each.left, .right = each.right});
+    }
+    return made;
 }
 
 std::vector<engine::HardwareOutput> AudioSettings::hardware_outputs() const
@@ -497,6 +609,31 @@ std::int32_t AudioSettings::metronome_channel() const
 
 std::optional<std::string> AudioSettings::problem() const
 {
+    if (cv_clock
+        && (std::ranges::count(engine::CvClockSource::pulse_choices, cv_clock->pulses) == 0
+            || !(std::abs(cv_clock->offset_ms) <= engine::max_midi_offset_ms))) {
+        return "the clock from the modular has pulses or an offset that cannot be";
+    }
+    std::set<std::string> gear;
+    std::set<std::size_t> gear_outputs;
+    std::set<std::string> gear_ports;
+    std::set<std::size_t> gear_inputs;
+    for (const Outboard& each : outboards) {
+        if (each.name.empty() || !gear.insert(each.name).second) {
+            return "each Outboard needs a name of its own";
+        }
+        if (!(each.own_ms >= Outboard::min_own_ms && each.own_ms <= Outboard::max_own_ms)) {
+            return "the time of the Outboard \"" + each.name + "\" is from -20 to 100 ms";
+        }
+        const auto twice = [](const auto& chosen, auto& taken) {
+            return std::ranges::any_of(
+                chosen, [&taken](const auto& one) { return !taken.insert(one).second; });
+        };
+        if (twice(each.outputs, gear_outputs) || twice(each.midi_outputs, gear_ports)
+            || twice(each.inputs, gear_inputs)) {
+            return "the Outboard \"" + each.name + "\" has an output or an input of another";
+        }
+    }
     for (std::size_t n = 0; n < cv_calibrations.size(); ++n) {
         const auto& entry = cv_calibrations[n];
         if (!engine::is_valid(entry.calibration)) {
@@ -504,7 +641,8 @@ std::optional<std::string> AudioSettings::problem() const
         }
         for (std::size_t other = 0; other < n; ++other) {
             if (cv_calibrations[other].device == entry.device
-                && cv_calibrations[other].output == entry.output) {
+                && cv_calibrations[other].output == entry.output
+                && cv_calibrations[other].is_input == entry.is_input) {
                 return "\"" + entry.output + "\" is calibrated twice";
             }
         }
@@ -578,7 +716,7 @@ std::optional<std::string> AudioSettings::problem() const
     for (const auto& mark : outputs.cv_marks()) {
         if (main.contains(static_cast<std::uint32_t>(mark.channel))) {
             return "outputs: Main goes to \"" + outputs.names()[mark.channel]
-                   + "\", so it cannot be a CV output";
+                   + "\", so it cannot be a Hardware CV out";
         }
     }
     return std::nullopt;
@@ -601,13 +739,36 @@ std::string to_text(const AudioSettings& settings)
     if (settings.metronome_output) {
         out << "metronome_output\t" << *settings.metronome_output << '\n';
     }
+    if (const auto& clock = settings.cv_clock) {
+        const auto channel = [](const std::optional<std::size_t>& given) {
+            return given ? std::to_string(*given) : std::string("none");
+        };
+        out << "cv_clock\t" << clock->clock << '\t' << clock->pulses << '\t'
+            << channel(clock->reset) << '\t' << channel(clock->run) << '\t'
+            << (clock->starts ? "starts" : "waits") << '\t' << exact_text(clock->offset_ms)
+            << '\n';
+    }
+    for (const AudioSettings::Outboard& each : settings.outboards) {
+        out << "outboard\t" << escape(each.name) << '\t' << (each.in_time ? "in_time" : "as_is")
+            << '\t' << exact_text(each.own_ms) << '\n';
+        for (const std::size_t output : each.outputs) {
+            out << "outboard_output\t" << output << '\n';
+        }
+        for (const std::string& port : each.midi_outputs) {
+            out << "outboard_midi\t" << escape(port) << '\n';
+        }
+        for (const std::size_t input : each.inputs) {
+            out << "outboard_input\t" << input << '\n';
+        }
+    }
     for (const LatencyCorrection& entry : settings.latency_corrections) {
         out << "latency_correction\t" << escape(entry.device) << '\t'
             << exact_text(entry.sample_rate) << '\t' << entry.buffer_frames << '\t'
             << exact_text(entry.ms) << '\n';
     }
     for (const auto& entry : settings.cv_calibrations) {
-        out << "cv_calibration\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
+        out << (entry.is_input ? "cv_input_calibration\t" : "cv_calibration\t")
+            << escape(entry.device) << '\t' << escape(entry.output) << '\t'
             << exact_text(entry.calibration.offset_volts) << '\t'
             << exact_text(entry.calibration.gain) << '\n';
     }
@@ -707,16 +868,21 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             }
         } else if (key == "input_count" || key == "output_count") {
             layout_for(key)->given = true;
-        } else if (key == "output_cv") {
+        } else if (key == "input_cv" || key == "output_cv") {
             std::uint64_t channel = 0;
             double span = 0.0;
-            if (fields.size() != 3 || !parse_uint(fields[1], channel)
+            const bool changes = key == "input_cv" && fields.size() == 4 && fields[3] == "changes";
+            if ((fields.size() != 3 && !changes) || !parse_uint(fields[1], channel)
                 || !parse_double(fields[2], span)) {
                 return fail("a CV line needs a channel number and a span in volts");
             }
-            outputs.given = true;
-            outputs.cv_marks.push_back({static_cast<std::size_t>(channel), span});
-        } else if (key == "cv_calibration") {
+            LayoutParts* const parts = layout_for(key);
+            parts->given = true;
+            parts->cv_marks.push_back({.channel = static_cast<std::size_t>(channel),
+                                       .span_volts = span,
+                                       .passes = changes ? engine::CvInputPasses::changes_only
+                                                         : engine::CvInputPasses::steady_voltages});
+        } else if (key == "cv_calibration" || key == "cv_input_calibration") {
             double offset = 0.0;
             double gain = 0.0;
             if (fields.size() != 5 || !parse_double(fields[3], offset)
@@ -724,7 +890,8 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 return fail("a calibration line needs a device, an output, an offset and a gain");
             }
             settings.cv_calibrations.push_back(
-                {unescape(fields[1]), unescape(fields[2]), {offset, gain}});
+                {unescape(fields[1]), unescape(fields[2]), {offset, gain},
+                 key == "cv_input_calibration"});
         } else if (key == "pitch_table") {
             if (fields.size() < 4 || fields.size() % 2 != 0) {
                 return fail("a pitch table line needs a device, an output, a name and points");
@@ -739,6 +906,52 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 }
             }
             settings.pitch_tables.push_back(std::move(made));
+        } else if (key == "outboard") {
+            AudioSettings::Outboard made;
+            if (fields.size() != 4 || !parse_double(fields[3], made.own_ms)) {
+                return fail("an Outboard needs a name, whether it is in time and its time");
+            }
+            made.name = unescape(fields[1]);
+            made.in_time = fields[2] == "in_time";
+            settings.outboards.push_back(std::move(made));
+        } else if (key == "outboard_output" || key == "outboard_input" || key == "outboard_midi") {
+            const bool port = key == "outboard_midi";
+            if (settings.outboards.empty() || fields.size() != 2
+                || (!port && !parse_channel(fields[1], number))) {
+                return fail("an Outboard has channels and ports, one a line");
+            }
+            AudioSettings::Outboard& of = settings.outboards.back();
+            if (port) {
+                of.midi_outputs.push_back(unescape(fields[1]));
+            } else {
+                (key == "outboard_input" ? of.inputs : of.outputs)
+                    .push_back(static_cast<std::size_t>(number));
+            }
+        } else if (key == "cv_clock") {
+            AudioSettings::CvClock made;
+            std::uint64_t channel = 0;
+            std::uint64_t pulses = 0;
+            const auto other = [&](std::size_t field, std::optional<std::size_t>& into) {
+                std::uint64_t given = 0;
+                if (fields[field] == "none") {
+                    return true;
+                }
+                if (!parse_uint(fields[field], given)) {
+                    return false;
+                }
+                into = static_cast<std::size_t>(given);
+                return true;
+            };
+            if (fields.size() != 7 || !parse_uint(fields[1], channel)
+                || !parse_uint(fields[2], pulses) || pulses > 1000 || !other(3, made.reset)
+                || !other(4, made.run) || !parse_double(fields[6], made.offset_ms)) {
+                return fail("a clock from the modular needs an input, its pulses, a reset, a run, "
+                            "whether it starts and an offset");
+            }
+            made.clock = static_cast<std::size_t>(channel);
+            made.pulses = static_cast<int>(pulses);
+            made.starts = fields[5] == "starts";
+            settings.cv_clock = made;
         } else if (key == "latency_correction") {
             std::uint64_t frames = 0;
             LatencyCorrection made;
@@ -766,7 +979,9 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
         // Anything else is from a newer version: ignored.
     }
     if (inputs.given) {
-        settings.inputs = ChannelLayout(std::move(inputs.names), std::move(inputs.pairs));
+        std::ranges::stable_sort(inputs.cv_marks, {}, &CvMark::channel);
+        settings.inputs = ChannelLayout(std::move(inputs.names), std::move(inputs.pairs),
+                                        std::move(inputs.cv_marks));
     }
     if (outputs.given) {
         std::ranges::stable_sort(outputs.cv_marks, {}, &CvMark::channel);

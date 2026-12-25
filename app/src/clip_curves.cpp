@@ -86,7 +86,7 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
     constexpr std::pair<const char*, const char*> names[] = {
         {"Velocities", "How hard each note is struck"},
         {"Controller", "What the pitch wheel, the pressure or another controller does in this clip"},
-        {"Curve", "A curve of this clip for a parameter or a Source"}};
+        {"Curve", "A curve of this clip for a parameter or a CV module"}};
     for (std::size_t n = 0; n < below_.size(); ++n) {
         juce::TextButton& button = below_[n];
         button.setButtonText(names[n].first);
@@ -115,7 +115,7 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
     };
     automation_.setTooltip("A curve that sets a parameter of the track while this clip plays");
     automation_.onClick = [this] { offer_parameters(); };
-    modulation_.setTooltip("Adds a Source to the track whose curve each clip has for itself");
+    modulation_.setTooltip("Adds a CV module to the track whose curve each clip has for itself");
     modulation_.onClick = [this] { done(model_.add_source()); };
     length_.setTitle("Length of the curve");
     length_.setTooltip("The curve goes round with the clip, or by itself in this length");

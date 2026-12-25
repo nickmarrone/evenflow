@@ -2,6 +2,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 
+#include <evenflow/app/hardware_cables.hpp>
 #include <evenflow/app/held_back_text.hpp>
 
 #include <evenflow/app/plugin_outputs.hpp>
@@ -13,7 +14,9 @@
 #include <evenflow/engine/parametric_eq_curve.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <iterator>
 #include <span>
@@ -293,6 +296,28 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
     if (type.sidechain) {
         view.sidechain = sidechain_of(effect.id, effect.sidechain, true);
     }
+    view.settings = settings_of(effect);
+    if (type.hardware) {
+        view.hardware = hardware_of(effect);
+        if (!view.hardware->missing.empty()) {
+            view.status.state = InstrumentStatus::State::not_found;
+            view.status.text += " (" + view.hardware->missing + ")";
+        }
+    }
+    if (effect.effect == engine::EffectKind::compressor) {
+        view.compressor = poll_compressor(effect);
+    }
+    if (effect.effect == engine::EffectKind::parametric_eq) {
+        view.parametric_eq = picture_of_parametric_eq(effect);
+    }
+    return view;
+}
+
+std::vector<ChainModel::EffectSettingView>
+ChainModel::settings_of(const engine::EffectDevice& effect) const
+{
+    const engine::EffectType& type = engine::effect_type(effect.effect);
+    std::vector<EffectSettingView> settings;
     for (std::size_t n = 0; n < type.settings.size(); ++n) {
         const engine::EffectSetting& setting = type.settings[n];
         const engine::EffectSettingDestination destination{effect.id, n};
@@ -312,14 +337,47 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
             shown.choices.emplace_back(choice.name);
         }
         shown.value = shown.modulation.shown(shown.value);
-        view.settings.push_back(std::move(shown));
+        if (type.hardware && setting.key == "time" && engine_.device_rate() > 0) {
+            shown.control.per_sample = 1000.0 / engine_.device_rate(); // HWD-8
+        }
+        settings.push_back(std::move(shown));
     }
-    if (effect.effect == engine::EffectKind::compressor) {
-        view.compressor = poll_compressor(effect);
+    return settings;
+}
+
+ChainModel::HardwareView ChainModel::hardware_of(const engine::Device& device) const
+{
+    HardwareThere there = hardware_there(engine_);
+    HardwareView view{.id = engine::id_of(device), .missing = missing_cables(device, there)};
+    if (const auto* const effect = std::get_if<engine::EffectDevice>(&device)) {
+        view.sends_midi = engine::effect_type(effect->effect).instrument;
+        view.sends_sound = !view.sends_midi;
+        view.output = effect->cables.output;
+        view.shared = shared_cables(session_.project(), engine_, *effect);
+        view.midi_port = effect->cables.midi_port;
+        view.channel = effect->cables.channel;
+        view.input = effect->cables.input;
+        view.settings = settings_of(*effect);
+    } else if (const auto* const gates = std::get_if<engine::PitchGateDevice>(&device)) {
+        view.input = gates->audio_input;
+        view.settings = settings_of(engine::audio_input_of(*gates));
     }
-    if (effect.effect == engine::EffectKind::parametric_eq) {
-        view.parametric_eq = picture_of_parametric_eq(effect);
+    if (const engine::Outboard* const outboard =
+            engine::outboard_of(device, engine_.outboards(), engine_.cv_outputs(),
+                                engine_.hardware_outputs())) {
+        view.outboard = outboard->name;
     }
+    view.measures = measured_ && measured_->second == view.id;
+    view.midi_ports = std::move(there.midi_ports);
+    const auto input = std::ranges::find(engine_.hardware_inputs(), view.input.value_or(""),
+                                         &engine::HardwareInput::name);
+    if (input != engine_.hardware_inputs().end() && engine_.device_rate() > 0) {
+        view.trip_ms = 1000.0 * static_cast<double>(input->trip_frames)
+                       / static_cast<double>(engine_.device_rate());
+    }
+    view.inputs = std::move(there.inputs);
+    view.outputs = std::move(there.outputs);
+    view.output_users = output_users(session_.project(), engine_, view.id);
     return view;
 }
 
@@ -448,6 +506,19 @@ ChainModel::View ChainModel::view() const
         view.instrument_sidechain = sidechain_of(*instrument);
     }
 
+    if (const auto* const hardware = std::get_if<engine::EffectDevice>(in_position)) {
+        view.hardware = hardware_of(*in_position);
+        std::string name(engine::effect_type(hardware->effect).name);
+        view.instrument =
+            view.hardware->missing.empty()
+                ? InstrumentStatus{InstrumentStatus::State::ready, std::move(name)}
+                : InstrumentStatus{InstrumentStatus::State::not_found,
+                                   name + " (" + view.hardware->missing + ")"};
+        view.instrument_enabled = hardware->enabled;
+        view.instrument_in_b = hardware->in_b;
+        view.instrument_device = hardware->id;
+    }
+
     view.cv_outputs = available.cv;
     const auto output_of = [&available](const std::optional<std::string>& name) {
         return output_among(available, name);
@@ -480,6 +551,7 @@ ChainModel::View ChainModel::view() const
         shown.retrigger_ms = device.retrigger_ms;
         shown.velocity_max_volts = device.velocity_max_volts;
         view.pitch_gate = std::move(shown);
+        view.hardware = hardware_of(*in_position);
     }
 
     view.midi_input.shown = midi && layer == nullptr;
@@ -509,6 +581,9 @@ ChainModel::View ChainModel::view() const
 
     view.takes_effects = track.has_sound() || layer != nullptr;
     for (const engine::Device& device : chain) {
+        if (view.hardware && &device == in_position) {
+            continue; // it is the Instrument
+        }
         if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
             view.effects.push_back(view_of(*own));
             view.effects.back().in_b = own->in_b;
@@ -675,7 +750,7 @@ std::string ChainModel::send_to(std::optional<std::string>& output,
         const DevicePorts available = ports();
         if (std::ranges::find(available.cv, *chosen, &CvOutputChoice::name)
             == available.cv.end()) {
-            return quoted(*chosen) + " is not a CV output of the audio device.";
+            return quoted(*chosen) + " is not a Hardware CV out of the audio device.";
         }
     }
     output = chosen;
@@ -720,11 +795,189 @@ std::string ChainModel::remove_instrument(const Target& target)
 {
     return edit(target, "Remove Instrument", [&](const engine::Track& track) -> std::string {
         const engine::Device* const now = instrument_of(track, target.layer);
-        if (std::get_if<engine::PluginDevice>(now) != nullptr) {
+        if (std::get_if<engine::PluginDevice>(now) != nullptr
+            || std::get_if<engine::EffectDevice>(now) != nullptr) {
             session_.project().remove_device(target.track, engine::id_of(*now));
         }
         return {};
     });
+}
+
+// ---- Hardware Devices -----------------------------------------------------------
+
+std::string ChainModel::choose_hardware_instrument(const Target& target)
+{
+    return edit(target, "Choose Hardware Instrument",
+                [&](const engine::Track& track) -> std::string {
+        if (std::string refused = instrument_refused(track, target.layer); !refused.empty()) {
+            return refused;
+        }
+        if (std::get_if<engine::EffectDevice>(instrument_of(track, target.layer)) != nullptr) {
+            return {}; // already there
+        }
+        auto device = engine::EffectDevice::of(engine::EffectKind::hardware_instrument);
+        if (!engine_.midi_outputs().empty()) {
+            device.cables.midi_port = engine_.midi_outputs().front().name;
+        }
+        (void)add_to_chain(target, std::move(device));
+        return {};
+    });
+}
+
+std::string ChainModel::set_hardware_port(const Target& target, engine::DeviceId device,
+                                          const std::optional<std::string>& port)
+{
+    return change_device<engine::EffectDevice>(
+        target, device, played("Change MIDI Port"),
+        [&](engine::EffectDevice& changed) -> std::string {
+            changed.cables.midi_port = port;
+            return {};
+        },
+        device_gone);
+}
+
+std::string ChainModel::set_hardware_channel(const Target& target, engine::DeviceId device,
+                                             int channel)
+{
+    return change_device<engine::EffectDevice>(
+        target, device, played("Change MIDI Channel"),
+        [&](engine::EffectDevice& changed) -> std::string {
+            if (channel < 1 || channel > 16) {
+                return "A MIDI channel is from 1 to 16.";
+            }
+            changed.cables.channel = static_cast<std::uint8_t>(channel);
+            return {};
+        },
+        device_gone);
+}
+
+std::string ChainModel::set_hardware_input(const Target& target, engine::DeviceId device,
+                                           const std::optional<std::string>& input)
+{
+    const EditName name = played("Change Audio Input");
+    const engine::Track* const track = find(target);
+    if (track != nullptr && track->device<engine::PitchGateDevice>(device) != nullptr) {
+        return change_device<engine::PitchGateDevice>(
+            target, device, name,
+            [&](engine::PitchGateDevice& changed) -> std::string {
+                changed.audio_input = input;
+                return {};
+            },
+            device_gone);
+    }
+    return change_device<engine::EffectDevice>(
+        target, device, name,
+        [&](engine::EffectDevice& changed) -> std::string {
+            changed.cables.input = input;
+            return {};
+        },
+        device_gone);
+}
+
+std::string ChainModel::set_hardware_output(const Target& target, engine::DeviceId device,
+                                            const std::optional<std::string>& output)
+{
+    if (output) {
+        const std::vector<engine::HardwareOutput>& outputs = engine_.hardware_outputs();
+        const auto found = std::ranges::find(outputs, *output, &engine::HardwareOutput::name);
+        if (found == outputs.end()) {
+            return quoted(*output) + " is not there.";
+        }
+        const std::string user = output_users(session_.project(), engine_, device)
+            [static_cast<std::size_t>(found - outputs.begin())];
+        if (!user.empty()) {
+            return quoted(*output) + " is used by " + user + ". The gear would hear both.";
+        }
+    }
+    return change_device<engine::EffectDevice>(
+        target, device, played("Change Audio Output"),
+        [&](engine::EffectDevice& changed) -> std::string {
+            changed.cables.output = output;
+            return {};
+        },
+        device_gone);
+}
+
+engine::GearLevels ChainModel::gear_levels(engine::DeviceId device)
+{
+    return engine_.gear_levels(device);
+}
+
+std::string ChainModel::measure_time(const Target& target, engine::DeviceId device)
+{
+    const engine::Track* const track = find(target);
+    const engine::Device* const found = track != nullptr ? track->device(device) : nullptr;
+    if (found == nullptr) {
+        return device_gone;
+    }
+    const HardwareView cables = hardware_of(*found);
+    if (!cables.missing.empty()) {
+        return "It cannot be measured: " + cables.missing + ".";
+    }
+    if (!cables.input || (cables.sends_midi && !cables.midi_port)
+        || (cables.sends_sound && !cables.output)) {
+        return "Choose where it sends to and where its sound comes in first.";
+    }
+    if (cables.outboard) {
+        return "The time of the Outboard \"" + *cables.outboard + "\" is used for it.";
+    }
+    if (engine_.transport().state().playing) {
+        return "Stop the transport to measure.";
+    }
+    const bool begun = cables.sends_sound
+                           ? engine_.begin_click_test(*cables.output, *cables.input)
+                           : engine_.begin_answer_test(target.track, *cables.input);
+    if (!begun) {
+        return "It cannot be measured now.";
+    }
+    measured_.emplace(target, device);
+    return {};
+}
+
+std::optional<std::string> ChainModel::poll_measured()
+{
+    using State = engine::AnswerTest::State;
+    if (!measured_ || engine_.answer_test().state() == State::running) {
+        return std::nullopt;
+    }
+    const auto [target, device] = *measured_;
+    measured_.reset();
+    if (engine_.answer_test().state() != State::done) {
+        return "Measuring was stopped. Nothing is changed.";
+    }
+    const std::optional<std::uint32_t> frames = engine_.answer_test().frames();
+    if (!frames) {
+        return "Nothing came back within a second, or it was too soft to tell from the noise. "
+               "Nothing is changed.";
+    }
+    const engine::Track* const track = find(target);
+    const engine::Device* const found = track != nullptr ? track->device(device) : nullptr;
+    const HardwareView cables = found != nullptr ? hardware_of(*found) : HardwareView{};
+    const auto input = std::ranges::find(engine_.hardware_inputs(), cables.input.value_or(""),
+                                         &engine::HardwareInput::name);
+    if (input == engine_.hardware_inputs().end() || engine_.device_rate() == 0) {
+        return device_gone;
+    }
+    const std::size_t which = cables.sends_sound ? engine::HardwareEffectSetting::time
+                                                 : engine::HardwareInstrumentSetting::time;
+    const engine::EffectSetting& time =
+        engine::effect_type(cables.sends_sound ? engine::EffectKind::hardware_effect
+                                               : engine::EffectKind::hardware_instrument)
+            .settings[which];
+    const double ms = 1000.0
+                      * static_cast<double>(std::int64_t{*frames} - input->trip_frames)
+                      / static_cast<double>(engine_.device_rate());
+    if (ms < time.min || ms > time.max) {
+        return "The gear took " + std::to_string(std::lround(ms))
+               + " ms, which is more than Time can be. Nothing is changed.";
+    }
+    std::string refused = set_effect_setting(target, device, which, ms);
+    if (!refused.empty()) {
+        return refused;
+    }
+    std::array<char, 48> told{};
+    (void)std::snprintf(told.data(), told.size(), "The gear takes %.1f ms.", ms);
+    return told.data();
 }
 
 // ---- Pitch and gate device ----------------------------------------------------
@@ -1005,6 +1258,22 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
         && take_over(session_.project(), engine_, destination,
                      effect_setting_from_control(*changed, value))) {
         return {};
+    }
+    // The audio input of a pitch and gate device (HWD-2).
+    const engine::Track* const track = find(target);
+    if (track != nullptr && track->device<engine::PitchGateDevice>(device) != nullptr) {
+        const bool gain = setting == engine::HardwareInstrumentSetting::gain;
+        return change_device<engine::PitchGateDevice>(
+            target, device, played("Change " + std::string(changed->name)),
+            [&](engine::PitchGateDevice& gates) -> std::string {
+                if (std::isnan(value)) {
+                    return "That is not a value.";
+                }
+                (gain ? gates.input_gain_db : gates.input_time_ms) =
+                    effect_setting_from_control(*changed, value);
+                return {};
+            },
+            effect_gone, gesture, gain ? Delivery::mixer() : Delivery::every(level_interval));
     }
     return change_device<engine::EffectDevice>(
         target, device, played("Change " + std::string(changed->name)),
@@ -1920,7 +2189,7 @@ std::string ChainModel::set_sidechain_source(const Target& target, engine::Devic
                                              std::optional<engine::TrackId> source)
 {
     const std::string refused = change_sidechain(
-        target, device, played("Change Sidechain Source"),
+        target, device, played("Change Sidechain Track"),
         [&](engine::Sidechain& sidechain) -> std::string {
             if (source
                 && std::ranges::find(session_.project().tracks(), *source, &engine::Track::id)
@@ -2062,7 +2331,7 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
                                       const std::optional<std::string>& output)
 {
     return change_device<engine::CvLevelDevice>(
-        target, device, played("Change CV Output"),
+        target, device, played("Change Hardware CV Out"),
         [&](engine::CvLevelDevice& level) { return send_to(level.output, output); });
 }
 

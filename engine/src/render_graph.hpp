@@ -78,6 +78,8 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/cv_clock.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -102,6 +104,7 @@
 #include "device_input.hpp"
 #include "mix_routes.hpp"
 #include "pace.hpp"
+#include "hardware_notes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
 #include "strip_gains.hpp"
@@ -111,6 +114,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -148,6 +152,75 @@ struct MixBus {
     PerformanceMonitor& performance;
     std::size_t meter_slot_frames = 1;
     DeviceInputs inputs{};
+};
+
+class RenderGraph;
+struct TrackNode;
+
+// The notes of a MIDI Track that something else than its clips makes in the block: CV (TOOL-51),
+// or another track whose notes are such (TRK-26). They are dealt as soon as what makes them is
+// known, in the middle of the modulation's run.
+struct LateNotes final : SourceFeed {
+    LateNotes(RenderGraph& in, TrackNode& of) : graph(in), track(of) {}
+
+    // Notes that the patch makes for it: those of its jacks, or of a module by a cable; and which
+    // of them sound.
+    struct Made {
+        std::uint64_t by = 0; // the id of the cable, or of the track for its jacks
+        DestinationValues::NotesIndex notes = 0;
+        std::bitset<MidiNote::max_pitch + 1U> held{};
+    };
+
+    RenderGraph& graph;
+    TrackNode& track;
+    // What has to be known: what is made for it, and for the tracks before it.
+    DestinationValues::Needs needs;
+    std::vector<Made> made;
+    // What still has to end, of a cable that was taken out.
+    std::bitset<MidiNote::max_pitch + 1U> ended{};
+    NoteTape tape; // those notes of the block
+    bool dealt = false; // in this device block
+    bool due = false;   // in the frames being rendered
+
+    [[nodiscard]] bool sounds(std::size_t pitch) const noexcept EVENFLOW_REALTIME
+    {
+        return std::ranges::any_of(made, [pitch](const Made& each) noexcept EVENFLOW_REALTIME {
+            return each.held[pitch];
+        });
+    }
+    void take_over_from(const LateNotes& old) noexcept EVENFLOW_REALTIME;
+    void feed() noexcept EVENFLOW_REALTIME override;
+};
+
+// What plays a Layer beside the notes of its track, or a module (TOOL-51): the notes cables that
+// go there, and the notes that CV makes. Those are dealt once a device block; as those of
+// LateNotes are where they need a value of the modulation, and else before it.
+struct HeardNotes final : SourceFeed {
+    HeardNotes(RenderGraph& in, const NotesInput& at) : graph(in), input(at) {}
+
+    // Who plays the notes, as an Instrument tells players apart: by the id of the cable, or of
+    // the input for those of its jacks.
+    struct From {
+        TrackId player{};
+        TrackNode* track = nullptr;
+        // Without one: those that the patch makes, by its jacks or in a module.
+        DestinationValues::NotesIndex made = 0;
+        std::bitset<MidiNote::max_pitch + 1U> held{};
+    };
+
+    RenderGraph& graph;
+    NotesInput input;
+    std::vector<From> from;
+    DestinationValues::Needs needs; // as those of LateNotes
+    // Where they go: to a module, or to what is in the Layer, with the zones from that Layer in.
+    std::optional<DestinationValues::SourceIndex> module;
+    std::vector<TrackInstrument> instruments;
+    std::vector<TrackVoices> voices;
+    // What the voices still have to end, of a cable that was taken out.
+    std::bitset<MidiNote::max_pitch + 1U> ended{};
+    bool dealt = false; // in this device block
+
+    void feed() noexcept EVENFLOW_REALTIME override;
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
@@ -197,9 +270,9 @@ struct PitchGateNode final : SourceFeed {
     PitchGateVoices voices;
 
     // Of the Layers it is in, those that a Layer Selector may keep from playing (STK-22),
-    // the outermost first. With any, its notes wait here until the selectors have their
-    // values for the frames being rendered, which feed() is called for: then those let in
-    // go to the voices.
+    // the outermost first. In a Layer its notes wait here until the frames are rendered that
+    // they are in, and the selectors have their values for those, which feed() is called for:
+    // then those let in go to the voices.
     std::vector<LayerChoice> choices;
     NoteTape waiting;
     struct Part {
@@ -210,6 +283,8 @@ struct PitchGateNode final : SourceFeed {
     };
     // What there is to render, until it is.
     std::optional<Part> due;
+    // What brings notes only then, for its track or a Layer it is in: these go first.
+    std::vector<SourceFeed*> late;
 
     void render(const Part& part) noexcept EVENFLOW_REALTIME;
     void feed() noexcept EVENFLOW_REALTIME override;
@@ -287,6 +362,7 @@ struct TrackPlaying {
     NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
+    bool has_made_notes = false; // whether CV made notes for it then (TOOL-51)
     // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
     bool notes_recorded = false;
     // Where the clip it plays from the Grid is, as was last told (GRID-76).
@@ -426,6 +502,8 @@ struct TrackNode {
     InputMonitor midi_monitor = InputMonitor::automatic;
     // The notes it sends in a block, if any track takes them.
     NoteTape notes_sent;
+    // Null where the notes are known as the block begins.
+    std::unique_ptr<LateNotes> late_notes;
     // A MIDI Track's Instrument, or its Instrument Stack, then the effects (TRK-1). A
     // MIDI Track without either has none.
     Chain chain;
@@ -465,6 +543,8 @@ struct TrackNode {
     struct CvLane {
         std::size_t line = 0; // the index in RenderGraph::cv_lines()
         bool of_notes = false; // from a pitch and gate device, whose notes may have waited
+        // And one with an audio input: they leave at once, as much later is the sound (HWD-7).
+        bool at_once = false;
         std::uint32_t channel = 0;
         std::vector<double> scratch;
         VoltageDelay delay;
@@ -548,6 +628,8 @@ struct TrackNode {
     // replaced, and fades out the clips no longer on it. `old` keeps only what
     // it has to fade out itself: an Instrument that is gone.
     void take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Only its clips' player, and its plugins.
+    void begin_anew_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 };
 
 // Gives the audio a clip plays: the clip's own, or a copy converted to the
@@ -600,6 +682,7 @@ struct SceneNode {
 // sample goes through the same calibration, span and clamp (sample_for(),
 // CV-2..CV-5). It is held in `scratch` for a run of frames before it is written.
 struct CvLine {
+    std::string name{};
     std::uint32_t channel = 0;
     double volts = 0.0;      // the sum of the CV level devices' levels, unmodulated
     double span_volts = default_cv_span_volts;
@@ -612,6 +695,7 @@ struct CvLine {
     // clock output device sends to it, or modulation moves a CV level on it.
     bool dynamic = false;
     std::vector<double> scratch;
+    std::size_t ahead = 0; // in frames, of Main's sound: it is in an Outboard (LAT-10)
     // Makes the voltages of the pitch and gate and clock devices as late as the
     // tracks (CV-6). Prepared only where one of them sends.
     VoltageDelay delay;
@@ -692,6 +776,7 @@ struct MainNode {
 struct HardwareNode {
     std::uint32_t left = 0;
     std::optional<std::uint32_t> right;
+    std::size_t ahead = 0; // in frames, of Main's sound: it is in an Outboard (LAT-10)
     MixPlace place;
     std::vector<double> sum_left;
     std::vector<double> sum_right;
@@ -712,7 +797,9 @@ public:
     // with Tape). A track whose output is a hardware output goes to the one of
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
     // those of `by_hand` though nothing drives them. A hardware input is likewise one of
-    // `hardware_inputs`, or silent (TRK-32).
+    // `hardware_inputs`, or silent (TRK-32), and a Hardware CV in one of `cv_inputs`, or at 0 V
+    // (CV-39). What goes to the outputs and ports of `outboards` leaves early (LAT-10), the
+    // metronome's click too if `click_output` is one of them.
     // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
@@ -723,7 +810,10 @@ public:
                 std::span<const ModulationDestination> by_hand = {},
                 std::span<const HardwareInput> hardware_inputs = {},
                 std::span<const std::shared_ptr<SlotRecording>> recordings = {},
-                std::span<const TrackId> live = {});
+                std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {},
+                std::span<const Outboard> outboards = {},
+                std::int32_t click_output = -1,
+                std::span<const Outboard> all_outboards = {});
 
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
@@ -750,7 +840,7 @@ public:
     // Audio thread: adds those sums to the device's outputs from frame `first` on,
     // after what is there (TRK-21).
     void add_hardware(std::span<float* const> outputs, std::size_t first,
-                      std::size_t frames) const noexcept EVENFLOW_REALTIME;
+                      std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, as add_hardware(): adds what the track sends on, after its strip, or
     // what goes into that.
     void add_track(TrackId track, float* left, float* right, std::size_t frames,
@@ -794,10 +884,24 @@ public:
     {
         return port < midi_inputs_early_.size() ? midi_inputs_early_[port] : 0;
     }
-    // The index of the MIDI input port that is the clock source, if one is (SYNC-10).
-    [[nodiscard]] std::optional<std::size_t> clock_source() const noexcept EVENFLOW_REALTIME
+    // Before it plays: the transport follows the modular (SYNC-17), whatever the ports say.
+    // Another number tells of another clock.
+    void follow_modular(const CvClockInputs& inputs, std::uint64_t number);
+    // Before reserve_block(): these go to the Scope while this graph plays (TOOL-61).
+    void watch(const ScopeSignals& signals, std::uint32_t number, std::shared_ptr<ScopeFeed> feed);
+    // Last of all, once the CV has been rendered: sends them, for those frames.
+    void feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // How much earlier than it is heard a sound comes in from an Outboard, for what Main takes
+    // (LAT-10).
+    [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.reported_latency(); }
+    [[nodiscard]] const ClockSource& clock_source() const noexcept EVENFLOW_REALTIME
     {
         return clock_source_;
+    }
+    // The modular's, if that is the source.
+    [[nodiscard]] const CvClockInputs* cv_clock() const noexcept EVENFLOW_REALTIME
+    {
+        return cv_clock_ ? &*cv_clock_ : nullptr;
     }
     // How many frames later than they arrive its messages count, or with a minus
     // earlier (SYNC-3).
@@ -933,18 +1037,24 @@ public:
     // `first` on, after render_midi(): every pitch and gate device's voices are
     // rendered for them, whether or not their outputs go anywhere.
     // `seconds_per_frame` turns the retrigger gap into frames, too. The synced LFOs
-    // are where `transport`, which is for the whole device block, is (LFO-7).
+    // are where `transport`, which is for the whole device block, is (LFO-7). `inputs` is what
+    // came with those frames.
     void run_modulation(const TransportBlock& transport, std::size_t first, std::size_t frames,
-                        double seconds_per_frame, std::size_t ramp_frames) noexcept
-        EVENFLOW_REALTIME;
+                        double seconds_per_frame, std::size_t ramp_frames,
+                        const DeviceInputs& inputs = {}) noexcept EVENFLOW_REALTIME;
     // Audio thread: what the plugins are told of the transport in the frames rendered next,
     // the first of which is `ago` before the end of it.
-    void tell_transport(const RecentTransport& transport, std::int64_t ago) noexcept
-        EVENFLOW_REALTIME
+    // And what came in on the device with those frames.
+    void tell_transport(const RecentTransport& transport, std::int64_t ago,
+                        const DeviceInputs& inputs) noexcept EVENFLOW_REALTIME
     {
         recent_transport_ = &transport;
         ago_ = ago;
+        device_inputs_ = inputs;
     }
+    // Audio thread, once all of a device block is rendered, for the graph that plays: what its
+    // Hardware Instruments send goes to the ports (HWD-1).
+    void send_hardware(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
@@ -1006,6 +1116,7 @@ public:
     // What an effect of Evenflow's own published for its panel since the last
     // call, if the graph has it and it has a reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // What the effect with that id lets its panel read of its sound (PEQ-7), as
     // Engine::effect_sound(). UI thread.
     [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
@@ -1106,7 +1217,8 @@ public:
                 .time = modulation_time_,
                 .transport = recent_transport_,
                 .ago = ago_,
-                .listened = listened_};
+                .listened = listened_,
+                .inputs = device_inputs_};
     }
     // The same of one of its tracks, from what that started with.
     [[nodiscard]] ChainBlock chain_block(TrackNode& track, std::size_t first, std::size_t frames,
@@ -1136,10 +1248,18 @@ public:
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
     // ticks of `block` into `ports` (SYNC-6), or to one of `instruments` (PLG-24),
     // with those of `live`, what came in, that each track hears while `selected` is
-    // the selected track (MID-40). A stopped transport ends the clips' notes.
+    // the selected track (MID-40). A stopped transport ends the clips' notes. Those of a track
+    // with TrackNode::late_notes come in the first run_modulation() after it. What this is given
+    // stays until the block is rendered.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                      TrackId selected, std::span<MidiBuffer* const> ports,
                      std::span<const TrackInstrument> instruments) noexcept EVENFLOW_REALTIME;
+
+    // For LateNotes::feed(): deals them, and tells the modulation.
+    void deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME;
+
+    // For HeardNotes::feed().
+    void deal_heard(HeardNotes& notes) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
@@ -1179,6 +1299,9 @@ public:
     // out where it is, and the audio thread keeps rendering `previous` until
     // it is silent. So does a track whose Instrument is no longer here (RT-2),
     // unless plugins of its chain still are: those this graph runs.
+    // UI thread, before it plays: take_over_from() is then for the plugins and for what the
+    // clips have read, and all else begins as if there had been no graph before.
+    void begin_anew() noexcept { anew_ = true; }
     void take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
@@ -1209,6 +1332,11 @@ private:
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
     void start_live_late();
+    void leave_early(std::span<const Outboard> outboards,
+                     std::span<const MidiOutputPort> midi_ports, std::int32_t click_output);
+    // Of those that the track goes to; 0 if none is ahead.
+    [[nodiscard]] std::size_t hardware_ahead(const TrackNode& track) const noexcept;
+    [[nodiscard]] std::size_t voltages_ahead(const TrackNode& track) const noexcept;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.
@@ -1252,7 +1380,8 @@ private:
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
-    std::optional<std::size_t> clock_source_;
+    ClockSource clock_source_;
+    std::optional<CvClockInputs> cv_clock_;
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
@@ -1281,7 +1410,36 @@ private:
     // Presses each of gates_ on the frames of its track's notes or launches that fall in the
     // `frames` from `first` on.
     void press_gates(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // The same of one.
+    void press_gate(const GateLink& link, std::size_t first, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
     void add_note_value(const NoteValueSource& value);
+    [[nodiscard]] std::vector<ModulationAmount> add_hardware_cv_outs(const Project& project);
+    // Finds the tracks whose notes come late, and makes the Destinations that CV is patched to.
+    void link_late_notes(const Project& project);
+    // The same for Layers and modules, and then where their notes go.
+    void link_heard_notes(const Project& project);
+    void link_layers(HeardNotes& notes);
+    std::vector<std::unique_ptr<HeardNotes>> heard_notes_;
+    void play_heard(HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
+                    std::uint8_t pitch, std::uint8_t velocity, double tune) noexcept
+        EVENFLOW_REALTIME;
+    void end_heard(const HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
+                   std::uint8_t pitch, std::span<const TrackInstrument> instruments) noexcept
+        EVENFLOW_REALTIME;
+    void end_all_heard(HeardNotes& notes, std::span<const TrackInstrument> instruments) noexcept
+        EVENFLOW_REALTIME;
+    // What render_midi() was last given, until the block's end.
+    struct Dealing {
+        const TransportBlock* block = nullptr;
+        std::span<const LiveMidiEvent> live;
+        TrackId selected{};
+        std::span<MidiBuffer* const> ports;
+        std::span<const TrackInstrument> instruments;
+    };
+    Dealing dealing_;
+    std::size_t run_from_ = 0; // the first of the frames that run_modulation() is for
+    void deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME;
     void add_launches(const LaunchSource& launches);
     // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
     struct LaneLink {
@@ -1306,15 +1464,37 @@ private:
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
+    struct Watched {
+        std::shared_ptr<ScopeFeed> feed{}; // none while there is nothing to show
+        std::uint32_t number = 0;
+        std::array<std::optional<std::size_t>, scope_traces> lines{}; // Hardware CV outs
+        std::vector<double> volts{};
+    };
+    Watched watched_{};
     // What the plugins are told of the transport in those frames (ChainBlock).
     const RecentTransport* recent_transport_ = nullptr;
     std::int64_t ago_ = 0;
+    DeviceInputs device_inputs_{};
+    // Its Hardware Instruments with notes: those of `hardware_ways_` are on, in this block.
+    struct HardwareSender {
+        HardwareWay way;
+        TrackId track{};
+        EffectNode* device = nullptr;
+        PortNotes* notes = nullptr;
+        bool in_time = false; // it has an input, and its notes leave at once
+    };
+    std::vector<HardwareSender> hardware_senders_;
+    std::vector<HardwareSend*> hardware_sends_; // of its Hardware Effects
+    std::vector<HardwareWay> hardware_ways_;
+    HardwareNotes hardware_notes_;
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
+    std::size_t click_ahead_ = 0; // as with HardwareNode::ahead
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
     bool replaced_ = false;
+    bool anew_ = false;
     LaunchQuantization project_quantization_;
     bool holds_recordings_ = false; // into Slots
 };

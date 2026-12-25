@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_file_writer.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -12,12 +13,16 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace evenflow::engine {
+
+class Engine;
 
 // One file: Main's (EXP-5), or what a track sends on after its strip (EXP-4), or puts into it.
 struct ExportFile {
@@ -49,7 +54,23 @@ struct ExportSettings {
     std::map<DeviceId, PluginStates> plugin_states = {};
     // How long a plugin may take over a block (EXP-14).
     std::chrono::nanoseconds plugin_limit = std::chrono::seconds(10);
+    // In real time, on the device of this engine and with what is cabled to it, in place of what
+    // the engine plays (EXP-18). `sample_rate`, `block_frames`, `render_threads` and `hardware`
+    // are then the device's. The tail is as long as it says (EXP-19), and `plugin_limit` does
+    // not count. The engine must outlive the export; its transport stands still from before it
+    // begins until it has ended.
+    Engine* on_device = nullptr;
 };
+
+// Whether a Device has gear make or change the sound: a Hardware Device, or a pitch and gate
+// device with an audio input (HWD-1, HWD-2, HWD-4).
+[[nodiscard]] bool sounds_through_hardware(const Device& device);
+
+// The tracks, and Main, whose sound comes from hardware (EXP-17): those with such a Device, and
+// Audio Tracks that hear an input of an Outboard. In the Project's order, Main last.
+[[nodiscard]] std::vector<TrackId> tracks_from_hardware(const Project& project,
+                                                        std::span<const HardwareInput> inputs,
+                                                        std::span<const Outboard> outboards);
 
 // All tracks for an export: every track and Group that is in no Group, and every Return, in the
 // Project's order; with `inside_groups` those in Groups too (EXP-4).
@@ -98,12 +119,29 @@ public:
         std::uint64_t frames = 0;
     };
     [[nodiscard]] const std::vector<Written>& written() const noexcept { return written_; }
+    // Where one in real time was spoilt, but went on (EXP-20): once it is done.
+    struct Spoilt {
+        enum class By : std::uint8_t { dropout, slow_disk };
+        By by = By::dropout;
+        Tick at = 0;
+        friend bool operator==(const Spoilt&, const Spoilt&) = default;
+    };
+    [[nodiscard]] const std::vector<Spoilt>& spoilt() const noexcept { return spoilt_; }
     // Why it failed, for the user, once it has.
     [[nodiscard]] const std::string& failure() const noexcept { return failure_; }
 
 private:
     void run() noexcept;
+    class Files;
+    struct LiveDevice;
     [[nodiscard]] State render();
+    [[nodiscard]] State play_on_device();
+    // Has an engine load the plugins as they are, and end where the range does.
+    void set_up(Engine& engine);
+    // Once it has been given the Project. False if it was cancelled.
+    [[nodiscard]] bool wait_for_plugins(Engine& engine);
+    // How many frames of an engine's sound come before the first of each file.
+    void leave_out_latency(const Engine& engine, Files& files) const;
     [[nodiscard]] std::string names_of(const std::vector<DeviceId>& devices) const;
 
     Project project_;
@@ -111,6 +149,9 @@ private:
     // The thread's until state_ says that it has ended.
     std::string failure_;
     std::vector<Written> written_;
+    std::vector<Spoilt> spoilt_;
+    // Of one in real time: what the device is, and since which of its frames all stands still.
+    std::unique_ptr<LiveDevice> live_;
     std::atomic<bool> cancelled_{false};
     std::atomic<double> progress_{0.0};
     std::atomic<State> state_{State::loading};

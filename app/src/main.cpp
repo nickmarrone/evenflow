@@ -161,7 +161,7 @@ public:
         mixer_.setTitle("Mixer");
         timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
-        modulation_.setTitle("Source");
+        modulation_.setTitle("CV");
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
@@ -278,7 +278,7 @@ public:
             }
         };
         find_.on_search = [this](const std::string& text) {
-            return find_in(session_.project(), text);
+            return session_.find(text);
         };
         find_.on_go = [this](const Found& to) { go_to(to); };
         find_.on_resize = [this] { place_find(); };
@@ -463,9 +463,30 @@ public:
                 chain_.go_to(id);
             }
         };
+        const auto layer = [this, &project](engine::LayerId id) {
+            const engine::Track* const on = project.track_with(id);
+            const engine::StackDevice* const stack = project.stack_of(id);
+            if (on != nullptr && stack != nullptr) {
+                grid_.go_to(on->id);
+                detail_.show_chain();
+                chain_.go_to(id, stack->id);
+            }
+        };
         std::visit(
             [&]<class To>(const To& to) {
-                if constexpr (requires { to.track; }) {
+                if constexpr (std::is_same_v<To, engine::NotesJackDestination>) {
+                    std::visit(
+                        [&]<class Id>(Id id) {
+                            if constexpr (std::is_same_v<Id, engine::TrackId>) {
+                                track(id);
+                            } else if constexpr (std::is_same_v<Id, engine::LayerId>) {
+                                layer(id);
+                            } else {
+                                go_to(engine::ModulationSource{id});
+                            }
+                        },
+                        to.to);
+                } else if constexpr (requires { to.track; }) {
                     track(to.track);
                 } else if constexpr (requires { to.device; }) {
                     device(to.device);
@@ -476,13 +497,7 @@ public:
                 } else if constexpr (requires { to.macro; }) {
                     go_to(engine::ModulationSource{to.macro});
                 } else if constexpr (requires { to.layer; }) {
-                    const engine::Track* const on = project.track_with(to.layer);
-                    const engine::StackDevice* const stack = project.stack_of(to.layer);
-                    if (on != nullptr && stack != nullptr) {
-                        grid_.go_to(on->id);
-                        detail_.show_chain();
-                        chain_.go_to(to.layer, stack->id);
-                    }
+                    layer(to.layer);
                 } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>) {
                     if (choices_.lower_fills) {
                         fill_or_restore(); // its fader is always there otherwise
@@ -722,6 +737,21 @@ public:
     {
         return timeline_.isVisible()
                && (takes_.selected().has_value() || timeline_editor_.anything_selected());
+    }
+    void switch_armed()
+    {
+        if (const std::string refused = session_.inputs().switch_armed(selected_tracks());
+            !refused.empty()) {
+            grid_.show_message(refused);
+        }
+    }
+    void quantize()
+    {
+        if (clip_.can_quantize()) {
+            clip_.quantize();
+        } else {
+            grid_.show_message("Quantize is for the audio clip that the Clip tab shows.");
+        }
     }
     void use_next_take(bool below) { grid_.show_message(takes_.use_next(below)); }
     [[nodiscard]] std::vector<engine::TrackId> selected_tracks() const
@@ -974,7 +1004,15 @@ public:
             fill_or_restore(); // the Grid is out of sight
         }
         switch (to.kind) {
-        case Found::Kind::track: grid_.go_to(to.track); break;
+        case Found::Kind::track:
+        case Found::Kind::outboard: grid_.go_to(to.track); break;
+        case Found::Kind::take:
+            if (!choices_.timeline) {
+                show_timeline(true);
+            }
+            grid_.go_to(to.track);
+            timeline_.go_to_take(to.track, to.clip, to.position.value_or(0));
+            break;
         case Found::Kind::scene: grid_.go_to(to.scene); break;
         case Found::Kind::clip:
             if (to.position) {
@@ -1171,6 +1209,8 @@ enum CommandId : juce::CommandID {
     play_stop_command,
     record_command,
     punch_command,
+    arm_command,
+    quantize_command,
     to_start_command,
     to_end_command,
     loop_command,
@@ -1273,6 +1313,7 @@ public:
             timeline.addCommandItem(&commands_, reverse_command);
             timeline.addCommandItem(&commands_, dismiss_gaps_command);
             timeline.addCommandItem(&commands_, consolidate_command);
+            timeline.addCommandItem(&commands_, quantize_command);
             timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
             timeline.addCommandItem(&commands_, insert_time_command);
@@ -1282,6 +1323,7 @@ public:
             menu.addSubMenu("Clips and Time", timeline);
             juce::PopupMenu playing;
             playing.addCommandItem(&commands_, record_command);
+            playing.addCommandItem(&commands_, arm_command);
             playing.addCommandItem(&commands_, punch_command);
             playing.addCommandItem(&commands_, keep_command);
             playing.addCommandItem(&commands_, record_scene_command);
@@ -1644,6 +1686,8 @@ public:
     static void on_timeline(juce::CommandID id, MainView& view)
     {
         switch (id) {
+        case arm_command: view.switch_armed(); break;
+        case quantize_command: view.quantize(); break;
         case to_start_command: view.go_to_start(); break;
         case to_end_command: view.go_to_end(); break;
         case loop_command: view.switch_loop(); break;
@@ -1665,7 +1709,8 @@ public:
     {
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command, remove_unused_command,
-                           play_stop_command, record_command, punch_command, to_start_command, to_end_command,
+                           play_stop_command, record_command, arm_command, punch_command,
+                           quantize_command, to_start_command, to_end_command,
                            loop_command, loop_selection_command, back_command, release_command,
                            lanes_command, takes_command, next_take_command,
                            previous_take_command, delete_unused_takes_command,
@@ -1885,6 +1930,17 @@ public:
             info.addDefaultKeypress('p', command | juce::ModifierKeys::shiftModifier);
             info.setTicked(session_ != nullptr && session_->recorder().settings().punches);
             info.setActive(session_ != nullptr);
+            break;
+        case arm_command:
+            info.setInfo("Arm", "Arms the selected tracks for recording, or disarms them", "Edit", 0);
+            info.addDefaultKeypress('j', command);
+            info.setActive(main_view() != nullptr);
+            break;
+        case quantize_command:
+            info.setInfo("Quantize",
+                         "Moves the transients of the clip in the Clip tab to the grid", "Edit", 0);
+            info.addDefaultKeypress('u', command);
+            info.setActive(main_view() != nullptr);
             break;
         case to_start_command:
             info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
@@ -2298,6 +2354,8 @@ public:
                 session_->recorder().set_punches(!session_->recorder().settings().punches);
             }
             return true;
+        case arm_command:
+        case quantize_command:
         case to_start_command:
         case to_end_command:
         case loop_command:

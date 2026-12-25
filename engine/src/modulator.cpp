@@ -3,15 +3,20 @@
 #include <evenflow/engine/modulator.hpp>
 
 #include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/destination_range.hpp>
 
 #include "setting_limits.hpp"
+#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace evenflow::engine {
@@ -26,14 +31,8 @@ constexpr std::array<EffectSettingChoice, lfo_waveform_words.size()> waveform_ch
     {.word = "random", .name = "Random"},
 }};
 
-// The words of the cycles are their names too.
-constexpr auto cycle_choices = [] {
-    std::array<EffectSettingChoice, lfo_cycle_words.size()> choices{};
-    for (std::size_t n = 0; n < choices.size(); ++n) {
-        choices[n] = {.word = lfo_cycle_words[n].word, .name = lfo_cycle_words[n].word};
-    }
-    return choices;
-}();
+using detail::cycle_choices;
+using detail::direction_choices;
 
 // Off, then from Lfo::min_steps to Lfo::max_steps.
 constexpr std::array<EffectSettingChoice, Lfo::max_steps - Lfo::min_steps + 2> steps_choices{{
@@ -50,7 +49,8 @@ constexpr double last_of(std::size_t count) noexcept
 
 // What starts a Modulator (TOOL-47): an input in volts.
 constexpr EffectSetting gate_input{
-    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true};
+    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true,
+    .gate = true};
 
 constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "level", .name = "Level", .max = 1.0, .initial = 1.0, .decimals = 2},
@@ -150,13 +150,6 @@ constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
      .volts = true},
 }};
 
-constexpr std::array<EffectSettingChoice, step_direction_words.size()> direction_choices{{
-    {.word = "forward", .name = "Forward"},
-    {.word = "backward", .name = "Backward"},
-    {.word = "there_and_back", .name = "There and Back"},
-    {.word = "random", .name = "Random Order"},
-}};
-
 constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_settings{{
     lfo_settings[ModulatorSetting::level],
     lfo_settings[ModulatorSetting::bias],
@@ -182,6 +175,19 @@ constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_
      .choices = direction_choices},
     {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2},
     {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2},
+    {.key = "gate_length",
+     .name = "Gate Length",
+     .max = StepSequencer::max_gate_length,
+     .initial = 1.0,
+     .decimals = 2},
+    {.key = "trigger_s",
+     .name = "Trigger",
+     .min = StepSequencer::min_trigger,
+     .max = StepSequencer::max_trigger,
+     .initial = 0.005,
+     .unit = "s",
+     .decimals = 3},
+    {.key = "semitones", .name = "Semitones", .type = EffectSetting::Type::flag},
     gate_input,
 }};
 
@@ -317,38 +323,6 @@ constexpr std::array<EffectSetting, RandomSetting::count> random_settings{{
     gate_input,
 }};
 
-constexpr std::size_t attenuverter_count =
-    Attenuverter::max_channels * AttenuverterSetting::count;
-constexpr std::array<std::string_view, attenuverter_count> attenuverter_keys{
-    "input_1", "level_1", "offset_1", "input_2", "level_2", "offset_2",
-    "input_3", "level_3", "offset_3", "input_4", "level_4", "offset_4",
-    "input_5", "level_5", "offset_5", "input_6", "level_6", "offset_6",
-    "input_7", "level_7", "offset_7", "input_8", "level_8", "offset_8"};
-constexpr std::array<std::string_view, attenuverter_count> attenuverter_names{
-    "Input 1", "Level 1", "Offset 1", "Input 2", "Level 2", "Offset 2",
-    "Input 3", "Level 3", "Offset 3", "Input 4", "Level 4", "Offset 4",
-    "Input 5", "Level 5", "Offset 5", "Input 6", "Level 6", "Offset 6",
-    "Input 7", "Level 7", "Offset 7", "Input 8", "Level 8", "Offset 8"};
-
-constexpr std::array<EffectSetting, attenuverter_count> attenuverter_settings = [] {
-    constexpr double most = Attenuverter::max_volts;
-    std::array<EffectSetting, attenuverter_count> all{};
-    for (std::size_t n = 0; n < all.size(); ++n) {
-        const std::size_t which = n % AttenuverterSetting::count;
-        const bool level = which == AttenuverterSetting::level;
-        all[n] = {.key = attenuverter_keys[n],
-                  .name = attenuverter_names[n],
-                  .min = level ? -1.0 : -most,
-                  .max = level ? 1.0 : most,
-                  .initial = level ? 1.0 : 0.0,
-                  .unit = level ? "" : "V",
-                  .decimals = 2,
-                  .starts_group = which == AttenuverterSetting::input,
-                  .volts = which == AttenuverterSetting::input};
-    }
-    return all;
-}();
-
 std::size_t nearest(double value, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     // A NaN is the first.
@@ -363,48 +337,91 @@ double within(double value, double least, double most) noexcept EVENFLOW_REALTIM
 
 } // namespace
 
+namespace {
+
+struct KindWords {
+    const char* word;
+    const char* name;
+    const char* stem;
+    char letter;
+};
+// In the order of ModulatorKind.
+constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
+    {"lfo", "LFO", "LFO", 'L'},
+    {"envelope", "Envelope", "ENV", 'E'},
+    {"step_sequencer", "Sequencer", "SEQ", 'Q'},
+    {"follower", "Follower", "FOL", 'F'},
+    {"random", "Random", "RND", 'R'},
+    {"clip_modulation", "Clip Modulation", "Clip Modulation", 'C'},
+    {"attenuverter", "Attenuverter", "ATT", 'A'},
+    {"notes_to_cv", "Notes to CV", "NCV", 'K'}, // for keys
+    {"vca", "VCA", "VCA", 'V'},
+    {"mixer", "Mixer", "MIX", 'X'},
+    {"rectifier", "Rectifier", "REC", 'W'}, // for wave
+    {"logic", "Logic", "LOG", 'G'},
+    {"compare", "Compare", "CMP", 'P'},
+    {"divider", "Divider", "DIV", 'D'},
+    {"chance", "Chance", "CHN", 'B'}, // for branch
+    {"noise", "Noise", "NOI", 'Z'},   // for the hiss
+    {"hold", "Hold", "HLD", 'H'},
+    {"slew", "Slew", "SLW", 'S'},
+    {"quantizer", "Quantizer", "QNT", 'U'}, // for tune
+    {"keyframes", "Keyframes", "KEY", 'Y'},
+    {"segments", "Segments", "SEG", 'I'}, // for its pieces
+    {"gate_sequencer", "Gate Sequencer", "GSQ", 'T'}, // for triggers
+    {"hardware_cv_in", "Hardware CV In", "CVI", 'J'}, // for its jack
+    {"hardware_cv_out", "Hardware CV Out", "CVO", 'O'},
+}};
+
+const KindWords& words_of(const ModulatorKind& kind) noexcept
+{
+    return kind_words[kind.index()];
+}
+
+} // namespace
+
 const char* modulator_kind_word(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Envelope>(kind)        ? "envelope"
-           : std::holds_alternative<StepSequencer>(kind) ? "step_sequencer"
-           : std::holds_alternative<Follower>(kind)      ? "follower"
-           : std::holds_alternative<RandomModulator>(kind) ? "random"
-           : std::holds_alternative<Attenuverter>(kind)    ? "attenuverter"
-           : std::holds_alternative<ClipModulation>(kind)  ? "clip_modulation"
-                                                           : "lfo";
+    return words_of(kind).word;
+}
+
+std::optional<ModulatorKind> modulator_kind_for(std::string_view word)
+{
+    const auto found = std::ranges::find(kind_words, word, &KindWords::word);
+    if (found == kind_words.end()) {
+        return std::nullopt;
+    }
+    return [place = static_cast<std::size_t>(found - kind_words.begin())]<std::size_t... n>(
+               std::index_sequence<n...>) {
+        std::optional<ModulatorKind> kind;
+        ((n == place ? static_cast<void>(kind.emplace(std::in_place_index<n>)) : void()), ...);
+        return kind;
+    }(std::make_index_sequence<kind_words.size()>{});
+}
+
+std::string modulator_kind_words()
+{
+    std::string all;
+    for (std::size_t n = 0; n < kind_words.size(); ++n) {
+        all += n == 0 ? "" : n + 1 == kind_words.size() ? " or " : ", ";
+        all += "\"" + std::string(kind_words[n].word) + "\"";
+    }
+    return all;
 }
 
 char modulator_letter(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Attenuverter>(kind)    ? 'A'
-           : std::holds_alternative<Envelope>(kind)      ? 'E'
-           : std::holds_alternative<StepSequencer>(kind) ? 'Q'
-           : std::holds_alternative<Follower>(kind)      ? 'F'
-           : std::holds_alternative<RandomModulator>(kind) ? 'R'
-           : std::holds_alternative<ClipModulation>(kind)  ? 'C'
-                                                           : 'L';
+    return words_of(kind).letter;
 }
 
 const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Attenuverter>(kind)    ? "Attenuverter"
-           : std::holds_alternative<Envelope>(kind)      ? "Envelope"
-           : std::holds_alternative<StepSequencer>(kind) ? "Sequencer"
-           : std::holds_alternative<Follower>(kind)      ? "Follower"
-           : std::holds_alternative<RandomModulator>(kind) ? "Random"
-           : std::holds_alternative<ClipModulation>(kind)  ? "Clip Modulation"
-                                                           : "LFO";
+    return words_of(kind).name;
 }
 
 std::string modulator_stem(const ModulatorKind& kind, bool projects)
 {
-    const char* const shorter = std::holds_alternative<Attenuverter>(kind)      ? "ATT"
-                                : std::holds_alternative<Envelope>(kind)        ? "ENV"
-                                : std::holds_alternative<StepSequencer>(kind)   ? "SEQ"
-                                : std::holds_alternative<Follower>(kind)        ? "FOL"
-                                : std::holds_alternative<RandomModulator>(kind) ? "RND"
-                                                                       : modulator_kind_name(kind);
-    return (projects ? "Project " : "") + std::string(shorter) + " ";
+    return (projects ? "Project " : "") + std::string(words_of(kind).stem) + " ";
 }
 
 bool is_named_by_tag(const Modulator& modulator)
@@ -420,6 +437,9 @@ void check_settings(const Modulator& modulator)
     Modulator::describe(modulator, limits);
     if (modulator.name.empty()) {
         throw std::invalid_argument("Project: a Modulator has a name");
+    }
+    if (modulator.place) {
+        Modulator::Place::describe(*modulator.place, limits);
     }
     std::visit([](const auto& kind) { check_settings(kind); }, modulator.kind);
 }
@@ -449,36 +469,69 @@ std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept EVEN
 }
 
 template <>
-std::span<const EffectSetting> settings_of_kind<Attenuverter>() noexcept EVENFLOW_REALTIME
-{
-    return attenuverter_settings;
-}
-
-template <>
 std::span<const EffectSetting> settings_of_kind<Follower>() noexcept EVENFLOW_REALTIME
 {
     return follower_settings;
 }
 
+namespace {
+
+// What `of` says of a CV tool, or `otherwise`.
+template <typename Value, typename Of>
+[[nodiscard]] Value of_tool(const ModulatorKind& kind, Value otherwise, const Of& of)
+{
+    return std::visit(
+        [&]<typename Kind>(const Kind& tool) -> Value {
+            if constexpr (CvTool<Kind>) {
+                return of(tool);
+            } else {
+                return otherwise;
+            }
+        },
+        kind);
+}
+
+} // namespace
+
 std::size_t output_count(const ModulatorKind& kind) noexcept
 {
-    const auto* const attenuverter = std::get_if<Attenuverter>(&kind);
-    return attenuverter != nullptr ? 1 + attenuverter->channels.size() : 1;
+    const std::size_t own =
+        std::holds_alternative<StepSequencer>(kind) ? StepSequencer::outputs : 1;
+    return of_tool<std::size_t>(kind, own, [](const auto& tool) { return tool.output_count(); });
+}
+
+std::optional<std::size_t> moved_setting(const ModulatorKind& from, const ModulatorKind& to,
+                                         std::size_t setting)
+{
+    const auto* const was = std::get_if<Segments>(&from);
+    const auto* const now = std::get_if<Segments>(&to);
+    return was != nullptr && now != nullptr ? was->moved_setting(*now, setting)
+                                            : std::optional(setting);
+}
+
+std::optional<std::size_t> moved_output(const ModulatorKind& from, const ModulatorKind& to,
+                                        std::size_t output)
+{
+    const auto* const was = std::get_if<Segments>(&from);
+    const auto* const now = std::get_if<Segments>(&to);
+    return was != nullptr && now != nullptr ? was->moved_output(*now, output)
+                                            : std::optional(output);
 }
 
 std::string module_output_name(const ModulatorKind& kind, std::size_t output)
 {
-    if (!std::holds_alternative<Attenuverter>(kind)) {
-        return {};
-    }
-    return output == 0 ? "Mix" : "Out " + std::to_string(output);
+    // A sequencer is itself its values.
+    const bool gates =
+        std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output;
+    return of_tool<std::string>(kind, gates ? "Gate" : "",
+                                [output](const auto& tool) { return tool.output_name(output); });
 }
 
 std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept
 {
-    if (const auto* const attenuverter = std::get_if<Attenuverter>(&kind)) {
-        return std::span<const EffectSetting>(attenuverter_settings)
-            .first(attenuverter->channels.size() * AttenuverterSetting::count);
+    if (!has_level_and_bias(kind)) {
+        return of_tool<std::span<const EffectSetting>>(
+            kind, {}, [](const auto& tool) { return tool.settings(); });
     }
     if (std::holds_alternative<Envelope>(kind)) {
         return envelope_settings;
@@ -498,6 +551,34 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
     return lfo_settings;
 }
 
+bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept
+{
+    return std::visit(
+        [output]<typename Kind>(const Kind& settings) {
+            if constexpr (std::is_same_v<Kind, StepSequencer>) {
+                return output == StepSequencer::gate_output;
+            } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
+                return output == NotesToCv::gate;
+            } else if constexpr (std::is_same_v<Kind, Quantizer>) {
+                return output == Quantizer::gate_out;
+            } else if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
+                return output == HardwareCvIn::gate;
+            } else if constexpr (std::is_same_v<Kind, GateSequencer>) {
+                return output % GateSequencer::of_a_row == GateSequencer::gate;
+            } else if constexpr (std::is_same_v<Kind, Segments>) {
+                return output != Segments::curve;
+            } else if constexpr (std::is_same_v<Kind, Keyframes>) {
+                return output == settings.gate();
+            } else if constexpr (std::is_same_v<Kind, Logic>) {
+                return output != Logic::higher && output != Logic::lower;
+            } else {
+                return std::is_same_v<Kind, Compare> || std::is_same_v<Kind, Divider>
+                       || std::is_same_v<Kind, Chance>;
+            }
+        },
+        kind);
+}
+
 std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept
 {
     if (std::holds_alternative<Lfo>(kind)) {
@@ -512,7 +593,15 @@ std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept
     if (std::holds_alternative<RandomModulator>(kind)) {
         return RandomSetting::gate;
     }
-    return std::nullopt;
+    return std::visit(
+        []<typename Kind>(const Kind&) -> std::optional<std::size_t> {
+            if constexpr (StartedCvTool<Kind>) {
+                return Kind::started_by();
+            } else {
+                return std::nullopt;
+            }
+        },
+        kind);
 }
 
 std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noexcept
@@ -523,21 +612,14 @@ std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noex
 
 double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept
 {
+    if (!has_level_and_bias(modulator.kind)) {
+        return of_tool<double>(modulator.kind, 0.0, [setting](const auto& tool) {
+            return setting_of(tool, setting);
+        });
+    }
     if (setting == gate_setting(modulator.kind)
         || setting == gate_velocity_setting(modulator.kind)) {
         return 0.0; // what is patched there
-    }
-    if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
-        const std::size_t place = setting / AttenuverterSetting::count;
-        if (place >= attenuverter->channels.size()) {
-            return 0.0;
-        }
-        const Attenuverter::Channel& channel = attenuverter->channels[place];
-        switch (setting % AttenuverterSetting::count) {
-        case AttenuverterSetting::input: return channel.input;
-        case AttenuverterSetting::level: return channel.level;
-        default: return channel.offset;
-        }
     }
     if (setting == ModulatorSetting::level) {
         return modulator.level;
@@ -600,6 +682,9 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
             return place_of(step_direction_words, sequencer->direction);
         case StepSequencerSetting::glide: return sequencer->glide;
         case StepSequencerSetting::randomness: return sequencer->randomness;
+        case StepSequencerSetting::gate_length: return sequencer->gate_length;
+        case StepSequencerSetting::trigger: return sequencer->trigger_s;
+        case StepSequencerSetting::semitones: return sequencer->semitones ? 1.0 : 0.0;
         default: return 0.0;
         }
     }
@@ -706,24 +791,21 @@ void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
         break;
     case StepSequencerSetting::glide: sequencer.glide = within(value, 0.0, 1.0); break;
     case StepSequencerSetting::randomness: sequencer.randomness = within(value, 0.0, 1.0); break;
+    case StepSequencerSetting::gate_length:
+        sequencer.gate_length = within(value, 0.0, StepSequencer::max_gate_length);
+        break;
+    case StepSequencerSetting::trigger:
+        sequencer.trigger_s =
+            within(value, StepSequencer::min_trigger, StepSequencer::max_trigger);
+        break;
+    case StepSequencerSetting::semitones: sequencer.semitones = nearest(value, 2) == 1; break;
     default: break;
     }
 }
 
-void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
-                           double value) noexcept EVENFLOW_REALTIME
+double cv_input_of(const EffectSetting& setting, double value) noexcept
 {
-    const std::size_t place = setting / AttenuverterSetting::count;
-    if (place >= attenuverter.channels.size()) {
-        return;
-    }
-    Attenuverter::Channel& channel = attenuverter.channels[place];
-    constexpr double most = Attenuverter::max_volts;
-    switch (setting % AttenuverterSetting::count) {
-    case AttenuverterSetting::input: channel.input = within(value, -most, most); break;
-    case AttenuverterSetting::level: channel.level = within(value, -1.0, 1.0); break;
-    default: channel.offset = within(value, -most, most); break;
-    }
+    return setting.volts ? value : setting.range().travel_of(value);
 }
 
 void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept

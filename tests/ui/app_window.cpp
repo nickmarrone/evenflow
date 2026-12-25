@@ -29,6 +29,8 @@
 #include <thread>
 #include <utility>
 
+#include <signal.h>
+
 namespace evenflow::test::ui {
 
 namespace fs = std::filesystem;
@@ -426,6 +428,14 @@ void AppWindow::start_beside(const fs::path& program, std::vector<std::string> a
         .environment = sound_->client_environment(),
         .log = folder_.path() / "beside.log",
         .hold_stdin = false}));
+}
+
+void AppWindow::hold_up(std::chrono::milliseconds time)
+{
+    REQUIRE(app_->running());
+    REQUIRE(::kill(app_->pid(), SIGSTOP) == 0);
+    std::this_thread::sleep_for(time);
+    REQUIRE(::kill(app_->pid(), SIGCONT) == 0);
 }
 
 void AppWindow::crash_and_restart()
@@ -828,6 +838,26 @@ void AppWindow::press(const std::string& keys)
         desktop_->key_up(*key);
     }
     std::this_thread::sleep_for(20ms);
+}
+
+bool AppWindow::keys_in(const std::string& area)
+{
+    const Look now = look();
+    const auto& parts = now.parts();
+    for (const Part& part : parts) {
+        if (!part.focused) {
+            continue;
+        }
+        if (part.name == area) {
+            return true;
+        }
+        for (auto at = part.inside; at; at = parts[*at].inside) {
+            if (parts[*at].name == area) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void AppWindow::tab_to(const Path& path)

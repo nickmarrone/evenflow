@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 
 namespace evenflow::engine {
@@ -110,6 +111,11 @@ public:
     [[nodiscard]] bool stands(std::size_t input) const noexcept EVENFLOW_REALTIME
     {
         return settled_ && !inputs_[input].patched;
+    }
+    // Whether a cable goes in there.
+    [[nodiscard]] bool patched(std::size_t input) const noexcept EVENFLOW_REALTIME
+    {
+        return inputs_[input].patched;
     }
     // Where the output has got to: the end of its last line, as far as that came.
     [[nodiscard]] double last(std::size_t output) const noexcept EVENFLOW_REALTIME
@@ -246,6 +252,18 @@ public:
 
     // Goes on where `previous` was, which is of the same type.
     virtual void take_over_from(const CvModule& /*previous*/) noexcept EVENFLOW_REALTIME {}
+    // Which input or output of `previous` one of its own was, where an edit has moved them, or
+    // none if it is new.
+    [[nodiscard]] virtual std::optional<std::size_t>
+    input_before(std::size_t input, const CvModule& /*previous*/) const noexcept EVENFLOW_REALTIME
+    {
+        return input;
+    }
+    [[nodiscard]] virtual std::optional<std::size_t>
+    output_before(std::size_t output, const CvModule& /*previous*/) const noexcept EVENFLOW_REALTIME
+    {
+        return output;
+    }
 };
 
 } // namespace evenflow::engine

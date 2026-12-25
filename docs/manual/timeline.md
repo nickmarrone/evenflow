@@ -78,7 +78,7 @@ Each clip that you launched is now on the Timeline, from where it started to whe
 - Undo takes back the whole recording at once.
 - If Evenflow crashes while you record, the [recovery copy](projects.md#autosave-and-recovery) has the recording up to when it was last written.
 
-Evenflow does not record sound or notes from outside yet.
+Sound and notes from outside are recorded at the same time, on the tracks that you arm: see [Recording](recording.md).
 
 ## Automation
 
@@ -107,7 +107,7 @@ Clips that you move or copy take the automation under them along. **Automation F
 
 A clip in the Grid can move the controls of its track as well: select it, click **+ Clip Automation** in the tab **Clip**, and choose a control. The curve starts with the clip. With a **Length** of its own it goes round differently from the notes.
 
-**+ Clip Modulation** adds a Source to the track whose curve each clip draws for itself, in the Grid and on the Timeline. [Map](modulation.md) it like any other Source, to anything.
+**+ Clip Modulation** adds a CV module to the track whose curve each clip draws for itself, in the Grid and on the Timeline. [Map](modulation.md) it like any other, to anything.
 
 ## Tempo and time signature
 
@@ -130,6 +130,8 @@ Stretched clips, synced Modulators and the clocks of your modular all follow the
 4. Click **Export**.
 
 **Tail** goes on after the end until reverbs and delays have died away. **As a loop** puts what still sounds at the end at the beginning instead, so that the file can go round without a gap.
+
+If the sound of a track comes from hardware, the window also has **In real time**, which is on: Evenflow then plays the range once, for you to hear, and records what the gear sends back. The files have the sample rate of the device, and the tail is as long as you set, since gear is never quite silent. Do not touch the gear until it has ended. If the sound was interrupted, the window says at which bars, and **Do it again** starts over. With **In real time** off, the export is fast, and the window tells you which tracks will lack their hardware.
 
 - An export has what is on the Timeline. [Record](#record-a-performance) first what you play in the Grid.
 - What your modular or a MIDI instrument plays cannot be in the file. The window names the tracks this concerns, and any files or plugins that are missing.

@@ -53,7 +53,7 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50][UI-
     CHECK(left.x + left.width == lower.x);
     CHECK(left.y + left.height == status.y);
     for (const char* tab : {"Show the chain", "Show the clip", "Show the Scene",
-                            "Show the Source"}) {
+                            "Show the CV"}) {
         INFO(tab);
         CHECK(app.shows({"Lower area", tab}));
     }
@@ -104,7 +104,7 @@ TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
     app.click({"Show the chain"});
     app.wait_value({"Chain", "Track"}, "MIDI 1");
     CHECK(app.part({"Show the chain"}).on);
-    CHECK_FALSE(app.shows({"component:Source"}));
+    CHECK_FALSE(app.shows({"component:CV"}));
     app.click({"Grid", "slot:MIDI 1, 1"});
     app.wait_for({"component:Clip", "editor:Name"});
     CHECK(app.part({"Show the clip"}).on);
@@ -124,12 +124,12 @@ TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
 
     // A Source shows its tab, also when it was selected already.
     add_source(app, "LFO", "Project LFO 1");
-    app.wait_value({"component:Source", "LFO name"}, "Project LFO 1");
+    app.wait_value({"component:CV", "LFO name"}, "Project LFO 1");
     app.click({"Open left panel"});
     app.click({"Show the chain"});
     app.click(listed("Project LFO 1"));
-    app.wait_value({"component:Source", "LFO name"}, "Project LFO 1");
-    CHECK(app.part({"Show the Source"}).on);
+    app.wait_value({"component:CV", "LFO name"}, "Project LFO 1");
+    CHECK(app.part({"Show the CV"}).on);
     CHECK_FALSE(app.shows({"Chain"}));
 }
 
@@ -165,7 +165,7 @@ TEST_CASE("One tab of the lower area is lit, the one that shows", "[ui][UI-80]")
 {
     AppWindow app;
     const std::vector<std::string> tabs{"Show the chain", "Show the clip", "Show the Scene",
-                                        "Show the Source"};
+                                        "Show the CV"};
     for (const std::string& chosen : {tabs[3], tabs[0], tabs[2], tabs[1], tabs[3]}) {
         INFO(chosen);
         app.click({chosen});
@@ -204,7 +204,7 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
     app.click({"Mixer", "Show all rows"});
     app.click({"Mixer", "Hide outputs"});
     app.click({"Transport", "Patch view"});
-    app.click({"Transport", "Cables of all Sources"});
+    app.click({"Transport", "Cables of all CV"});
     app.set({"Transport", "Cable opacity"}, "35");
     app.press("ctrl+q");
     app.restart_after_quit();
@@ -214,7 +214,7 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
     CHECK(app.part({"Mixer", "Show all rows"}).on);
     CHECK_FALSE(app.shows({"Mixer", "Hide outputs"}));
     CHECK(app.part({"Transport", "Patch view"}).on);
-    CHECK(app.part({"Transport", "Cables of all Sources"}).on);
+    CHECK(app.part({"Transport", "Cables of all CV"}).on);
     CHECK(app.value({"Transport", "Cable opacity"}) == "35%");
 }
 
@@ -483,9 +483,9 @@ TEST_CASE("The window answers within a frame while the engine plays, in both lay
 
     app.click({"Grid", "track:Audio 6"});
     add_source(app, "LFO", "LFO 1");
-    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Audio 6 volume"});
-    app.wait_for({"component:Source", "Destination 1"});
+    app.wait_for({"component:CV", "Destination 1"});
 
     // The app describes its window between two frames, so what a description
     // takes to come is what a click would wait.

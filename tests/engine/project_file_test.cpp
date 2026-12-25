@@ -748,7 +748,7 @@ TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10
 
     CHECK_THAT(document,
                ContainsSubstring(R"(      "chain": [
-        {"id": 3, "kind": "pitch_gate", "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "allocation": "rotate", "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}]}
+        {"id": 3, "kind": "pitch_gate", "reference_note": 60, "transpose": -12, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "allocation": "rotate", "voices": [{"pitch": "Pitch", "gate": null, "velocity": "Vel"}], "input_gain_db": 0, "input_time_ms": 0}
       ],
 )"));
     CHECK(document.find("\"chain\"") == document.rfind("\"chain\""));
@@ -796,9 +796,9 @@ TEST_CASE("A document without a pitch and gate device, or with its settings left
     std::string document = project_document(project);
     const auto from = document.find("{\"id\": 2, \"kind\"");
     REQUIRE(from != std::string::npos);
-    const auto to = document.find("}]}", from);
+    const auto to = document.find('\n', from);
     REQUIRE(to != std::string::npos);
-    document.replace(from, to + 3 - from, "{\"id\": 2, \"kind\": \"pitch_gate\"}");
+    document.replace(from, to - from, "{\"id\": 2, \"kind\": \"pitch_gate\"}");
     const Project opened = read_project_document(document, folder.path());
     REQUIRE(opened.track(midi).pitch_gate() != nullptr);
     CHECK(opened.track(midi).devices == project.track(midi).devices);
@@ -1239,7 +1239,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "loop_length", "chain", "output", "level_volts", "midi_output", "midi_input", "monitor", "port",
         "channel", "length", "notes", "pitch", "velocity", "plugin", "role",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
-        "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
+        "velocity_max_volts", "allocation", "voices", "input_gain_db", "input_time_ms", "gate", "pulses_per_quarter", "width_mode",
         "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output",
         "launch_mode", "legato", "no_stop_marks", "next_action", "on", "a", "b", "what", "chance",
         "fixed", "times", "next_actions"};

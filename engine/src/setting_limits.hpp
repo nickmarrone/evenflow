@@ -42,7 +42,7 @@ public:
     void table(std::string_view key, const std::optional<std::string>& name) const
     {
         if (name && name->empty()) {
-            refuse_(key, quoted(key) + " must name a pitch table, or none");
+            refuse_(key, quoted(key) + " must be a name, or none");
         }
     }
 
@@ -57,6 +57,14 @@ public:
     {
         if (!(value >= least && value <= most)) {
             refuse_(key, quoted(key) + " must be from " + shown(least) + " to " + shown(most));
+        }
+    }
+
+    // From -infinity.
+    void level(std::string_view key, double value, double most) const
+    {
+        if (!(value <= most)) {
+            refuse_(key, quoted(key) + " must be at most " + shown(most) + " dB");
         }
     }
 
@@ -146,6 +154,17 @@ public:
         count(key, items.size(), most);
         for (const Item& item : items) {
             Item::describe(item, *this);
+        }
+    }
+    void id(std::string_view key, int number) const
+    {
+        whole(key, number, 0, std::numeric_limits<int>::max());
+    }
+    template <typename Item>
+    void any(std::string_view key, const std::vector<Item>& items, std::size_t most) const
+    {
+        if (!items.empty()) {
+            each(key, items, most);
         }
     }
 

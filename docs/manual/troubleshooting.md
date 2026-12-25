@@ -64,7 +64,7 @@ The tempo cannot be changed while Evenflow [follows a MIDI clock](cv-and-sync.md
 
 It waits for the next bar, or whatever **Launch** in the transport bar says. While Evenflow follows a MIDI clock and the other device is stopped, it waits for that. Press Play to start without it.
 
-## A CV output
+## A Hardware CV out
 
 - **0 V, whatever you do**: the port is not connected, or the interface's own mixer does not send it on.
 - **It falls back to 0 V within seconds**: the output is not DC-coupled.
@@ -81,7 +81,7 @@ The report is offered once. The last ten stay in `~/.config/Evenflow/reports`, w
 
 ## Start afresh
 
-The settings are in `~/.config/Evenflow`. If Evenflow does not start properly, close it, rename that folder, and start again with the defaults. Your Projects are not touched, but calibrations of CV outputs are kept there too, and have to be made again.
+The settings are in `~/.config/Evenflow`. If Evenflow does not start properly, close it, rename that folder, and start again with the defaults. Your Projects are not touched, but calibrations of Hardware CV outs are kept there too, and have to be made again.
 
 ## Report a fault
 

@@ -24,6 +24,9 @@ TEST_CASE("Every preset that comes with an effect has a name of its own, and doe
 {
     for (const EffectType& type : effect_types()) {
         CAPTURE(type.name);
+        if (type.hardware) {
+            continue; // what suits it is up to the gear
+        }
         std::set<std::string_view> names;
         CHECK(built_in_presets(type.kind).size() >= 3);
         for (const BuiltInPreset& preset : built_in_presets(type.kind)) {

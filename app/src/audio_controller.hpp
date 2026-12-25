@@ -22,10 +22,10 @@ namespace evenflow::app {
 // no JACK server, ALSA (IO-1), makes the settings window's audio page (UI-10)
 // and applies changes while playing (IO-5). Trouble goes to the status, never a dialog
 // (UI-22). The engine and the status must outlive it.
-class AudioController {
+class AudioController final : private juce::Timer {
 public:
     AudioController(engine::Engine& engine, StatusModel& status, std::string client_name);
-    ~AudioController();
+    ~AudioController() override;
 
     AudioController(const AudioController&) = delete;
     AudioController& operator=(const AudioController&) = delete;
@@ -79,6 +79,12 @@ private:
     // MIDI ports (TRK-10, TRK-12) and the render thread count
     // (RT-3).
     void apply_engine_settings(const AudioSettings& settings);
+
+    // The Outboards with the round trip as the device has it now, which other JACK clients
+    // can change (LAT-10).
+    void set_inputs(const AudioSettings& settings);
+    void follow_round_trip();
+    void timerCallback() override { follow_round_trip(); }
 
     engine::Engine& engine_;
     StatusModel& status_;

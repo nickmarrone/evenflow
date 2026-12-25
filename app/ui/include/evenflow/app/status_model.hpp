@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/hardware_cables.hpp>
+
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
@@ -74,6 +76,10 @@ public:
     // longer named. Each is listed once, and a dismissed one stays dismissed
     // while the file stays missing. Returns whether the list changed.
     bool sync_media(const engine::Project& project);
+
+    // The same for the Hardware Devices that are joined to what the audio device does not
+    // have (HWD-11): one entry for each.
+    bool sync_hardware(const engine::Project& project, const HardwareThere& there);
 
     // Follows a problem that lasts (a failing autosave): `message` says why it
     // holds, or is empty when it does not. It is listed once, not counted each
@@ -168,6 +174,15 @@ private:
     std::vector<engine::DeviceId> state_refused_seen_;
     // The same for missing media, by the subject of its entry.
     std::vector<std::uint32_t> media_seen_;
+    std::vector<std::uint32_t> hardware_seen_;
+    // Lists what lasts, `wanted` being all there is of a kind: once each, of which `seen` keeps
+    // those that were. Returns whether the list changed.
+    struct Lasting {
+        engine::Problem problem;
+        std::string message;
+    };
+    bool sync(engine::ProblemKind kind, const std::vector<Lasting>& wanted,
+              std::vector<std::uint32_t>& seen);
 };
 
 } // namespace evenflow::app

@@ -56,7 +56,7 @@ public:
     ModulationView(ModulationView&&) = delete;
     ModulationView& operator=(ModulationView&&) = delete;
 
-    // For the row of the tabs: what is shown, and "+ Source".
+    // For the row of the tabs: what is shown, and "+ CV module".
     [[nodiscard]] juce::Component& head() noexcept { return head_; }
     [[nodiscard]] juce::Component& tools() noexcept { return add_; }
 
@@ -143,8 +143,8 @@ private:
     std::string settings_structure_; // what the cells were made for
     std::string amounts_structure_;  // and the rows
 
-    TabHead head_{"Source head", "Source name", "Source owner"};
-    juce::TextButton add_{"+ Source"};
+    TabHead head_{"Module head", "Module name", "Module owner"};
+    juce::TextButton add_{"+ CV module"};
 
     // Over the settings.
     TagChip tag_;

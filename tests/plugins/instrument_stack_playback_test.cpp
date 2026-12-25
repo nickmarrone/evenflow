@@ -557,3 +557,80 @@ TEST_CASE("Each Layer's plugin gets a Stack's per-voice modulation of just its o
     CHECK(keys(instances.begin()->second) == std::vector<std::int64_t>{40, 57});
     CHECK(keys(instances.rbegin()->second) == std::vector<std::int64_t>{57, 72});
 }
+
+TEST_CASE("A Layer plays the notes of a cable, chords and all, and those that CV makes",
+          "[engine][TOOL-49][TOOL-51][STK-1][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId cabled = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    // It is in the Stack of a track without notes; what it hears comes from another.
+    const TrackId other = song.project.add_midi_track("Other");
+    const ClipId chord = song.project.create_midi_clip(other, 0).id;
+    for (const int pitch : {60, 64, 67}) {
+        song.project.add_midi_note(song.project.clip_at(other, 0),
+                                   note(pitch, quarter / 4, quarter / 4));
+    }
+    const bool by_cv = GENERATE(false, true);
+    CAPTURE(by_cv);
+    if (by_cv) {
+        for (const auto& [value, jack] : {std::pair(NoteValue::pitch, NotesJack::pitch),
+                                          std::pair(NoteValue::gate, NotesJack::gate)}) {
+            song.project.add_offset(NoteValueSource{.track = other, .value = value},
+                                    NotesJackDestination{.to = cabled, .jack = jack}, 1.0);
+        }
+    } else {
+        song.project.add_notes_cable(other, cabled);
+    }
+    song.engine.update(song.project);
+    REQUIRE(song.engine.launch_clip(other, chord));
+    song.run(24'000);
+    const auto told = song.told();
+    REQUIRE(told.size() == 2);
+    CHECK(told.at(0).empty()); // only the Layer that the cable goes to
+    std::vector<Event> expected;
+    for (const int pitch : {60, 64, 67}) {
+        if (!by_cv) {
+            expected.emplace_back(6000, true, pitch);
+        }
+    }
+    for (const int pitch : {60, 64, 67}) {
+        if (!by_cv) {
+            expected.emplace_back(12'000, false, pitch);
+        }
+    }
+    if (by_cv) { // one voice: the last of them
+        REQUIRE_FALSE(told.at(1).empty());
+        CHECK(told.at(1).front() == Event{6000, true, std::get<2>(told.at(1).front())});
+        CHECK(told.at(1).back() == Event{12'000, false, 67});
+    } else {
+        std::vector<Event> heard = told.at(1);
+        std::ranges::sort(heard);
+        std::ranges::sort(expected);
+        CHECK(heard == expected);
+    }
+}
+
+TEST_CASE("A note ends in its Layer when the cable is taken out",
+          "[engine][TOOL-49][MID-11][RT-2][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId layer = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const TrackId other = song.project.add_midi_track("Other");
+    const ClipId clip = song.project.create_midi_clip(other, 0).id;
+    song.project.add_midi_note(song.project.clip_at(other, 0), note(60, 0, 4 * quarter));
+    const NotesCableId cable = song.project.add_notes_cable(other, layer);
+    song.engine.update(song.project);
+    REQUIRE(song.engine.launch_clip(other, clip));
+    song.run(6400);
+    song.project.remove_notes_cable(cable);
+    song.engine.update(song.project);
+    song.run(6400);
+    const std::vector<Event> told = song.told().at(0);
+    REQUIRE(told.size() == 2);
+    CHECK(told.front() == Event{0, true, 60});
+    CHECK_FALSE(std::get<1>(told.back()));
+    CHECK(std::get<0>(told.back()) <= 6400 + 512);
+}

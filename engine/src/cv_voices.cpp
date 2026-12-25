@@ -28,10 +28,10 @@ CvPorts CvVoiceNote::ports() const noexcept
     return {.outputs = note_ranges};
 }
 
-void CvVoiceNote::set(std::uint8_t pitch_at, std::uint8_t velocity_at, double random_at) noexcept
+void CvVoiceNote::set(double pitch_at, std::uint8_t velocity_at, double random_at) noexcept
     EVENFLOW_REALTIME
 {
-    pitch_ = (static_cast<double>(pitch_at) - zero_volt_note) / notes_in_volt;
+    pitch_ = (pitch_at - zero_volt_note) / notes_in_volt;
     velocity_ = cv_unipolar.high
                 * std::max(0.0, (static_cast<double>(velocity_at) - softest) / (hardest - softest));
     random_ = cv_bipolar.high * random_at;
@@ -39,7 +39,7 @@ void CvVoiceNote::set(std::uint8_t pitch_at, std::uint8_t velocity_at, double ra
 
 void CvVoiceNote::has(const NoteVoices::Voice& voice) noexcept EVENFLOW_REALTIME
 {
-    set(voice.pitch, voice.velocity, voice.random);
+    set(voice.pitch + voice.tune, voice.velocity, voice.random);
     on_ = voice.held;
 }
 
@@ -75,7 +75,7 @@ void CvVoiceNote::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         } else {
             on_ = event.starts;
             if (event.starts) {
-                set(event.pitch, event.velocity, event.random);
+                set(event.pitch + event.tune, event.velocity, event.random);
             }
             ++next_;
             find_next();
@@ -104,7 +104,7 @@ void CvVoiceNote::take_over_from(const CvModule& previous) noexcept EVENFLOW_REA
 
 CvPorts CvFollowedVoice::ports() const noexcept
 {
-    return {.inputs = lanes_in, .outputs = {&range_, 1}};
+    return {.inputs = lanes_in, .outputs = ranges_};
 }
 
 void CvFollowedVoice::hear(std::span<const NoteVoices::Event> events,
@@ -167,11 +167,12 @@ void CvFollowedVoice::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         }
         trail_.cut(stretch);
         to = stretch.in(*followed_).to;
+        stretch.out(at_once, from, to);
     } else {
         trail_.forget();
     }
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
-    stretch.out(0, ends.from, ends.to);
+    stretch.out(smooth, ends.from, ends.to);
     if (trail_.settled()) {
         stretch.rest();
     }

@@ -3,13 +3,16 @@
 // Plays the oscillator of a modular synthesizer: test_oscillator <pitch port> <sound port>.
 // A JACK client that follows the voltage on the first at almost 1 V per octave, and sends
 // what that sounds like to the second. It joins itself to them, and again if they were gone.
+// With `cable <from> <to>` it is but a cable: it sends on what it hears.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <string_view>
 #include <thread>
 
 #include <jack/jack.h>
@@ -22,6 +25,7 @@ constexpr double octaves_per_volt = 1.01;
 constexpr double volts_of_full_scale = 10.0;
 
 struct Oscillator {
+    bool cable = false;
     jack_port_t* pitch = nullptr;
     jack_port_t* sound = nullptr;
     double rate = 48'000.0;
@@ -34,6 +38,10 @@ int process(jack_nframes_t frames, void* data)
     const auto* const in =
         static_cast<const float*>(jack_port_get_buffer(oscillator.pitch, frames));
     auto* const out = static_cast<float*>(jack_port_get_buffer(oscillator.sound, frames));
+    if (oscillator.cable) {
+        std::copy_n(in, frames, out);
+        return 0;
+    }
     for (jack_nframes_t n = 0; n < frames; ++n) {
         const double volts = static_cast<double>(in[n]) * volts_of_full_scale;
         oscillator.phase +=
@@ -48,8 +56,9 @@ int process(jack_nframes_t frames, void* data)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
-        std::cerr << "usage: test_oscillator <pitch port> <sound port>\n";
+    const bool cable = argc == 4 && std::string_view(argv[1]) == "cable";
+    if (argc != 3 && !cable) {
+        std::cerr << "usage: test_oscillator <pitch port> <sound port> | cable <from> <to>\n";
         return EXIT_FAILURE;
     }
     const std::unique_ptr<jack_client_t, decltype(&jack_client_close)> client(
@@ -59,6 +68,9 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     Oscillator oscillator;
+    oscillator.cable = cable;
+    const char* const from = argv[cable ? 2 : 1];
+    const char* const to = argv[cable ? 3 : 2];
     oscillator.rate = jack_get_sample_rate(client.get());
     oscillator.pitch = jack_port_register(client.get(), "1 V per octave",
                                           JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
@@ -73,10 +85,10 @@ int main(int argc, char** argv)
     // Until the test kills it.
     for (;;) {
         if (jack_port_connected(oscillator.pitch) == 0) {
-            (void)jack_connect(client.get(), argv[1], jack_port_name(oscillator.pitch));
+            (void)jack_connect(client.get(), from, jack_port_name(oscillator.pitch));
         }
         if (jack_port_connected(oscillator.sound) == 0) {
-            (void)jack_connect(client.get(), jack_port_name(oscillator.sound), argv[2]);
+            (void)jack_connect(client.get(), jack_port_name(oscillator.sound), to);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }

@@ -31,6 +31,7 @@ std::string_view name_of(engine::ProblemKind kind)
     switch (kind) {
     case ProblemKind::test: return "test";
     case ProblemKind::missing_media: return "missing media";
+    case ProblemKind::missing_hardware: return "missing port or input";
     case ProblemKind::missing_plugin: return "missing plugin";
     case ProblemKind::sandbox_crash: return "a Sandbox crashed";
     case ProblemKind::sandbox_late: return "a Sandbox was late";

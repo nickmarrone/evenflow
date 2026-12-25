@@ -6,14 +6,30 @@
 // Destinations.
 
 #include <evenflow/engine/attenuverter.hpp>
+#include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
+#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/envelope.hpp>
+#include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/follower.hpp>
+#include <evenflow/engine/gate_sequencer.hpp>
+#include <evenflow/engine/hardware_cv_in.hpp>
+#include <evenflow/engine/hardware_cv_out.hpp>
+#include <evenflow/engine/hold.hpp>
+#include <evenflow/engine/noise.hpp>
+#include <evenflow/engine/notes_to_cv.hpp>
+#include <evenflow/engine/quantizer.hpp>
 #include <evenflow/engine/random_modulator.hpp>
+#include <evenflow/engine/rectifier.hpp>
+#include <evenflow/engine/segments.hpp>
+#include <evenflow/engine/slew.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
+#include <evenflow/engine/vca.hpp>
 
 #include <array>
 #include <cstddef>
@@ -21,6 +37,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -51,7 +68,10 @@ inline void check_settings(const ClipModulation&) noexcept {}
 
 // What a Modulator is.
 using ModulatorKind =
-    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter>;
+    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
+                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
+                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
+                 HardwareCvIn, HardwareCvOut>;
 
 struct Modulator {
     ModulatorId id{};
@@ -88,6 +108,23 @@ struct Modulator {
         friend bool operator==(const Output&, const Output&) = default;
     };
     std::vector<Output> outputs{};
+    // Where its card stands in the CV tab (TOOL-41), once the user has moved it: of its upper
+    // left corner, in points. Until then, and that of a copy, the tab finds a place for it.
+    struct Place {
+        static constexpr double most = 100'000.0; // either way
+        double x = 0.0;
+        double y = 0.0;
+
+        template <typename Self, typename Settings>
+        static void describe(Self& place, Settings& settings)
+        {
+            settings.number("x", place.x, -most, most);
+            settings.number("y", place.y, -most, most);
+        }
+
+        friend bool operator==(const Place&, const Place&) = default;
+    };
+    std::optional<Place> place{};
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
@@ -138,17 +175,33 @@ struct Modulator {
         return std::get_if<Attenuverter>(&kind);
     }
 
+    [[nodiscard]] const NotesToCv* notes_to_cv() const noexcept
+    {
+        return std::get_if<NotesToCv>(&kind);
+    }
+    [[nodiscard]] NotesToCv* notes_to_cv() noexcept { return std::get_if<NotesToCv>(&kind); }
+
     [[nodiscard]] bool of_clips() const noexcept
     {
         return std::holds_alternative<ClipModulation>(kind);
     }
 
-    // Of one of its outputs: 0 to 10 V for an envelope and a follower, unless the user has
-    // chosen another, and -5 to +5 V for all others.
+    // Of one of its outputs: 0 to 10 V for an envelope, a follower and those that a CV tool
+    // says are, such as a gate, unless the user has chosen another, and -5 to +5 V for all others.
     [[nodiscard]] constexpr CvRange range(std::size_t output = 0) const noexcept
     {
         const bool one_way =
-            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind);
+            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
+            || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
+            || std::visit(
+                [output]<typename Kind>(const Kind&) {
+                    if constexpr (CvTool<Kind>) {
+                        return Kind::one_way(output);
+                    } else {
+                        return false;
+                    }
+                },
+                kind);
         return range_for(output < outputs.size() ? outputs[output].range : OutputRange::usual,
                          one_way ? cv_unipolar : cv_bipolar);
     }
@@ -156,23 +209,55 @@ struct Modulator {
     friend bool operator==(const Modulator&, const Modulator&) = default;
 };
 
-// The word for its kind in the file, and the name a new one is given a number
-// after: "lfo" and "LFO", "envelope" and "Envelope", "step_sequencer" and
-// "Sequencer", "follower" and "Follower", "random" and "Random", "clip_modulation" and "Clip
-// Modulation".
+// The word for its kind in the file, and its name: "lfo" and "LFO", "step_sequencer" and
+// "Sequencer". And one of the kind that has the word, as a new one is, or nothing.
+[[nodiscard]] std::optional<ModulatorKind> modulator_kind_for(std::string_view word);
+[[nodiscard]] std::string modulator_kind_words(); // all of them, for a message
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
+// Where a setting or an output of the one is in the other, which is the same module changed:
+// they move with the piece of it that they are of (TOOL-26). None if that is gone.
+[[nodiscard]] std::optional<std::size_t> moved_setting(const ModulatorKind& from,
+                                                       const ModulatorKind& to,
+                                                       std::size_t setting);
+[[nodiscard]] std::optional<std::size_t> moved_output(const ModulatorKind& from,
+                                                      const ModulatorKind& to,
+                                                      std::size_t output);
 // How many outputs one of this kind has, and the name of each, empty where there is only one
-// (TOOL-4). An Attenuverter's are Mix and then one for each channel.
+// (TOOL-4). A CV tool says them.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
-// Whether it has the Level and Bias of its one output (MOD-20). An Attenuverter has a level and
-// an offset for each channel instead.
+// Whether that output only ever is a gate, on or off (TOOL-33).
+[[nodiscard]] bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept;
+// Whether it has the Level and Bias of its one output (MOD-20). The CV tools do not: they put
+// out what they make of their inputs, or pitches and gates.
 [[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept
 {
-    return !std::holds_alternative<Attenuverter>(kind);
+    return std::visit([]<typename Kind>(const Kind&) { return !CvTool<Kind>; }, kind);
 }
-// What its tag starts with (MOD-23): L, E, Q, F, R, C or A.
+// Whether it takes notes (TOOL-51), and whether there can be a copy of it for each voice
+// (TOOL-6).
+[[nodiscard]] constexpr bool takes_notes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<NotesToCv>(kind) || std::holds_alternative<Quantizer>(kind);
+}
+// Of one that takes notes, whether CV comes in by the three jacks (TOOL-51): not where it has
+// inputs of its own for the same.
+[[nodiscard]] constexpr bool has_notes_jacks(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<NotesToCv>(kind);
+}
+[[nodiscard]] constexpr bool sends_notes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Quantizer>(kind) || std::holds_alternative<GateSequencer>(kind);
+}
+[[nodiscard]] constexpr bool can_run_per_voice(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind)
+           || std::holds_alternative<StepSequencer>(kind)
+           || std::holds_alternative<RandomModulator>(kind);
+}
+// What its tag starts with (MOD-23), another letter for each kind, such as L.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
@@ -231,8 +316,11 @@ struct StepSequencerSetting {
     static constexpr std::size_t direction = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t randomness = 7;
-    static constexpr std::size_t gate = 8;
-    static constexpr std::size_t count = 9;
+    static constexpr std::size_t gate_length = 8;
+    static constexpr std::size_t trigger = 9;
+    static constexpr std::size_t semitones = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
 };
 // What a follower listens to is not a Destination; its other settings are.
 struct FollowerSetting {
@@ -306,6 +394,9 @@ void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
 void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // And for a random Modulator's.
+void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME;
+// The CV tools do that by themselves (cv_tool.hpp).
 // An Attenuverter's are the input, the level and the offset of each channel in turn.
 struct AttenuverterSetting {
     static constexpr std::size_t input = 0;
@@ -313,9 +404,5 @@ struct AttenuverterSetting {
     static constexpr std::size_t offset = 2;
     static constexpr std::size_t count = 3; // of a channel
 };
-void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
-                           double value) noexcept EVENFLOW_REALTIME;
-void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

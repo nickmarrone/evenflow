@@ -55,14 +55,16 @@ std::string_view extension_of(AudioFileKind kind)
     return kind == AudioFileKind::aiff ? ".aiff" : kind == AudioFileKind::flac ? ".flac" : ".wav";
 }
 
-// Whether a track has sound of its own to write: a MIDI Track without an Instrument has none.
-bool makes_sound(const engine::Track& track)
+// Whether a track has sound of its own to write: a MIDI Track without an Instrument has none, and
+// one whose Instrument is hardware has none unless the export is in real time.
+bool makes_sound(const engine::Track& track, bool in_real_time)
 {
     if (track.kind != engine::TrackKind::midi) {
         return true;
     }
     bool found = false;
-    engine::for_each_device(track.devices, [&found](const engine::Device& device) {
+    engine::for_each_device(track.devices, [&](const engine::Device& device) {
+        found = found || (in_real_time && engine::sounds_through_hardware(device));
         const auto* const plugin = std::get_if<engine::PluginDevice>(&device);
         found = found || (plugin != nullptr && plugin->role == engine::PluginRole::instrument);
     });
@@ -74,7 +76,9 @@ bool plays_hardware(const engine::Track& track)
 {
     bool found = track.midi_output && !track.midi_output->track && !track.midi_output->port.empty();
     engine::for_each_device(track.devices, [&found](const engine::Device& device) {
-        found = found || std::holds_alternative<engine::PitchGateDevice>(device);
+        const auto* const effect = std::get_if<engine::EffectDevice>(&device);
+        found = found || std::holds_alternative<engine::PitchGateDevice>(device)
+                || (effect != nullptr && effect->cables.midi_port);
     });
     return found;
 }
@@ -106,6 +110,8 @@ std::string to_text(const ExportChoices& choices)
     out << "tail_seconds\t" << choices.tail_seconds << '\n';
     out << "as_loop\t" << yes(choices.as_loop) << '\n';
     out << "inside_groups\t" << yes(choices.inside_groups) << '\n';
+    out << "in_real_time\t" << yes(choices.in_real_time) << '\n';
+    out << "live_tail_seconds\t" << choices.live_tail_seconds << '\n';
     out << "folder\t" << escape(engine::utf8(choices.folder)) << '\n';
     return out.str();
 }
@@ -148,6 +154,11 @@ std::optional<ExportChoices> export_choices_from_text(std::string_view text)
         } else if (key == "tail_seconds" && whole_int(word, number) && number >= 1
                    && number <= ExportChoices::max_tail_seconds) {
             choices.tail_seconds = number;
+        } else if (key == "in_real_time") {
+            on(choices.in_real_time);
+        } else if (key == "live_tail_seconds" && whole_int(word, number) && number >= 1
+                   && number <= ExportChoices::max_tail_seconds) {
+            choices.live_tail_seconds = number;
         } else if (key == "as_loop") {
             on(choices.as_loop);
         } else if (key == "inside_groups") {
@@ -177,7 +188,7 @@ ExportModel::~ExportModel()
 {
     if (export_ != nullptr) {
         export_.reset();
-        engine_.set_resting(false);
+        give_back();
     }
 }
 
@@ -195,15 +206,18 @@ void ExportModel::choose(ExportChoices choices)
     if (choices.bits != choices_.bits) {
         choices.dither = choices.bits == 16;
     }
-    choices.tail_seconds = std::clamp(choices.tail_seconds, 1, ExportChoices::max_tail_seconds);
+    for (int* const seconds : {&choices.tail_seconds, &choices.live_tail_seconds}) {
+        *seconds = std::clamp(*seconds, 1, ExportChoices::max_tail_seconds);
+    }
     choices_ = std::move(choices);
 }
 
 std::vector<ExportModel::TrackChoice> ExportModel::tracks() const
 {
     std::vector<TrackChoice> found;
+    const bool live = in_real_time();
     for (const engine::Track& track : session_.project().tracks()) {
-        if (makes_sound(track)) {
+        if (makes_sound(track, live)) {
             found.push_back({track.id, track.name,
                              std::ranges::find(selected_.tracks, track.id)
                                  != selected_.tracks.end()});
@@ -223,6 +237,33 @@ void ExportModel::choose(engine::TrackId track, bool chosen)
 std::uint32_t ExportModel::device_rate() const
 {
     return engine_.prepared() ? engine_.device_rate() : 48'000;
+}
+
+std::vector<std::string> ExportModel::from_hardware() const
+{
+    const engine::Project& project = session_.project();
+    std::vector<std::string> names;
+    for (const engine::TrackId track : engine::tracks_from_hardware(
+             project, engine_.hardware_inputs(), engine_.outboards())) {
+        names.push_back(track == engine::main_track ? std::string("Main")
+                                                    : project.track(track).name);
+    }
+    return names;
+}
+
+bool ExportModel::offers_real_time() const
+{
+    return engine_.device_setup().format.sample_rate > 0.0 && !from_hardware().empty();
+}
+
+bool ExportModel::in_real_time() const
+{
+    return choices_.in_real_time && offers_real_time();
+}
+
+std::uint32_t ExportModel::sample_rate() const
+{
+    return choices_.sample_rate != 0 && !in_real_time() ? choices_.sample_rate : device_rate();
 }
 
 std::optional<std::pair<engine::Tick, engine::Tick>> ExportModel::range() const
@@ -273,8 +314,7 @@ std::vector<ExportModel::File> ExportModel::files() const
             }
         }
     }
-    const std::uint32_t rate =
-        choices_.sample_rate != 0 ? choices_.sample_rate : device_rate();
+    const std::uint32_t rate = sample_rate();
     const auto bytes = static_cast<std::uint64_t>(std::ceil(seconds() * rate))
                        * static_cast<std::uint64_t>(choices_.bits / 8 * 2);
     // Two names that differ in case only are one file on some systems.
@@ -308,11 +348,12 @@ std::vector<std::string> ExportModel::warnings() const
     std::vector<std::string> hardware;
     std::map<engine::ClipId, std::string> placed; // the track of each clip on the Timeline
     std::map<engine::DeviceId, std::string> plugins;
+    const bool live = in_real_time();
     for (const engine::Track& track : project.tracks()) {
         for (const engine::TimelineClip& clip : track.timeline) {
             placed.emplace(clip.id(), track.name);
         }
-        if (!track.timeline.empty() && !makes_sound(track) && plays_hardware(track)) {
+        if (!track.timeline.empty() && !makes_sound(track, live) && plays_hardware(track)) {
             hardware.push_back(track.name);
         }
         engine::for_each_device(track.devices, [&](const engine::Device& device) {
@@ -325,6 +366,16 @@ std::vector<std::string> ExportModel::warnings() const
         found.push_back(listed(hardware)
                         + (hardware.size() == 1 ? " plays only hardware: it is not in the files."
                                                 : " play only hardware: they are not in the files."));
+    }
+    if (!live) {
+        std::vector<std::string> through = from_hardware();
+        std::erase_if(through, [&hardware](const std::string& name) {
+            return std::ranges::find(hardware, name) != hardware.end();
+        });
+        if (!through.empty()) {
+            found.push_back(listed(through) + (through.size() == 1 ? " has" : " have")
+                            + " sound from hardware, which is not in the files.");
+        }
     }
     for (const engine::OfflineMedia& missing : project.offline_media()) {
         std::set<std::string> on;
@@ -394,13 +445,13 @@ std::string ExportModel::start()
         .to = part.second,
         .as_loop = choices_.as_loop,
         .format = {choices_.kind, choices_.bits, choices_.dither && choices_.bits != 32},
-        .sample_rate = choices_.sample_rate != 0 ? choices_.sample_rate : device_rate(),
+        .sample_rate = sample_rate(),
         .block_frames = engine_.device_block_frames(),
         .render_threads = engine_.render_threads(),
         .hardware = engine_.hardware_outputs(),
         .hosting = engine_.plugins().hosting()};
     if (choices_.tail && !choices_.as_loop) {
-        settings.tail = choices_.tail_seconds;
+        settings.tail = in_real_time() ? choices_.live_tail_seconds : choices_.tail_seconds;
     }
     for (const File& file : writing_) {
         settings.files.push_back({choices_.folder / engine::path_from_utf8(file.name), file.track});
@@ -416,8 +467,19 @@ std::string ExportModel::start()
     length_ = seconds();
     result_.reset();
     began_ = std::chrono::steady_clock::now();
+    live_ = in_real_time();
+    if (live_) {
+        // It stands still where the range begins (EXP-18).
+        settings.on_device = &engine_;
+        stood_at_ = engine_.transport().state().tick;
+        (void)engine_.stop_all();
+        (void)engine_.transport().stop();
+        (void)engine_.transport().locate(part.first);
+    }
     export_ = std::make_unique<engine::TimelineExport>(session_.project(), std::move(settings));
-    engine_.set_resting(true);
+    if (!live_) {
+        engine_.set_resting(true);
+    }
     return {};
 }
 
@@ -454,10 +516,47 @@ bool ExportModel::poll()
                                 : 20.0 * std::log10(static_cast<double>(written.peak))});
         }
     }
+    result.spoilt = spoilt_bars(export_->spoilt());
     result_ = std::move(result);
     export_.reset();
-    engine_.set_resting(false);
+    give_back();
     return true;
+}
+
+void ExportModel::give_back()
+{
+    if (live_) {
+        (void)engine_.transport().locate(stood_at_);
+    } else {
+        engine_.set_resting(false);
+    }
+}
+
+std::vector<std::string>
+ExportModel::spoilt_bars(const std::vector<engine::TimelineExport::Spoilt>& spoilt) const
+{
+    using By = engine::TimelineExport::Spoilt::By;
+    std::vector<std::string> told;
+    for (const By by : {By::dropout, By::slow_disk}) {
+        std::set<std::int64_t> bars;
+        for (const auto& each : spoilt) {
+            if (each.by == by) {
+                const engine::TempoMap& song = session_.project().tempo_map();
+                bars.insert(engine::bar_beat_tick(each.at, song.meter_at(each.at)).bar);
+            }
+        }
+        if (bars.empty()) {
+            continue;
+        }
+        std::vector<std::string> names;
+        for (const std::int64_t bar : bars) {
+            names.push_back(std::to_string(bar));
+        }
+        told.push_back((by == By::dropout ? "The sound was interrupted in "
+                                          : "Sound came too late from the disk in ")
+                       + std::string(names.size() == 1 ? "bar " : "bars ") + listed(names) + ".");
+    }
+    return told;
 }
 
 ExportModel::Progress ExportModel::progress() const
@@ -466,6 +565,7 @@ ExportModel::Progress ExportModel::progress() const
     if (export_ == nullptr) {
         return now;
     }
+    now.in_real_time = live_;
     now.loading = export_->state() == engine::TimelineExport::State::loading;
     if (now.loading) {
         return now;

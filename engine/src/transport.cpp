@@ -19,11 +19,14 @@ constexpr double close = 0.0001;
 constexpr double make_up_seconds = 0.25;
 constexpr double most_change = 0.1;
 
-// `ticks` to the nearest whole number of clocks.
-Tick nearest_clocks(double ticks) noexcept EVENFLOW_REALTIME
+// What it is off by more of the modular's clock, in seconds, it jumps. With few pulses to a
+// quarter note a change of tempo is known late.
+constexpr double jumps_from = 0.1;
+
+// `ticks` to the nearest whole number of clocks, of so many ticks.
+Tick nearest_clocks(double ticks, Tick clock) noexcept EVENFLOW_REALTIME
 {
-    constexpr auto per_clock = static_cast<double>(IncomingClock::ticks_per_clock);
-    return static_cast<Tick>(std::round(ticks / per_clock)) * IncomingClock::ticks_per_clock;
+    return static_cast<Tick>(std::round(ticks / static_cast<double>(clock))) * clock;
 }
 
 } // namespace
@@ -126,8 +129,16 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
         count_in_.reset(); // now the clock says when the music starts
         start_playing(clock);
     }
-    if (clock != nullptr) {
-        obey(*clock);
+    if (clock != nullptr && clock->is_modular()) {
+        obey_modular(*clock);
+    } else {
+        // It waited for the pulse of a clock that is no more.
+        if (std::exchange(waits_, Waits::no) == Waits::for_user) {
+            start_playing(clock);
+        }
+        if (clock != nullptr) {
+            obey(*clock);
+        }
     }
     if (std::exchange(stops_at_once_, false)) {
         launch_waits_ = false;
@@ -142,7 +153,7 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo_, frames));
 
     events_.starts = playing_ && starts_;
-    events_.launches_wait = launch_waits_ || count_in_;
+    events_.launches_wait = launch_waits_ || count_in_ || waits_ != Waits::no;
     return advance(frames);
 }
 
@@ -361,7 +372,7 @@ void Transport::apply(const Command& command, const IncomingClock* clock) noexce
         break;
     case Command::Kind::stop:
         launch_waits_ = false;
-        if (playing_ || count_in_) {
+        if (playing_ || count_in_ || waits_ != Waits::no) {
             halt();
         } else {
             const bool there =
@@ -387,12 +398,16 @@ void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REAL
     if (playing_ || count_in_) {
         return;
     }
+    if (clock != nullptr && clock->is_modular() && clock->arriving()) {
+        waits_ = Waits::for_user;
+        return;
+    }
     if (clock == nullptr && count_in_bars_ > 0) {
         count_in_ = CountIn{.bars = count_in_bars_};
         return;
     }
     begin_playing();
-    if (clock == nullptr || !clock->running()) {
+    if (clock == nullptr || clock->is_modular() || !clock->running()) {
         return;
     }
     if (const auto source = clock->position()) {
@@ -420,6 +435,7 @@ void Transport::begin_playing() noexcept EVENFLOW_REALTIME
 void Transport::halt() noexcept EVENFLOW_REALTIME
 {
     count_in_.reset();
+    waits_ = Waits::no;
     events_.halts = events_.halts || playing_;
     playing_ = false;
     if (jump_to_) {
@@ -457,30 +473,75 @@ void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
         home_ = position_;
     }
     if (const auto start = clock.starts()) {
-        halt();
-        playing_ = true;
-        starts_ = true;
-        events_.lead_in = start->frame;
-        position_ = rate_.before(start->tick, start->frame);
-        next_tick_ = start->tick;
-        home_ = {.tick = start->tick};
-        came_from_ = start->tick;
-        place_bars();
-        in_time_ = true;
-        apart_ = 0;
-        catching_up_ = false;
+        start_within(start->frame, start->tick);
     } else if (clock.moves() && playing_) {
         if (const auto source = clock.position()) {
-            jump_to_.reset();
-            events_.moved = nearest_clocks(behind(*source));
-            position_.tick += events_.moved;
-            next_tick_ += events_.moved;
-            came_from_ = next_tick_;
-            place_bars();
-            starts_ = true;
+            move_by(nearest_clocks(behind(*source), clock.step()));
             in_time_ = true;
             apart_ = 0;
         }
+    }
+}
+
+void Transport::start_within(std::uint32_t frame, Tick tick) noexcept EVENFLOW_REALTIME
+{
+    halt();
+    playing_ = true;
+    starts_ = true;
+    events_.lead_in = frame;
+    position_ = rate_.before(tick, frame);
+    next_tick_ = tick;
+    home_ = {.tick = tick};
+    came_from_ = tick;
+    place_bars();
+    in_time_ = true;
+    apart_ = 0;
+    catching_up_ = false;
+}
+
+void Transport::move_by(Tick ticks) noexcept EVENFLOW_REALTIME
+{
+    jump_to_.reset();
+    events_.moved += ticks;
+    position_.tick += ticks;
+    next_tick_ += ticks;
+    came_from_ = next_tick_;
+    place_bars();
+    starts_ = true;
+}
+
+void Transport::obey_modular(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
+{
+    if (clock.stops()) {
+        halt();
+    }
+    if (clock.plays() && !playing_) {
+        waits_ = Waits::for_run;
+    }
+    const Tick start = loop_ ? loop_->start : 0;
+    if (clock.resets() && !playing_) {
+        place({.tick = start});
+        home_ = position_;
+    }
+    if (waits_ != Waits::no) {
+        const auto pulse = waits_ == Waits::for_run ? clock.start_pulse() : clock.pulse();
+        if (pulse) {
+            const Tick tick = next_tick_;
+            start_within(static_cast<std::uint32_t>(pulse->frame), tick);
+            apart_ = tick - pulse->tick;
+            return;
+        }
+        if (waits_ == Waits::for_user && !clock.arriving()) {
+            waits_ = Waits::no;
+            begin_playing();
+        }
+    }
+    if (const auto pulse = clock.reset_pulse(); pulse && playing_) {
+        // The start is where that pulse was, or will be in this block.
+        const double since = static_cast<double>(-pulse->frame) * rate_.ticks_per_sample();
+        move_by(start + static_cast<Tick>(std::llround(since)) - position_.tick);
+        in_time_ = true;
+        apart_ = start - pulse->tick;
     }
 }
 
@@ -513,13 +574,18 @@ Tempo Transport::keep_in_time(const IncomingClock* clock, Tempo tempo,
     }
     double ticks = behind(*source);
     if (!in_time_) {
-        apart_ = -nearest_clocks(ticks);
+        apart_ = -nearest_clocks(ticks, clock->step());
         in_time_ = true;
         catching_up_ = false;
     }
     ticks += static_cast<double>(apart_);
     const double rate = rate_.sample_rate();
     const double seconds = ticks / (rate_.ticks_per_sample() * rate);
+    if (clock->is_modular() && std::abs(seconds) > jumps_from) {
+        move_by(static_cast<Tick>(std::llround(ticks)));
+        catching_up_ = false;
+        return tempo;
+    }
     catching_up_ = std::abs(seconds) > (catching_up_ ? close : too_far);
     if (!catching_up_) {
         return tempo;

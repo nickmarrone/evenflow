@@ -31,6 +31,8 @@ add_executable(evenflow_tests
     app/compressor_model_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
+    app/audio_gear_test.cpp
+    app/hardware_device_test.cpp
     app/engine_hand_over_test.cpp
     app/grid_columns_test.cpp
     app/grid_layout_test.cpp
@@ -61,6 +63,9 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/round_trip_test.cpp
+    app/cv_patch_model_test.cpp
+    app/scope_model_test.cpp
+    app/scope_watch_test.cpp
     app/voice_tuner_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
@@ -87,6 +92,8 @@ add_executable(evenflow_tests
     app/strip_layout_test.cpp
     app/lanes_model_test.cpp
     app/loop_takes_test.cpp
+    app/cv_scenarios_test.cpp
+    app/milestone_4_scenarios_test.cpp
     app/main_input_test.cpp
     app/record_model_test.cpp
     app/held_back_text_test.cpp
@@ -126,6 +133,10 @@ add_executable(evenflow_tests
     engine/effect_sidechain_test.cpp
     engine/file_tempo_test.cpp
     engine/clock_output_test.cpp
+    engine/cv_clock_test.cpp
+    engine/outboard_test.cpp
+    engine/hardware_effect_test.cpp
+    engine/hardware_instrument_test.cpp
     engine/cv_level_device_test.cpp
     engine/automation_edit_test.cpp
     engine/automation_playback_test.cpp
@@ -159,8 +170,18 @@ add_executable(evenflow_tests
     engine/cv_graph_test.cpp
     engine/cv_lfo_test.cpp
     engine/cv_random_test.cpp
+    engine/gate_sequencer_test.cpp
+    engine/cv_segments_test.cpp
     engine/cv_step_sequencer_test.cpp
-    engine/cv_attenuverter_test.cpp
+    engine/attenuverter_test.cpp
+    engine/cv_chance_test.cpp
+    engine/cv_holding_test.cpp
+    engine/cv_keyframes_test.cpp
+    engine/cv_mixing_test.cpp
+    engine/cv_notes_test.cpp
+    engine/cv_notes_to_cv_test.cpp
+    engine/notes_cable_test.cpp
+    engine/notes_from_cv_test.cpp
     engine/cv_trigger_test.cpp
     engine/cv_voices_test.cpp
     engine/destination_values_test.cpp
@@ -271,6 +292,7 @@ add_executable(evenflow_tests
     engine/recording_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
+    engine/real_time_export_test.cpp
     engine/timeline_export_test.cpp
     engine/consolidate_test.cpp
     engine/controller_curve_test.cpp
@@ -281,6 +303,8 @@ add_executable(evenflow_tests
     engine/track_launch_test.cpp
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
+    engine/hardware_cv_in_test.cpp
+    engine/hardware_cv_out_test.cpp
     engine/hardware_input_test.cpp
     engine/recording_list_test.cpp
     engine/sound_recorder_test.cpp
@@ -288,6 +312,7 @@ add_executable(evenflow_tests
     engine/track_input_test.cpp
     engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp
+    engine/scope_feed_test.cpp
     engine/program_memory_test.cpp
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp

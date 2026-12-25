@@ -17,7 +17,7 @@ namespace {
 
 Path in_view(const std::string& part)
 {
-    return {"component:Source", part};
+    return {"component:CV", part};
 }
 
 // Adds an LFO to the selected track and waits until it is the Source whose
@@ -32,7 +32,7 @@ void add_track_lfo(AppWindow& app, const std::string& name = "LFO 1")
 void pick_source(AppWindow& app, const std::string& source)
 {
     app.click(listed(source));
-    app.wait_value({"Source name"}, source);
+    app.wait_value({"Module name"}, source);
     app.click(in_view("button:Map " + source));
     app.wait_value(in_view("button:Map " + source), "Cancel");
 }
@@ -58,9 +58,9 @@ TEST_CASE("LFOs are added to a track and to the Project, and removed", "[ui][LFO
     AppWindow app;
     app.click({"Grid", "track:Audio 1"});
     add_track_lfo(app);
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "LFO"});
-    app.wait_value({"Source name"}, "Project LFO 2");
+    app.wait_value({"Module name"}, "Project LFO 2");
     // A click on a Source shows its mappings.
     app.click(listed("LFO 1"));
     app.wait_value(in_view("Mappings title"), "Moves nothing yet");
@@ -335,7 +335,7 @@ TEST_CASE("A mapping's strength is moved by a Source picked from a menu", "[ui][
     app.pick({"E1  ENV 1"});
     // The one whose mappings show stays, with the tag of what moves its strength.
     app.wait_for(in_view("Moved by E1"));
-    app.wait_value({"Source name"}, "LFO 1");
+    app.wait_value({"Module name"}, "LFO 1");
     app.wait_for(in_view("Audio 1: Volume strength now"));
 }
 
@@ -355,7 +355,7 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     for (const char* source : {"Voice 1 pitch", "Voice 1 gate", "Voice 1 velocity"}) {
         show_source(app);
         app.click(listed(source));
-        app.wait_value({"Source name"}, source);
+        app.wait_value({"Module name"}, source);
     }
     map(app, "Voice 1 velocity", {"Chain", "component:CV level 1", "Map Level"},
         "MIDI 1: CV level (CV 1)");
@@ -530,7 +530,7 @@ TEST_CASE("A Modulator is named, coloured, switched off, duplicated and moved",
     app.click(in_view("Duplicate"));
     app.pick({"With Its Mappings"});
     app.wait_for(listed("Wobble copy"));
-    app.wait_value({"Source name"}, "Wobble copy");
+    app.wait_value({"Module name"}, "Wobble copy");
     app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
     app.click(in_view("Duplicate"));
     app.pick({"Without Mappings"});
@@ -546,7 +546,7 @@ TEST_CASE("A Modulator is named, coloured, switched off, duplicated and moved",
     app.wait_gone(listed("Wobble copy"));
     CHECK(app.shows(listed("Wobble")));
     app.click(listed("Wobble"));
-    app.wait_value({"Source name"}, "Wobble");
+    app.wait_value({"Module name"}, "Wobble");
     app.wait_value(in_view("Destination 1"), "Audio 1: Volume");
 }
 
@@ -585,9 +585,9 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.click(in_view("Retrigger"));
     CHECK(app.value(in_view("choice:Trigger")) == "By hand");
 
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "Envelope"});
-    app.wait_value({"Source name"}, "Project ENV 2");
+    app.wait_value({"Module name"}, "Project ENV 2");
     app.click(listed("ENV 1"));
     app.click(in_view("Remove ENV 1"));
     app.wait_gone(listed("ENV 1"));
@@ -630,7 +630,7 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
     app.wait_value(in_view("Sequencer name"), "SEQ 1");
     const Path display = in_view("Steps");
     const auto step = [](int number) {
-        return Path{"component:Source", "Steps", "Step " + std::to_string(number)};
+        return Path{"component:CV", "Steps", "Step " + std::to_string(number)};
     };
     app.wait_value(step(8), "0%");
 
@@ -694,9 +694,9 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
     app.wait_value(in_view("choice:Trigger"), "By hand");
     app.press_and_hold(in_view("Retrigger"), [&app] { app.wait_for(in_view("Retrigger")); });
 
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "Step sequencer"});
-    app.wait_value({"Source name"}, "Project SEQ 2");
+    app.wait_value({"Module name"}, "Project SEQ 2");
     app.click(listed("SEQ 1"));
     app.click(in_view("Remove SEQ 1"));
     app.wait_gone(listed("SEQ 1"));
@@ -750,9 +750,9 @@ TEST_CASE("Random Modulators are added, set and reseeded from their panel",
     app.wait_value(in_view("choice:Trigger"), "By hand");
     app.press_and_hold(in_view("Retrigger"), [&app] { app.wait_for(in_view("Retrigger")); });
 
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "Random"});
-    app.wait_value({"Source name"}, "Project RND 2");
+    app.wait_value({"Module name"}, "Project RND 2");
     app.click(listed("RND 1"));
     app.click(in_view("Remove RND 1"));
     app.wait_gone(listed("RND 1"));
@@ -796,9 +796,9 @@ TEST_CASE("Followers are added and set from their panel",
     app.press("ctrl+z");
     app.wait_value(in_view("choice:Delay Note"), "1/16");
 
-    app.click({"+ Source"});
+    app.click({"+ CV module"});
     app.pick({"Project", "Follower"});
-    app.wait_value({"Source name"}, "Project FOL 2");
+    app.wait_value({"Module name"}, "Project FOL 2");
     app.wait_value(in_view("choice:Follows"), "Main");
     app.click(listed("FOL 1"));
     app.click(in_view("Remove FOL 1"));
@@ -946,7 +946,7 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     app.click(in_view("Macro colour"));
     app.pick({"Red"});
 
-    // In the open Stack its value is beside its tag, which leads back to the Source tab.
+    // In the open Stack its value is beside its tag, which leads back to the CV tab.
     show_chain(app);
     const Path in_stack{"Chain", "component:Macros", "slider:Air value"};
     app.wait_value(in_stack, "50.0%");

@@ -18,6 +18,7 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/scope_settings.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/transients.hpp>
@@ -40,6 +41,8 @@
 #include <vector>
 
 namespace evenflow::engine {
+
+struct DestinationCopies;
 
 // Stable identities for tracks and clips. They never change while the
 // Project is open, whatever moves, so the engine can follow a playing clip
@@ -853,6 +856,7 @@ private:
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
+    std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;
@@ -952,6 +956,12 @@ public:
     {
         record_settings_ = settings;
     }
+
+    // What the Scope is set to (TOOL-65), which is saved, and which an undo leaves as it is.
+    [[nodiscard]] const ScopeSettings& scope() const noexcept { return scope_; }
+    void set_scope(ScopeSettings settings) noexcept { scope_ = std::move(settings); }
+    // Whether the Project has such a signal. A Hardware CV out is of the computer.
+    [[nodiscard]] bool has_signal(const ScopeSignal& signal) const noexcept;
 
     // Where all CV stops, that many volts above and below 0 (TOOL-42): from 5 to 100 V, or
     // set_cv_limit() throws std::invalid_argument.
@@ -1732,6 +1742,14 @@ public:
     ModulatorId add_random(ModulatorOwner owner = {});
     // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
     ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
+    // A VCA, a Mixer or another of the CV tools (cv_tool.hpp), with these settings.
+    template <CvTool Kind>
+    ModulatorId add_tool(Kind tool, ModulatorOwner owner = {})
+    {
+        return add_modulator(owner, {.kind = std::move(tool)});
+    }
+    // Notes to CV (TOOL-54), which on a MIDI Track takes its notes from the start.
+    ModulatorId add_notes_to_cv(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
@@ -1828,6 +1846,26 @@ public:
         const ModulationDestination& destination) const noexcept;
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
+
+    // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
+    // a module that says so.
+    [[nodiscard]] bool takes_notes(const NotesInput& input) const noexcept;
+    // Whether CV is patched to it by three jacks (TOOL-51).
+    [[nodiscard]] bool has_notes_jacks(const NotesInput& input) const noexcept;
+    [[nodiscard]] bool sends_notes(const NotesSource& source) const noexcept;
+    // Every cable that carries notes (TOOL-49), in the order they were made. Each goes with
+    // either end, and is copied with what it goes to.
+    [[nodiscard]] const std::vector<NotesCable>& notes_cables() const noexcept
+    {
+        return notes_cables_;
+    }
+    // From a MIDI Track to a Layer or a module. Throws std::invalid_argument, saying why, if
+    // those cannot be joined: between two tracks it is set_track_midi_input() that does so.
+    NotesCableId add_notes_cable(const NotesSource& from, const NotesInput& to);
+    // Why not, or nothing where they can be.
+    [[nodiscard]] std::optional<std::string> notes_cable_refusal(const NotesSource& from,
+                                                                 const NotesInput& to) const;
+    void remove_notes_cable(NotesCableId cable);
 
     // ---- Automation (AUT-1) -------------------------------------------------
 
@@ -1975,7 +2013,22 @@ private:
     // What the `copies` show in Perform goes to their own controls.
     void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
-    // After that: a copy whose gate could not come along gets the usual one.
+    // For it and for duplicate_modulator(): those that go to what was copied. `notes` says
+    // which track's notes are heard in place of another's.
+    void copy_notes_cables(const std::vector<NotesCable>& originals,
+                           const DestinationCopies& copies,
+                           std::span<const std::pair<TrackId, TrackId>> notes);
+    // Throws as add_notes_cable() does.
+    void check_notes_cable(const NotesSource& from, const NotesInput& to) const;
+    // Moves what is patched to a module with the pieces of it, before it is changed to `now`.
+    // Whether there are pieces that move: loose amounts are then dropped once it is changed.
+    bool move_with(const Modulator& was, const ModulatorKind& now);
+    // Whether the notes that go in there get to `to`, by any number of cables.
+    [[nodiscard]] bool notes_lead(const NotesInput& from, const NotesSource& to) const;
+    // A new module that takes notes hears those of the MIDI Track it is on.
+    void hear_usual_notes(ModulatorId modulator);
+    [[nodiscard]] bool hears_notes(ModulatorId modulator) const noexcept;
+    // After that: a copy whose gate could not come along gets the usual one, and so with notes.
     void settle_gates(const RenewedIds& renewed, const Project& from);
     // What starts a new Modulator where this one is.
     [[nodiscard]] ModulationSource usual_gate(ModulatorId modulator) const;
@@ -2079,6 +2132,7 @@ private:
     std::vector<Track> tracks_;
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
+    std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;
@@ -2096,6 +2150,7 @@ private:
     std::vector<TrackId> folded_;
     bool loops_ = false;
     RecordSettings record_settings_;
+    ScopeSettings scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

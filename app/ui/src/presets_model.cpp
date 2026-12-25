@@ -280,6 +280,9 @@ std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
     std::vector<Group> groups;
     if (!instruments) {
         for (const engine::EffectType& type : engine::effect_types()) {
+            if (type.instrument) {
+                continue;
+            }
             groups.push_back({.name = std::string(type.name),
                               .kind = std::string(type.key),
                               .presets = {},
@@ -316,6 +319,8 @@ std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
                 group.name = plugin->name
                              + (plugin->format == engine::PluginFormat::clap ? " (CLAP)"
                                                                              : " (VST3)");
+            } else if (const auto* const effect = std::get_if<engine::EffectDevice>(&device)) {
+                group.name = engine::effect_type(effect->effect).name;
             } else {
                 group.name = instruments ? "Instrument Stack" : "Effect Stack";
             }

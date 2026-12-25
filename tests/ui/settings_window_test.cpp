@@ -225,6 +225,72 @@ TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-
     CHECK(app.value(in_settings("Out 3 calibration")) == "Calibrated");
 }
 
+TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and tested",
+          "[ui][CV-36][CV-38][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    app.click(in_settings("In 2 CV"));
+    app.wait_value(in_settings("In 2 span"), "10");
+    app.click(in_settings("Test In 2"));
+    app.wait_value(note, "Apply the settings first");
+    app.enter(in_settings("In 2 span"), "5");
+    app.choose(in_settings("choice:In 2 passes"), "Changes only");
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "JACK");
+
+    // Nothing is plugged in here, so no voltage reads higher than another.
+    app.click(in_settings("Calibrate In 2"));
+    const Path volts = in_settings("editor:Voltage plugged in");
+    app.wait_until(volts, "has the keyboard", [](const Part& part) { return part.focused; });
+    app.click(in_settings("button:Next"));
+    app.wait_value(note, "Type the voltage that is plugged in");
+    app.enter(volts, "0");
+    app.wait_for(in_settings("button:Finish"));
+    app.enter(volts, "5");
+    app.wait_value(note, "The input must read more at the higher voltage than at the low one");
+    app.click(in_settings("button:Cancel"));
+    app.wait_gone(volts);
+    CHECK(app.value(in_settings("In 2 calibration")) == "Not calibrated");
+    app.click(in_settings("Test In 2"));
+    app.wait_value(note, "Plug a steady voltage into \"In 2\", such as 5 V");
+
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("In 2 span")) == "5");
+    CHECK(app.value(in_settings("choice:In 2 passes")) == "Changes only");
+}
+
+TEST_CASE("A clock of the modular is chosen among the Hardware CV ins",
+          "[ui][SYNC-17][SYNC-18][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    CHECK_FALSE(exists(app, in_settings("choice:CV clock")));
+    app.click(in_settings("In 1 CV"));
+    app.wait_for(in_settings("choice:CV clock"));
+    app.click(in_settings("In 2 CV"));
+    app.choose(in_settings("choice:CV clock"), "In 1");
+    app.choose(in_settings("choice:CV clock pulses"), "24 pulses a beat");
+    app.enter(in_settings("CV clock offset"), "1000000");
+    app.wait_value(note, "The offset is from -100 to 100 ms");
+    app.enter(in_settings("CV clock offset"), "-2.5");
+    app.click(in_settings("CV clock starts"));
+    app.choose(in_settings("choice:CV clock reset"), "In 2");
+    app.choose(in_settings("choice:CV clock run"), "In 2");
+    app.wait_gone(in_settings("CV clock starts"));
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "JACK");
+
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("choice:CV clock")) == "In 1");
+    CHECK(app.value(in_settings("choice:CV clock pulses")) == "24 pulses a beat");
+    CHECK(app.value(in_settings("CV clock offset")) == "-2.5");
+    CHECK(app.value(in_settings("choice:CV clock reset")) == "In 2");
+    CHECK(app.value(in_settings("choice:CV clock run")) == "In 2");
+}
+
 TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][serial]")
 {
     AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {
@@ -406,4 +472,86 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     write_tone(app.temporary() / "tone.wav");
     import_file(app, app.temporary() / "tone.wav", "Audio 1, 1");
     app.wait_value({"component:Clip", "Stretch mode"}, "Tape");
+}
+
+TEST_CASE("The audio settings show what comes in, and an Outboard is made there",
+          "[ui][IO-8][LAT-9][UI-152][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    app.wait_for(in_settings("In 1 level"));
+
+    app.click(in_settings("button:+ Outboard"));
+    app.wait_value(in_settings("editor:Outboard 1 name"), "Outboard 1");
+    app.enter(in_settings("editor:Outboard 1 name"), "Modular");
+    app.click(in_settings("button:Outboard 1 outputs"));
+    app.pick({"Main R"});
+    app.wait_value(in_settings("button:Outboard 1 outputs"), "Outputs: Main R");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 1"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 2"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1, In 2");
+    app.enter(in_settings("editor:Outboard 1 time"), "200");
+    app.wait_value(note, "What an Outboard takes itself is from -20 to 100 ms");
+    app.enter(in_settings("editor:Outboard 1 time"), "1.5");
+
+    // A second one cannot have the same.
+    app.click(in_settings("button:+ Outboard"));
+    app.enter(in_settings("editor:Outboard 2 name"), "Modular");
+    app.wait_value(note, "Each Outboard needs a name of its own");
+    app.wait_value(in_settings("editor:Outboard 2 name"), "Outboard 1");
+    app.click(in_settings("button:Remove Outboard 2"));
+    app.wait_gone(in_settings("editor:Outboard 2 name"));
+
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    app.wait_value(in_settings("editor:Outboard 1 name"), "Modular");
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1, In 2");
+    app.wait_value(in_settings("editor:Outboard 1 time"), "1.5");
+}
+
+TEST_CASE("What a cable brings back is measured, and an Outboard is heard over it",
+          "[ui][UI-152][LAT-7][LAT-9][IO-8][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.start_beside(EVENFLOW_TEST_OSCILLATOR, {"cable", "Evenflow:Main L", "Evenflow:In 1"});
+    app.click({"Transport", "button:Metronome"});
+    open_settings(app, "Audio");
+    const auto says = [&](const Path& where, const std::string& text) {
+        app.wait_until(where, "says " + text, [&text](const Part& part) {
+            return part.value.find(text) != std::string::npos;
+        });
+    };
+    const auto in_measuring = [](const std::string& part) {
+        return Path{"window:Measure round trip", part};
+    };
+    app.click(in_settings("button:Measure round trip..."));
+    app.choose(in_measuring("choice:Out of"), "Main L");
+    app.choose(in_measuring("choice:Into"), "In 1");
+    app.click(in_measuring("button:Send the sound"));
+    app.wait_value(in_measuring("label:Round trip"), "Found");
+    says(in_measuring("label:About the measurement"), "Measured, three times");
+    app.click(in_measuring("button:Use this"));
+    app.wait_gone({"window:Measure round trip"});
+
+    app.click(in_settings("button:+ Outboard"));
+    app.click(in_settings("button:Outboard 1 outputs"));
+    app.pick({"Main L"});
+    app.wait_value(in_settings("button:Outboard 1 outputs"), "Outputs: Main L");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 1"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1");
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+
+    const Path level = {"window:Settings", "In 1 level", "meter:Peak"};
+    app.wait_value(level, "silent");
+    app.click({"Transport", "button:Play"});
+    app.wait_until(level, "hears the click",
+                   [](const Part& part) { return part.value != "silent"; });
+    app.keep_picture("settings-outboard");
 }

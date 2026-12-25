@@ -11,6 +11,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <utility>
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -322,4 +324,70 @@ TEST_CASE("Takes are deleted, and copied to a track and a Slot", "[app][TAKE-10]
     CHECK_FALSE(rig.takes.open(rig.track));
     CHECK(rig.bench.session->undo());
     CHECK(rig.takes.open(rig.track));
+}
+
+TEST_CASE("With Lock on, of all that records and is recorded only an empty Slot of an armed track "
+          "is filled",
+          "[app][UI-154]")
+{
+    Rig rig;
+    Bench& bench = rig.bench;
+    ProjectSession& session = *bench.session;
+    const TrackId armed = bench.armed("Voice", "Mic");
+    const TrackId other = bench.armed("Other", "Line");
+    session.inputs().click(other, false);
+    REQUIRE_FALSE(bench.engine.is_armed(other));
+    const ClipId take = rig.project().track(rig.track).takes[1][0].id();
+    rig.takes.select(take);
+    int told = 0;
+    session.edit_lock().on_held_back = [&told] { ++told; };
+    session.edit_lock().set(true);
+    const std::string before = project_document(rig.project());
+    const std::vector<std::pair<const char*, std::function<void()>>> held{
+        {"Arm", [&] { (void)session.inputs().click(other, false); }},
+        {"Arm this alone", [&] { (void)session.inputs().click(other, true); }},
+        {"Record", [&] { session.recorder().toggle(); }},
+        {"Punch", [&] { session.recorder().set_punches(!session.recorder().settings().punches); }},
+        {"Add notes",
+         [&] { session.recorder().set_adds_notes(!session.recorder().settings().adds_notes); }},
+        {"Use", [&] { (void)rig.takes.use(); }},
+        {"Use of a row", [&] { (void)rig.takes.use_row(rig.track, 1); }},
+        {"a take named", [&] { (void)rig.takes.rename(take, "Best"); }},
+        {"a take coloured", [&] { (void)rig.takes.set_colour(take, Colour{1, 2, 3}); }},
+        {"a take deleted", [&] { (void)rig.takes.remove(take); }},
+        {"the selected takes deleted", [&] { (void)rig.takes.remove_selected(); }},
+        {"the unused takes deleted", [&] { (void)rig.takes.remove_unused({rig.track}); }},
+        {"an input chosen",
+         [&] {
+             const auto at = *session.grid().track_position(other);
+             (void)session.mixer().set_hardware_input(at, "Both");
+         }},
+    };
+    for (const auto& [what, try_it] : held) {
+        CAPTURE(what);
+        told = 0;
+        try_it();
+        CHECK(told > 0);
+        CHECK(project_document(rig.project()) == before);
+        CHECK(session.recorder().state() == RecordModel::State::off);
+        CHECK(bench.engine.is_armed(armed));
+        CHECK_FALSE(bench.engine.is_armed(other));
+    }
+
+    // What is no edit goes on: listening, the count-in, and letting go of an armed track.
+    told = 0;
+    rig.takes.switch_listening(rig.track, 0);
+    CHECK(rig.takes.listens(rig.track, 0));
+    rig.takes.switch_listening(rig.track, 0);
+    session.recorder().set_count_in(2);
+    CHECK(session.recorder().settings().count_in == 2);
+    CHECK(session.slots().press(armed, 0).empty());
+    CHECK(session.slots().busy());
+    bench.run(5 * second); // two bars of count-in, and a second
+    CHECK(session.slots().press(armed, 0).empty());
+    bench.run_until([&] { return !session.slots().busy(); });
+    CHECK_FALSE(rig.project().track(armed).slots[0].empty());
+    (void)session.inputs().click(armed, false);
+    CHECK_FALSE(bench.engine.is_armed(armed));
+    CHECK(told == 0);
 }

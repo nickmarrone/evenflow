@@ -25,7 +25,9 @@ enum class EffectKind : std::uint8_t {
     delay,
     filter,
     compressor,
-    reverb
+    reverb,
+    hardware_instrument,
+    hardware_effect
 };
 
 // One value of a list: how the document writes it, and how the panel shows it.
@@ -73,6 +75,8 @@ struct EffectSetting {
     // An input of a CV module: what is mapped to it goes in as the volts it has (TOOL-2),
     // and may take it beyond `min` and `max`, which are those of its own control.
     bool volts = false;
+    // Of those, one that only asks whether a gate is on (TOOL-33).
+    bool gate = false;
 
     // How its values are moved along and modulated, a level as a gain.
     [[nodiscard]] DestinationRange range() const noexcept;
@@ -97,6 +101,10 @@ struct EffectType {
     // It listens to a second signal (SIDE-1): its device has a Sidechain, and its
     // settings a sidechain mix (SIDE-3).
     bool sidechain = false;
+    // It is gear outside the computer (HWD-1): its device has HardwareCables.
+    bool hardware = false;
+    // It takes the Instrument position, and is no effect in a list of those.
+    bool instrument = false;
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;

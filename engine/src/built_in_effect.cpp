@@ -6,6 +6,7 @@
 #include "delay_effect.hpp"
 #include "eq_effect.hpp"
 #include "filter_effect.hpp"
+#include "hardware_devices.hpp"
 #include "parametric_eq_effect.hpp"
 #include "reverb_effect.hpp"
 #include "utility_effect.hpp"
@@ -33,6 +34,10 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
         return std::make_unique<CompressorEffect>(sample_rate, settings);
     case EffectKind::reverb:
         return std::make_unique<ReverbEffect>(sample_rate);
+    case EffectKind::hardware_instrument:
+        return std::make_unique<HardwareInstrument>(sample_rate);
+    case EffectKind::hardware_effect:
+        return std::make_unique<HardwareEffect>(sample_rate);
     }
     return std::make_unique<UtilityEffect>(sample_rate);
 }

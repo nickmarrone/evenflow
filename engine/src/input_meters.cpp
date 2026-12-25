@@ -19,15 +19,29 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
         }
         Channel& channel = channels_[n];
         float peak = 0.0f;
+        double sum = 0.0;
         for (std::size_t frame = 0; frame < frames; ++frame) {
             const float magnitude = std::fabs(in[frame]);
+            sum += magnitude <= std::numeric_limits<float>::max()
+                       ? static_cast<double>(in[frame])
+                       : 0.0;
             // What is not a number, or infinite, is silence (SIG-5).
             const bool counts =
                 magnitude > peak && magnitude <= std::numeric_limits<float>::max();
             peak = counts ? magnitude : peak;
         }
-        if (peak > channel.peak.load(std::memory_order_relaxed)) {
-            channel.peak.store(peak, std::memory_order_relaxed);
+        if (frames > 0) {
+            const auto over = static_cast<double>(frames);
+            const double before = channel.steady.load(std::memory_order_relaxed);
+            channel.steady.store(before
+                                     + (sum / over - before)
+                                           * (1.0 - std::exp(-over / steady_samples)),
+                                 std::memory_order_relaxed);
+        }
+        for (std::atomic<float>& kept : channel.peaks) {
+            if (peak > kept.load(std::memory_order_relaxed)) {
+                kept.store(peak, std::memory_order_relaxed);
+            }
         }
         if (peak < full_scale) {
             channel.run = 0;
@@ -45,11 +59,12 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
     }
 }
 
-double InputMeters::take_peak(std::uint32_t channel) noexcept
+double InputMeters::take_peak(std::uint32_t channel, Reader reader) noexcept
 {
     return channel < max_channels
                ? static_cast<double>(
-                   channels_[channel].peak.exchange(0.0f, std::memory_order_relaxed))
+                   channels_[channel].peaks[static_cast<std::size_t>(reader)].exchange(
+                       0.0f, std::memory_order_relaxed))
                : 0.0;
 }
 

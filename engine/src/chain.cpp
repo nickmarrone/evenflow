@@ -54,10 +54,17 @@ void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
     levels_.push_back(std::make_unique<DeviceLevel>());
 }
 
-void Chain::add(const EffectDevice& device, double sample_rate, DestinationValues& destinations)
+void Chain::add(const EffectDevice& device, double sample_rate, DestinationValues& destinations,
+                const HardwareLink& link)
 {
-    entries_.emplace_back(std::in_place_type<EffectNode>, device, sample_rate, destinations);
+    entries_.emplace_back(std::in_place_type<EffectNode>, device, sample_rate, destinations, link);
     levels_.push_back(std::make_unique<DeviceLevel>());
+}
+
+void Chain::send_notes()
+{
+    notes_ = std::make_unique<InstrumentNotes>(std::get<EffectNode>(entries_.back()).id);
+    port_notes_ = std::make_unique<PortNotes>();
 }
 
 void Chain::add(StackNode stack)
@@ -154,7 +161,9 @@ bool Chain::has_instrument() const noexcept
     return std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
         const auto* const plugin = std::get_if<Plugin>(&entry);
         const auto* const stack = std::get_if<StackNode>(&entry);
+        const auto* const effect = std::get_if<EffectNode>(&entry);
         return (plugin != nullptr && plugin->is_instrument)
+               || (effect != nullptr && effect->is_instrument())
                || (stack != nullptr && stack->is_instrument);
     });
 }
@@ -164,11 +173,13 @@ bool Chain::plays_notes() const noexcept EVENFLOW_REALTIME
     return notes_ != nullptr
            || std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
                   const auto* const stack = std::get_if<StackNode>(&entry);
-                  return stack != nullptr
-                         && std::ranges::any_of(stack->layers,
-                                                [](const std::unique_ptr<LayerNode>& layer) {
-                                                    return layer->chain.plays_notes();
-                                                });
+                  const auto* const effect = std::get_if<EffectNode>(&entry);
+                  return (effect != nullptr && effect->is_instrument())
+                         || (stack != nullptr
+                             && std::ranges::any_of(stack->layers,
+                                                    [](const std::unique_ptr<LayerNode>& layer) {
+                                                        return layer->chain.plays_notes();
+                                                    }));
               });
 }
 
@@ -295,6 +306,9 @@ std::size_t Chain::dry_latency(bool running) const noexcept
         const auto* const stack = std::get_if<StackNode>(&entry);
         if (plugin != nullptr && plugin->is_instrument) {
             frames += !running || plugin->runs() ? plugin->latency : 0;
+        } else if (const auto* const effect = std::get_if<EffectNode>(&entry);
+                   effect != nullptr && effect->is_instrument()) {
+            frames += effect->latency();
         } else if (stack != nullptr && stack->is_instrument) {
             frames += latency_of(*stack, running);
         }
@@ -423,6 +437,8 @@ void Chain::set(const Track& track) noexcept
         if (auto* const effect = std::get_if<EffectNode>(&entry)) {
             if (const auto* const device = track.device<EffectDevice>(effect->id)) {
                 effect->set(*device);
+            } else if (const auto* const gates = track.device<PitchGateDevice>(effect->id)) {
+                effect->set(audio_input_of(*gates));
             }
         } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
             const auto* const as_set = track.device<StackDevice>(stack->id);
@@ -762,7 +778,9 @@ bool Chain::plays_plugins() const noexcept EVENFLOW_REALTIME
     return live_ && std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
         const auto* const plugin = std::get_if<Plugin>(&entry);
         const auto* const stack = std::get_if<StackNode>(&entry);
+        const auto* const effect = std::get_if<EffectNode>(&entry);
         return (plugin != nullptr && !plugin->skipped())
+               || (effect != nullptr && effect->is_instrument())
                || (stack != nullptr && stack->enabled
                    && std::ranges::any_of(stack->layers,
                                           [](const std::unique_ptr<LayerNode>& layer) {
@@ -812,12 +830,37 @@ std::size_t Chain::next_running(std::size_t from) const noexcept EVENFLOW_REALTI
     return from;
 }
 
+void Chain::run_hardware(EffectNode& instrument) noexcept EVENFLOW_REALTIME
+{
+    if (notes_ != nullptr) {
+        const auto first = static_cast<std::uint32_t>(block_.first);
+        const auto frames = static_cast<std::uint32_t>(block_.frames);
+        if (instrument.enabled && port_notes_ != nullptr) {
+            notes_->send(*port_notes_, first, frames, choices_, *block_.values);
+        } else {
+            notes_->skip(first, frames);
+        }
+        notes_sent_ = true;
+    }
+    instrument.process(*block_.values, block_.time, block_.left, block_.right, block_.frames,
+                       block_.fade_frames, false, block_.inputs);
+    if (block_.dry_left != nullptr) {
+        std::copy_n(block_.left, block_.frames, block_.dry_left);
+        std::copy_n(block_.right, block_.frames, block_.dry_right);
+    }
+}
+
 void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
 {
     for (; place_ < end; ++place_) {
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
-            effect->process(*block_.values, block_.time, block_.left, block_.right,
-                            block_.frames, block_.fade_frames, block_.listened == effect->id);
+            if (effect->is_instrument()) {
+                run_hardware(*effect);
+            } else {
+                effect->process(*block_.values, block_.time, block_.left, block_.right,
+                                block_.frames, block_.fade_frames, block_.listened == effect->id,
+                                block_.inputs);
+            }
             if (effect->enabled) {
                 measure(place_);
             }
@@ -1347,6 +1390,15 @@ bool Chain::take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
                 shared = layer->chain.take_plugins_from(old) || shared;
             }
         }
+        if (auto* const effect = std::get_if<EffectNode>(&entry);
+            effect != nullptr && effect->is_instrument()) {
+            shared = old.effect_node(effect->id) != nullptr || shared;
+            if (InstrumentNotes* const notes =
+                    notes_ != nullptr ? old.notes_of(effect->id) : nullptr) {
+                *notes_ = *notes;
+                notes_->wake(0);
+            }
+        }
         auto* const plugin = std::get_if<Plugin>(&entry);
         if (plugin == nullptr) {
             continue;
@@ -1417,6 +1469,23 @@ bool Chain::runs(const HostedPlugin& hosted) const noexcept EVENFLOW_REALTIME
         }
     }
     return false;
+}
+
+InstrumentNotes* Chain::notes_of(DeviceId hardware) noexcept EVENFLOW_REALTIME
+{
+    if (notes_ != nullptr && notes_->play(hardware)) {
+        return notes_.get();
+    }
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (InstrumentNotes* const found = layer->chain.notes_of(hardware)) {
+                    return found;
+                }
+            }
+        }
+    }
+    return nullptr;
 }
 
 InstrumentNotes* Chain::notes_of(const HostedPlugin& plugin) noexcept EVENFLOW_REALTIME

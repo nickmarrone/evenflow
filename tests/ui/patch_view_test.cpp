@@ -94,7 +94,7 @@ TEST_CASE("A plug for several mappings asks which one is pulled out", "[ui][UI-9
     // A click on it lists what moves the control, as its tag does otherwise.
     app.click({volume});
     app.pick({"L2  Audio 1: LFO 2 (Offset)"});
-    app.wait_value({"component:Source", "LFO name"}, "LFO 2");
+    app.wait_value({"component:CV", "LFO name"}, "LFO 2");
 }
 
 TEST_CASE("Patch view shows the cables of one Source or of all", "[ui][UI-94]")
@@ -114,14 +114,14 @@ TEST_CASE("Patch view shows the cables of one Source or of all", "[ui][UI-94]")
     const Path second{"cable:L2 to Audio 1: Mute"};
     app.wait_for(second);
     CHECK_FALSE(app.shows(first));
-    app.wait_value({"Transport", "Cables of the selected Source"}, "L2");
-    app.click({"Transport", "Cables of all Sources"});
+    app.wait_value({"Transport", "Cables of the selected module"}, "L2");
+    app.click({"Transport", "Cables of all CV"});
     app.wait_for(first);
     app.wait_value(second, "strong");
     CHECK(app.value(first).empty());
     app.click({lfo}); // selects it
     app.wait_value(first, "strong");
-    app.click({"Transport", "Cables of the selected Source"});
+    app.click({"Transport", "Cables of the selected module"});
     app.wait_gone(second);
     app.wait_for(first);
 
@@ -193,4 +193,17 @@ TEST_CASE("Cables reach the heads of rows and lanes in the Timeline", "[ui][UI-1
     app.drag_to({"jack:C1 Clip Modulation 1"}, {"jack:Bass: Mute"});
     app.wait_value({"jack:Bass: Mute"}, "C1");
     app.wait_for({"cable:C1 to Bass: Mute"});
+}
+
+TEST_CASE("Patch view has jacks at the settings of Hardware Devices", "[ui][UI-155]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Hardware Effect"});
+    app.wait_for({"Chain", "component:Effect 1"});
+    app.click({"Transport", "Patch view"});
+    for (const char* const setting : {"Send", "Return", "Mix"}) {
+        app.wait_for({"jack:Audio 1: " + std::string(setting) + " (Hardware Effect)"});
+    }
 }

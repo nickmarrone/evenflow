@@ -128,6 +128,10 @@ TEST_CASE("What has one value for all notes follows the most recent note to its 
     CHECK_THAT(out[100], WithinAbs(10.0, 0.05));
     CHECK_THAT(out[220], WithinAbs(0.5 * 10.0 + 2.5, 0.01));
     CHECK_THAT(out[340], WithinAbs(5.0, 1e-6));
+    // What plays by it has the new one at once.
+    CHECK_THAT(all.of(0, CvFollowedVoice::at_once)[99], WithinAbs(10.0, 1e-9));
+    CHECK_THAT(all.of(0, CvFollowedVoice::at_once)[100], WithinAbs(0.0, 1e-9));
+    CHECK_THAT(all.of(0, CvFollowedVoice::at_once)[220], WithinAbs(2.5, 0.01));
     out = all.runs();
     // It ends: down with its release, then back to the first.
     all.voices.note_off(1, 64, 0);

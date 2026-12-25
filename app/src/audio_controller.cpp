@@ -56,6 +56,7 @@ void AudioController::start()
     }
     apply_engine_settings(settings_);
     note(session_.start(settings_));
+    follow_round_trip();
 }
 
 void AudioController::apply_engine_settings(const AudioSettings& settings)
@@ -65,7 +66,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     if (!settings.problem()) {
         engine_.set_outputs(settings.main_outputs(), settings.cv_outputs(),
                              settings.hardware_outputs());
-        engine_.set_hardware_inputs(settings.hardware_inputs());
+        set_inputs(settings);
         engine_.metronome().set_output(settings.metronome_channel());
         engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
         engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
@@ -82,6 +83,7 @@ void AudioController::set_midi_port_settings(const MidiPortSettings& settings)
 
 void AudioController::stop() noexcept
 {
+    stopTimer();
     session_.close();
 }
 
@@ -121,6 +123,7 @@ void AudioController::apply(const AudioSettings& chosen)
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
         apply_engine_settings(settings_);
+        follow_round_trip();
         save_settings();
     } else {
         engine_.set_render_threads(settings_.render_threads);
@@ -129,6 +132,35 @@ void AudioController::apply(const AudioSettings& chosen)
         page_->set_applied(settings_);
         page_->set_note(outcome.trouble ? juce::String(*outcome.trouble)
                                         : juce::String("Applied"));
+    }
+}
+
+void AudioController::set_inputs(const AudioSettings& settings)
+{
+    std::vector<engine::HardwareInput> inputs = settings.hardware_inputs();
+    for (engine::HardwareInput& each : inputs) {
+        each.trip_frames = static_cast<std::int64_t>(
+            each.right ? round_trip_frames({each.left, *each.right})
+                       : round_trip_frames({each.left}));
+    }
+    engine_.set_hardware_inputs(std::move(inputs), settings.cv_inputs(), settings.clock_source());
+}
+
+void AudioController::follow_round_trip()
+{
+    if (!settings_.problem()) {
+        set_inputs(settings_); // nothing happens unless it is another
+    }
+    const auto trip = session_.round_trip();
+    if (trip && !settings_.problem()) {
+        engine_.set_outboards(
+            settings_.outboards_at(trip->sample_rate, [this](std::size_t input) -> std::int64_t {
+                const auto of_it = session_.round_trip(input);
+                return of_it ? of_it->total_frames() : 0;
+            }));
+    }
+    if (!isTimerRunning()) {
+        startTimer(500);
     }
 }
 
@@ -192,6 +224,7 @@ void AudioController::corrected(double ms)
     const auto trip = session_.round_trip();
     if (trip && settings_.set_latency_correction(trip->sample_rate, trip->buffer_frames, ms)) {
         session_.set_latency_corrections(settings_.latency_corrections);
+        follow_round_trip();
         save_settings();
     }
 }
@@ -216,6 +249,25 @@ std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
     page->on_calibrated = [this](const std::string& output,
                                  const engine::CvCalibration& calibration) {
         calibrated(output, calibration);
+    };
+    page->on_read_input = [this](std::uint32_t channel) {
+        return engine_.input_meters().steady(channel);
+    };
+    page->on_read_level = [this](std::uint32_t channel) {
+        engine::InputMeters& meters = engine_.input_meters();
+        return AudioSettingsPage::InputLevel{
+            .peak = meters.take_peak(channel, engine::InputMeters::Reader::settings),
+            .clipped = meters.clipped(channel)};
+    };
+    page->on_clear_clip = [this](std::uint32_t channel) {
+        engine_.input_meters().clear_clip(channel);
+    };
+    page->on_input_calibrated = [this](const std::string& input,
+                                       const engine::CvCalibration& calibration) {
+        if (settings_.set_cv_input_calibration(input, calibration)) {
+            apply_engine_settings(settings_);
+            save_settings();
+        }
     };
     page_ = page.get();
     return page;

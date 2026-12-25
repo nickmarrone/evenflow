@@ -35,24 +35,7 @@ TEST_CASE("F6 goes from area to area, and back to where the keys were",
     // Wherever they are first, they come to the transport bar.
     const Path play{"Transport", "button:Play"};
     const Path stop{"Transport", "button:Stop"};
-    const auto in = [&app](const std::string& area) {
-        const Look now = app.look();
-        const auto& parts = now.parts();
-        for (const Part& part : parts) {
-            if (!part.focused) {
-                continue;
-            }
-            if (part.name == area) {
-                return true;
-            }
-            for (auto at = part.inside; at; at = parts[*at].inside) {
-                if (parts[*at].name == area) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
+    const auto in = [&app](const std::string& area) { return app.keys_in(area); };
     for (int n = 0; n < 8 && !in("Transport"); ++n) {
         app.press("f6");
     }
@@ -298,7 +281,7 @@ TEST_CASE("Tracks, places in a waveform and steps are chosen with the keys",
 
     show_source(app);
     add_source(app, "Step sequencer", "SEQ 1");
-    const Path steps{"component:Source", "Steps"};
+    const Path steps{"component:CV", "Steps"};
     app.wait_for(steps);
     app.tab_to(steps);
     app.press("right");

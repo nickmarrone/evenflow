@@ -106,7 +106,7 @@ private:
     TabButton chain_button_{"Chain"};
     TabButton clip_button_{"Clip"};
     TabButton scene_button_{"Scene"};
-    TabButton source_button_{"Source"};
+    TabButton source_button_{"CV"};
     TabButton controls_button_{"Controls"};
     TabButton devices_button_{"Devices"};
     WindowLayout layout_ = WindowLayout::build;

@@ -81,7 +81,7 @@ def widths(p, tracks, first=0):
     return [w + wider for w in ws], n
 
 
-def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device', view=None, held=(), still=(), after=None, problems=None, song=None):
+def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device', view=None, held=(), still=(), after=None, problems=None, song=None, tab_names=None):
     if title and title[1].startswith('Scene'):
         project = copy.copy(project)
         project.selected_slot = None
@@ -93,7 +93,7 @@ def draw(name, w, h, project, perform=False, left=None, first=0, later=False, ta
         project.launch = (s.clips[3], s.colour, project.launch[2])
     p = Plan(w, h, perform, project, left, lower_h, bool(view))
     p.content, p.more, p.title, p.add = content, more, title, add
-    p.song = song
+    p.song, p.tab_names = song, tab_names  # with names of its own, the window says CV (TOOL-46)
     if song:
         project = song_view.project_for(project, song)
     if song and song.show == 'Grid':  # a line under the names says which is with the Timeline
@@ -215,7 +215,7 @@ def left_panel(c, p, pr, later):
         if not p.left_open:
             return rail(c, p, pr, top, H)
         c.box(0, top, p.left - 1, 34, 'bar', name='Tabs ground')
-        tabs(c, 8, top + 6, ['Sources'] + (['Browser'] if later else []), 'Browser' if later else 'Sources')
+        tabs(c, 8, top + 6, ['CV' if p.tab_names else 'Sources'] + (['Browser'] if later else []), 'Browser' if later else 'CV' if p.tab_names else 'Sources')
         fold_button(c, p.left - 34, top + 6, True)
         W = p.left - 17
         if later:
@@ -243,7 +243,7 @@ def left_panel(c, p, pr, later):
         y = top + H - cvh
         c.box(0, y - 6, p.left - 1, cvh + 6, 'ground', name='CV ground')
         c.box(8, y - 6, W, 1, 'line', name='Line')
-        c.text(10, y + 11, 'CV outputs', 14, 600)
+        c.text(10, y + 11, 'Hardware CV out' if p.tab_names else 'CV outputs', 14, 600)
         if not pr.cv:
             c.text(10, y + 34, 'None yet. Choose them in Settings', 13, fill='muted')
         for i, it in enumerate(pr.cv):
@@ -609,7 +609,7 @@ def lower(c, p, pr, tab):
         c.box(x0 + 10, cy - 9, 5, 18, colour if ' ' in colour else 'track ' + colour, name='Colour')
         tw = c.text(x0 + 22, cy, name, 18, 600)
         c.text(x0 + 22 + tw + 8, cy + 1, kind, 13, fill='muted')
-        names_ = ['Controls', 'Devices'] if p.perform else ['Chain', 'Clip', 'Scene', 'Source']
+        names_ = p.tab_names if p.tab_names and not p.perform else ['Controls', 'Devices'] if p.perform else ['Chain', 'Clip', 'Scene', 'Source']
         end = tabs(c, x0 + 210, y + 6, names_, tab or names_[0], 28, 15 if p.perform else 14)
         r = p.w - GAP - 28
         c.box(r, y + 7, 28, 26, 'field', r=3, stroke='edge', name='Fill the window', edge=True)

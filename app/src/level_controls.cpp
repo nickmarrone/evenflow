@@ -46,8 +46,8 @@ LevelControls::LevelControls(bool sideways)
     // Space plays and stops the Transport even after a click on these.
     mute.setMouseClickGrabsKeyboardFocus(false);
     solo.setMouseClickGrabsKeyboardFocus(false);
-    volume_modulation.map.setTooltip("Modulates this volume with the Source picked");
-    map_mute.setTooltip("Modulates this mute with the Source picked");
+    volume_modulation.map.setTooltip("Modulates this volume with the CV picked");
+    map_mute.setTooltip("Modulates this mute with the CV picked");
     map_mute.set_small(true); // the button is narrow
     mute_tag.set_small(true);
 }

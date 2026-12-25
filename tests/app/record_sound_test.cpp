@@ -397,7 +397,7 @@ TEST_CASE("After a dropout the recording lies where it was, with a mark there", 
 }
 
 TEST_CASE("A device that goes away or is opened anew ends the recording, which is kept",
-          "[app][REC-33][REC-37]")
+          "[app][REC-33][REC-37][scenario-51]")
 {
     Bench bench;
     bench.clicks(beat, 10);

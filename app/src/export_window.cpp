@@ -89,7 +89,7 @@ void ExportPage::Row::resized()
 
 ExportPage::ExportPage(ExportModel& model) : model_(model)
 {
-    const std::array names{"What", "Range", "Files", "Sound", "Tail", "Groups", "Folder"};
+    const std::array names{"What", "Range", "Files", "Sound", "Tail", "Groups", "Folder", "Hardware"};
     for (std::size_t n = 0; n < captions_.size(); ++n) {
         captions_[n].setText(names[n], juce::dontSendNotification);
         captions_[n].setColour(juce::Label::textColourId, parts::to_juce(look::muted));
@@ -143,6 +143,12 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     as_loop_.onClick = [this] {
         change([this](ExportChoices& choices) { choices.as_loop = as_loop_.getToggleState(); });
     };
+    in_real_time_.setTooltip("Plays it once on the device, so that the sound of hardware is in it");
+    in_real_time_.onClick = [this] {
+        change([this](ExportChoices& choices) {
+            choices.in_real_time = in_real_time_.getToggleState();
+        });
+    };
     tail_seconds_.setTitle("Seconds of tail at most");
     tail_seconds_.setInputRestrictions(3, "0123456789");
     tail_seconds_.setSelectAllWhenFocused(true);
@@ -150,11 +156,11 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     tail_seconds_.onFocusLost = [this] {
         change([this](ExportChoices& choices) {
             if (const int seconds = tail_seconds_.getText().getIntValue(); seconds > 0) {
-                choices.tail_seconds = seconds;
+                (model_.in_real_time() ? choices.live_tail_seconds : choices.tail_seconds) =
+                    seconds;
             }
         });
     };
-    tail_note_.setText("s at most, until it is below -90 dBFS", juce::dontSendNotification);
     tail_note_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     inside_groups_.onClick = [this] {
         change([this](ExportChoices& choices) {
@@ -195,6 +201,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
             juce::File(utf8(engine::utf8(result->folder))).startAsProcess();
         }
     };
+    again_.onClick = [this] { start(); };
     close_.onClick = [this] { close(); };
 
     const auto add = [this](juce::Component& child) {
@@ -212,7 +219,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     for (juce::Component* const child : std::initializer_list<juce::Component*>{
              &format_, &bits_, &rate_, &dither_, &tail_, &as_loop_, &tail_note_, &inside_groups_,
              &folder_, &choose_folder_, &summary_, &percent_, &progress_note_, &list_, &notes_,
-             &cancel_, &export_, &open_folder_, &close_}) {
+             &in_real_time_, &cancel_, &export_, &open_folder_, &again_, &close_}) {
         add(*child);
     }
     addChildComponent(tail_seconds_);
@@ -273,9 +280,12 @@ void ExportPage::refresh()
 {
     const Stage now = stage();
     const bool choosing = now == Stage::choices;
+    const bool offers = choosing && model_.offers_real_time();
     for (juce::Label& caption : captions_) {
         caption.setVisible(choosing);
     }
+    captions_.back().setVisible(offers);
+    in_real_time_.setVisible(offers);
     for (std::array<juce::TextButton, 3>* const buttons : {&what_, &range_}) {
         for (juce::TextButton& button : *buttons) {
             button.setVisible(choosing);
@@ -290,6 +300,7 @@ void ExportPage::refresh()
     progress_note_.setVisible(now == Stage::running);
     cancel_.setVisible(now != Stage::ended);
     open_folder_.setVisible(now == Stage::ended && model_.result()->state == State::done);
+    again_.setVisible(now == Stage::ended && !model_.result()->spoilt.empty());
     close_.setVisible(now == Stage::ended);
     summary_.setVisible(true);
     list_.setVisible(true);
@@ -324,9 +335,13 @@ void ExportPage::refresh_choices()
     for (const std::uint32_t rate : rate_values) {
         rates.add(kilohertz(rate) + (rate == model_.device_rate() ? " (device)" : ""));
     }
-    (void)rate_.offer(rates, place_of(rate_values, choices.sample_rate != 0 ? choices.sample_rate
-                                                                            : model_.device_rate())
-                                 + 1);
+    const bool live = model_.in_real_time();
+    (void)rate_.offer(rates, place_of(rate_values, model_.sample_rate()) + 1);
+    rate_.setEnabled(!live); // it is the device's
+    in_real_time_.setToggleState(live, juce::dontSendNotification);
+    tail_note_.setText(live ? "s, all of it, since gear is never quite silent"
+                            : "s at most, until it is below -90 dBFS",
+                       juce::dontSendNotification);
     dither_.setToggleState(choices.dither && choices.bits != 32, juce::dontSendNotification);
     dither_.setEnabled(choices.bits != 32);
     tail_.setToggleState(choices.tail && !choices.as_loop, juce::dontSendNotification);
@@ -334,7 +349,8 @@ void ExportPage::refresh_choices()
     as_loop_.setToggleState(choices.as_loop, juce::dontSendNotification);
     tail_seconds_.setEnabled(choices.tail && !choices.as_loop);
     if (!tail_seconds_.hasKeyboardFocus(true)) {
-        tail_seconds_.setText(juce::String(choices.tail_seconds), false);
+        tail_seconds_.setText(juce::String(live ? choices.live_tail_seconds : choices.tail_seconds),
+                              false);
     }
     inside_groups_.setToggleState(choices.inside_groups, juce::dontSendNotification);
     inside_groups_.setEnabled(choices.what == What::all_tracks);
@@ -401,21 +417,31 @@ void ExportPage::refresh_progress()
 {
     const ExportModel::Progress progress = model_.progress();
     summary_.setText(progress.loading ? juce::String("The plugins load")
-                                      : files_of(row_.size()) + " are rendered",
+                     : progress.in_real_time
+                         ? files_of(row_.size()) + (row_.size() == 1 ? " is" : " are") + " recorded"
+                         : files_of(row_.size()) + " are rendered",
                      juce::dontSendNotification);
     percent_.setText(juce::String(static_cast<int>(progress.done * 100.0)) + " %",
                      juce::dontSendNotification);
     bar_ = progress.done;
     juce::String note;
-    if (progress.speed > 0.0) {
+    if (progress.in_real_time) {
+        if (progress.seconds_left > 0.0) {
+            note = "About " + minutes(progress.seconds_left) + " is left.\n";
+        }
+        note += "It is played once and can be heard. ";
+    } else if (progress.speed > 0.0) {
         note = juce::String(progress.speed, progress.speed < 10.0 ? 1 : 0)
                + " times as fast as it plays. About "
                + juce::String(static_cast<int>(std::ceil(progress.seconds_left)))
                + " s are left.\n";
     }
     progress_note_.setText(note
-                               + "Nothing is heard, and the Project cannot be edited, until it "
-                                 "ends.\nCancelling leaves no files behind.",
+                               + (progress.in_real_time
+                                      ? "The Project cannot be edited until it ends."
+                                      : "Nothing is heard, and the Project cannot be edited, "
+                                        "until it ends.")
+                               + "\nCancelling leaves no files behind.",
                            juce::dontSendNotification);
     show_notes({});
 }
@@ -447,6 +473,9 @@ void ExportPage::refresh_result()
         }
         if (!notes.isEmpty()) {
             notes.add("32-bit float keeps what is over 0 dBFS.");
+        }
+        for (const std::string& spoilt : result.spoilt) {
+            notes.add(utf8(spoilt));
         }
     } else {
         summary_.setText("The export failed. No files are written.", juce::dontSendNotification);
@@ -487,6 +516,7 @@ void ExportPage::resized()
     };
     from_right(export_);
     from_right(close_);
+    from_right(again_);
     from_right(cancel_);
     from_right(open_folder_);
     area.removeFromBottom(gap);
@@ -526,6 +556,9 @@ void ExportPage::resized()
         choose_folder_.setBounds(folder.removeFromRight(90));
         folder.removeFromRight(gap);
         folder_.setBounds(folder);
+        if (in_real_time_.isVisible()) {
+            in_real_time_.setBounds(row());
+        }
     }
     auto head = area.removeFromTop(row_height);
     percent_.setBounds(head.removeFromRight(70));

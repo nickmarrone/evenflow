@@ -377,6 +377,7 @@ public:
         add(key, Value::number(value));
     }
     void whole(std::string_view key, int value, int, int) { add(key, Value::number(value)); }
+    void level(std::string_view key, double value, double) { add(key, decibels_value(value)); }
     template <typename Allowed>
     void choice(std::string_view key, int value, const Allowed&)
     {
@@ -448,6 +449,17 @@ public:
         for (const Item& item : items) {
             SettingWriter writer(list.push(Value::object(true)));
             Item::describe(item, writer);
+        }
+    }
+    void id(std::string_view key, int number)
+    {
+        whole(key, number, 0, std::numeric_limits<int>::max());
+    }
+    template <typename Item>
+    void any(std::string_view key, const std::vector<Item>& items, std::size_t most)
+    {
+        if (!items.empty()) {
+            each(key, items, most);
         }
     }
 
@@ -579,29 +591,18 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (modulator.colour) {
             entry.add("colour", colour_value(modulator.colour));
         }
+        if (modulator.place) {
+            SettingWriter place(entry.add("place", Value::object(true)));
+            Modulator::Place::describe(*modulator.place, place);
+        }
         SettingWriter writer(entry);
         Modulator::describe(modulator, writer);
         if (!modulator.outputs.empty()) {
             writer.each("outputs", modulator.outputs, modulator.outputs.size());
         }
-        if (const Lfo* const lfo = modulator.lfo()) {
-            Lfo::describe(*lfo, writer);
-        }
-        if (const Envelope* const envelope = modulator.envelope()) {
-            Envelope::describe(*envelope, writer);
-        }
-        if (const StepSequencer* const sequencer = modulator.step_sequencer()) {
-            StepSequencer::describe(*sequencer, writer);
-        }
-        if (const Follower* const follower = modulator.follower()) {
-            Follower::describe(*follower, writer);
-        }
-        if (const RandomModulator* const random = modulator.random()) {
-            RandomModulator::describe(*random, writer);
-        }
-        if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
-            Attenuverter::describe(*attenuverter, writer);
-        }
+        std::visit(
+            [&writer]<typename Kind>(const Kind& kind) { Kind::describe(kind, writer); },
+            modulator.kind);
     }
 }
 
@@ -689,6 +690,29 @@ void add_fields(Value& value, const Project&, const MacroDestination& set)
     value.add("macro", id_value(set.macro));
 }
 
+constexpr std::pair<NotesJack, std::string_view> notes_jack_words[] = {
+    {NotesJack::pitch, "pitch"},
+    {NotesJack::gate, "gate"},
+    {NotesJack::velocity, "velocity"},
+};
+
+// What takes notes, by its id: a track, a Layer or a module.
+void add_notes_input(Value& value, const NotesInput& input)
+{
+    constexpr std::array<const char*, 3> keys{"track", "layer", "module"};
+    std::visit([&](const auto id) { value.add(keys.at(input.index()), id_value(id)); }, input);
+}
+
+void add_fields(Value& value, const Project&, const NotesJackDestination& of)
+{
+    add_notes_input(value, of.to);
+    for (const auto& [jack, word] : notes_jack_words) {
+        if (jack == of.jack) {
+            value.add("jack", Value::string(std::string(word)));
+        }
+    }
+}
+
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
                      const ModulationDestination& destination)
@@ -763,6 +787,45 @@ void add_source(Value& amount, const ModulationSource& source)
         }
     }
     add_voice(value, voice.device, voice.voice);
+}
+
+// Without the signals that are no longer there.
+void add_scope(Value& root, const Project& project, const ScopeSettings& scope)
+{
+    const auto number = [](std::size_t trace) {
+        return Value::integer(static_cast<std::uint64_t>(trace));
+    };
+    Value& value = root.add("scope", Value::object(true));
+    Value& signals = value.add("signals", Value::array());
+    for (std::size_t trace = 0; trace < scope.signals.size(); ++trace) {
+        const std::optional<ScopeSignal>& signal = scope.signals[trace];
+        if (!signal || !project.has_signal(*signal)) {
+            continue;
+        }
+        Value& entry = signals.push(Value::object(true));
+        entry.add("trace", number(trace));
+        if (const auto* const source = std::get_if<ModulationSource>(&*signal)) {
+            add_source(entry, *source);
+        } else if (const auto* const cable = std::get_if<AmountId>(&*signal)) {
+            entry.add("cable", id_value(*cable));
+        } else {
+            entry.add("output", Value::string(std::get<std::string>(*signal)));
+        }
+    }
+    if (scope.follows) {
+        value.add("follows", number(*scope.follows));
+    }
+    if (const auto* const seconds = std::get_if<ScopeSeconds>(&scope.span)) {
+        value.add("seconds", Value::number(seconds->seconds));
+    } else {
+        const Tick ticks = std::get<ScopeTicks>(scope.span).ticks;
+        value.add("ticks", Value::integer(static_cast<std::uint64_t>(ticks)));
+    }
+    if (scope.trigger) {
+        Value& trigger = value.add("trigger", Value::object(true));
+        trigger.add("trace", number(scope.trigger->trace));
+        trigger.add("volts", Value::number(scope.trigger->volts));
+    }
 }
 
 // The Devices of a track or of Main in chain order (TRK-1), only when it has
@@ -1244,6 +1307,12 @@ public:
             limits().number(key, value, least_most...);
         }
     }
+    void level(std::string_view key, double& value, double most) const
+    {
+        if (has(key)) {
+            value = engine::decibels(object_, key, most);
+        }
+    }
     template <typename Whole>
     void whole(std::string_view key, Whole& value, int least, int most) const
     {
@@ -1359,7 +1428,6 @@ public:
         }
         const std::vector<Value>& list = array(object_, key);
         limits().count(key, list.size(), Size);
-        values = {};
         for (std::size_t n = 0; n < list.size(); ++n) {
             double read = 0.0;
             if (list[n].kind() != Value::Kind::number || !json::to_double(list[n].text(), read)) {
@@ -1388,6 +1456,15 @@ public:
             const SettingReader reader(list[n]);
             Item::describe(items[n], reader);
         }
+    }
+    void id(std::string_view key, int& number) const
+    {
+        whole(key, number, 0, std::numeric_limits<int>::max());
+    }
+    template <typename Item>
+    void any(std::string_view key, std::vector<Item>& items, std::size_t most) const
+    {
+        each(key, items, most);
     }
 
 private:
@@ -1757,6 +1834,20 @@ struct ProjectFileAccess {
                 }
             }
         }
+        if (root.find("notes_cables") != nullptr) {
+            for (const Value& cable : array(root, "notes_cables")) {
+                const NotesCable read{.id = NotesCableId{ids.take(cable)},
+                                      .from = read_notes_source(member(cable, "from")),
+                                      .to = read_notes_input(member(cable, "to"))};
+                try {
+                    project.check_notes_cable(read.from, read.to);
+                } catch (const std::logic_error&) {
+                    invalid(cable, "a notes cable goes once from what sends notes to what takes "
+                                   "them, and not round");
+                }
+                project.notes_cables_.push_back(read);
+            }
+        }
         if (root.find("automation") != nullptr) {
             for (const Value& lane : array(root, "automation")) {
                 read_lane(lane, project);
@@ -1781,6 +1872,9 @@ struct ProjectFileAccess {
             for (const Value& entry : array(root, "perform_controls")) {
                 read_shown(entry, project);
             }
+        }
+        if (root.find("scope") != nullptr) {
+            read_scope(member(root, "scope"), project);
         }
 
         // The audio, once every clip is in its Slot, so clips of one file
@@ -2443,26 +2537,19 @@ private:
     {
         Modulator modulator{.id = ModulatorId{ids.take(value)}, .tag = tag(value)};
         const std::string& kind = text(value, "kind");
-        if (kind == modulator_kind_word(Envelope{})) {
-            modulator.kind = Envelope{};
-        } else if (kind == modulator_kind_word(StepSequencer{})) {
-            modulator.kind = StepSequencer{};
-        } else if (kind == modulator_kind_word(Follower{})) {
-            modulator.kind = Follower{};
-        } else if (kind == modulator_kind_word(RandomModulator{})) {
-            modulator.kind = RandomModulator{};
-        } else if (kind == modulator_kind_word(Attenuverter{})) {
-            modulator.kind = Attenuverter{};
-        } else if (kind == modulator_kind_word(ClipModulation{})) {
-            modulator.kind = ClipModulation{};
-        } else if (kind != modulator_kind_word(Lfo{})) {
-            invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
-                                           "\"step_sequencer\", \"follower\", \"random\", "
-                                           "\"clip_modulation\" or \"attenuverter\"");
+        if (std::optional<ModulatorKind> made = modulator_kind_for(kind)) {
+            modulator.kind = *std::move(made);
+        } else {
+            invalid(member(value, "kind"), "a Modulator's kind is " + modulator_kind_words());
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
             modulator.colour = colour(value, "colour");
+        }
+        if (value.find("place") != nullptr) {
+            const SettingReader place_reader(member(value, "place"));
+            modulator.place = Modulator::Place{};
+            Modulator::Place::describe(*modulator.place, place_reader);
         }
         const SettingReader reader(value);
         Modulator::describe(modulator, reader);
@@ -2521,14 +2608,17 @@ private:
         const Track* const track = project.track_with(device);
         const auto* const effect =
             track != nullptr ? track->device<EffectDevice>(device) : nullptr;
-        if (effect == nullptr) {
+        if (effect == nullptr
+            && (track == nullptr || track->device<PitchGateDevice>(device) == nullptr)) {
             invalid(member(value, "device"), "there is no such effect");
         }
-        const auto setting = effect_type(effect->effect).setting(key);
+        const EffectType& type =
+            effect_type(effect != nullptr ? effect->effect : EffectKind::hardware_instrument);
+        const auto setting = type.setting(key);
         if (!setting) {
             invalid(member(value, "setting"), "the effect has no setting \"" + key + "\"");
         }
-        if (!effect_type(effect->effect).settings[*setting].modulated) {
+        if (!type.settings[*setting].modulated) {
             invalid(member(value, "setting"),
                     "the effect's setting \"" + key + "\" cannot be modulated");
         }
@@ -2602,6 +2692,35 @@ private:
             }
         }
         invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
+    }
+    static NotesSource read_notes_source(const Value& value)
+    {
+        if (value.find("module") != nullptr) {
+            return ModulatorId{whole_number(value, "module")};
+        }
+        return TrackId{whole_number(value, "track")};
+    }
+    static NotesInput read_notes_input(const Value& value)
+    {
+        if (value.find("layer") != nullptr) {
+            return LayerId{whole_number(value, "layer")};
+        }
+        if (value.find("module") != nullptr) {
+            return ModulatorId{whole_number(value, "module")};
+        }
+        return TrackId{whole_number(value, "track")};
+    }
+    // What makes the notes there (TOOL-51).
+    static NotesJackDestination read_fields(const Value& value, const Project&,
+                                            std::type_identity<NotesJackDestination>)
+    {
+        const std::string& word = text(value, "jack");
+        for (const auto& [jack, name] : notes_jack_words) {
+            if (name == word) {
+                return {.to = read_notes_input(value), .jack = jack};
+            }
+        }
+        invalid(member(value, "jack"), "a jack is \"pitch\", \"gate\" or \"velocity\"");
     }
     static LayerSelectorDestination read_fields(const Value& value, const Project&,
                                                 std::type_identity<LayerSelectorDestination>)
@@ -2694,6 +2813,54 @@ private:
                 "a Source's kind is \"transport\", \"launches\", \"macro\", \"voice_pitch\", \"voice_gate\", "
                 "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\" or "
                 "\"note_gate\"");
+    }
+
+    // What the Scope is set to (TOOL-65).
+    static void read_scope(const Value& value, Project& project)
+    {
+        const auto trace = [](const Value& entry, std::string_view key) {
+            const std::uint64_t number = whole_number(entry, key);
+            if (number >= scope_traces) {
+                invalid(member(entry, key), "the Scope has traces 0 to 3");
+            }
+            return static_cast<std::size_t>(number);
+        };
+        ScopeSettings scope;
+        for (const Value& entry : array(value, "signals")) {
+            std::optional<ScopeSignal>& signal = scope.signals[trace(entry, "trace")];
+            if (entry.find("source") != nullptr) {
+                signal = read_source(entry);
+            } else if (entry.find("cable") != nullptr) {
+                signal = AmountId{whole_number(entry, "cable")};
+            } else {
+                signal = text(entry, "output");
+            }
+            if (!project.has_signal(*signal)) {
+                invalid(entry, "there is no such signal for the Scope");
+            }
+        }
+        if (value.find("follows") != nullptr) {
+            scope.follows = trace(value, "follows");
+        }
+        if (value.find("ticks") != nullptr) {
+            const Tick ticks = tick(value, "ticks");
+            if (ticks < 1 || ticks > ScopeTicks::most) {
+                invalid(member(value, "ticks"), "the Scope shows up to 256 beats");
+            }
+            scope.span = ScopeTicks{ticks};
+        } else {
+            const double seconds = number(value, "seconds");
+            if (!(seconds >= ScopeSeconds::least && seconds <= ScopeSeconds::most)) {
+                invalid(member(value, "seconds"), "the Scope shows from 0.005 to 30 seconds");
+            }
+            scope.span = ScopeSeconds{seconds};
+        }
+        if (value.find("trigger") != nullptr) {
+            const Value& trigger = member(value, "trigger");
+            scope.trigger = ScopeTrigger{.trace = trace(trigger, "trace"),
+                                         .volts = number(trigger, "volts")};
+        }
+        project.scope_ = std::move(scope);
     }
 
     // A control shown in Perform (PRJ-43).
@@ -3281,6 +3448,20 @@ std::string project_document(const Project& project)
             entry.add("mode", Value::string("range"));
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
+        }
+    }
+    if (const ScopeSettings& scope = project.scope(); scope != ScopeSettings{}) {
+        add_scope(root, project, scope);
+    }
+    // The cables that carry notes (TOOL-49), one to a line.
+    if (!project.notes_cables().empty()) {
+        Value& cables = root.add("notes_cables", Value::array());
+        for (const NotesCable& cable : project.notes_cables()) {
+            Value& entry = cables.push(Value::object(true));
+            entry.add("id", id_value(cable.id));
+            add_notes_input(entry.add("from", Value::object(true)),
+                            std::visit([](const auto from) { return NotesInput{from}; }, cable.from));
+            add_notes_input(entry.add("to", Value::object(true)), cable.to);
         }
     }
     // The Lanes (AUT-1), only when there are some.

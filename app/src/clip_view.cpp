@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace evenflow::app {
@@ -57,6 +58,18 @@ int settings_width(bool midi)
 } // namespace
 
 // ---- The waveform ------------------------------------------------------------
+
+bool ClipView::can_quantize() const
+{
+    return quantize_.isShowing();
+}
+
+void ClipView::quantize()
+{
+    done(model_.quantize(view_.target,
+                         static_cast<std::size_t>(quantize_step_.getSelectedId() - 1), strength_,
+                         part_or_all()));
+}
 
 void ClipView::Waveform::show(const ClipModel::View& view)
 {
@@ -767,11 +780,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
         done(model_.set_anchors_on_transients(view_.target, part_or_all()));
     };
     add_button(quantize_, "Moves the transients to the grid, in the part selected or the whole clip");
-    quantize_.onClick = [this] {
-        done(model_.quantize(view_.target,
-                             static_cast<std::size_t>(quantize_step_.getSelectedId() - 1), strength_,
-                             part_or_all()));
-    };
+    quantize_.onClick = [this] { quantize(); };
     quantize_step_.setTitle("Quantize to");
     quantize_step_.setTooltip("The steps of the grid that the transients move to");
     juce::StringArray steps;

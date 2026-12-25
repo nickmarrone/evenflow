@@ -232,7 +232,7 @@ A frame at which CV is worked out: every 16th of the song. Between points it goe
 A cable that carries notes instead of CV: starts and ends with pitch and velocity, chords too.
 
 **Hardware CV out**, **Hardware CV in**:
-A channel of the audio interface that sends or takes CV. The first is called *CV output* until milestone 4.
+A channel of the audio interface that sends or takes CV.
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.
@@ -241,7 +241,7 @@ A control on a Stack that is a Modulation Source for many parameters at once.
 One note played by an Instrument, from its start until its sound has ended. A Modulator that is *per voice* has a copy for each.
 
 **Destination**:
-A parameter, plugin parameter, CV output, the pitch of a voice sent as CV or Modulation Amount that a Modulation Source drives.
+A parameter, plugin parameter, Hardware CV out, the pitch of a voice sent as CV or Modulation Amount that a Modulation Source drives.
 
 **Touched Parameter**:
 The plugin parameter whose control the user last took hold of in the plugin's own editor, ready to become a Destination.
