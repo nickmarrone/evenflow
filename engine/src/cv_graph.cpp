@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -63,7 +64,7 @@ void CvGraph::Signal::add(const Line& line) noexcept EVENFLOW_REALTIME
     ++count;
 }
 
-std::int64_t CvGraph::Tap::next_start(const Signal& from_signal) const noexcept EVENFLOW_REALTIME
+std::int64_t CvGraph::Feed::next_start(const Signal& from_signal) const noexcept EVENFLOW_REALTIME
 {
     return line + 1 < from_signal.count ? from_signal.line(line + 1).start + delay
                                         : CvModule::never;
@@ -84,6 +85,7 @@ CvGraph::CvGraph(CvPatch patch, const Format& format)
         nodes_[n].module->prepare(format.sample_rate, format.max_frames);
     }
     put_in_order();
+    gather_feeds();
     make_room(format.max_frames);
 }
 
@@ -125,7 +127,6 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
     }
     read_.resize(inputs_.size());
     written_.resize(most_outputs);
-    follows_.resize(signals_.size());
 
     first_strength_ = inputs_.size();
     std::unordered_map<std::uint64_t, std::size_t> cables;
@@ -186,6 +187,16 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
                          .first = cable.first});
     }
 
+    for (std::size_t n = 0; n < nodes_.size(); ++n) {
+        for (const std::size_t output : patch.modules[n].only_shown) {
+            demand(output < nodes_[n].signals, "a CV module has no such output");
+            signals_[nodes_[n].first_signal + output].only_shown = true;
+        }
+    }
+    for (const Tap& tap : taps_) {
+        signals_[tap.signal].only_shown = false;
+    }
+
     // Each node with all that comes in, the strengths included.
     std::size_t reached = 0;
     for (Node& node : nodes_) {
@@ -212,6 +223,54 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
         }
     }
     demand(reached == taps_.size(), "a CV cable moves its own strength");
+}
+
+void CvGraph::gather_feeds()
+{
+    for (Node& node : nodes_) {
+        node.first_feed = feeds_.size();
+        for (const std::size_t n : node.all_taps) {
+            Tap& tap = taps_[n];
+            tap.feed = node.first_feed;
+            while (tap.feed < feeds_.size()
+                   && (feeds_[tap.feed].signal != tap.signal
+                       || feeds_[tap.feed].delay != tap.delay)) {
+                ++tap.feed;
+            }
+            if (tap.feed == feeds_.size()) {
+                feeds_.push_back({.signal = tap.signal, .delay = tap.delay});
+            }
+        }
+        node.feeds = feeds_.size() - node.first_feed;
+    }
+    outputs_.resize(signals_.size());
+    one_feed_.resize(signals_.size());
+    columns_.assign(inputs_.size(), std::numeric_limits<std::size_t>::max());
+    std::size_t gains = 0;
+    std::size_t most_patched = 0;
+    for (Node& node : nodes_) {
+        node.can_sum = !node.patched.empty()
+                       && std::ranges::all_of(node.patched, [&](std::size_t n) {
+                              const Input& input = inputs_[node.first_input + n];
+                              return input.straight && input.port.kind == CvInputKind::voltage;
+                          });
+        if (!node.can_sum) {
+            continue;
+        }
+        node.first_gain = gains;
+        gains += node.signals * node.patched.size();
+        most_patched = std::max(most_patched, node.patched.size());
+        for (std::size_t column = 0; column < node.patched.size(); ++column) {
+            const Input& input = inputs_[node.first_input + node.patched[column]];
+            columns_[node.first_input + node.patched[column]] = column;
+            for (std::size_t n = input.first_tap; n < input.first_tap + input.taps; ++n) {
+                node.summed.push_back(
+                    {.tap = n, .column = column, .feed = taps_[n].feed});
+            }
+        }
+    }
+    sum_gains_.resize(gains);
+    sums_.resize(most_patched);
 }
 
 void CvGraph::put_in_order()
@@ -363,7 +422,8 @@ void CvGraph::make_room(std::size_t max_frames)
         const std::size_t room =
             is_dense[n] ? std::bit_ceil(dense + 2 * kept) : std::bit_ceil(usual_of(n) + kept / 8);
         for (std::size_t s = 0; s < nodes_[n].signals; ++s) {
-            signals_[nodes_[n].first_signal + s].lines.resize(2 * room);
+            Signal& signal = signals_[nodes_[n].first_signal + s];
+            signal.lines.resize(signal.only_shown ? 2 : 2 * room);
         }
         nodes_[n].most_lines = static_cast<std::int64_t>(is_dense[n] ? dense : usual_of(n));
     }
@@ -381,7 +441,7 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         // What was worked out in here, if anything, counts no more.
         node.stale = true;
         node.settled = false;
-        node.follows = false;
+        node.sums = false;
     }
     // The modules first, as an input goes by which of them are still there.
     std::size_t old = 0;
@@ -420,6 +480,11 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
             while (first > oldest
                    && (first == from.count || from.line(first).start > back)) {
                 --first;
+            }
+            if (first < from.count && from.only_shown && from.line(first).start > back) {
+                // What was not kept was near what is: a cable that is late starts there.
+                const Line& oldest_kept = from.line(first);
+                to.add(Line::over(back, oldest_kept.start, oldest_kept.from, oldest_kept.from));
             }
             for (std::int64_t line = first; line < from.count; ++line) {
                 to.add(from.line(line));
@@ -511,8 +576,9 @@ double CvGraph::without_glide(const Input& input, std::int64_t frame) const noex
     double volts = input.base;
     for (std::size_t n = input.first_tap; n < input.first_tap + input.taps; ++n) {
         const Tap& tap = taps_[n];
-        const double carried = tap.line >= 0
-                                   ? signals_[tap.signal].line(tap.line).at(frame - tap.delay)
+        const std::int64_t line = feeds_[tap.feed].line;
+        const double carried = line >= 0
+                                   ? signals_[tap.signal].line(line).at(frame - tap.delay)
                                    : before(tap);
         volts += carried * tap.per_volt * value_of(inputs_[tap.strength], frame);
     }
@@ -544,10 +610,10 @@ std::pair<double, double> CvGraph::sums_of(const Input& input, std::int64_t from
     for (const Tap& tap : std::span{taps_}.subspan(input.first_tap, input.taps)) {
         double here = 0.0;
         double there = 0.0;
-        if (tap.line < 0) {
+        if (const std::int64_t now = feeds_[tap.feed].line; now < 0) {
             here = there = before(tap);
         } else {
-            const Line& line = signals_[tap.signal].line(tap.line);
+            const Line& line = signals_[tap.signal].line(now);
             here = line.at(from - tap.delay);
             there = line.from == line.to ? here : line.at(to - tap.delay);
         }
@@ -578,10 +644,11 @@ std::int64_t CvGraph::straight_for(const Node& node, std::int64_t frame,
             return 0;
         }
         for (const Tap& tap : std::span{taps_}.subspan(input.first_tap, input.taps)) {
-            if (tap.line < 0) {
+            const std::int64_t now = feeds_[tap.feed].line;
+            if (now < 0) {
                 continue;
             }
-            const Line& line = signals_[tap.signal].line(tap.line);
+            const Line& line = signals_[tap.signal].line(now);
             const std::int64_t end = line.end + tap.delay;
             if (line.from == line.to || end <= frame) {
                 continue; // it stands
@@ -603,6 +670,26 @@ std::int64_t CvGraph::straight_for(const Node& node, std::int64_t frame,
     return length;
 }
 
+void CvStretch::work_out(std::size_t input) const noexcept EVENFLOW_REALTIME
+{
+    const CvGraph::Node& node = graph_->nodes_[node_];
+    Input& read = inputs_[input];
+    std::tie(read.from, read.to) =
+        graph_->ends_of(graph_->inputs_[node.first_input + input], frame_, frame_ + planned_);
+    read.waits = false;
+}
+
+bool CvStretch::sums() noexcept EVENFLOW_REALTIME
+{
+    if (summed_ == 0) {
+        return false;
+    }
+    std::ranges::fill(sums_, Sum{});
+    std::ranges::fill(sum_gains_, 0.0);
+    sums_said_ = true;
+    return true;
+}
+
 void CvStretch::lengthen() noexcept EVENFLOW_REALTIME
 {
     // Something ends sooner than at the next point.
@@ -618,12 +705,11 @@ void CvStretch::lengthen() noexcept EVENFLOW_REALTIME
 bool CvGraph::stand_still(const Node& node) const noexcept EVENFLOW_REALTIME
 {
     return node.settled
-           && std::ranges::all_of(node.all_taps, [&](std::size_t n) noexcept EVENFLOW_REALTIME {
-                  const Tap& tap = taps_[n];
-                  if (tap.line < 0) {
+           && std::ranges::all_of(feeds_of(node), [&](const Feed& feed) noexcept EVENFLOW_REALTIME {
+                  if (feed.line < 0) {
                       return true;
                   }
-                  const Line& line = signals_[tap.signal].line(tap.line);
+                  const Line& line = signals_[feed.signal].line(feed.line);
                   return line.from == line.to && line.end - line.start >= rest_frames;
               });
 }
@@ -707,10 +793,10 @@ void CvGraph::sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME
     if (node.sleeps && !sleeps) {
         node.stale = true;
         // What it has not heard may no longer be there.
-        for (const std::size_t n : node.all_taps) {
-            const Signal& signal = signals_[taps_[n].signal];
-            taps_[n].line = std::max(
-                taps_[n].line,
+        for (Feed& feed : feeds_of(node)) {
+            const Signal& signal = signals_[feed.signal];
+            feed.line = std::max(
+                feed.line,
                 std::max<std::int64_t>(
                     -1, signal.count - static_cast<std::int64_t>(signal.lines.size() / 2)));
         }
@@ -724,13 +810,13 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
     std::int64_t from = begin;
     int runs = 0; // on that frame
     while (true) {
-        if (node.follows && carry_across(node, from, end)) {
+        if (node.sums && sum_across(node, from, end)) {
             return;
         }
         std::int64_t frame = node.stale || node.until == CvModule::never ? from : node.until;
         frame = std::min(frame, node.module->wakes_at());
-        for (const std::size_t tap : node.all_taps) {
-            frame = std::min(frame, taps_[tap].next_start(signals_[taps_[tap].signal]));
+        for (const Feed& feed : feeds_of(node)) {
+            frame = std::min(frame, feed.next_start(signals_[feed.signal]));
         }
         frame = std::max(frame, from);
         // Little room is left: only at the points from here on, for which there is enough.
@@ -751,72 +837,259 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
     }
 }
 
-bool CvGraph::carry_across(Node& node, std::int64_t from, std::int64_t end) noexcept
+bool CvGraph::sum_across(Node& node, std::int64_t from, std::int64_t end) noexcept
     EVENFLOW_REALTIME
 {
     if (node.stale || !node.settled || node.module->wakes_at() < end) {
         return false;
     }
-    Tap& tap = taps_[node.all_taps.front()];
-    const Signal& signal = signals_[tap.signal];
-    const Input& input = inputs_[node.first_input + node.patched.front()];
-    const double by = tap.per_volt * inputs_[tap.strength].value;
-    const std::span<const CvStretch::Follow> follows =
-        std::span{follows_}.subspan(node.first_signal, node.signals);
+    const std::span<Feed> feeds = feeds_of(node);
+    if (std::ranges::any_of(feeds, [](const Feed& feed) noexcept EVENFLOW_REALTIME {
+            return feed.line < 0; // nothing has got there
+        })) {
+        return false;
+    }
+    if (fold_feeds(node)) {
+        return one_feed_across(node, from, end);
+    }
     const std::int64_t least_room = (block_end_ - from) / cv_point_frames + 2;
     while (true) {
-        const std::int64_t start = tap.next_start(signal);
-        if (node.until < end && node.until < start) {
-            return false;
+        std::int64_t start = std::max(node.until, from);
+        for (const Feed& feed : feeds) {
+            start = std::min(start, feed.next_start(signals_[feed.signal]));
         }
         if (start >= end) {
             return true;
         }
+        if (start < from || node.room <= least_room || !sum_stretch(node, start)) {
+            return false;
+        }
+    }
+}
+
+bool CvGraph::fold_feeds(Node& node) noexcept EVENFLOW_REALTIME
+{
+    std::optional<std::size_t> moving;
+    bool known = node.folded;
+    for (std::size_t n = node.first_feed; n < node.first_feed + node.feeds; ++n) {
+        const Feed& feed = feeds_[n];
+        const Signal& signal = signals_[feed.signal];
+        const Line& line = signal.line(feed.line);
+        if (feed.line + 1 == signal.count && line.from == line.to) {
+            known = known && (feed.folded == feed.line || node.moving == n);
+        } else if (moving) {
+            return false;
+        } else {
+            moving = n;
+        }
+    }
+    // If all stand, any will do.
+    if (!known || (moving && *moving != node.moving)) {
+        node.moving = moving.value_or(node.first_feed);
+        work_out_one_feed(node);
+        node.folded = true;
+    }
+    return true;
+}
+
+void CvGraph::work_out_one_feed(Node& node) noexcept EVENFLOW_REALTIME
+{
+    // Narrows it to where `add` and `gain` times the signal is between `low` and `high`.
+    const auto keep = [&node](double add, double gain, double low, double high)
+                          noexcept EVENFLOW_REALTIME {
+        if (gain == 0.0) {
+            if (!(add >= low && add <= high)) {
+                node.feed_high = -std::numeric_limits<double>::infinity();
+            }
+            return;
+        }
+        const double first = (low - add) / gain;
+        const double last = (high - add) / gain;
+        node.feed_low = std::max(node.feed_low, std::min(first, last));
+        node.feed_high = std::min(node.feed_high, std::max(first, last));
+    };
+    node.feed_low = -std::numeric_limits<double>::infinity();
+    node.feed_high = std::numeric_limits<double>::infinity();
+    const std::size_t patched = node.patched.size();
+    for (std::size_t output = 0; output < node.signals; ++output) {
+        one_feed_[node.first_signal + output] = {.add = outputs_[node.first_signal + output].add};
+    }
+    // What stands in each input, and how much of what moves.
+    for (std::size_t column = 0; column < patched; ++column) {
+        sums_[column] = {inputs_[node.first_input + node.patched[column]].base, 0.0};
+    }
+    for (std::size_t n = node.first_feed; n < node.first_feed + node.feeds; ++n) {
+        Feed& feed = feeds_[n];
+        feed.folded = n == node.moving ? -1 : feed.line;
+        feed.here = signals_[feed.signal].line(feed.line).to;
+    }
+    for (const Summed& each : node.summed) {
+        const double by = taps_[each.tap].per_volt * inputs_[taps_[each.tap].strength].value;
+        if (each.feed == node.moving) {
+            sums_[each.column].second += by;
+        } else {
+            sums_[each.column].first += by * feeds_[each.feed].here;
+        }
+    }
+    for (std::size_t column = 0; column < patched; ++column) {
+        const Input& input = inputs_[node.first_input + node.patched[column]];
+        const auto [add, by] = sums_[column];
+        keep(add, by, input.low, input.high);
+        for (std::size_t output = 0; output < node.signals; ++output) {
+            const double gain = sum_gains_[node.first_gain + output * patched + column];
+            one_feed_[node.first_signal + output].add += gain * add;
+            one_feed_[node.first_signal + output].gain += gain * by;
+        }
+    }
+    for (std::size_t output = 0; output < node.signals; ++output) {
+        const OfFeed& each = one_feed_[node.first_signal + output];
+        const CvStretch::Sum& sum = outputs_[node.first_signal + output];
+        keep(each.add, each.gain, std::max(sum.low, -limit_), std::min(sum.high, limit_));
+    }
+}
+
+bool CvGraph::one_feed_across(Node& node, std::int64_t from, std::int64_t end) noexcept
+    EVENFLOW_REALTIME
+{
+    Feed& feed = feeds_[node.moving];
+    const Signal& signal = signals_[feed.signal];
+    const std::int64_t least_room = (block_end_ - from) / cv_point_frames + 2;
+    const auto write = [&](const Line& line, std::int64_t start,
+                           bool only_shown) noexcept EVENFLOW_REALTIME {
+        for (std::size_t n = node.first_signal; n < node.first_signal + node.signals; ++n) {
+            if (signals_[n].only_shown != only_shown) {
+                continue;
+            }
+            const OfFeed& each = one_feed_[n];
+            signals_[n].add({.start = start,
+                             .end = line.end + feed.delay,
+                             .from = each.add + each.gain * line.from,
+                             .to = each.add + each.gain * line.to,
+                             .slope = each.gain * line.slope});
+        }
+    };
+    const std::int64_t before = feed.line;
+    const auto done = [&](bool all) noexcept EVENFLOW_REALTIME {
+        if (feed.line != before) {
+            write(signal.line(feed.line), node.at, true);
+        }
+        return all;
+    };
+    while (true) {
+        const std::int64_t start = feed.next_start(signal);
+        if (node.until < end && node.until < start) {
+            return done(false);
+        }
+        if (start >= end) {
+            return done(true);
+        }
         if (start < from || node.room <= least_room) {
-            return false;
+            return done(false);
         }
-        const Line& line = signal.line(tap.line + 1);
-        const double first = std::clamp(input.base + line.from * by, input.low, input.high);
-        const double last = std::clamp(input.base + line.to * by, input.low, input.high);
-        const auto within = [&](const CvStretch::Follow& follow) noexcept EVENFLOW_REALTIME {
-            const double a = follow.add + follow.gain * first;
-            const double b = follow.add + follow.gain * last;
-            return a >= follow.low && a <= follow.high && b >= follow.low && b <= follow.high;
-        };
-        if (!std::ranges::all_of(follows, within)) {
-            return false;
+        const Line& line = signal.line(feed.line + 1);
+        // Where something is cut off, it is no straight line.
+        if (!(std::min(line.from, line.to) >= node.feed_low
+              && std::max(line.from, line.to) <= node.feed_high)) {
+            return done(false);
         }
-        const std::int64_t stop = line.end + tap.delay;
-        for (std::size_t n = 0; n < node.signals; ++n) {
-            const CvStretch::Follow& follow = follows[n];
-            signals_[node.first_signal + n].add(Line::over(start, stop,
-                                                           held(follow.add + follow.gain * first),
-                                                           held(follow.add + follow.gain * last)));
-        }
-        ++tap.line;
+        const std::int64_t stop = line.end + feed.delay;
+        write(line, start, false);
+        ++feed.line;
         node.at = start;
         node.until = stop;
         --node.room;
     }
 }
 
+bool CvGraph::sum_stretch(Node& node, std::int64_t start) noexcept EVENFLOW_REALTIME
+{
+    const auto next_starts = [&](const Feed& feed) noexcept EVENFLOW_REALTIME {
+        return feed.next_start(signals_[feed.signal]) == start;
+    };
+    // One at a time of those on this frame.
+    const auto line_of = [&](const Feed& feed) noexcept EVENFLOW_REALTIME -> const Line& {
+        return signals_[feed.signal].line(feed.line + (next_starts(feed) ? 1 : 0));
+    };
+    std::int64_t length = rest_frames;
+    for (const Feed& feed : feeds_of(node)) {
+        const Line& line = line_of(feed);
+        const std::int64_t stop = line.end + feed.delay;
+        if (line.start == line.end ? line.start + feed.delay == start
+                                   : line.from != line.to && stop > start) {
+            length = std::min(length, stop - start);
+        }
+    }
+    for (Feed& feed : feeds_of(node)) {
+        const Line& line = line_of(feed);
+        feed.here = line.at(start - feed.delay);
+        feed.there = line.from == line.to ? feed.here : line.at(start + length - feed.delay);
+    }
+
+    const std::size_t patched = node.patched.size();
+    for (std::size_t n = 0; n < patched; ++n) {
+        const double base = inputs_[node.first_input + node.patched[n]].base;
+        sums_[n] = {base, base};
+    }
+    for (const Summed& each : node.summed) {
+        const Tap& tap = taps_[each.tap];
+        const Feed& feed = feeds_[each.feed];
+        const double by = tap.per_volt * inputs_[tap.strength].value;
+        sums_[each.column].first += feed.here * by;
+        sums_[each.column].second += feed.there * by;
+    }
+    // Where something is cut off, it is no straight line.
+    for (std::size_t n = 0; n < patched; ++n) {
+        const Input& input = inputs_[node.first_input + node.patched[n]];
+        if (!(std::min(sums_[n].first, sums_[n].second) >= input.low
+              && std::max(sums_[n].first, sums_[n].second) <= input.high)) {
+            return false;
+        }
+    }
+    const double* gains = sum_gains_.data() + node.first_gain;
+    for (std::size_t output = 0; output < node.signals; ++output, gains += patched) {
+        const CvStretch::Sum& sum = outputs_[node.first_signal + output];
+        double first = sum.add;
+        double last = first;
+        for (std::size_t n = 0; n < patched; ++n) {
+            first += gains[n] * sums_[n].first;
+            last += gains[n] * sums_[n].second;
+        }
+        if (!(std::min(first, last) >= std::max(sum.low, -limit_)
+              && std::max(first, last) <= std::min(sum.high, limit_))) {
+            return false;
+        }
+        written_[output].from = first;
+        written_[output].to = last;
+    }
+    for (std::size_t output = 0; output < node.signals; ++output) {
+        signals_[node.first_signal + output].add(
+            Line::over(start, start + length, written_[output].from, written_[output].to));
+    }
+    for (Feed& feed : feeds_of(node)) {
+        feed.line += next_starts(feed) ? 1 : 0;
+    }
+    node.at = start;
+    node.until = start + length;
+    --node.room;
+    return true;
+}
+
 void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
     std::int64_t length = next_point(frame) - frame;
-    for (const std::size_t n : node.all_taps) {
-        Tap& tap = taps_[n];
-        const Signal& signal = signals_[tap.signal];
-        while (tap.next_start(signal) < frame) {
-            ++tap.line;
+    for (Feed& feed : feeds_of(node)) {
+        const Signal& signal = signals_[feed.signal];
+        while (feed.next_start(signal) < frame) {
+            ++feed.line;
         }
         // One at a time of those on this frame, as each has something to say.
-        if (tap.next_start(signal) == frame) {
-            ++tap.line;
+        if (feed.next_start(signal) == frame) {
+            ++feed.line;
         }
-        if (tap.line >= 0) {
-            const Line& line = signal.line(tap.line);
-            const std::int64_t line_end = line.end + tap.delay;
-            if (line_end > frame || line.start + tap.delay == frame) {
+        if (feed.line >= 0) {
+            const Line& line = signal.line(feed.line);
+            const std::int64_t line_end = line.end + feed.delay;
+            if (line_end > frame || line.start + feed.delay == frame) {
                 length = std::min(length, line_end - frame);
             }
         }
@@ -854,6 +1127,12 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     for (std::size_t n = 0; n < inputs; ++n) {
         Input& input = inputs_[place(n)];
         CvStretch::Input& read = read_[place(n)];
+        // Of a module with many inputs only a few may count now.
+        read.waits = settled && input.port.kind != CvInputKind::gate;
+        if (read.waits) {
+            read.on = read.rose = read.fell = false;
+            continue;
+        }
         std::tie(read.from, read.to) = ends_of(input, frame, frame + length);
         read.rose = false;
         read.fell = false;
@@ -884,7 +1163,9 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     }
     if (length != planned) {
         for (std::size_t n = 0; n < inputs; ++n) {
-            read_[place(n)].to = value_of(inputs_[place(n)], frame + length);
+            if (!read_[place(n)].waits) {
+                read_[place(n)].to = value_of(inputs_[place(n)], frame + length);
+            }
         }
     }
     for (std::size_t n = 0; n < node.signals; ++n) {
@@ -893,7 +1174,13 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         written_[n] = {.last = last, .from = last, .to = last};
     }
 
-    CvStretch stretch;
+    // One for all, as to make it anew costs as much as a small module takes to run.
+    CvStretch& stretch = stretch_;
+    stretch.rests_ = false;
+    stretch.time_.reset();
+    stretch.sums_said_ = false;
+    stretch.summed_ = 0;
+    stretch.first_patched_ = node.patched.empty() ? node.inputs : node.patched.front();
     stretch.frame_ = frame;
     stretch.length_ = length;
     stretch.planned_ = length;
@@ -905,15 +1192,16 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.node_ = static_cast<std::size_t>(&node - nodes_.data());
     stretch.inputs_ = std::span{read_}.subspan(node.first_input, node.inputs);
     stretch.outputs_ = std::span{written_}.first(node.signals);
-    stretch.follows_ = std::span{follows_}.subspan(node.first_signal, node.signals);
-    for (CvStretch::Follow& follow : stretch.follows_) {
-        follow.said = false;
+    if (node.can_sum && settled) {
+        stretch.summed_ = node.patched.size();
+        stretch.sums_ = std::span{outputs_}.subspan(node.first_signal, node.signals);
+        stretch.sum_gains_ =
+            std::span{sum_gains_}.subspan(node.first_gain, node.signals * node.patched.size());
+        stretch.columns_ = std::span{columns_}.subspan(node.first_input, node.inputs);
     }
     node.module->run(stretch);
-    node.follows = node.signals > 0 && node.patched.size() == 1 && node.all_taps.size() == 1
-                   && std::ranges::all_of(
-                       stretch.follows_, [&](const CvStretch::Follow& follow) noexcept
-                       EVENFLOW_REALTIME { return follow.said && follow.input == node.patched[0]; });
+    node.sums = stretch.sums_said_;
+    node.folded = false;
     if (stretch.length_ > length
         && std::ranges::any_of(stretch.outputs_, [&](const CvStretch::Output& each) noexcept
                                EVENFLOW_REALTIME { return held(each.to) != each.to; })) {
@@ -924,9 +1212,9 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         }
         stretch.length_ = length;
     }
-    const std::int64_t end = stretch.rests_ && stretch.length_ == stretch.planned_ && stand_still(node)
-                                 ? frame + rest_frames
-                                 : frame + stretch.length_;
+    const bool rests =
+        stretch.rests_ && stretch.length_ == stretch.planned_ && stand_still(node);
+    const std::int64_t end = frame + (rests ? rest_frames : stretch.length_);
 
     for (std::size_t n = 0; n < node.signals; ++n) {
         const double from = held(written_[n].from);

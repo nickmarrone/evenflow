@@ -58,6 +58,9 @@ template <typename Kind>
 [[nodiscard]] const Kind& settings_from(const CvStretch& stretch, std::size_t count,
                                         CvKeptSettings<Kind>& kept) noexcept EVENFLOW_REALTIME
 {
+    if (kept.known && stretch.all_stand(count)) {
+        return kept.from;
+    }
     for (std::size_t n = 0; n < count; ++n) {
         if (kept.known && stretch.stands(n)) {
             continue;
@@ -76,6 +79,9 @@ template <typename Kind>
 [[nodiscard]] const Kind& settings_to(const CvStretch& stretch, std::size_t count,
                                       CvKeptSettings<Kind>& kept) noexcept EVENFLOW_REALTIME
 {
+    if (stretch.all_stand(count)) {
+        return kept.from;
+    }
     bool moves = false;
     for (std::size_t n = 0; n < count; ++n) {
         const CvReading in = stretch.in(n);

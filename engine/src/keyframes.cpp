@@ -103,6 +103,7 @@ public:
         const bool by_keyframes = !keyframes_.empty() && !trying_;
         double sum_from = 0.0;
         double sum_to = 0.0;
+        const bool sums = stands(stretch) && !pulse_.on() && stretch.sums();
         for (std::size_t n = 0; n < channels_; ++n) {
             const auto of = [&](std::size_t setting) noexcept EVENFLOW_REALTIME {
                 return Keyframes::channel + n * Keyframes::Channel::count + setting;
@@ -129,6 +130,15 @@ public:
                                      : CvReading{.from = Keyframes::max_volts,
                                                  .to = Keyframes::max_volts};
             stretch.out(n, in.from * from, in.to * to);
+            if (sums) {
+                for (const std::size_t output : {n, mix}) {
+                    if (stretch.patched(signal)) {
+                        stretch.gain(output, signal, from);
+                    } else {
+                        stretch.add(output, in.from * from);
+                    }
+                }
+            }
             sum_from += in.from * from;
             sum_to += in.to * to;
         }

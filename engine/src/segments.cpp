@@ -133,6 +133,7 @@ public:
         glide_.go_on(stretch.elapsed());
         now_ = stretch.last(Segments::curve);
         if (place_) {
+            read_kind(stretch);
             set_times(stretch);
         }
         const bool by_steps = is_on(stretch, Segments::steps);
@@ -154,11 +155,11 @@ public:
         }
         stretch.out(Segments::end, pulse_.volts(stretch));
         if (place_) {
-            if (!by_steps && kind(stretch) != SegmentKind::wait && !time_.over()) {
+            if (!by_steps && kind_ != SegmentKind::wait && !time_.over()) {
                 stretch.cut(time_.whole_left());
             }
-            if (!way(stretch).over()) {
-                stretch.cut(way(stretch).whole_left());
+            if (!way().over()) {
+                stretch.cut(way().whole_left());
             }
             stretch.out(Segments::curve, value_at(stretch, 0),
                         value_at(stretch, stretch.length()));
@@ -170,7 +171,7 @@ public:
         }
         const bool stays =
             !place_
-            || (way(stretch).over() && (by_steps || kind(stretch) == SegmentKind::wait));
+            || (way().over() && (by_steps || kind_ == SegmentKind::wait));
         if (stays && !pulse_.on()) {
             stretch.rest();
         }
@@ -247,14 +248,14 @@ private:
     {
         return value(stretch, setting).first >= 0.5;
     }
-    [[nodiscard]] SegmentKind kind(const CvStretch& stretch) const noexcept EVENFLOW_REALTIME
+    void read_kind(const CvStretch& stretch) noexcept EVENFLOW_REALTIME
     {
-        return static_cast<SegmentKind>(std::lround(of(stretch, Segment::type)));
+        kind_ = static_cast<SegmentKind>(static_cast<int>(of(stretch, Segment::type) + 0.5));
     }
     // What its value moves by.
-    [[nodiscard]] const Progress& way(const CvStretch& stretch) const noexcept EVENFLOW_REALTIME
+    [[nodiscard]] const Progress& way() const noexcept EVENFLOW_REALTIME
     {
-        return kind(stretch) == SegmentKind::ramp ? time_ : glide_;
+        return kind_ == SegmentKind::ramp ? time_ : glide_;
     }
 
     // Those of the loop, or all.
@@ -304,6 +305,7 @@ private:
         EVENFLOW_REALTIME
     {
         place_ = place;
+        read_kind(stretch);
         from_ = now_;
         time_.start(segment_frames(stretch), over);
         glide_.start(glide_frames(stretch), over);
@@ -323,7 +325,7 @@ private:
     {
         // The part of a frame that is too much is taken off the next, so that none is lost.
         const double over =
-            kind(stretch) == SegmentKind::wait ? 0.0 : std::clamp(-time_.left(), 0.0, 1.0);
+            kind_ == SegmentKind::wait ? 0.0 : std::clamp(-time_.left(), 0.0, 1.0);
         const Range loop = range(stretch);
         const bool round = loop.looped && *place_ == loop.last
                            && (is_on(stretch, Segments::ever)
@@ -333,7 +335,7 @@ private:
     }
     [[nodiscard]] bool is_over(const CvStretch& stretch) const noexcept EVENFLOW_REALTIME
     {
-        if (kind(stretch) != SegmentKind::wait) {
+        if (kind_ != SegmentKind::wait) {
             return time_.over();
         }
         return of(stretch, Segment::off) >= 0.5 && stretch.patched(Segments::gates)
@@ -344,7 +346,7 @@ private:
     {
         const CvReading gate = stretch.in(Segments::gates);
         const bool patched = stretch.patched(Segments::gates);
-        const bool song_starts = stretch.time().starts && started_ != stretch.frame();
+        const bool song_starts = stretch.song_starts() && started_ != stretch.frame();
         if (song_starts) {
             started_ = stretch.frame();
             played_ = 0;
@@ -355,19 +357,19 @@ private:
             }
             return;
         }
-        const Range loop = range(stretch);
         if (patched ? gate.rose : song_starts || !begun_) {
             begun_ = true;
-            if (patched && place_ && kind(stretch) == SegmentKind::wait
+            if (patched && place_ && kind_ == SegmentKind::wait
                 && of(stretch, Segment::off) < 0.5) {
                 leave(stretch); // that is what it waits for
                 return;
             }
             now_ = is_on(stretch, Segments::zero) ? 0.0 : now_;
             enter(stretch, 0, 0.0);
-        } else if (patched && gate.fell && place_ && loop.looped && *place_ <= loop.last
-                   && !is_on(stretch, Segments::ever)) {
-            go_to(stretch, loop.last + 1);
+        } else if (patched && gate.fell && place_ && !is_on(stretch, Segments::ever)) {
+            if (const Range loop = range(stretch); loop.looped && *place_ <= loop.last) {
+                go_to(stretch, loop.last + 1);
+            }
         }
     }
     void step(const CvStretch& stretch) noexcept EVENFLOW_REALTIME
@@ -391,22 +393,25 @@ private:
     {
         const CvReading level = stretch.in(input(*place_, Segment::volts));
         const double to = frames > 0 ? level.to : level.from; // at the end, that is
-        const double part = way(stretch).at(frames);
+        const double part = way().at(frames);
         if (part >= 1.0) {
             return to;
         }
         const double bend =
-            kind(stretch) == SegmentKind::ramp ? of(stretch, Segment::bends) : 0.0;
+            kind_ == SegmentKind::ramp ? of(stretch, Segment::bends) : 0.0;
         return from_ + (to - from_) * bent(part, bend);
     }
     [[nodiscard]] bool moves_straight(const CvStretch& stretch) const noexcept EVENFLOW_REALTIME
     {
+        const bool moves = !way().over();
+        if (moves && kind_ == SegmentKind::ramp && of(stretch, Segment::bends) != 0.0) {
+            return false;
+        }
         for (std::size_t n = 0; n < Segments::segment; ++n) {
             if (n != Segments::gates && !stretch.stands(n)) {
                 return false;
             }
         }
-        const bool moves = !way(stretch).over();
         for (std::size_t n = 0; n < Segment::count; ++n) {
             const auto setting = static_cast<Segment::Setting>(n);
             // What it follows once it is there may move.
@@ -414,7 +419,7 @@ private:
                 return false;
             }
         }
-        return !moves || kind(stretch) != SegmentKind::ramp || of(stretch, Segment::bends) == 0.0;
+        return true;
     }
 
     std::size_t count_;
@@ -425,6 +430,7 @@ private:
     std::int64_t started_ = never;     // the frame at which the song did
     std::uint64_t played_ = 0;         // how many steps since then
     std::optional<std::size_t> place_; // the segment that runs
+    SegmentKind kind_ = SegmentKind::ramp; // its own, in this stretch
     bool anew_ = false;                // another has come in its place
     double now_ = 0.0;
     double from_ = 0.0; // its value as the segment started

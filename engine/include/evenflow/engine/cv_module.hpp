@@ -87,16 +87,24 @@ public:
     // goes anywhere else than on, or at another tempo, a new stretch starts.
     [[nodiscard]] const ModulationTime& time() const noexcept EVENFLOW_REALTIME
     {
-        if (!timed_) {
+        if (!time_) {
             time_ = later(*block_time_, into_block_);
-            timed_ = true;
         }
-        return time_;
+        return *time_;
+    }
+
+    // time().starts, for those that need no more of it.
+    [[nodiscard]] bool song_starts() const noexcept EVENFLOW_REALTIME
+    {
+        return into_block_ == 0 && block_time_->starts;
     }
 
     [[nodiscard]] CvReading in(std::size_t input) const noexcept EVENFLOW_REALTIME
     {
         const Input& read = inputs_[input];
+        if (read.waits) {
+            work_out(input);
+        }
         double to = read.to;
         if (length_ < planned_ && read.to != read.from) {
             to = read.from
@@ -111,6 +119,11 @@ public:
     [[nodiscard]] bool stands(std::size_t input) const noexcept EVENFLOW_REALTIME
     {
         return settled_ && !inputs_[input].patched;
+    }
+    // Of its first `count` inputs, each.
+    [[nodiscard]] bool all_stand(std::size_t count) const noexcept EVENFLOW_REALTIME
+    {
+        return settled_ && first_patched_ >= count;
     }
     // Whether a cable goes in there.
     [[nodiscard]] bool patched(std::size_t input) const noexcept EVENFLOW_REALTIME
@@ -152,15 +165,26 @@ public:
     // The outputs stay as they are until an input moves or the module wakes. If all inputs
     // stand still it is not run before that.
     void rest() noexcept EVENFLOW_REALTIME { rests_ = true; }
-    // As long as nothing but `input` moves and the module does not wake, the output is `add`
-    // and `gain` times that input. To be said of every output, or it is run as ever; also
-    // where the output would leave `low` to `high`.
-    void follow(std::size_t output, std::size_t input, double gain, double add,
-                double low = -std::numeric_limits<double>::infinity(),
-                double high = std::numeric_limits<double>::infinity()) noexcept EVENFLOW_REALTIME
+    // For a module that adds up what comes in, each input by a steady gain: as long as nothing
+    // else moves and it does not wake, each output is a sum of the patched inputs, all in volts.
+    // False where that cannot be used now. Else every output starts from 0, and the module says
+    // the rest with add() and gain(), which count up. Where an output would leave what within()
+    // says, the module runs.
+    [[nodiscard]] bool sums() noexcept EVENFLOW_REALTIME;
+    void add(std::size_t output, double volts) noexcept EVENFLOW_REALTIME
     {
-        follows_[output] = {
-            .input = input, .gain = gain, .add = add, .low = low, .high = high, .said = true};
+        sums_[output].add += volts;
+    }
+    void within(std::size_t output, double low, double high) noexcept EVENFLOW_REALTIME
+    {
+        sums_[output].low = low;
+        sums_[output].high = high;
+    }
+    void gain(std::size_t output, std::size_t input, double gain) noexcept EVENFLOW_REALTIME
+    {
+        if (const std::size_t column = columns_[input]; column < summed_) {
+            sum_gains_[output * summed_ + column] += gain;
+        }
     }
 
 private:
@@ -181,6 +205,7 @@ private:
         }
         return time;
     }
+    void work_out(std::size_t input) const noexcept EVENFLOW_REALTIME;
     struct Input {
         double from = 0.0;
         double to = 0.0;
@@ -188,14 +213,13 @@ private:
         bool rose = false;
         bool fell = false;
         bool patched = false; // a cable goes in
+        bool waits = false;   // to be worked out, once somebody asks
     };
-    struct Follow {
-        std::size_t input = 0;
-        double gain = 0.0;
+    // An output that is a sum: its part that stands, and where it stops being one.
+    struct Sum {
         double add = 0.0;
-        double low = 0.0;
-        double high = 0.0;
-        bool said = false;
+        double low = -std::numeric_limits<double>::infinity();
+        double high = std::numeric_limits<double>::infinity();
     };
     struct Output {
         double last = 0.0;
@@ -211,14 +235,18 @@ private:
     // Worked out for those who ask.
     const ModulationTime* block_time_ = nullptr;
     std::int64_t into_block_ = 0;
-    mutable ModulationTime time_{};
-    mutable bool timed_ = false;
+    mutable std::optional<ModulationTime> time_{};
     std::int64_t planned_ = 0; // the length that `to` of the inputs is for
     std::span<Input> inputs_{};
+    std::size_t first_patched_ = 0;
     const CvGraph* graph_ = nullptr;
     std::size_t node_ = 0; // in the graph
     std::span<Output> outputs_{};
-    std::span<Follow> follows_{};
+    bool sums_said_ = false;
+    std::size_t summed_ = 0;              // how many inputs are patched
+    std::span<Sum> sums_{};               // of each output
+    std::span<double> sum_gains_{};       // of each output, for each of those inputs
+    std::span<const std::size_t> columns_{}; // which of those an input is
 };
 
 // A module knows its ports, and nothing of what is connected to them. Its settings are inputs

@@ -24,6 +24,9 @@ struct CvPatch {
         // The stage of a block from which it can run, as what it hears of the sound is made
         // in the one before. What hears it runs no earlier.
         std::size_t stage = 0;
+        // Outputs read by no more than at() at the last frame of a block, unless a cable hears
+        // them. What they do on the way there need not be kept.
+        std::vector<std::size_t> only_shown{};
     };
     struct Cable {
         std::uint64_t id = 0;
@@ -136,6 +139,7 @@ private:
     struct Signal {
         std::vector<Line> lines{}; // a power of two of them
         std::int64_t count = 0;    // ever
+        bool only_shown = false;   // of the lines of a pass, the last is enough
 
         [[nodiscard]] const Line& line(std::int64_t number) const noexcept EVENFLOW_REALTIME;
         void add(const Line& line) noexcept EVENFLOW_REALTIME;
@@ -153,11 +157,7 @@ private:
         bool behind = false;
         double before = 0.0;
         bool first = false;
-        std::int64_t line = -1; // the one that counts now
-
-        // Where the one after it starts.
-        [[nodiscard]] std::int64_t next_start(const Signal& from_signal) const noexcept
-            EVENFLOW_REALTIME;
+        std::size_t feed = 0;
     };
     struct Input {
         double base = 0.0;
@@ -178,6 +178,24 @@ private:
         // Nothing moves the strengths of what goes in, so in a stretch it is a straight line.
         bool straight = false;
     };
+    // A signal that a node hears so much later, by however many cables.
+    struct Feed {
+        std::size_t signal = 0;
+        std::int64_t delay = 0;
+        std::int64_t line = -1; // the one that counts now, or none before something gets there
+        double here = 0.0;      // where the stretch begins and ends
+        double there = 0.0;
+        std::int64_t folded = -1; // the line that is part of the sums in one_feed_
+
+        // Where the line after that one starts.
+        [[nodiscard]] std::int64_t next_start(const Signal& from_signal) const noexcept
+            EVENFLOW_REALTIME;
+    };
+    struct Summed {
+        std::size_t tap = 0;
+        std::size_t column = 0; // of the inputs that are patched
+        std::size_t feed = 0;   // in feeds_
+    };
     struct Node {
         std::uint64_t id = 0;
         std::unique_ptr<CvModule> module{};
@@ -190,7 +208,20 @@ private:
         std::vector<std::size_t> all_taps{};
         std::vector<std::size_t> patched{}; // its own inputs that a cable goes into
         bool settled = false;               // the others stand, and have been read
-        bool follows = false;                 // all its outputs follow its one cable
+        // Its cables go straight into inputs in volts, so that it may be a sum of them; and it
+        // is one now.
+        bool can_sum = false;
+        bool sums = false;
+        std::size_t first_gain = 0;  // in sum_gains_
+        std::size_t first_feed = 0; // in feeds_: what it hears, each once
+        std::size_t feeds = 0;
+        std::vector<Summed> summed{}; // its cables, by the input they go to
+        // Of a sum of which all but one feed stand: as far as that one is between these, each
+        // output is `add` and `gain` times it, by one_feed_, once that is worked out.
+        std::size_t moving = 0; // in feeds_
+        bool folded = false;
+        double feed_low = 0.0;
+        double feed_high = 0.0;
         std::int64_t at = CvModule::never;    // where its last stretch began
         std::int64_t until = CvModule::never; // and ends
         bool stale = true;                    // it has to run whatever comes in
@@ -210,17 +241,34 @@ private:
         bool done = true; // in this block
     };
 
+    [[nodiscard]] std::span<Feed> feeds_of(const Node& node) noexcept EVENFLOW_REALTIME
+    {
+        return std::span{feeds_}.subspan(node.first_feed, node.feeds);
+    }
+    [[nodiscard]] std::span<const Feed> feeds_of(const Node& node) const noexcept EVENFLOW_REALTIME
+    {
+        return std::span{feeds_}.subspan(node.first_feed, node.feeds);
+    }
     // The time that is `frames` frames after the block's first.
     [[nodiscard]] ModulationTime time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double held(double volts) const noexcept EVENFLOW_REALTIME;
     void connect(const CvPatch& patch, std::size_t max_frames);
     void put_in_order();
+    // What each node hears, once put_in_order() has set how late.
+    void gather_feeds();
     void make_room(std::size_t max_frames);
     void run_group(Group& group) noexcept EVENFLOW_REALTIME;
     void run_node(Node& node, std::int64_t begin, std::int64_t end) noexcept EVENFLOW_REALTIME;
-    // The lines that start before `end`, for a node that follows. False where it has to run.
-    [[nodiscard]] bool carry_across(Node& node, std::int64_t from, std::int64_t end) noexcept
+    // The lines that start before `end`, for a node that sums. False where it has to run.
+    [[nodiscard]] bool sum_across(Node& node, std::int64_t from, std::int64_t end) noexcept
         EVENFLOW_REALTIME;
+    [[nodiscard]] bool one_feed_across(Node& node, std::int64_t from, std::int64_t end) noexcept
+        EVENFLOW_REALTIME;
+    // Has the feeds that stand in one_feed_. False if more than one moves.
+    [[nodiscard]] bool fold_feeds(Node& node) noexcept EVENFLOW_REALTIME;
+    void work_out_one_feed(Node& node) noexcept EVENFLOW_REALTIME;
+    // Its next stretch from there on, or false where it has to run for that.
+    [[nodiscard]] bool sum_stretch(Node& node, std::int64_t start) noexcept EVENFLOW_REALTIME;
     void work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_of(const Input& input, std::int64_t frame) const noexcept
         EVENFLOW_REALTIME;
@@ -251,6 +299,7 @@ private:
     std::vector<Signal> signals_; // each node's outputs, one after the other
     std::vector<Input> inputs_;   // each node's, and then the strength of each cable
     std::vector<Tap> taps_;       // by the input they go to
+    std::vector<Feed> feeds_;     // by the node that hears them
     std::size_t first_strength_ = 0;
     // Places in the patch, by id.
     std::vector<std::size_t> nodes_by_id_;
@@ -259,7 +308,16 @@ private:
     std::vector<std::size_t> order_;
     std::vector<CvStretch::Input> read_; // by the input, those of the strengths not used
     std::vector<CvStretch::Output> written_;
-    std::vector<CvStretch::Follow> follows_; // by the signal
+    struct OfFeed {
+        double add = 0.0;
+        double gain = 0.0;
+    };
+    std::vector<OfFeed> one_feed_;            // by the signal
+    std::vector<CvStretch::Sum> outputs_;    // by the signal
+    std::vector<double> sum_gains_;
+    std::vector<std::size_t> columns_;            // by the input
+    std::vector<std::pair<double, double>> sums_; // of the inputs of one node
+    CvStretch stretch_; // the one that is being worked out
     std::int64_t now_ = 0;
     std::int64_t block_start_ = 0;
     std::int64_t block_end_ = 0;

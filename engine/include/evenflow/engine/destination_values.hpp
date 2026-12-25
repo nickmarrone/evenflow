@@ -296,8 +296,9 @@ public:
     void reach(std::size_t point) noexcept EVENFLOW_REALTIME;
     void reach_all() noexcept EVENFLOW_REALTIME;
     // A note or a clip presses its gate, at `velocity` from 0 to 1, or lets it go, on a frame
-    // of the next run(); the Retrigger control does so to a Modulator itself. An envelope starts when pressed and is let go once nothing holds it; an LFO
-    // that runs freely starts its cycle again (LFO-8).
+    // of the next run(); the Retrigger control does so to a Modulator itself. An envelope
+    // starts when pressed and is let go once nothing holds it; an LFO that runs freely starts
+    // its cycle again (LFO-8).
     void press(SourceIndex source, std::size_t frame, double velocity = 1.0) noexcept
         EVENFLOW_REALTIME;
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
@@ -437,6 +438,15 @@ private:
     };
 
     // An Amount, for one reading of its Destination.
+    // How volts get from a Source to a control: from an output, as they are or by a shape.
+    struct Way {
+        std::size_t node = none;
+        std::size_t output = 0;
+        double per_volt = 1.0;
+        bool behind = false;
+        std::size_t delay = 0;
+        bool shaped = false;
+    };
     struct Connection {
         ModulationAmount amount;
         SourceIndex source = 0;
@@ -445,7 +455,7 @@ private:
         ModulationLateness late{};
         bool behind = false;          // it goes by the block before
         bool strength_behind = false; // so does its strength
-        std::size_t shape = none;     // its module, for what has one value
+        Way way{};                    // for what has one value
     };
 
     // The controls of a Destination for the voices of a track: one for each, and one more
@@ -589,6 +599,7 @@ private:
                      const Source& of, std::size_t voice, std::size_t node, std::size_t place,
                      std::uint64_t probe = 0);
     void build_watched(Building& building);
+    void show_only(CvPatch& patch) const;
     void patch_velocity(Building& building, const Source& of, std::size_t voice,
                         std::size_t node);
     [[nodiscard]] CvControl* build_control(Building& building, Index destination,
@@ -649,6 +660,7 @@ private:
     // The active Destinations, and the feeds, by the stage they are there from.
     std::vector<std::pair<std::size_t, Index>> reads_;
     std::vector<std::pair<std::size_t, SourceIndex>> feeds_;
+    std::vector<SourceIndex> from_outside_; // those given something at the start of a block
     std::vector<Index> idle_; // the Destinations that are not active
     std::vector<std::size_t> stops_; // the stages at which there is anything to do
 

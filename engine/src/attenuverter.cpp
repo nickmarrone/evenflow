@@ -51,6 +51,16 @@ public:
         }
         stretch.out(Attenuverter::mix, sum.from, sum.to);
         stretch.rest();
+        if (straight && stretch.sums()) {
+            for (std::size_t n = 0; n < channels_; ++n) {
+                const double by = value(stretch, n * count + level).first;
+                for (const std::size_t output :
+                     {Attenuverter::output(n), std::size_t{Attenuverter::mix}}) {
+                    sum_up(stretch, output, n * count + signal, by);
+                    sum_up(stretch, output, n * count + offset, 1.0);
+                }
+            }
+        }
     }
 
 private:

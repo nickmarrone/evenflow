@@ -1325,6 +1325,27 @@ void DestinationValues::watch(std::span<const std::optional<ScopeSignal>> signal
     }
 }
 
+// Of what has one value the window shows the last of each block.
+void DestinationValues::show_only(CvPatch& patch) const
+{
+    const auto only = [&](std::size_t node, std::size_t output) {
+        const bool watched = std::ranges::any_of(watched_, [&](const Watched& each) {
+            return each.node == node && each.output == output;
+        });
+        if (node != none && !watched) {
+            patch.modules[node].only_shown.push_back(output);
+        }
+    };
+    for (const Source& source : sources_) {
+        if (source.notes == nullptr && !source.macro) {
+            only(source.heard, source.heard_output());
+        }
+    }
+    for (const Destination& destination : destinations_) {
+        only(destination.node, CvControl::base_value);
+    }
+}
+
 void DestinationValues::build_watched(Building& building)
 {
     std::uint64_t probe = 0;
@@ -1557,12 +1578,16 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         }
     }
 
-    // The shapes: one for each source of which nothing is bent or held back, for all that it
-    // moves. Of the others one for each Amount into what has one value, which every voice's control
-    // takes too where its own voices do not come in; and one for each voice.
+    // How a source gets to a control. A cable scales by itself; what else is to be done to the
+    // volts takes a shape. One for each source of which nothing is bent or held back, for all
+    // that it moves. Of the others one for each Amount into what has one value, which every
+    // voice's control takes too where its own voices do not come in; and one for each voice.
     std::unordered_map<std::uint64_t, std::size_t> plain;
-    const auto shape = [&](const Connection& connection, std::size_t from, std::size_t output,
-                           const NoteVoices* notes, std::size_t voice) {
+    const auto shaped = [](std::size_t node) {
+        return Way{.node = node, .output = 0, .per_volt = 1.0, .shaped = true};
+    };
+    const auto way_of = [&](const Connection& connection, std::size_t from, std::size_t output,
+                            const NoteVoices* notes, std::size_t voice) {
         const Destination& destination = destinations_[connection.destination];
         const Source& source = sources_[connection.source];
         const auto id = [&](Part part) {
@@ -1587,6 +1612,13 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         const std::size_t delay = voice == no_voice && destination.lateness > source.tap_lateness
                                       ? destination.lateness - source.tap_lateness
                                       : 0;
+        if (curve == 0.0 && (range.unipolar() ? range.low == 0.0 : !one_way)) {
+            return Way{.node = from,
+                       .output = output,
+                       .per_volt = 1.0 / range.high,
+                       .behind = connection.behind,
+                       .delay = delay};
+        }
         if (curve == 0.0 && !connection.behind && delay == 0) {
             const Id shared = Id(Part::plain_shape).add(from).add(output).add(way);
             const auto [found, made] = plain.try_emplace(shared.value(), none);
@@ -1602,7 +1634,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 building.join(part_id(Part::plain_signal), from, output, found->second,
                               CvShape::signal);
             }
-            return found->second;
+            return shaped(found->second);
         }
         const std::size_t node =
             building
@@ -1613,13 +1645,13 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
             building.join(id(Part::signal), from, output, node, CvShape::signal);
         cable.behind = connection.behind;
         cable.delay = delay;
-        return node;
+        return shaped(node);
     };
     for (Connection& connection : connections_) {
         const Source& source = sources_[connection.source];
-        connection.shape = none;
+        connection.way = {};
         if (source.on() && source.heard != none) {
-            connection.shape = shape(connection, source.heard,
+            connection.way = way_of(connection, source.heard,
                                      source.heard_output(), nullptr,
                                      no_voice);
         }
@@ -1635,22 +1667,33 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 .add(voice)
                 .add(of);
         };
+        const auto patch = [&](Id cable_id, const Way& from,
+                               std::size_t input) -> CvPatch::Cable& {
+            CvPatch::Cable& cable =
+                building.join(cable_id, from.node, from.output, node, input);
+            cable.per_volt = from.per_volt;
+            cable.behind = from.behind;
+            cable.delay = from.delay;
+            return cable;
+        };
         for (const std::size_t n : destination.connections) {
             const Connection& connection = connections_[n];
             const Source& source = sources_[connection.source];
-            if (connection.shape == none
+            if (connection.way.node == none
                 || (destination.range.volts
                     && connection.amount.mode == ModulationMode::offset)) {
                 continue; // that is patched into the module itself
             }
-            std::size_t from = connection.shape;
+            Way from = connection.way;
             if (notes != nullptr && source.notes == notes) {
                 if (voice == NoteVoices::count) {
                     continue; // left out
                 }
-                from = shape(connection, source.node + (source.notes != nullptr ? voice : 0),
-                             source.output, notes, voice);
-                notes_of(notes).nodes[voice].push_back(from);
+                from = way_of(connection, source.node + (source.notes != nullptr ? voice : 0),
+                              source.output, notes, voice);
+                if (from.shaped) {
+                    notes_of(notes).nodes[voice].push_back(from.node);
+                }
             }
             const auto amount = static_cast<std::uint64_t>(connection.amount.id);
             std::vector<double>& settings = building.patch.modules[node].settings;
@@ -1660,18 +1703,16 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                     destination.range.travel_of_setting(connection.amount.minimum);
                 settings[CvControl::maximum] =
                     destination.range.travel_of_setting(connection.amount.maximum);
-                building.join(id(Part::range, amount), from, 0, node, CvControl::range);
+                (void)patch(id(Part::range, amount), from, CvControl::range);
                 continue;
             }
             const Id offset = id(Part::offset, amount);
             if (connection.amount.mode == ModulationMode::octaves) {
-                building.join(offset, from, 0, node, CvControl::offsets).strength =
-                    destination.range.octave();
+                patch(offset, from, CvControl::offsets).strength = destination.range.octave();
                 continue;
             }
             const Destination& strength = destinations_[connection.strength];
-            building.join(offset, from, 0, node, CvControl::offsets).strength =
-                connection.amount.strength;
+            patch(offset, from, CvControl::offsets).strength = connection.amount.strength;
             if (strength.active()) {
                 // From the travel, 0 to 1, to -1 to +1.
                 building.patch.cables.back().strength = -1.0;
@@ -1718,6 +1759,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     }
 
     build_watched(building);
+    show_only(building.patch);
     graph_ = std::make_unique<CvGraph>(
         std::move(building.patch),
         CvGraph::Format{
@@ -1755,6 +1797,14 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     }
     for (const std::size_t node : makes_notes) { // before the feed that asks for them
         stops_.push_back(graph_->stage_of(node));
+    }
+    from_outside_.clear();
+    for (SourceIndex n = 0; n < sources_.size(); ++n) {
+        const Source& source = sources_[n];
+        if (std::holds_alternative<TransportSource>(source.id) || source.from_device != nullptr
+            || (source.given != nullptr && source.feed == nullptr)) {
+            from_outside_.push_back(n);
+        }
     }
     std::ranges::sort(stops_);
     stops_.erase(std::ranges::unique(stops_).begin(), stops_.end());
@@ -1908,7 +1958,7 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     settle(); // what the graph did not reach in the run before
     // The transport is a gate, on while it plays.
     const bool stops = was_playing_ && (!time.playing || time.starts);
-    for (SourceIndex n = 0; n < sources_.size(); ++n) {
+    for (const SourceIndex n : from_outside_) {
         if (std::holds_alternative<TransportSource>(sources_[n].id)) {
             if (stops) {
                 let_go(n, 0);
@@ -1932,7 +1982,8 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
         }
     }
     drop_taken_notes();
-    for (Source& source : sources_) {
+    for (const SourceIndex n : from_outside_) {
+        Source& source = sources_[n];
         if (source.given != nullptr && source.feed == nullptr) {
             source.given->give(std::exchange(source.next_output, nullptr), frames, graph_->now());
         }
