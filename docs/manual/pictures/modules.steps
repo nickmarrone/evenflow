@@ -51,5 +51,14 @@ click button:Go to Project LFO 1
 click button:Scope
 drag CV modules > button:Project LFO 1 Out to Scope picture
 choose Scope time = 2 s
+click button:Trace 2
+pick Show > Project > T1  Project GSQ 1 Gate 1
+click button:Trace 3
+pick Show > MIDI 1 > U1  QNT 1 Out
+click Group menu
+pick Rename Group
+press ctrl+a
+type Groove
+press return
 pause 2500
 picture scope.png of window:Scope
