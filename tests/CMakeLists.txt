@@ -64,6 +64,7 @@ add_executable(evenflow_tests
     app/output_latency_test.cpp
     app/round_trip_test.cpp
     app/cv_patch_model_test.cpp
+    app/every_setting_test.cpp
     app/scope_model_test.cpp
     app/scope_watch_test.cpp
     app/voice_tuner_test.cpp
