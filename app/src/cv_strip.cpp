@@ -691,12 +691,13 @@ ModuleContent CvStrip::content() const
                 std::max(content.input_names, text_width(utf8(input.name), parts::Weight::regular));
         }
     }
+    const int voltage = text_width(utf8("\u221210.00 V"), parts::Weight::regular); // the widest
     for (const CvPatchModel::Output& output : card_.outputs) {
         content.output_names = std::max(
             {content.output_names, text_width(utf8(output.name), parts::Weight::semi_bold),
              output.signal == CvPatchModel::Signal::gate
                  ? 18
-                 : text_width(utf8(output.range), parts::Weight::regular)});
+                 : std::max(voltage, text_width(utf8(output.range), parts::Weight::regular))});
     }
     return content;
 }
