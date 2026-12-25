@@ -59,7 +59,7 @@ bool exists(const AppWindow& app, const Path& path)
 
 } // namespace
 
-TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO-6][serial]")
+TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO-6][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -106,7 +106,7 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
     CHECK(app.value(in_settings("choice:Metronome")) == "Into Main");
 }
 
-TEST_CASE("The latency is corrected, and the round trip measured", "[ui][LAT-6][LAT-7][serial]")
+TEST_CASE("The latency is corrected, and the round trip measured", "[ui][LAT-6][LAT-7][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -148,7 +148,7 @@ TEST_CASE("The latency is corrected, and the round trip measured", "[ui][LAT-6][
 }
 
 TEST_CASE("The device, rate, buffer, threads and MIDI ports are set",
-          "[ui][IO-1][IO-3][IO-5][RT-3][serial]")
+          "[ui][IO-1][IO-3][IO-5][RT-3][sound]")
 {
     AppWindow app{{.sound = true}};
     app.press("space");
@@ -181,7 +181,7 @@ TEST_CASE("The device, rate, buffer, threads and MIDI ports are set",
     CHECK(app.value(in_settings("editor:MIDI inputs")) == "Keys");
 }
 
-TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-3][serial]")
+TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-3][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -226,7 +226,7 @@ TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-
 }
 
 TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and tested",
-          "[ui][CV-36][CV-38][serial]")
+          "[ui][CV-36][CV-38][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -262,7 +262,7 @@ TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and teste
 }
 
 TEST_CASE("A clock of the modular is chosen among the Hardware CV ins",
-          "[ui][SYNC-17][SYNC-18][serial]")
+          "[ui][SYNC-17][SYNC-18][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -291,7 +291,7 @@ TEST_CASE("A clock of the modular is chosen among the Hardware CV ins",
     CHECK(app.value(in_settings("choice:CV clock run")) == "In 2");
 }
 
-TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][serial]")
+TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][sound]")
 {
     AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {
         evenflow::app::AudioSettings settings;
@@ -314,7 +314,7 @@ TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui
     app.wait_value(note, "\"Out 3\" is calibrated");
 }
 
-TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-21][serial]")
+TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-21][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "MIDI");
@@ -347,7 +347,7 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-
 }
 
 TEST_CASE("Plugin folders are added, switched off and removed, and scanned",
-          "[ui][PLG-1][PLG-3][serial]")
+          "[ui][PLG-1][PLG-3]")
 {
     AppWindow app{{.test_plugins = true}};
     open_settings(app, "Plugins");
@@ -381,7 +381,7 @@ TEST_CASE("Plugin folders are added, switched off and removed, and scanned",
     app.wait_gone(added);
 }
 
-TEST_CASE("Plugins share a process, or run alone", "[ui][PLG-10][serial]")
+TEST_CASE("Plugins share a process, or run alone", "[ui][PLG-10]")
 {
     AppWindow app{{.test_plugins = true}};
     open_settings(app, "Plugins");
@@ -404,7 +404,7 @@ TEST_CASE("Plugins share a process, or run alone", "[ui][PLG-10][serial]")
 }
 
 TEST_CASE("A plugin that crashes the scan twice is listed, and enabled again",
-          "[ui][PLG-2][UI-10][serial]")
+          "[ui][PLG-2][UI-10]")
 {
     AppWindow app{{.test_plugins = true, .plugin_scan = "crash"}};
     open_settings(app, "Plugins");
@@ -429,7 +429,7 @@ TEST_CASE("A plugin that crashes the scan twice is listed, and enabled again",
     });
 }
 
-TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][serial]")
+TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10]")
 {
     // One plugin file never answers, and is given up after half a minute.
     AppWindow app{{.test_plugins = true, .plugin_scan = "hang"}};
@@ -446,7 +446,7 @@ TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][seri
 }
 
 TEST_CASE("The general preferences are kept, and new Projects start with them",
-          "[ui][AUD-2][TR-10][AUD-31][serial]")
+          "[ui][AUD-2][TR-10][AUD-31]")
 {
     AppWindow app{{}};
     open_settings(app, "General");
@@ -475,7 +475,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
 }
 
 TEST_CASE("The audio settings show what comes in, and an Outboard is made there",
-          "[ui][IO-8][LAT-9][UI-152][serial]")
+          "[ui][IO-8][LAT-9][UI-152][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -515,7 +515,7 @@ TEST_CASE("The audio settings show what comes in, and an Outboard is made there"
 }
 
 TEST_CASE("What a cable brings back is measured, and an Outboard is heard over it",
-          "[ui][UI-152][LAT-7][LAT-9][IO-8][serial]")
+          "[ui][UI-152][LAT-7][LAT-9][IO-8][sound]")
 {
     AppWindow app{{.sound = true}};
     app.start_beside(EVENFLOW_TEST_OSCILLATOR, {"cable", "Evenflow:Main L", "Evenflow:In 1"});

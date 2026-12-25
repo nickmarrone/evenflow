@@ -232,7 +232,7 @@ TEST_CASE("The status bar says how the app does", "[ui][UI-2][UI-57]")
 }
 
 TEST_CASE("A crash and a missing file are both listed and dealt with while another track plays",
-          "[ui][UI-58][PLG-12][AUD-50][acceptance][scenario-26][serial]")
+          "[ui][UI-58][PLG-12][AUD-50][acceptance][scenario-26][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     open_with_missing_media(app, {"bell.wav"});
@@ -275,7 +275,7 @@ TEST_CASE("A crash and a missing file are both listed and dealt with while anoth
 }
 
 TEST_CASE("A plugin that crashes is listed and reloaded",
-          "[ui][PLG-11][PLG-12][UI-22][serial]")
+          "[ui][PLG-11][PLG-12][UI-22][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     add_midi_track(app);

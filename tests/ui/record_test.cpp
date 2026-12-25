@@ -10,7 +10,7 @@
 using namespace evenflow::test::ui;
 
 TEST_CASE("What is launched while Record is on is on the Timeline afterwards",
-          "[ui][REC-1][UI-130]")
+          "[ui][REC-1][UI-130][sound]")
 {
     AppWindow app({.sound = true,
                    .prepare = [](const AppWindow& of) { write_song(of.home() / "Song"); }});

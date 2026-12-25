@@ -25,7 +25,7 @@ const std::string start = "1.1.1";
 
 } // namespace
 
-TEST_CASE("Play and Stop move the position", "[ui][TR-1][TR-2][serial]")
+TEST_CASE("Play and Stop move the position", "[ui][TR-1][TR-2][sound]")
 {
     AppWindow app{{.sound = true}};
     CHECK(app.value(position) == start);
@@ -43,7 +43,7 @@ TEST_CASE("Play and Stop move the position", "[ui][TR-1][TR-2][serial]")
     app.wait_value(position, start);
 }
 
-TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14][serial]")
+TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14][sound]")
 {
     AppWindow app{{.sound = true}};
     const Path clip{"Grid", "slot:MIDI 1, 1"};

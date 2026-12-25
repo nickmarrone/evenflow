@@ -51,7 +51,7 @@ TEST_CASE("Perform enlarges the Grid, and is there again after a restart",
 }
 
 TEST_CASE("Changing the layout leaves what plays, waits and is selected, and Lock",
-          "[ui][UI-52][UI-101][UI-111][acceptance][scenario-27]")
+          "[ui][UI-52][UI-101][UI-111][acceptance][scenario-27][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -101,7 +101,7 @@ TEST_CASE("Changing the layout leaves what plays, waits and is selected, and Loc
     CHECK(app.shows({"Grid", "next change:MIDI 1: MIDI clip"}));
 }
 
-TEST_CASE("Perform shows where each CV output is within its span", "[ui][UI-102]")
+TEST_CASE("Perform shows where each CV output is within its span", "[ui][UI-102][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cv_outputs}};
     app.click({"Grid", "track:Audio 1"});
@@ -226,7 +226,7 @@ TEST_CASE("The Macros of the first Stack are in Perform, and more rows as it is 
 }
 
 TEST_CASE("Devices are switched, frozen and cleared one by one in Perform",
-          "[ui][UI-104][serial]")
+          "[ui][UI-104][sound]")
 {
     AppWindow app{{.sound = true}};
     write_tone(app.home() / "tone.wav", 4.0);
@@ -276,7 +276,7 @@ TEST_CASE("Devices are switched, frozen and cleared one by one in Perform",
     }
 }
 
-TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-105][serial]")
+TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-105][sound]")
 {
     AppWindow app{{.sound = true}};
     write_tone(app.home() / "tone.wav", 4.0);

@@ -348,7 +348,7 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
 }
 
 TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds",
-          "[ui][TOOL-61][TOOL-62][TOOL-63][TOOL-64][TOOL-65]")
+          "[ui][TOOL-61][TOOL-62][TOOL-63][TOOL-64][TOOL-65][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});
@@ -412,7 +412,7 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
 }
 
 TEST_CASE("The Scope compares CV of different tracks, in groups with names",
-          "[ui][TOOL-61][TOOL-62][TOOL-72]")
+          "[ui][TOOL-61][TOOL-62][TOOL-72][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});
@@ -470,7 +470,7 @@ TEST_CASE("The Scope compares CV of different tracks, in groups with names",
     shows(1, "L1 LFO 1 Rise (Audio 1): ");
 }
 
-TEST_CASE("The step that a row of gates is at is lit while it plays", "[ui][TOOL-35][TOOL-55]")
+TEST_CASE("The step that a row of gates is at is lit while it plays", "[ui][TOOL-35][TOOL-55][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});

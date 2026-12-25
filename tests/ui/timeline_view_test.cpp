@@ -264,7 +264,7 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
 }
 
 TEST_CASE("Follow keeps the position in sight, and waits while the user looks elsewhere",
-          "[ui][UI-125][serial]")
+          "[ui][UI-125]")
 {
     AppWindow app(with_song(0, true));
     open_song(app);
@@ -466,7 +466,7 @@ TEST_CASE("All tracks go back to the Timeline together, or those that are select
 }
 
 TEST_CASE("A fader follows its Lane, is taken over from it by hand, and given back",
-          "[ui][AUT-10][MOD-26]")
+          "[ui][AUT-10][MOD-26][sound]")
 {
     AppWindow app({.sound = true, .prepare = [](const AppWindow& window) {
                        const auto folder = window.home() / "Song";

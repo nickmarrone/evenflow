@@ -219,7 +219,7 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
 }
 
 TEST_CASE("A Scene sets the tempo and the time signature as it starts",
-          "[ui][UI-36][GRID-45][GRID-46]")
+          "[ui][UI-36][GRID-45][GRID-46][sound]")
 {
     AppWindow app{{.sound = true}};
     const Path sets_tempo{"component:Scene", "toggle:Sets the tempo"};
@@ -286,7 +286,7 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
     app.press("escape");
 }
 
-TEST_CASE("Space plays and stops whatever was clicked last", "[ui][UI-20][TR-2]")
+TEST_CASE("Space plays and stops whatever was clicked last", "[ui][UI-20][TR-2][sound]")
 {
     AppWindow app{{.sound = true}};
     const auto playing = [&](bool wanted) {

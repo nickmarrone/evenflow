@@ -28,7 +28,7 @@ void wait_keys(const AppWindow& app, const Path& path)
 } // namespace
 
 TEST_CASE("F6 goes from area to area, and back to where the keys were",
-          "[ui][UI-64][TEST-11][serial]")
+          "[ui][UI-64][TEST-11][sound]")
 {
     AppWindow app{{.sound = true}};
     app.wait_for({"Grid", "track:Audio 1"});

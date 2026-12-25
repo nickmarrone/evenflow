@@ -65,7 +65,7 @@ TEST_CASE("Every slider is dragged alike, and finer with Shift", "[ui][UI-21]")
 }
 
 TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
-          "[ui][TRK-1][PLG-4][serial]")
+          "[ui][TRK-1][PLG-4][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     add_midi_track(app);
@@ -96,7 +96,7 @@ TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
 }
 
 TEST_CASE("Effects are added, moved, switched off and removed",
-          "[ui][TRK-1][TRK-3][PLG-4][serial]")
+          "[ui][TRK-1][TRK-3][PLG-4][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     widen(app);
@@ -133,7 +133,7 @@ TEST_CASE("Effects are added, moved, switched off and removed",
 }
 
 TEST_CASE("A plugin's sidechain is set up from its card",
-          "[ui][SIDE-1][SIDE-2][SIDE-3][SIDE-4][SIDE-5][SIDE-6][serial]")
+          "[ui][SIDE-1][SIDE-2][SIDE-3][SIDE-4][SIDE-5][SIDE-6][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     widen(app);
@@ -314,7 +314,7 @@ TEST_CASE("The parametric EQ is set from its card",
 }
 
 TEST_CASE("The parametric EQ's bands are dragged on its picture, and one is heard alone",
-          "[ui][PEQ-7][PEQ-8][FX-8][serial]")
+          "[ui][PEQ-7][PEQ-8][FX-8][sound]")
 {
     AppWindow app{{.sound = true}};
     widen(app);
@@ -534,7 +534,7 @@ TEST_CASE("The reverb is set from its card",
 }
 
 TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
-          "[ui][SIDE-1][SIDE-2][SIDE-4][CMP-6][FLT-4][serial]")
+          "[ui][SIDE-1][SIDE-2][SIDE-4][CMP-6][FLT-4][sound]")
 {
     AppWindow app{{.sound = true}};
     widen(app);
@@ -584,7 +584,7 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
 }
 
 TEST_CASE("The compressor is set from its card",
-          "[ui][FX-1][FX-2][FX-4][CMP-1][CMP-2][CMP-3][CMP-4][CMP-5][CMP-7][UI-21][serial]")
+          "[ui][FX-1][FX-2][FX-4][CMP-1][CMP-2][CMP-3][CMP-4][CMP-5][CMP-7][UI-21][sound]")
 {
     AppWindow app{{.sound = true}};
     widen(app);
@@ -670,7 +670,7 @@ TEST_CASE("The compressor is set from its card",
 }
 
 TEST_CASE("Effects are put on Main from the mixer",
-          "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
+          "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     const Path main{"Grid", "track:Main"};
@@ -739,7 +739,7 @@ TEST_CASE("Effects are put on Main from the mixer",
 }
 
 TEST_CASE("Clear sound ends what goes round in the effects of a track and of Main",
-          "[ui][SIG-6][serial]")
+          "[ui][SIG-6][sound]")
 {
     AppWindow app{{.sound = true}};
     write_tone(app.home() / "tone.wav", 4.0);
@@ -1003,7 +1003,7 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
 }
 
 TEST_CASE("What a MIDI Track plays from and sends to is chosen",
-          "[ui][TRK-10][TRK-11][TRK-12][REC-13][serial]")
+          "[ui][TRK-10][TRK-11][TRK-12][REC-13][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -1030,7 +1030,7 @@ TEST_CASE("What a MIDI Track plays from and sends to is chosen",
 }
 
 TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
-          "[ui][TRK-26][TRK-27][serial]")
+          "[ui][TRK-26][TRK-27][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     add_midi_track(app);
@@ -1059,7 +1059,7 @@ TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
     CHECK(app.value(in) == "All ports");
 }
 
-TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][PLG-30][serial]")
+TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][PLG-30][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "yes"}};
     add_midi_track(app);
@@ -1096,7 +1096,7 @@ TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][
     CHECK(open(test_effect));
 }
 
-TEST_CASE("A plugin without a window says so", "[ui][PLG-30][serial]")
+TEST_CASE("A plugin without a window says so", "[ui][PLG-30][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     app.click({"Grid", "track:Audio 1"});
@@ -1298,7 +1298,7 @@ TEST_CASE("A card is dragged by its head, and copied from its menu", "[ui][UI-82
 }
 
 TEST_CASE("Effect Stacks are added, opened, layered and left",
-          "[ui][STK-1][STK-5][UI-32][UI-84][serial]")
+          "[ui][STK-1][STK-5][UI-32][UI-84]")
 {
     AppWindow app;
     widen(app);
@@ -1375,7 +1375,7 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
 }
 
 TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
-          "[ui][STK-10][STK-11][UI-32][UI-84][serial]")
+          "[ui][STK-10][STK-11][UI-32][UI-84][sound]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "choice:Launch quantization"}, "None");
@@ -1415,7 +1415,7 @@ TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
 }
 
 TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack is chosen",
-          "[ui][STK-1][STK-2][UI-32][serial]")
+          "[ui][STK-1][STK-2][UI-32][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     add_midi_track(app);
@@ -1471,7 +1471,7 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
 }
 
 TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
-          "[ui][STK-20][STK-21][UI-33][UI-84][UI-21][serial]")
+          "[ui][STK-20][STK-21][UI-33][UI-84][UI-21]")
 {
     AppWindow app;
     add_midi_track(app);
@@ -1534,7 +1534,7 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.wait_value(in_zones("slider:Highest"), "C6");
 }
 
-TEST_CASE("A Stack in a Stack is opened, and left by the path", "[ui][STK-3][UI-32][UI-84][serial]")
+TEST_CASE("A Stack in a Stack is opened, and left by the path", "[ui][STK-3][UI-32][UI-84]")
 {
     AppWindow app;
     widen(app);
@@ -1566,7 +1566,7 @@ TEST_CASE("A Stack in a Stack is opened, and left by the path", "[ui][STK-3][UI-
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect Stack");
 }
 
-TEST_CASE("A click on another Layer's zone shows that Layer", "[ui][UI-33][UI-84][serial]")
+TEST_CASE("A click on another Layer's zone shows that Layer", "[ui][UI-33][UI-84]")
 {
     AppWindow app;
     widen(app);

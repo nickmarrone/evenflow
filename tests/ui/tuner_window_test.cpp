@@ -35,7 +35,7 @@ void start_with_voice(AppWindow& app)
 
 } // namespace
 
-TEST_CASE("A voice is tuned with the space bar alone", "[ui][TUN-1][TUN-2][TUN-7][UI-151][serial]")
+TEST_CASE("A voice is tuned with the space bar alone", "[ui][TUN-1][TUN-2][TUN-7][UI-151][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cv_outputs}};
     app.start_beside(EVENFLOW_TEST_OSCILLATOR, {"Evenflow:CV 1", "Evenflow:In 1"});
@@ -78,7 +78,7 @@ TEST_CASE("A voice is tuned with the space bar alone", "[ui][TUN-1][TUN-2][TUN-7
 }
 
 TEST_CASE("A pitch table is checked, and the tuner says when it hears nothing",
-          "[ui][TUN-5][TUN-11][UI-151][serial]")
+          "[ui][TUN-5][TUN-11][UI-151][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cv_outputs}};
     start_with_voice(app);

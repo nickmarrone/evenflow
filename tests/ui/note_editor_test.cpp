@@ -324,7 +324,7 @@ TEST_CASE("The grid step is chosen, or follows the zoom", "[ui][MID-20][MID-26]"
     app.wait_gone(in_editor("time:1"));
 }
 
-TEST_CASE("Notes are heard as they are worked on, once preview is on", "[ui][MID-28][serial]")
+TEST_CASE("Notes are heard as they are worked on, once preview is on", "[ui][MID-28][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     make_clip(app);

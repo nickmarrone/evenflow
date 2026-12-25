@@ -354,7 +354,7 @@ TEST_CASE("A clip's curve for Clip Modulation is drawn under it, and in the Sour
 }
 
 TEST_CASE("The Scene tab sets a Scene, launches it and says what that does",
-          "[ui][UI-86][GRID-10][serial]")
+          "[ui][UI-86][GRID-10][sound]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "Launch quantization"}, "None");
@@ -395,7 +395,7 @@ TEST_CASE("The Scene tab sets a Scene, launches it and says what that does",
     app.wait_value({"Grid", "slot:Audio 1, 3"}, "tone");
 }
 
-TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID-51][GRID-52][serial]")
+TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID-51][GRID-52][sound]")
 {
     AppWindow app{{.sound = true}};
     write_tone(app.home() / "tone.wav", 64.0);
@@ -441,7 +441,7 @@ TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID
 }
 
 TEST_CASE("A clip's Next Action is set and carried out",
-          "[ui][UI-35][UI-36][NEXT-1][NEXT-7][NEXT-9][serial]")
+          "[ui][UI-35][UI-36][NEXT-1][NEXT-7][NEXT-9][sound]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "Launch quantization"}, "None");
@@ -492,7 +492,7 @@ TEST_CASE("A clip's Next Action is set and carried out",
     CHECK_FALSE(app.part({"Grid", "slot:MIDI 1, 1"}).on);
 }
 
-TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][NEXT-11][serial]")
+TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][NEXT-11][sound]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "Launch quantization"}, "None");

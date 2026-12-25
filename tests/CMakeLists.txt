@@ -510,13 +510,26 @@ endif()
 
 # Each TEST_CASE becomes a CTest test; its tags (such as [PLAT-2]) become
 # labels, so `ctest -L PLAT-2` runs the tests covering a requirement.
-# Tests tagged [serial] measure real time, so they run alone: with the rest of
-# the suite running beside them on every core, a busy machine makes them fail.
+# Tests tagged [serial] judge how long something takes, so they run alone: with the
+# rest of the suite running beside them on every core, a busy machine makes them fail.
+# Those tagged [sound] play through a sound server of their own, and count as two, so
+# that fewer run at a time. A sanitizer makes the app so slow that they run alone too.
+if(EVENFLOW_SANITIZER)
+    set(evenflow_sound_test_properties RUN_SERIAL TRUE)
+else()
+    set(evenflow_sound_test_properties PROCESSORS 2)
+endif()
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
     DISCOVERY_MODE PRE_TEST
-    TEST_SPEC "~[serial]~[vcv]"
+    TEST_SPEC "~[serial]~[sound]~[vcv]"
     PROPERTIES ${evenflow_test_properties}
+)
+catch_discover_tests(evenflow_tests
+    ADD_TAGS_AS_LABELS
+    DISCOVERY_MODE PRE_TEST
+    TEST_SPEC "[sound]~[serial]"
+    PROPERTIES ${evenflow_sound_test_properties} ${evenflow_test_properties}
 )
 catch_discover_tests(evenflow_tests
     ADD_TAGS_AS_LABELS
