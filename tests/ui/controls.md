@@ -561,6 +561,8 @@ says "None:" and why.
 | Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
+| `<input> level` | The audio settings show what comes in, and an Outboard is made there |
+| `+ Outboard`, `<Outboard> name`, `<Outboard> in time`, `<Outboard> time`, `<Outboard> outputs`, `<Outboard> MIDI`, `<Outboard> inputs`, `Remove <Outboard>` | The audio settings show what comes in, and an Outboard is made there; What a cable brings back is measured, and an Outboard is heard over it |
 | `CV clock`, `CV clock pulses`, `CV clock offset`, `CV clock reset`, `CV clock run`, `CV clock starts` | A clock of the modular is chosen among the Hardware CV ins |
 | `<input> CV`, `<input> span`, `<input> passes`, `Calibrate <input>`, `Voltage plugged in`, `Test <input>` | An input is marked as a Hardware CV in, spanned, calibrated and tested |
 | `Memory for Keep what was played`, `Memory taken` | What was played is kept from its button and the keys, as far back as the settings say |

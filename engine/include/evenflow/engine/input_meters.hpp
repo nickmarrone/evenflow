@@ -29,9 +29,13 @@ public:
     void measure(std::span<const float* const> channels, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
 
-    // One UI thread. The largest absolute sample since the last call, linear: whoever
-    // shows one input in several places reads it once for all of them.
-    [[nodiscard]] double take_peak(std::uint32_t channel) noexcept;
+    // Who shows the levels: each has the peaks since its own last reading.
+    enum class Reader : std::uint8_t { tracks, settings };
+    static constexpr std::size_t readers = 2;
+
+    // One UI thread. The largest absolute sample since the reader's last call, linear:
+    // one that shows one input in several places reads it once for all of them.
+    [[nodiscard]] double take_peak(std::uint32_t channel, Reader reader = Reader::tracks) noexcept;
     // The voltage that stands there, as a part of full scale: what comes in without what in it
     // moves fast.
     [[nodiscard]] double steady(std::uint32_t channel) const noexcept
@@ -45,7 +49,7 @@ public:
 
 private:
     struct Channel {
-        std::atomic<float> peak{0.0f};
+        std::array<std::atomic<float>, readers> peaks{};
         std::atomic<bool> clipped{false};
         std::atomic<double> steady{0.0};
         std::uint32_t run = 0; // samples at full scale up to now; the audio thread's

@@ -3,9 +3,11 @@
 #include "audio_settings_page.hpp"
 
 #include <evenflow/app/app_preferences.hpp>
+#include "meter_bar.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 #include <evenflow/app/look.hpp>
+#include <evenflow/app/meter_model.hpp>
 
 #include <evenflow/app/cv_calibration_flow.hpp>
 #include <evenflow/app/cv_input_flows.hpp>
@@ -18,6 +20,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -56,6 +60,7 @@ public:
         : page_(page), draft_(page.draft_), say_(std::move(say))
     {
         rebuild();
+        startTimer(1000 / levels_per_second);
     }
 
     void stop_calibrating()
@@ -69,6 +74,7 @@ public:
     void rebuild()
     {
         removeAllChildren();
+        levels_.clear();
         owned_.clear();
         int y = 0;
         y = section("Inputs", draft_.inputs, "In", 0, y);
@@ -77,8 +83,12 @@ public:
         }
         y += gap * 2;
         y = section("Outputs", draft_.outputs, "Out", 1, y);
+        y = outboard_rows(y + gap * 2);
         setSize(editor_width, y + gap);
         page_.show_outputs();
+        if (std::exchange(shows_end_, false)) {
+            page_.channels_view_.setViewPosition(0, getHeight());
+        }
     }
 
 private:
@@ -123,8 +133,12 @@ private:
         };
         y += row_height + gap;
 
+        const bool inputs = &layout == &draft_.inputs;
         for (std::size_t i = 0; i < layout.count(); ++i) {
-            auto& name = make<juce::TextEditor>(0, y, 200);
+            auto& name = make<juce::TextEditor>(0, y, inputs ? 130 : 200);
+            if (inputs) {
+                add_level(i, y);
+            }
             const auto channel = prefix + " " + juce::String(i + 1);
             name.setTitle(channel + " name");
             name.setText(layout.names()[i], false);
@@ -148,7 +162,7 @@ private:
             if (i % 2 == 0 && i + 1 < layout.count() && !layout.is_cv(i) && !layout.is_cv(i + 1)) {
                 pair_row(layout, prefix, i, y);
             }
-            if (&layout == &draft_.inputs && !layout.is_paired(i)) {
+            if (inputs && !layout.is_paired(i)) {
                 y = cv_input_rows(layout, i, y);
             }
             // Main's outputs carry audio (TRK-13).
@@ -372,7 +386,6 @@ private:
                 read_ = *read;
                 test_ = std::make_unique<CvPassesTest>();
                 say_test();
-                startTimer(50);
             }
         };
         if (input_flow_ != nullptr && calibrating_ == input) {
@@ -547,8 +560,8 @@ private:
 
     void timerCallback() override
     {
+        show_levels();
         if (test_ == nullptr) {
-            stopTimer();
             return;
         }
         test_->hear(read_(), seconds_now());
@@ -580,12 +593,194 @@ private:
         }
     }
 
+    // What comes in on the channel of the running audio (UI-152).
+    struct Level {
+        std::uint32_t channel = 0;
+        MeterBar* bar = nullptr;
+        MeterModel model{};
+    };
+    void add_level(std::size_t channel, int y)
+    {
+        auto& bar = make<MeterBar>(138, y, 72);
+        bar.setBounds(138, y + 6, 72, row_height - 12);
+        bar.setTitle("In " + juce::String(channel + 1) + " level");
+        bar.setTooltip("What comes in now; a click clears the clip light");
+        const auto of = static_cast<std::uint32_t>(channel);
+        bar.on_clear_clip = [this, of] {
+            if (page_.on_clear_clip) {
+                page_.on_clear_clip(of);
+            }
+        };
+        levels_.push_back({.channel = of, .bar = &bar});
+    }
+    void show_levels()
+    {
+        if (!page_.on_read_level || !isShowing()) {
+            return;
+        }
+        for (Level& level : levels_) {
+            const InputLevel now = page_.on_read_level(level.channel);
+            level.model.update({.peak_left = now.peak, .peak_right = now.peak},
+                               1.0 / levels_per_second);
+            MeterModel::View view = level.model.view();
+            view.clipped = now.clipped;
+            level.bar->show(view);
+        }
+    }
+
+    // The gear that is cabled to the device (LAT-9 to LAT-11): each with its outputs, its MIDI
+    // ports and its inputs. Where they end.
+    int outboard_rows(int y)
+    {
+        auto& header = make<juce::Label>(0, y, 120, juce::String(), "Outboards");
+        header.setFont(parts::font(15.0F, parts::Weight::semi_bold));
+        auto& add = make<juce::TextButton>(130, y, 120, "+ Outboard");
+        add.setTooltip("Gear that Evenflow plays and hears: what it plays is then in time with "
+                       "the mix");
+        add.onClick = [this] {
+            AudioSettings::Outboard made;
+            const auto taken = [this](const std::string& name) {
+                return std::ranges::count(draft_.outboards, name, &AudioSettings::Outboard::name)
+                       > 0;
+            };
+            for (int n = 1; made.name.empty() || taken(made.name); ++n) {
+                made.name = "Outboard " + std::to_string(n);
+            }
+            draft_.outboards.push_back(std::move(made));
+            shows_end_ = true; // where it is
+            rebuild_soon();
+        };
+        y += row_height + gap;
+        for (std::size_t n = 0; n < draft_.outboards.size(); ++n) {
+            y = outboard_row(n, y);
+        }
+        return y;
+    }
+    int outboard_row(std::size_t n, int y)
+    {
+        const juce::String title = "Outboard " + juce::String(n + 1);
+        auto& name = make<juce::TextEditor>(0, y, 200);
+        name.setTitle(title + " name");
+        name.setText(utf8(draft_.outboards[n].name), false);
+        const auto rename = [this, &name, n] {
+            const std::string typed = name.getText().trim().toStdString();
+            const bool other = std::ranges::any_of(
+                draft_.outboards, [&](const AudioSettings::Outboard& each) {
+                    return &each != &draft_.outboards[n] && each.name == typed;
+                });
+            if (typed.empty() || other) {
+                say_("Each Outboard needs a name of its own");
+            } else {
+                draft_.outboards[n].name = typed;
+            }
+            name.setText(utf8(draft_.outboards[n].name), false);
+        };
+        name.onReturnKey = rename;
+        name.onFocusLost = rename;
+        auto& in_time = make<juce::ToggleButton>(220, y, 90, "In time");
+        in_time.setTitle(title + " in time");
+        in_time.setTooltip("What goes to it leaves earlier by the round trip, while a track takes "
+                           "in what it plays. Off for gear that you hear through a mixer of its "
+                           "own");
+        in_time.setToggleState(draft_.outboards[n].in_time, juce::dontSendNotification);
+        in_time.onClick = [this, &in_time, n] {
+            draft_.outboards[n].in_time = in_time.getToggleState();
+        };
+        make<juce::Label>(320, y, 80, juce::String(), "Takes itself");
+        auto& own = make<juce::TextEditor>(400, y, 60);
+        own.setTitle(title + " time");
+        own.setTooltip("What the gear takes beside the round trip, from -20 to 100 ms");
+        own.setText(juce::String(draft_.outboards[n].own_ms), false);
+        const auto commit = [this, &own, n] {
+            const auto typed = number_in(own);
+            if (typed && *typed >= AudioSettings::Outboard::min_own_ms
+                && *typed <= AudioSettings::Outboard::max_own_ms) {
+                draft_.outboards[n].own_ms = *typed;
+                say_({});
+            } else {
+                say_("What an Outboard takes itself is from -20 to 100 ms");
+            }
+            own.setText(juce::String(draft_.outboards[n].own_ms), false);
+        };
+        own.onReturnKey = commit;
+        own.onFocusLost = commit;
+        make<juce::Label>(460, y, 30, juce::String(), "ms");
+        auto& remove = make<juce::TextButton>(520, y, 80, "Remove");
+        remove.setTitle("Remove " + title);
+        remove.onClick = [this, n] {
+            draft_.outboards.erase(draft_.outboards.begin() + static_cast<std::ptrdiff_t>(n));
+            rebuild_soon();
+        };
+        y += row_height + gap;
+
+        using Outboard = AudioSettings::Outboard;
+        choice_of(n, 20, y, title + " outputs", "Outputs", &Outboard::outputs,
+                  numbered(draft_.outputs));
+        std::vector<std::pair<std::string, std::string>> ports;
+        for (const std::string& port : draft_.midi_outputs) {
+            ports.emplace_back(port, port);
+        }
+        choice_of(n, 220, y, title + " MIDI", "MIDI", &Outboard::midi_outputs, std::move(ports));
+        choice_of(n, 420, y, title + " inputs", "Inputs", &Outboard::inputs,
+                  numbered(draft_.inputs));
+        return y + row_height + gap * 2;
+    }
+    [[nodiscard]] static std::vector<std::pair<std::size_t, std::string>>
+    numbered(const ChannelLayout& layout)
+    {
+        std::vector<std::pair<std::size_t, std::string>> all;
+        for (std::size_t n = 0; n < layout.count(); ++n) {
+            all.emplace_back(n, layout.names()[n]);
+        }
+        return all;
+    }
+    // A button that names what the Outboard has of these, with a menu to tick them in. What
+    // another has cannot be ticked.
+    template <typename Item>
+    void choice_of(std::size_t n, int x, int y, const juce::String& title,
+                   const juce::String& what, std::vector<Item> AudioSettings::Outboard::*of,
+                   std::vector<std::pair<Item, std::string>> items)
+    {
+        juce::StringArray names;
+        for (const auto& [item, name] : items) {
+            if (std::ranges::count(draft_.outboards[n].*of, item) > 0) {
+                names.add(utf8(name));
+            }
+        }
+        auto& button = make<juce::TextButton>(
+            x, y, 190, what + ": " + (names.isEmpty() ? "none" : names.joinIntoString(", ")));
+        button.setTitle(title);
+        button.setTooltip("Click to choose. One output or input belongs to one Outboard");
+        button.onClick = [this, n, of, &button, items = std::move(items)] {
+            juce::PopupMenu menu;
+            for (const auto& [item, name] : items) {
+                const bool here = std::ranges::count(draft_.outboards[n].*of, item) > 0;
+                const bool elsewhere =
+                    !here
+                    && std::ranges::any_of(draft_.outboards,
+                                           [&](const AudioSettings::Outboard& each) {
+                                               return std::ranges::count(each.*of, item) > 0;
+                                           });
+                menu.addItem(utf8(name), !elsewhere, here, [this, n, of, item = item] {
+                    if (n < draft_.outboards.size()) {
+                        std::vector<Item>& chosen = draft_.outboards[n].*of;
+                        if (std::erase(chosen, item) == 0) {
+                            chosen.push_back(item);
+                            std::ranges::sort(chosen);
+                        }
+                        rebuild_soon();
+                    }
+                });
+            }
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&button));
+        };
+    }
+
     void end_flows()
     {
         flow_.reset();
         input_flow_.reset();
         test_.reset();
-        stopTimer();
     }
 
     // Under the output being calibrated: what it is held at, and where the
@@ -673,10 +868,14 @@ private:
                && here->span_volts == there->span_volts;
     }
 
+    static constexpr int levels_per_second = 20;
+
     AudioSettingsPage& page_;
     AudioSettings& draft_;
     Say say_;
     juce::OwnedArray<juce::Component> owned_;
+    std::vector<Level> levels_;
+    bool shows_end_ = false; // scrolls there, once it is built again
     std::string calibrating_; // the output of flow_, or the input of input_flow_
     std::unique_ptr<CvCalibrationFlow> flow_;
     std::unique_ptr<CvInputCalibrationFlow> input_flow_;

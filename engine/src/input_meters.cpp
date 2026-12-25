@@ -38,8 +38,10 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
                                            * (1.0 - std::exp(-over / steady_samples)),
                                  std::memory_order_relaxed);
         }
-        if (peak > channel.peak.load(std::memory_order_relaxed)) {
-            channel.peak.store(peak, std::memory_order_relaxed);
+        for (std::atomic<float>& kept : channel.peaks) {
+            if (peak > kept.load(std::memory_order_relaxed)) {
+                kept.store(peak, std::memory_order_relaxed);
+            }
         }
         if (peak < full_scale) {
             channel.run = 0;
@@ -57,11 +59,12 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
     }
 }
 
-double InputMeters::take_peak(std::uint32_t channel) noexcept
+double InputMeters::take_peak(std::uint32_t channel, Reader reader) noexcept
 {
     return channel < max_channels
                ? static_cast<double>(
-                   channels_[channel].peak.exchange(0.0f, std::memory_order_relaxed))
+                   channels_[channel].peaks[static_cast<std::size_t>(reader)].exchange(
+                       0.0f, std::memory_order_relaxed))
                : 0.0;
 }
 

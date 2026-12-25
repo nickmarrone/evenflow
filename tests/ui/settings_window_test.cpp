@@ -473,3 +473,85 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     import_file(app, app.temporary() / "tone.wav", "Audio 1, 1");
     app.wait_value({"component:Clip", "Stretch mode"}, "Tape");
 }
+
+TEST_CASE("The audio settings show what comes in, and an Outboard is made there",
+          "[ui][IO-8][LAT-9][UI-152][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    app.wait_for(in_settings("In 1 level"));
+
+    app.click(in_settings("button:+ Outboard"));
+    app.wait_value(in_settings("editor:Outboard 1 name"), "Outboard 1");
+    app.enter(in_settings("editor:Outboard 1 name"), "Modular");
+    app.click(in_settings("button:Outboard 1 outputs"));
+    app.pick({"Main R"});
+    app.wait_value(in_settings("button:Outboard 1 outputs"), "Outputs: Main R");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 1"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 2"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1, In 2");
+    app.enter(in_settings("editor:Outboard 1 time"), "200");
+    app.wait_value(note, "What an Outboard takes itself is from -20 to 100 ms");
+    app.enter(in_settings("editor:Outboard 1 time"), "1.5");
+
+    // A second one cannot have the same.
+    app.click(in_settings("button:+ Outboard"));
+    app.enter(in_settings("editor:Outboard 2 name"), "Modular");
+    app.wait_value(note, "Each Outboard needs a name of its own");
+    app.wait_value(in_settings("editor:Outboard 2 name"), "Outboard 1");
+    app.click(in_settings("button:Remove Outboard 2"));
+    app.wait_gone(in_settings("editor:Outboard 2 name"));
+
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    app.wait_value(in_settings("editor:Outboard 1 name"), "Modular");
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1, In 2");
+    app.wait_value(in_settings("editor:Outboard 1 time"), "1.5");
+}
+
+TEST_CASE("What a cable brings back is measured, and an Outboard is heard over it",
+          "[ui][UI-152][LAT-7][LAT-9][IO-8][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.start_beside(EVENFLOW_TEST_OSCILLATOR, {"cable", "Evenflow:Main L", "Evenflow:In 1"});
+    app.click({"Transport", "button:Metronome"});
+    open_settings(app, "Audio");
+    const auto says = [&](const Path& where, const std::string& text) {
+        app.wait_until(where, "says " + text, [&text](const Part& part) {
+            return part.value.find(text) != std::string::npos;
+        });
+    };
+    const auto in_measuring = [](const std::string& part) {
+        return Path{"window:Measure round trip", part};
+    };
+    app.click(in_settings("button:Measure round trip..."));
+    app.choose(in_measuring("choice:Out of"), "Main L");
+    app.choose(in_measuring("choice:Into"), "In 1");
+    app.click(in_measuring("button:Send the sound"));
+    app.wait_value(in_measuring("label:Round trip"), "Found");
+    says(in_measuring("label:About the measurement"), "Measured, three times");
+    app.click(in_measuring("button:Use this"));
+    app.wait_gone({"window:Measure round trip"});
+
+    app.click(in_settings("button:+ Outboard"));
+    app.click(in_settings("button:Outboard 1 outputs"));
+    app.pick({"Main L"});
+    app.wait_value(in_settings("button:Outboard 1 outputs"), "Outputs: Main L");
+    app.click(in_settings("button:Outboard 1 inputs"));
+    app.pick({"In 1"});
+    app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1");
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+
+    const Path level = {"window:Settings", "In 1 level", "meter:Peak"};
+    app.wait_value(level, "silent");
+    app.click({"Transport", "button:Play"});
+    app.wait_until(level, "hears the click",
+                   [](const Part& part) { return part.value != "silent"; });
+    app.keep_picture("settings-outboard");
+}

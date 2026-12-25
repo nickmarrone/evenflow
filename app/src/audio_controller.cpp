@@ -244,6 +244,15 @@ std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
     page->on_read_input = [this](std::uint32_t channel) {
         return engine_.input_meters().steady(channel);
     };
+    page->on_read_level = [this](std::uint32_t channel) {
+        engine::InputMeters& meters = engine_.input_meters();
+        return AudioSettingsPage::InputLevel{
+            .peak = meters.take_peak(channel, engine::InputMeters::Reader::settings),
+            .clipped = meters.clipped(channel)};
+    };
+    page->on_clear_clip = [this](std::uint32_t channel) {
+        engine_.input_meters().clear_clip(channel);
+    };
     page->on_input_calibrated = [this](const std::string& input,
                                        const engine::CvCalibration& calibration) {
         if (settings_.set_cv_input_calibration(input, calibration)) {

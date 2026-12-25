@@ -33,6 +33,9 @@ TEST_CASE("An input's meter shows its largest sample since it was last read", "[
     measure(meters, {0.25f, -0.5f, 0.125f});
     measure(meters, {0.25f});
     CHECK(meters.take_peak(0) == 0.5);
+    // Another who shows it has it too.
+    CHECK(meters.take_peak(0, InputMeters::Reader::settings) == 0.5);
+    CHECK(meters.take_peak(0, InputMeters::Reader::settings) == 0.0);
     CHECK(meters.take_peak(0) == 0.0);
     // What is no number is silence.
     constexpr float infinity = std::numeric_limits<float>::infinity();

@@ -17,6 +17,9 @@ Nothing here takes effect until you click **Apply**. It stops the transport and 
 | **Main output** | The two outputs that Main goes to |
 | **Metronome** | Into Main, or to an output of its own, such as a drummer's headphones |
 | **Inputs**, **Outputs** | How many channels, and their names. They are the names of the ports. *Stereo pair* joins two channels, with a name of their own |
+| The bar beside an input | What comes in now. The light at its end stays on once it was too loud; click it to clear it |
+| **Correction**, **Measure round trip...** | How much later sound comes back than the device says. Join an output to an input with a cable and Evenflow measures it, so that what you record lies where you played it |
+| **+ Outboard** | See [Play your gear in time](cv-and-sync.md#play-your-gear-in-time) |
 | **CV**, **Span**, **Calibrate...** | See [Set up CV outputs](cv-and-sync.md#set-up-cv-outputs) |
 | **Reset to defaults** | Puts the page back to stereo out, without CV. Click Apply to use it |
 

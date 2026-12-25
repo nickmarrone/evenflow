@@ -22,7 +22,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
-| LAT-9 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp`. The settings page: not built yet: #498 |
+| LAT-9 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-10 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp` |
 | LAT-11 | `engine/outboard_test.cpp` |
 | SYNC-16 | `engine/outboard_test.cpp` |
@@ -203,7 +203,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
 | UI-151 | `ui/tuner_window_test.cpp`. The cards of the Hardware Devices come with #505 |
-| UI-152 | Not built yet: #498 |
+| UI-152 | `ui/settings_window_test.cpp` |
 | UI-153 | Not built yet: #511 |
 | UI-154 | Not built yet: #511 |
 | UI-155 | Not built yet: #511 |

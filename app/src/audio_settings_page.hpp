@@ -59,6 +59,14 @@ public:
     std::function<void(const std::string& input, const engine::CvCalibration&)>
         on_input_calibrated;
     std::function<double(std::uint32_t channel)> on_read_input;
+    // The level of an input channel since it was last asked for, linear, and whether it has
+    // clipped until that is cleared (IO-8).
+    struct InputLevel {
+        double peak = 0.0;
+        bool clipped = false;
+    };
+    std::function<InputLevel(std::uint32_t channel)> on_read_level;
+    std::function<void(std::uint32_t channel)> on_clear_clip;
 
     // Tells how late the sound is heard, or nothing while no audio is open
     // (LAT-3). Asked regularly while the page is showing: plugins and JACK

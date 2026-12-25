@@ -134,6 +134,18 @@ Evenflow starts from where it stands. Play, and launches from standing, wait for
 
 **Calibrate...** makes an input exact: plug in two voltages, one after the other, and type what a meter reads of each. A clock does not need it.
 
+## Play your gear in time
+
+A synthesizer that Evenflow plays, and hears on an input, comes late by the way out and in again. Tell Evenflow what belongs to it, and it sends to it earlier by just that much.
+
+1. Open **Settings... > Audio** and measure the round trip once with **Measure round trip...**.
+2. At the bottom, click **+ Outboard** and give it a name.
+3. Click **Outputs**, **MIDI** and **Inputs**, and tick what the gear is cabled to: the CV or sound outputs and MIDI ports that go to it, and the inputs it comes back on. Each belongs to one Outboard.
+4. If the gear itself takes time, as a synthesizer with a slow MIDI input does, enter it under **Takes itself**.
+5. Click **Apply**.
+
+This is so while an Audio Track takes in one of its inputs and is monitored or armed. Turn off **In time** for gear that you hear through a mixer of its own and not through Evenflow. What you play live is always sent at once.
+
 ## With VCV Rack
 
 1. Start Rack under PipeWire with `pw-jack` as well, or choose JACK as the driver in its audio module.
