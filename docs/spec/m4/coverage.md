@@ -22,10 +22,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
-| LAT-9 | Not built yet: #495 |
-| LAT-10 | Not built yet: #495 |
-| LAT-11 | Not built yet: #495 |
-| SYNC-16 | Not built yet: #495 |
+| LAT-9 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp`. The settings page: not built yet: #498 |
+| LAT-10 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp` |
+| LAT-11 | `engine/outboard_test.cpp` |
+| SYNC-16 | `engine/outboard_test.cpp` |
 | MID-41 | `engine/live_midi_input_test.cpp`; `plugins/instrument_playback_test.cpp` |
 | MID-42 | `engine/pitch_gate_output_test.cpp`; `plugins/instrument_playback_test.cpp` |
 | CV-34 | `engine/pitch_gate_output_test.cpp` |
@@ -279,12 +279,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-63 | Not built yet: #547 |
 | TOOL-64 | Not built yet: #547 |
 | TOOL-65 | Not built yet: #547 |
-| CV-36 | `engine/hardware_cv_in_test.cpp`, `app/cv_input_flows_test.cpp`, `ui/settings_window_test.cpp` |
+| CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
-| CV-38 | `app/cv_input_flows_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |
+| CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |
 | CV-40 | `engine/hardware_cv_in_test.cpp` |
 | CV-39 | `engine/hardware_cv_in_test.cpp`. Its name as missing in the window, not built yet: #540 |
-| SYNC-17 | `engine/cv_clock_test.cpp`, `app/cv_input_flows_test.cpp`, `ui/settings_window_test.cpp` |
+| SYNC-17 | `engine/cv_clock_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | SYNC-18 | `engine/cv_clock_test.cpp`, `ui/settings_window_test.cpp` |
 | PERF-20 | The benchmark `cv-modules` |
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -224,6 +226,21 @@ struct AudioSettings {
         friend bool operator==(const CvClock&, const CvClock&) = default;
     };
     std::optional<CvClock> cv_clock;
+    // The gear that is cabled to the device (LAT-9), by the numbers of channels.
+    struct Outboard {
+        static constexpr double min_own_ms = -20.0;
+        static constexpr double max_own_ms = 100.0;
+
+        std::string name;
+        std::vector<std::size_t> outputs; // for sound or CV
+        std::vector<std::string> midi_outputs;
+        std::vector<std::size_t> inputs;
+        bool in_time = true;
+        double own_ms = 0.0; // what the gear takes beside the round trip
+
+        friend bool operator==(const Outboard&, const Outboard&) = default;
+    };
+    std::vector<Outboard> outboards;
 
     AudioSettings();
 
@@ -265,6 +282,12 @@ struct AudioSettings {
     // The Hardware CV ins, likewise (Engine::set_hardware_inputs()), and the clock among them.
     [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
     [[nodiscard]] std::optional<engine::CvClockSource> clock_source() const;
+    // The Outboards with what they take at `sample_rate`. `round_trip` tells in frames how late
+    // what comes in on a channel is after the outputs (LAT-6). A channel or port that the
+    // settings do not have (any more) is left out.
+    [[nodiscard]] std::vector<engine::Outboard>
+    outboards_at(double sample_rate,
+                 const std::function<std::int64_t(std::size_t input)>& round_trip) const;
     // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_channels().
     [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
 

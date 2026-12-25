@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+// The settings of what is cabled to the audio device: Hardware CV ins, the clock of the modular and
+// Outboards.
+
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/cv_input_flows.hpp>
 
@@ -7,8 +10,11 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
+#include <vector>
 
 using namespace evenflow::app;
 using Catch::Matchers::WithinAbs;
@@ -62,6 +68,51 @@ TEST_CASE("The test tells an input that holds a voltage from one that does not",
     }
     CHECK_FALSE(nothing.has_come());
     CHECK_FALSE(nothing.result());
+}
+
+TEST_CASE("Outboards are kept in the settings, and take the round trip of their inputs",
+          "[app][LAT-9][LAT-10][PRJ-5]")
+{
+    AudioSettings settings;
+    settings.inputs.set_count(4, "In");
+    settings.outputs.set_count(6, "Out");
+    settings.midi_outputs = {"Synth"};
+    settings.outboards = {{.name = "Modular\t1",
+                           .outputs = {2, 3, 17},
+                           .midi_outputs = {"Synth", "Gone"},
+                           .inputs = {1, 2},
+                           .in_time = true,
+                           .own_ms = 1.5},
+                          {.name = "Reverb",
+                           .outputs = {4},
+                           .midi_outputs = {},
+                           .inputs = {},
+                           .in_time = false,
+                           .own_ms = -20.0}};
+    CHECK_FALSE(settings.problem());
+    const auto at = settings.outboards_at(48'000.0, [](std::size_t input) {
+        return static_cast<std::int64_t>(500 + input);
+    });
+    REQUIRE(at.size() == 2);
+    CHECK(at[0].outputs == std::vector<std::uint32_t>{2, 3});
+    CHECK(at[0].midi_outputs == std::vector<std::string>{"Synth"});
+    CHECK(at[0].trip_frames == 502 + 72);
+    CHECK_FALSE(at[1].in_time);
+    CHECK(at[1].trip_frames == 0);
+
+    std::string error;
+    const auto read = audio_settings_from_text(to_text(settings), &error);
+    INFO(error);
+    REQUIRE(read);
+    CHECK(*read == settings);
+
+    settings.outboards[1].outputs = {3};
+    CHECK(settings.problem());
+    settings.outboards[1].outputs = {4};
+    settings.outboards[1].own_ms = 101.0;
+    CHECK(settings.problem());
+    settings.outboards[1] = {.name = "Modular\t1", .outputs = {}, .midi_outputs = {}, .inputs = {}};
+    CHECK(settings.problem());
 }
 
 TEST_CASE("Hardware CV ins are kept in the settings, with their span, what they pass and their "

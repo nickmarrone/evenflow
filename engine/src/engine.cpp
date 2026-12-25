@@ -1051,6 +1051,57 @@ void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<
     }
 }
 
+void Engine::set_outboards(std::vector<Outboard> outboards)
+{
+    check_outboards(outboards,
+                    std::llround(max_trip_seconds * std::max(static_cast<double>(device_rate_),
+                                                             192'000.0)),
+                    "Engine::set_outboards");
+    if (outboards == outboards_) {
+        return;
+    }
+    outboards_ = std::move(outboards);
+    if (compiled_project_ && outboards_now() != outboards_early_) {
+        compile(*compiled_project_);
+    }
+}
+
+bool Engine::leaves_early(const Outboard& outboard) const
+{
+    if (!outboard.in_time || !compiled_project_) {
+        return false;
+    }
+    const auto has = [&outboard](std::uint32_t channel) {
+        return std::ranges::count(outboard.inputs, channel) > 0;
+    };
+    return std::ranges::any_of(compiled_project_->tracks(), [&](const Track& track) {
+        const AudioInput& input = track.audio_input;
+        const auto from =
+            std::ranges::find(hardware_inputs_, input.hardware, &HardwareInput::name);
+        return track.kind == TrackKind::audio && !input.hardware.empty()
+               && from != hardware_inputs_.end()
+               && (has(from->left) || (from->right && has(*from->right)))
+               && (input.monitor != InputMonitor::off || is_armed(track.id));
+    });
+}
+
+std::vector<Outboard> Engine::outboards_now() const
+{
+    std::vector<Outboard> early;
+    std::ranges::copy_if(outboards_, std::back_inserter(early),
+                         [this](const Outboard& each) { return leaves_early(each); });
+    return early;
+}
+
+const Outboard* Engine::outboard_of(const InputChannels& input) const
+{
+    const auto found = std::ranges::find_if(outboards_early_, [&input](const Outboard& each) {
+        return std::ranges::count(each.inputs, input.left) > 0
+               || (input.right && std::ranges::count(each.inputs, *input.right) > 0);
+    });
+    return found != outboards_early_.end() ? &*found : nullptr;
+}
+
 bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
 {
     const bool is_cv =
@@ -1184,12 +1235,16 @@ std::optional<std::uint64_t> Engine::heard_late(TrackId id) const
 bool Engine::follow_live()
 {
     std::vector<TrackId> live = live_now();
-    if (live == live_) {
+    const bool gear_changes =
+        compiled_project_
+        && (outboards_now() != outboards_early_
+            || (!outboards_early_.empty() && metronome_.output() != click_output_));
+    if (live == live_ && !gear_changes) {
         return false;
     }
     live_ = std::move(live);
     // With nothing that is late, nobody waits, live or not.
-    if (compensated_latency_ == 0) {
+    if (compensated_latency_ == 0 && !gear_changes) {
         return false;
     }
     compile(*compiled_project_);
@@ -1570,6 +1625,8 @@ void Engine::compile(const Project& project)
             by_hand.push_back(control.destination);
         }
     }
+    outboards_early_ = outboards_now();
+    click_output_ = metronome_.output();
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const AudioClip& clip) {
@@ -1587,7 +1644,8 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_);
+        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_, outboards_early_,
+        click_output_);
     if (cv_clock_inputs_) {
         graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
     }
@@ -1612,6 +1670,7 @@ void Engine::compile(const Project& project)
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
     compensated_latency_ = graph->latency();
+    main_takes_ = graph->main_takes();
     output_latencies_.clear();
     for (const TrackOutput& output : track_outputs_) {
         output_latencies_[output.track] = graph->output_latency(output.track);
@@ -2400,6 +2459,10 @@ std::unique_ptr<SoundTake> Engine::make_take(TrackId track,
     take->takes_tracks = from.tracks;
     take->takes_main = from.main;
     take->late = compensated_latency_ + (from.hardware ? round_trip : 0);
+    if (from.hardware && outboard_of(*from.hardware) != nullptr) {
+        // What it was played by left so early that it is in its place (LAT-10).
+        take->late = compensated_latency_ - main_takes_;
+    }
     if (from.hardware) {
         take->late = heard_late(track).value_or(take->late);
     }

@@ -79,6 +79,7 @@
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/cv_clock.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -688,6 +689,7 @@ struct CvLine {
     // clock output device sends to it, or modulation moves a CV level on it.
     bool dynamic = false;
     std::vector<double> scratch;
+    std::size_t ahead = 0; // in frames, of Main's sound: it is in an Outboard (LAT-10)
     // Makes the voltages of the pitch and gate and clock devices as late as the
     // tracks (CV-6). Prepared only where one of them sends.
     VoltageDelay delay;
@@ -768,6 +770,7 @@ struct MainNode {
 struct HardwareNode {
     std::uint32_t left = 0;
     std::optional<std::uint32_t> right;
+    std::size_t ahead = 0; // in frames, of Main's sound: it is in an Outboard (LAT-10)
     MixPlace place;
     std::vector<double> sum_left;
     std::vector<double> sum_right;
@@ -789,7 +792,8 @@ public:
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
     // those of `by_hand` though nothing drives them. A hardware input is likewise one of
     // `hardware_inputs`, or silent (TRK-32), and a Hardware CV in one of `cv_inputs`, or at 0 V
-    // (CV-39).
+    // (CV-39). What goes to the outputs and ports of `outboards` leaves early (LAT-10), the
+    // metronome's click too if `click_output` is one of them.
     // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
@@ -800,7 +804,9 @@ public:
                 std::span<const ModulationDestination> by_hand = {},
                 std::span<const HardwareInput> hardware_inputs = {},
                 std::span<const std::shared_ptr<SlotRecording>> recordings = {},
-                std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {});
+                std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {},
+                std::span<const Outboard> outboards = {},
+                std::int32_t click_output = -1);
 
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
@@ -874,6 +880,9 @@ public:
     // Before it plays: the transport follows the modular (SYNC-17), whatever the ports say.
     // Another number tells of another clock.
     void follow_modular(const CvClockInputs& inputs, std::uint64_t number);
+    // How much earlier than it is heard a sound comes in from an Outboard, for what Main takes
+    // (LAT-10).
+    [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.reported_latency(); }
     [[nodiscard]] const ClockSource& clock_source() const noexcept EVENFLOW_REALTIME
     {
         return clock_source_;
@@ -1302,6 +1311,11 @@ private:
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
     void start_live_late();
+    void leave_early(std::span<const Outboard> outboards,
+                     std::span<const MidiOutputPort> midi_ports, std::int32_t click_output);
+    // Of those that the track goes to; 0 if none is ahead.
+    [[nodiscard]] std::size_t hardware_ahead(const TrackNode& track) const noexcept;
+    [[nodiscard]] std::size_t voltages_ahead(const TrackNode& track) const noexcept;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.
@@ -1434,6 +1448,7 @@ private:
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
+    std::size_t click_ahead_ = 0; // as with HardwareNode::ahead
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
     bool replaced_ = false;

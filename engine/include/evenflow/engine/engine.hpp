@@ -6,6 +6,7 @@
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/cv_clock.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/held_back.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -58,6 +59,7 @@ struct HeldStart;
 struct PitchSetting;
 struct TrackNode;
 struct SceneNode;
+struct InputChannels;
 struct TakenIn;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
@@ -346,6 +348,15 @@ public:
     {
         return hardware_inputs_;
     }
+    // The gear that is cabled to the device (LAT-9). The Project last handed over by update() is
+    // compiled again for them. Throws std::invalid_argument, changing nothing, as
+    // check_outboards() does.
+    static constexpr double max_trip_seconds = 2.0;
+    void set_outboards(std::vector<Outboard> outboards);
+    [[nodiscard]] const std::vector<Outboard>& outboards() const noexcept { return outboards_; }
+    // Whether what goes to it leaves early: it is in time, and a track takes in one of its
+    // inputs that is heard, or records it (LAT-11).
+    [[nodiscard]] bool leaves_early(const Outboard& outboard) const;
     // The levels of the device's input channels (IO-8), whatever takes them.
     [[nodiscard]] InputMeters& input_meters() noexcept { return input_meters_; }
 
@@ -882,6 +893,9 @@ private:
     [[nodiscard]] bool plays_live(const Track& track) const;
     // Those tracks, and those of `live_` on which a clip still plays.
     [[nodiscard]] std::vector<TrackId> live_now() const;
+    [[nodiscard]] std::vector<Outboard> outboards_now() const;
+    // The Outboard that the hardware input belongs to and that is ahead, if there is one.
+    [[nodiscard]] const Outboard* outboard_of(const InputChannels& input) const;
     // Compiles again if those have changed and it makes a difference. Returns whether it did.
     bool follow_live();
     // The range that alone is recorded, if there is one.
@@ -1085,6 +1099,11 @@ private:
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;
     std::vector<CvInput> cv_inputs_;
+    std::vector<Outboard> outboards_;
+    // Those of the graph compiled last, and its output of the metronome.
+    std::vector<Outboard> outboards_early_;
+    std::int32_t click_output_ = -1;
+    std::size_t main_takes_ = 0; // RenderGraph::main_takes()
     std::optional<CvClockSource> cv_clock_;
     // With the inputs it names, if it can be followed; and how many there have been.
     std::optional<CvClockInputs> cv_clock_inputs_;

@@ -56,6 +56,7 @@ void AudioController::start()
     }
     apply_engine_settings(settings_);
     note(session_.start(settings_));
+    follow_outboards();
 }
 
 void AudioController::apply_engine_settings(const AudioSettings& settings)
@@ -83,6 +84,7 @@ void AudioController::set_midi_port_settings(const MidiPortSettings& settings)
 
 void AudioController::stop() noexcept
 {
+    stopTimer();
     session_.close();
 }
 
@@ -122,6 +124,7 @@ void AudioController::apply(const AudioSettings& chosen)
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
         apply_engine_settings(settings_);
+        follow_outboards();
         save_settings();
     } else {
         engine_.set_render_threads(settings_.render_threads);
@@ -130,6 +133,25 @@ void AudioController::apply(const AudioSettings& chosen)
         page_->set_applied(settings_);
         page_->set_note(outcome.trouble ? juce::String(*outcome.trouble)
                                         : juce::String("Applied"));
+    }
+}
+
+void AudioController::follow_outboards()
+{
+    if (settings_.outboards.empty() && engine_.outboards().empty()) {
+        stopTimer();
+        return;
+    }
+    const auto trip = session_.round_trip();
+    if (trip && !settings_.problem()) {
+        engine_.set_outboards(
+            settings_.outboards_at(trip->sample_rate, [this](std::size_t input) -> std::int64_t {
+                const auto of_it = session_.round_trip(input);
+                return of_it ? of_it->total_frames() : 0;
+            }));
+    }
+    if (!isTimerRunning()) {
+        startTimer(500);
     }
 }
 
@@ -193,6 +215,7 @@ void AudioController::corrected(double ms)
     const auto trip = session_.round_trip();
     if (trip && settings_.set_latency_correction(trip->sample_rate, trip->buffer_frames, ms)) {
         session_.set_latency_corrections(settings_.latency_corrections);
+        follow_outboards();
         save_settings();
     }
 }

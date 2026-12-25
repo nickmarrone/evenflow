@@ -518,6 +518,40 @@ std::optional<engine::CvClockSource> AudioSettings::clock_source() const
                                  .offset_ms = cv_clock->offset_ms};
 }
 
+std::vector<engine::Outboard>
+AudioSettings::outboards_at(double rate,
+                            const std::function<std::int64_t(std::size_t input)>& round_trip) const
+{
+    const auto channels = [](const std::vector<std::size_t>& chosen, const ChannelLayout& there) {
+        std::vector<std::uint32_t> found;
+        for (const std::size_t channel : chosen) {
+            if (channel < there.count()) {
+                found.push_back(static_cast<std::uint32_t>(channel));
+            }
+        }
+        return found;
+    };
+    std::vector<engine::Outboard> all;
+    for (const Outboard& each : outboards) {
+        engine::Outboard made{.name = each.name,
+                              .outputs = channels(each.outputs, outputs),
+                              .inputs = channels(each.inputs, inputs),
+                              .in_time = each.in_time};
+        std::ranges::copy_if(each.midi_outputs, std::back_inserter(made.midi_outputs),
+                             [this](const std::string& port) {
+                                 return std::ranges::count(midi_outputs, port) > 0;
+                             });
+        std::int64_t trip = 0;
+        for (const std::uint32_t input : made.inputs) {
+            trip = std::max(trip, round_trip(input));
+        }
+        made.trip_frames =
+            std::max<std::int64_t>(0, trip + std::llround(each.own_ms * rate / 1000.0));
+        all.push_back(std::move(made));
+    }
+    return all;
+}
+
 std::vector<engine::HardwareInput> AudioSettings::hardware_inputs() const
 {
     return inputs.hardware_channels();
@@ -575,6 +609,26 @@ std::optional<std::string> AudioSettings::problem() const
         && (std::ranges::count(engine::CvClockSource::pulse_choices, cv_clock->pulses) == 0
             || !(std::abs(cv_clock->offset_ms) <= engine::max_midi_offset_ms))) {
         return "the clock from the modular has pulses or an offset that cannot be";
+    }
+    std::set<std::string> gear;
+    std::set<std::size_t> gear_outputs;
+    std::set<std::string> gear_ports;
+    std::set<std::size_t> gear_inputs;
+    for (const Outboard& each : outboards) {
+        if (each.name.empty() || !gear.insert(each.name).second) {
+            return "each Outboard needs a name of its own";
+        }
+        if (!(each.own_ms >= Outboard::min_own_ms && each.own_ms <= Outboard::max_own_ms)) {
+            return "the time of the Outboard \"" + each.name + "\" is from -20 to 100 ms";
+        }
+        const auto twice = [](const auto& chosen, auto& taken) {
+            return std::ranges::any_of(
+                chosen, [&taken](const auto& one) { return !taken.insert(one).second; });
+        };
+        if (twice(each.outputs, gear_outputs) || twice(each.midi_outputs, gear_ports)
+            || twice(each.inputs, gear_inputs)) {
+            return "the Outboard \"" + each.name + "\" has an output or an input of another";
+        }
     }
     for (std::size_t n = 0; n < cv_calibrations.size(); ++n) {
         const auto& entry = cv_calibrations[n];
@@ -689,6 +743,19 @@ std::string to_text(const AudioSettings& settings)
             << channel(clock->reset) << '\t' << channel(clock->run) << '\t'
             << (clock->starts ? "starts" : "waits") << '\t' << exact_text(clock->offset_ms)
             << '\n';
+    }
+    for (const AudioSettings::Outboard& each : settings.outboards) {
+        out << "outboard\t" << escape(each.name) << '\t' << (each.in_time ? "in_time" : "as_is")
+            << '\t' << exact_text(each.own_ms) << '\n';
+        for (const std::size_t output : each.outputs) {
+            out << "outboard_output\t" << output << '\n';
+        }
+        for (const std::string& port : each.midi_outputs) {
+            out << "outboard_midi\t" << escape(port) << '\n';
+        }
+        for (const std::size_t input : each.inputs) {
+            out << "outboard_input\t" << input << '\n';
+        }
     }
     for (const LatencyCorrection& entry : settings.latency_corrections) {
         out << "latency_correction\t" << escape(entry.device) << '\t'
@@ -835,6 +902,27 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 }
             }
             settings.pitch_tables.push_back(std::move(made));
+        } else if (key == "outboard") {
+            AudioSettings::Outboard made;
+            if (fields.size() != 4 || !parse_double(fields[3], made.own_ms)) {
+                return fail("an Outboard needs a name, whether it is in time and its time");
+            }
+            made.name = unescape(fields[1]);
+            made.in_time = fields[2] == "in_time";
+            settings.outboards.push_back(std::move(made));
+        } else if (key == "outboard_output" || key == "outboard_input" || key == "outboard_midi") {
+            const bool port = key == "outboard_midi";
+            if (settings.outboards.empty() || fields.size() != 2
+                || (!port && !parse_channel(fields[1], number))) {
+                return fail("an Outboard has channels and ports, one a line");
+            }
+            AudioSettings::Outboard& of = settings.outboards.back();
+            if (port) {
+                of.midi_outputs.push_back(unescape(fields[1]));
+            } else {
+                (key == "outboard_input" ? of.inputs : of.outputs)
+                    .push_back(static_cast<std::size_t>(number));
+            }
         } else if (key == "cv_clock") {
             AudioSettings::CvClock made;
             std::uint64_t channel = 0;
