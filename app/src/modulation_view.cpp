@@ -768,7 +768,7 @@ void ModulationView::show_pictures()
         waveforms_.show(lfo->settings().waveform);
     }
     if (const auto* const envelope = selected_in(view_.envelopes, view_)) {
-        envelope_.show(*envelope);
+        envelope_.show(envelope->settings(), envelope->output);
     }
     if (const auto* const sequencer = selected_sequencer()) {
         const engine::StepSequencer& settings = sequencer->settings();

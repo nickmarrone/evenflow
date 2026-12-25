@@ -85,16 +85,35 @@ private:
     std::optional<juce::Point<float>> last_;
 };
 
-// An envelope as its settings make it, with where it is now at the right (ENV-1, UI-34).
+// An envelope as its settings make it, with the stages of its mode alone, and where it is now at
+// the right (ENV-1, TOOL-67, UI-34).
 class EnvelopeShape final : public juce::Component {
 public:
     EnvelopeShape();
-    void show(const ModulationModel::EnvelopeView& envelope);
+    void show(const engine::Envelope& envelope, std::optional<double> output, bool on = true);
     void paint(juce::Graphics& g) override;
 
 private:
     engine::Envelope envelope_;
     std::optional<double> output_;
+    bool on_ = true;
+};
+
+// Two cycles of an LFO as its settings make them, with where it is now at the right (LFO-2,
+// UI-34).
+class LfoShape final : public juce::Component {
+public:
+    LfoShape();
+    void show(const engine::Modulator& module, std::optional<double> output, bool on);
+    void paint(juce::Graphics& g) override;
+
+private:
+    engine::Lfo lfo_;
+    std::uint64_t seed_ = 0;
+    double level_ = 1.0;
+    double bias_ = 0.0;
+    std::optional<double> output_;
+    bool on_ = true;
 };
 
 // The waveforms of an LFO side by side, the one it has lit (LFO-2).

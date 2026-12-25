@@ -225,6 +225,39 @@ private:
     OutputTrace trace_;
 };
 
+// The shape of an LFO or an Envelope, with where it is now.
+template <class Drawn>
+class Shape final : public CvStrip::Picture {
+public:
+    explicit Shape(ModulationModel& model) : model_(model) { addAndMakeVisible(drawn_); }
+    void show(const Card& card) override
+    {
+        id_ = card.id;
+        on_ = card.on;
+        show_voltages();
+    }
+    void show_voltages() override
+    {
+        const engine::Modulator* const module = model_.modulator(id_);
+        if (module == nullptr) {
+            return;
+        }
+        const std::optional<double> now = model_.modulator_output(id_);
+        if constexpr (std::is_same_v<Drawn, EnvelopeShape>) {
+            drawn_.show(std::get<engine::Envelope>(module->kind), now, on_);
+        } else {
+            drawn_.show(*module, now, on_);
+        }
+    }
+    void resized() override { drawn_.setBounds(getLocalBounds()); }
+
+private:
+    ModulationModel& model_;
+    engine::ModulatorId id_{};
+    bool on_ = true;
+    Drawn drawn_;
+};
+
 // The steps of a sequencer, to draw across.
 class Steps final : public CvStrip::Picture {
 public:
@@ -340,8 +373,11 @@ CvStrip::CvStrip(ModulationModel& modulation, CvPatchModel& patch, ModulationMod
     } else if (is(std::type_identity<engine::StepSequencer>{})) {
         picture_ = std::make_unique<Steps>(modulation_, target, card,
                                            [this](const std::string& said) { done(said); });
-    } else if (is(std::type_identity<engine::Lfo>{}, std::type_identity<engine::Envelope>{},
-                  std::type_identity<engine::RandomModulator>{},
+    } else if (is(std::type_identity<engine::Lfo>{})) {
+        picture_ = std::make_unique<Shape<LfoShape>>(modulation_);
+    } else if (is(std::type_identity<engine::Envelope>{})) {
+        picture_ = std::make_unique<Shape<EnvelopeShape>>(modulation_);
+    } else if (is(std::type_identity<engine::RandomModulator>{},
                   std::type_identity<engine::Follower>{}, std::type_identity<engine::Hold>{},
                   std::type_identity<engine::Slew>{}, std::type_identity<engine::Compare>{})) {
         picture_ = std::make_unique<Trace>(modulation_);

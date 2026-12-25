@@ -290,13 +290,14 @@ EnvelopeShape::EnvelopeShape()
     setInterceptsMouseClicks(false, false);
 }
 
-void EnvelopeShape::show(const ModulationModel::EnvelopeView& envelope)
+void EnvelopeShape::show(const engine::Envelope& envelope, std::optional<double> output, bool on)
 {
-    if (envelope.settings() == envelope_ && envelope.output == output_) {
+    if (envelope == envelope_ && output == output_ && on == on_) {
         return;
     }
-    envelope_ = envelope.settings();
-    output_ = envelope.output;
+    envelope_ = envelope;
+    output_ = output;
+    on_ = on;
     if (output_) {
         setDescription(juce::String(*output_, 2));
     }
@@ -311,20 +312,27 @@ void EnvelopeShape::paint(juce::Graphics& g)
     const auto inside = area.reduced(8.0F, 12.0F);
     // Each stage as wide as it is long, on a scale that also shows short ones; the
     // sustain level lasts as long as a note, which is not known, so a part of its own.
-    const std::array times{envelope_.delay_s, envelope_.attack_s,
-                           envelope_.hold_s, envelope_.decay_s,
-                           envelope_.release_s};
+    using Mode = engine::EnvelopeMode;
+    const Mode mode = envelope_.mode;
+    const bool all_stages = mode == Mode::dahdsr;
+    const bool decays = all_stages || mode == Mode::adsr || mode == Mode::ad;
+    const bool releases = mode != Mode::ad;
+    const bool sustains = releases && mode != Mode::ar;
+    const double level = !decays ? 1.0 : sustains ? envelope_.sustain : 0.0;
+    const std::array times{all_stages ? envelope_.delay_s : 0.0, envelope_.attack_s,
+                           all_stages ? envelope_.hold_s : 0.0, decays ? envelope_.decay_s : 0.0,
+                           releases ? envelope_.release_s : 0.0};
     std::array<double, times.size()> widths{};
     double all = 0.0;
     for (std::size_t n = 0; n < times.size(); ++n) {
         widths[n] = std::sqrt(times[n]);
         all += widths[n];
     }
-    const double sustained = std::max(0.25 * all, 0.05);
-    const double scale = static_cast<double>(inside.getWidth()) / (all + sustained);
+    const double sustained = sustains ? std::max(0.25 * all, 0.05) : 0.0;
+    const double scale = static_cast<double>(inside.getWidth()) / std::max(all + sustained, 1.0e-6);
     float x = inside.getX();
-    const auto y_of = [&inside](double level) {
-        return inside.getBottom() - static_cast<float>(level) * inside.getHeight();
+    const auto y_of = [&inside](double at) {
+        return inside.getBottom() - static_cast<float>(at) * inside.getHeight();
     };
     juce::Path path;
     std::vector<juce::Point<float>> corners;
@@ -347,19 +355,90 @@ void EnvelopeShape::paint(juce::Graphics& g)
     stage(widths[0], 0.0, 0.0, 0.0, false);
     stage(widths[1], 0.0, 1.0, envelope_.attack_curve, true);
     stage(widths[2], 1.0, 1.0, 0.0, false);
-    stage(widths[3], 1.0, envelope_.sustain, envelope_.decay_curve, true);
-    stage(sustained, envelope_.sustain, envelope_.sustain, 0.0, true);
-    stage(widths[4], envelope_.sustain, 0.0, envelope_.release_curve, false);
-    g.setColour(parts::to_juce(look::source_colour(look::Source::envelope)));
+    if (decays) {
+        stage(widths[3], 1.0, level, envelope_.decay_curve, sustains);
+    }
+    if (sustains) {
+        stage(sustained, level, level, 0.0, true);
+    }
+    if (releases) {
+        stage(widths[4], level, 0.0, envelope_.release_curve, false);
+    }
+    const juce::Colour colour =
+        parts::to_juce(on_ ? look::source_colour(look::Source::envelope) : look::muted);
+    g.setColour(colour);
     g.strokePath(path, juce::PathStrokeType(1.5F));
     g.setColour(parts::to_juce(look::ink));
     for (const auto& corner : corners) {
         g.fillEllipse(juce::Rectangle<float>(7.0F, 7.0F).withCentre(corner));
     }
     if (output_) {
-        g.setColour(parts::to_juce(look::source_colour(look::Source::envelope)));
+        g.setColour(colour);
         g.fillRect(juce::Rectangle<float>(5.0F, 2.0F)
                        .withCentre({area.getRight() - 4.0F, y_of(std::clamp(*output_, 0.0, 1.0))}));
+    }
+}
+
+// ---- LfoShape -----------------------------------------------------------------------
+
+LfoShape::LfoShape()
+{
+    setTitle("LFO");
+    setInterceptsMouseClicks(false, false);
+}
+
+void LfoShape::show(const engine::Modulator& module, std::optional<double> output, bool on)
+{
+    const auto& lfo = std::get<engine::Lfo>(module.kind);
+    if (lfo == lfo_ && static_cast<std::uint64_t>(module.id) == seed_ && module.level == level_ && module.bias == bias_
+        && output == output_ && on == on_) {
+        return;
+    }
+    lfo_ = lfo;
+    seed_ = static_cast<std::uint64_t>(module.id);
+    level_ = module.level;
+    bias_ = module.bias;
+    output_ = output;
+    on_ = on;
+    if (output_) {
+        setDescription(juce::String(*output_, 2));
+    }
+    repaint();
+}
+
+void LfoShape::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    g.setColour(parts::to_juce(look::well));
+    g.fillRoundedRectangle(area, 3.0F);
+    const auto inside = area.reduced(8.0F, 8.0F);
+    g.setColour(parts::to_juce(look::edge));
+    g.fillRect(juce::Rectangle<float>(inside.getWidth(), 1.0F).withCentre(inside.getCentre()));
+    const auto y_of = [&inside](double volts) {
+        return inside.getCentreY()
+               - static_cast<float>(std::clamp(volts, -1.0, 1.0)) * inside.getHeight() / 2.0F;
+    };
+    constexpr double cycles = 2.0;
+    const int points = std::max(2, juce::roundToInt(inside.getWidth()));
+    juce::Path path;
+    for (int n = 0; n < points; ++n) {
+        const double at = cycles * n / points + lfo_.phase_degrees / 360.0;
+        const double cycle = std::floor(at);
+        const double output =
+            engine::lfo_output(lfo_, at - cycle, static_cast<std::uint64_t>(cycle), seed_)
+                * level_ + bias_;
+        const float x = inside.getX() + static_cast<float>(n);
+        if (n == 0) {
+            path.startNewSubPath(x, y_of(output));
+        } else {
+            path.lineTo(x, y_of(output));
+        }
+    }
+    g.setColour(parts::to_juce(on_ ? look::source_colour(look::Source::lfo) : look::muted));
+    g.strokePath(path, juce::PathStrokeType(1.5F));
+    if (output_) {
+        g.fillRect(juce::Rectangle<float>(5.0F, 2.0F)
+                       .withCentre({area.getRight() - 4.0F, y_of(*output_)}));
     }
 }
 
