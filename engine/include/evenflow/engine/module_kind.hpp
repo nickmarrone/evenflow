@@ -224,7 +224,7 @@ namespace detail {
 // Whether the kind keeps no value for it: Level and Bias are the Modulator's, and into a kind
 // that has those a voltage only comes by a cable.
 template <typename Kind>
-[[nodiscard]] bool keeps_none(const Kind& kind, std::size_t setting) noexcept EVENFLOW_REALTIME
+[[nodiscard]] bool keeps_none(const Kind& kind, std::size_t setting) noexcept
 {
     if constexpr (shaped<Kind>) {
         return setting < first_own_setting<Kind> || setting >= kind.settings().size()
@@ -237,8 +237,9 @@ template <typename Kind>
 } // namespace detail
 
 // The value of a setting of its own, as modulation has it: 0 for one that it keeps none for.
+// Not on the audio thread: a kind may make its table of settings when it is first asked for it.
 template <ModuleKind Kind>
-[[nodiscard]] double setting_of(const Kind& kind, std::size_t setting) noexcept EVENFLOW_REALTIME
+[[nodiscard]] double setting_of(const Kind& kind, std::size_t setting) noexcept
 {
     if (detail::keeps_none(kind, setting)) {
         return 0.0;
