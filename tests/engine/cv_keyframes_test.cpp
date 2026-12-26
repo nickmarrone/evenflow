@@ -254,14 +254,14 @@ TEST_CASE("Keyframes are saved and opened, and only in their order",
     Keyframes tool = with(3, {{.position = 0.25, .levels = {0.1, 0.2, 0.3}}, {.position = 0.5}},
                           KeyframeMove::bend, -0.5);
     tool.trying = true;
-    const ModulatorId id = project.add_tool(tool);
+    const ModulatorId id = project.add_module(tool);
     const Project opened = read_project_document(project_document(project), folder.path());
     CHECK(opened.modulator(id) == project.modulator(id));
 
     std::swap(tool.keyframes[0], tool.keyframes[1]);
-    CHECK_THROWS_AS(project.add_tool(tool), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_module(tool), std::invalid_argument);
     tool.keyframes[1].position = tool.keyframes[0].position;
-    CHECK_THROWS_AS(project.add_tool(tool), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_module(tool), std::invalid_argument);
     tool.keyframes.assign(Keyframes::max_keyframes + 1, {});
-    CHECK_THROWS_AS(project.add_tool(tool), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_module(tool), std::invalid_argument);
 }

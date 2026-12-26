@@ -6,6 +6,8 @@
 
 #include "plugin_test_support.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -36,6 +38,8 @@ using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
 using evenflow::test_plugins::Kind;
 using namespace std::chrono_literals;
+namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
 
 namespace {
 
@@ -163,7 +167,8 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Change Clip Launch Quantization",
          [&] {
              rig.grid().set_clip_launch_quantization(
-                 rig.at(audio), 0, LaunchQuantization{.grid = QuantizationGrid::quarter_note, .triplet = false});
+                 rig.at(audio), 0, LaunchQuantization{.grid =
+                     QuantizationGrid::quarter_note, .triplet = false});
          }},
         // The mixer: a drag of several moves is one step.
         {"Change Volume",
@@ -277,11 +282,12 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Add LFO",
          [&] {
              rig.grid().select_track(rig.at(audio));
-             CHECK(rig.modulation.add_lfo(rig.modulation.view().track.value()).empty());
+             CHECK(rig.modulation.add_module(rig.modulation.view().track.value(), engine::Lfo{})
+                         .empty());
          }},
         {"Map Modulation",
          [&] {
-             rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+             rig.modulation.start_mapping(of_kind<engine::Lfo>(rig.modulation.view()).at(0).id);
              CHECK(rig.modulation.click_track_volume(audio).empty());
          }},
         {"Make Mapping Unipolar", [&] { CHECK(rig.modulation.set_unipolar(rig.amount(), true).empty()); }},

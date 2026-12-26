@@ -492,14 +492,14 @@ TEST_CASE("Noise, Hold and the Quantizer play random notes of the scale, the sam
     Project project(folder.path());
     const TrackId track = project.add_midi_track("Notes");
     project.set_track_midi_output(track, MidiOutputTarget{.port = "Out", .channel = 1});
-    const ModulatorId noise = project.add_tool(Noise{});
-    const ModulatorId hold = project.add_tool(Hold{});
+    const ModulatorId noise = project.add_module(Noise{});
+    const ModulatorId hold = project.add_module(Hold{});
     // C minor, five notes of it.
     Quantizer scale{.chosen = {}};
     for (const std::size_t note : {0U, 3U, 5U, 7U, 10U}) {
         scale.chosen[note] = true;
     }
-    const ModulatorId quantizer = project.add_tool(scale);
+    const ModulatorId quantizer = project.add_module(scale);
     // Eight times a second.
     const ModulatorId clock = project.add_lfo();
     Modulator square = project.modulator(clock);

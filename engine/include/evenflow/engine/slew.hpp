@@ -3,7 +3,7 @@
 
 // The Slew (TOOL-11): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/settings.hpp>
 
@@ -18,6 +18,7 @@ namespace evenflow::engine {
 // Follows its input no faster than it may. With a curve, the way to a new value is bent as a
 // stage of an envelope is, and takes as long as it would without.
 struct Slew {
+    static constexpr ModuleWords words{"slew", "Slew", "SLW", 'S'};
     static constexpr double max_volts = 10.0;
     static constexpr double max_seconds = 60.0;
 
@@ -51,7 +52,8 @@ struct Slew {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
     [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Slew&, const Slew&) = default;
 };

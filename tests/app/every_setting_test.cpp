@@ -112,19 +112,17 @@ TEST_CASE("Every setting of every kind of module can be set, and is shown as it 
     }
 }
 
-TEST_CASE("The settings of a follower are shown in percent where they are shares",
-          "[app][FOL-1][UI-21]")
+TEST_CASE("Settings of modules that are shares are shown in percent", "[app][cv][FOL-1][UI-21]")
 {
-    const ModulatorKind kind = Follower{};
-    for (std::size_t n = 0; n < modulator_settings(kind).size(); ++n) {
-        const EffectSetting setting = modulator_settings(kind)[n];
-        INFO(setting.name);
-        if (setting.type != Type::number) {
-            continue;
-        }
-        const ControlSpec control = ModulationModel::follower_control(n);
-        check_texts(control);
-        if (setting.max <= 1.0 && control.unit == "%") {
+    for (const ModulatorKind& kind : every_kind_of_module()) {
+        INFO(modulator_kind_name(kind));
+        for (const EffectSetting& setting : modulator_settings(kind)) {
+            INFO(setting.name);
+            if (setting.type != Type::number || !setting.share) {
+                continue;
+            }
+            const ControlSpec control = ChainModel::effect_setting_control(setting);
+            CHECK(control.unit == "%");
             CHECK(number_in(ControlModel(control).display(control.max)) == 100.0 * setting.max);
         }
     }

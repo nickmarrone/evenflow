@@ -28,13 +28,11 @@ public:
 
     explicit CvFollower(CvRange range);
 
-    [[nodiscard]] static std::vector<double> settings_of(const Follower& follower,
-                                                         double level = 1.0, double bias = 0.0);
-
     // Before each run() of the graph: the sound of its frames, or null for silence.
     void hear(const double* left, const double* right, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.follower = this}; }
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t max_frames) override;
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;

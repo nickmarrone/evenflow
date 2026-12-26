@@ -6,6 +6,8 @@
 #include "../plugins/plugin_state_support.hpp"
 #include "plugin_test_support.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/cv_patch_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -32,6 +34,7 @@ using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
 using evenflow::test::plugin_state::gain_of;
 using evenflow::test_plugins::Kind;
+
 
 namespace {
 
@@ -254,7 +257,7 @@ TEST_CASE("New devices and Modulators start with the user's defaults", "[app][pl
     CHECK(rig.chain.view().effects.size() == 1);
 
     // A Modulator.
-    REQUIRE(rig.modulation.add_lfo(rig.modulation.view().project) == "");
+    REQUIRE(rig.modulation.add_module(rig.modulation.view().project, engine::Lfo{}) == "");
     const engine::ModulatorId lfo = rig.project().modulators().at(0).id;
     rig.session.editor().edit("Set", [&] {
         engine::Modulator changed = rig.project().modulator(lfo);
@@ -262,7 +265,7 @@ TEST_CASE("New devices and Modulators start with the user's defaults", "[app][pl
         rig.project().set_modulator(changed);
     });
     REQUIRE(rig.presets.save_as_default(rig.presets.of(lfo)) == "");
-    REQUIRE(rig.modulation.add_lfo(rig.modulation.view().project) == "");
+    REQUIRE(rig.modulation.add_module(rig.modulation.view().project, engine::Lfo{}) == "");
     REQUIRE(rig.project().modulators().size() == 2);
     CHECK(rig.project().modulators()[1].level == 0.5);
     CHECK(rig.project().modulators()[1].name != rig.project().modulators()[0].name);

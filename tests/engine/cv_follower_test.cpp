@@ -34,7 +34,7 @@ struct Following {
     explicit Following(const Follower& settings)
     {
         Built built;
-        follower = &built.add<CvFollower>(CvFollower::settings_of(settings), cv_unipolar);
+        follower = &built.add<CvFollower>(cv_inputs_of(settings), cv_unipolar);
         graph = built.graph(256);
     }
     std::vector<double> hears(std::span<const double> sound,

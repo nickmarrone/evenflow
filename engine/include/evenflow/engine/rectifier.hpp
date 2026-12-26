@@ -3,7 +3,7 @@
 
 // The Rectifier (TOOL-10): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +14,8 @@
 namespace evenflow::engine {
 
 struct Rectifier {
+    // W for wave
+    static constexpr ModuleWords words{"rectifier", "Rectifier", "REC", 'W'};
     static constexpr double max_volts = 10.0;
 
     enum Setting : std::size_t { signal, line, count };
@@ -35,7 +37,8 @@ struct Rectifier {
     [[nodiscard]] std::size_t output_count() const noexcept { return outputs; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Rectifier&, const Rectifier&) = default;
 };

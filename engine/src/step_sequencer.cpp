@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/step_sequencer.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
 
 #include <algorithm>
@@ -10,6 +11,46 @@
 #include <string>
 
 namespace evenflow::engine {
+namespace {
+
+constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_settings{{
+    detail::level_setting,
+    detail::bias_setting,
+    {.key = "rate_hz",
+     .name = "Rate",
+     .min = StepSequencer::min_rate_hz,
+     .max = StepSequencer::max_rate_hz,
+     .initial = StepSequencer::default_rate_hz,
+     .unit = "Hz",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "synced", .name = "Sync", .type = EffectSetting::Type::flag, .initial = 1.0},
+    detail::cycle_setting("length", "Length", 7.0), // 1/16
+    {.key = "direction",
+     .name = "Direction",
+     .type = EffectSetting::Type::list,
+     .max = detail::last_of(detail::direction_choices.size()),
+     .choices = detail::direction_choices},
+    {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2, .share = true},
+    {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2, .share = true},
+    {.key = "gate_length",
+     .name = "Gate Length",
+     .max = StepSequencer::max_gate_length,
+     .initial = 1.0,
+     .decimals = 2,
+     .share = true},
+    {.key = "trigger_s",
+     .name = "Trigger",
+     .min = StepSequencer::min_trigger,
+     .max = StepSequencer::max_trigger,
+     .initial = 0.005,
+     .unit = "s",
+     .decimals = 3},
+    {.key = "semitones", .name = "Semitones", .type = EffectSetting::Type::flag},
+    detail::starting_gate,
+}};
+
+} // namespace
 namespace {
 
 // What picks a random order, apart from the random values themselves.
@@ -34,6 +75,11 @@ double value_of(const StepSequencer& sequencer, std::uint64_t played,
 void check_settings(const StepSequencer& sequencer)
 {
     detail::check_for_project(sequencer);
+}
+
+std::span<const EffectSetting> StepSequencer::settings() const noexcept EVENFLOW_REALTIME
+{
+    return step_sequencer_settings;
 }
 
 int step_played(const StepSequencer& sequencer, std::uint64_t played,

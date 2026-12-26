@@ -2,8 +2,8 @@
 #include <evenflow/engine/vca.hpp>
 
 #include "cv_channel_mix.hpp"
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <array>
 #include <cmath>
@@ -79,7 +79,7 @@ std::string Vca::output_name(std::size_t output) const
     return output == mix ? "Mix" : "Out " + std::to_string(output);
 }
 
-std::unique_ptr<CvModule> Vca::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Vca::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvVca>(*this);
 }

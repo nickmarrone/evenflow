@@ -7,6 +7,7 @@
 // is DestinationValues'.
 
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 #include <evenflow/engine/tap_point.hpp>
@@ -15,7 +16,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -42,7 +46,28 @@ inline constexpr std::array<SettingWord<LfoCycle>, 19> follower_delay_words = []
     return words;
 }();
 
+// What a follower listens to is not a Destination; its other settings are.
+struct FollowerSetting {
+    static constexpr std::size_t gain = 2;
+    static constexpr std::size_t low_cut = 3;
+    static constexpr std::size_t low_cut_hz = 4;
+    static constexpr std::size_t high_cut = 5;
+    static constexpr std::size_t high_cut_hz = 6;
+    static constexpr std::size_t detect = 7;
+    static constexpr std::size_t rise = 8;
+    static constexpr std::size_t fall = 9;
+    static constexpr std::size_t scale = 10;
+    static constexpr std::size_t floor = 11;
+    static constexpr std::size_t ceiling = 12;
+    static constexpr std::size_t delay_synced = 13;
+    static constexpr std::size_t delay = 14;
+    static constexpr std::size_t delay_note = 15;
+    static constexpr std::size_t count = 16;
+};
+
 struct Follower {
+    static constexpr ModuleWords words{"follower", "Follower", "FOL", 'F'};
+    static constexpr bool has_level_and_bias = true;
     // FOL-2.
     static constexpr double min_gain_db = -24.0;
     static constexpr double max_gain_db = 48.0;
@@ -84,8 +109,7 @@ struct Follower {
     template <typename Self, typename Settings>
     static void describe(Self& follower, Settings& settings)
     {
-        settings.track("source", follower.source);
-        settings.word("tap", follower.tap, tap_point_words);
+        // In the order of its table; what is no Destination comes after those.
         settings.number("gain_db", follower.gain_db, min_gain_db, max_gain_db);
         settings.flag("low_cut", follower.low_cut, false);
         settings.number("low_cut_hz", follower.low_cut_hz, min_cut_hz, max_cut_hz);
@@ -100,7 +124,16 @@ struct Follower {
         settings.flag("delay_synced", follower.delay_synced, false);
         settings.number("delay_s", follower.delay_s, 0.0, max_delay_s);
         settings.word("delay_note", follower.delay_note, follower_delay_words);
+        settings.track("source", follower.source);
+        settings.word("tap", follower.tap, tap_point_words);
     }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static constexpr std::size_t output_count() noexcept { return 1; }
+    [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
+    [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Follower&, const Follower&) = default;
 };

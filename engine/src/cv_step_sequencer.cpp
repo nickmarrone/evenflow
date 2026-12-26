@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 
 namespace evenflow::engine {
 
@@ -19,23 +20,13 @@ constexpr auto ports_in = detail::cv_ports<CvStepSequencer::inputs>(
     std::array<std::size_t, 1>{CvStepSequencer::reset});
 
 constexpr std::size_t own_settings = CvStepSequencer::semitones + 1;
-static_assert(own_settings + detail::first_own_setting == StepSequencerSetting::gate);
+static_assert(own_settings + first_own_setting<StepSequencer> == StepSequencerSetting::gate);
 
 } // namespace
 
 CvStepSequencer::CvStepSequencer(const StepSequencer& sequencer, std::uint64_t seed, CvRange range)
     : settings_{.from = sequencer}, seed_(seed), ranges_{range, cv_unipolar}
 {
-}
-
-std::vector<double> CvStepSequencer::settings_of(const StepSequencer& sequencer, double level_at,
-                                                 double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    detail::put_settings(sequencer, own_settings, all);
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
 }
 
 CvPorts CvStepSequencer::ports() const noexcept
@@ -126,6 +117,11 @@ void CvStepSequencer::take_over_from(const CvModule& previous) noexcept EVENFLOW
     step_ = was.step_;
     into_ = was.into_;
     on_ = was.on_;
+}
+
+std::unique_ptr<CvModule> StepSequencer::module(const ModuleMaking& making) const
+{
+    return std::make_unique<CvStepSequencer>(*this, making.seed, making.range);
 }
 
 } // namespace evenflow::engine

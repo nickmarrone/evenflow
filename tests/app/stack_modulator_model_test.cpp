@@ -3,6 +3,8 @@
 // Modulators of Stacks in the modulation panel (STK-30), and Stacks copied in the chain
 // (STK-31). What a copy holds is in tests/engine/stack_modulator_test.cpp.
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -18,6 +20,7 @@
 using namespace evenflow::app;
 namespace engine = evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::of_kind;
 
 namespace {
 
@@ -44,8 +47,8 @@ TEST_CASE("Modulators are moved to a Stack, and listed with it", "[app][STK-30][
 {
     Rig rig;
     const auto on_track = *rig.modulation.view().track;
-    REQUIRE(rig.modulation.add_lfo(on_track).empty());
-    const engine::ModulatorId lfo = rig.modulation.view().lfos.front().id;
+    REQUIRE(rig.modulation.add_module(on_track, engine::Lfo{}).empty());
+    const engine::ModulatorId lfo = of_kind<engine::Lfo>(rig.modulation.view()).front().id;
 
     // After the tracks, the Stacks that are listed can hold it.
     const auto owner = rig.modulation.view().owners.back();
@@ -53,9 +56,9 @@ TEST_CASE("Modulators are moved to a Stack, and listed with it", "[app][STK-30][
     REQUIRE(owner.target.stack);
     REQUIRE(rig.modulation.move_modulator(on_track, lfo, owner.target).empty());
     auto view = rig.modulation.view();
-    REQUIRE(view.lfos.size() == 1);
-    CHECK(view.lfos[0].name == "Effect Stack: LFO 1");
-    CHECK(view.lfos[0].target == owner.target);
+    REQUIRE(of_kind<engine::Lfo>(view).size() == 1);
+    CHECK(of_kind<engine::Lfo>(view)[0].name == "Effect Stack: LFO 1");
+    CHECK(of_kind<engine::Lfo>(view)[0].target == owner.target);
     CHECK(view.selected == engine::ModulationSource{lfo});
 
     // It is set, renamed and copied where it is.
@@ -63,17 +66,17 @@ TEST_CASE("Modulators are moved to a Stack, and listed with it", "[app][STK-30][
     REQUIRE(rig.modulation.rename_modulator(target, lfo, "Sweep").empty());
     REQUIRE(rig.modulation.duplicate_modulator(target, lfo, false).empty());
     view = rig.modulation.view();
-    REQUIRE(view.lfos.size() == 2);
-    CHECK(view.lfos[1].name == "Effect Stack: Sweep copy");
-    REQUIRE(rig.modulation.add_envelope(target).empty());
-    CHECK(rig.modulation.view().envelopes.size() == 1);
+    REQUIRE(of_kind<engine::Lfo>(view).size() == 2);
+    CHECK(of_kind<engine::Lfo>(view)[1].name == "Effect Stack: Sweep copy");
+    REQUIRE(rig.modulation.add_module(target, engine::Envelope{}).empty());
+    CHECK(of_kind<engine::Envelope>(rig.modulation.view()).size() == 1);
 
     // In the track's own chain too; it goes with the Stack.
     rig.chain.show_layer({});
-    CHECK(rig.modulation.view().lfos.size() == 2);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).size() == 2);
     REQUIRE(rig.chain.remove_effect(rig.chain.view().target, *target.stack).empty());
-    CHECK(rig.modulation.view().lfos.empty());
-    CHECK_FALSE(rig.modulation.add_lfo(target).empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).empty());
+    CHECK_FALSE(rig.modulation.add_module(target, engine::Lfo{}).empty());
     CHECK_FALSE(rig.modulation.rename_modulator(target, lfo, "Gone").empty());
 }
 

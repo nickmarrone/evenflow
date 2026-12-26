@@ -84,8 +84,8 @@ struct Rig {
     Project project{folder.path(), 1};
     TrackId keys = project.add_midi_track("Keys");
     ModulatorId lfo = project.add_lfo();
-    ModulatorId wave = project.add_tool(HardwareCvOut{.output = "Wave"});
-    ModulatorId gate = project.add_tool(HardwareCvOut{.output = "Gate"});
+    ModulatorId wave = project.add_module(HardwareCvOut{.output = "Wave"});
+    ModulatorId gate = project.add_module(HardwareCvOut{.output = "Gate"});
     AmountId cable{};
     Engine engine;
     Tap tap{engine};

@@ -4,10 +4,10 @@
 // What the Attenuverter and the VCA run as: channels that each let through a part of what goes
 // into them, and Mix, the sum of those whose own output is not patched (TOOL-9). Internal.
 
-#include "tool_settings.hpp"
+#include "kind_settings.hpp"
 
 #include <evenflow/engine/cv_module.hpp>
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -16,7 +16,7 @@
 
 namespace evenflow::engine::detail {
 
-class CvChannelMix : public CvToolModule {
+class CvChannelMix : public CvKindModule {
 public:
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME final
     {
@@ -81,9 +81,9 @@ protected:
         std::optional<std::size_t> offset{};
     };
 
-    template <MixingCvTool Kind>
+    template <MixingKind Kind>
     CvChannelMix(const Kind& tool, const Layout& layout)
-        : CvToolModule(tool, {}, tool.channels.size()), layout_(layout),
+        : CvKindModule(tool, {}, tool.channels.size()), layout_(layout),
           channels_(tool.channels.size())
     {
         static_assert(Kind::mix == mix && Kind::output(0) == output(0));
@@ -105,7 +105,7 @@ private:
     {
         return layout_.first + channel * layout_.each;
     }
-    // After all settings, how far each channel is left out of Mix (MixingCvTool).
+    // After all settings, how far each channel is left out of Mix (MixingKind).
     [[nodiscard]] std::size_t left_out(std::size_t channel) const noexcept EVENFLOW_REALTIME
     {
         return input_of(channels_) + channel;

@@ -300,7 +300,7 @@ TEST_CASE("A Gate sequencer is saved and opened", "[engine][TOOL-55][PRJ-3]")
                                   {}});
     tool.rows.push_back({.pitch = 41});
     tool.step = {.bars = 1};
-    const ModulatorId id = project.add_tool(tool);
+    const ModulatorId id = project.add_module(tool);
     CHECK(sends_notes(project.modulator(id).kind));
     const Project opened = read_project_document(project_document(project), folder.path());
     CHECK(opened.modulator(id) == project.modulator(id));
@@ -320,7 +320,7 @@ TEST_CASE("The step sequencer has a gate for each step, as long as it says, and 
     sequencer.gates[3] = 0.0; // a rest
     const auto player = [&sequencer] {
         Built built;
-        built.add<CvStepSequencer>(CvStepSequencer::settings_of(sequencer), sequencer, 1,
+        built.add<CvStepSequencer>(cv_inputs_of(sequencer), sequencer, 1,
                                    cv_bipolar);
         return Player{.graph = built.graph(512)};
     };

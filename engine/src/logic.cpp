@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/logic.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,9 +36,9 @@ constexpr double gate(bool on) noexcept
     return on ? cv_gate_volts : 0.0;
 }
 
-class CvLogic final : public detail::CvToolModule {
+class CvLogic final : public detail::CvKindModule {
 public:
-    explicit CvLogic(const Logic& logic) : CvToolModule(logic, detail::all_gates) {}
+    explicit CvLogic(const Logic& logic) : CvKindModule(logic, detail::all_gates) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
@@ -82,9 +82,9 @@ private:
     }
 };
 
-class CvCompare final : public detail::CvToolModule {
+class CvCompare final : public detail::CvKindModule {
 public:
-    explicit CvCompare(const Compare& compare) : CvToolModule(compare) {}
+    explicit CvCompare(const Compare& compare) : CvKindModule(compare) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
@@ -142,7 +142,7 @@ std::string Logic::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Logic::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Logic::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvLogic>(*this);
 }
@@ -158,7 +158,7 @@ std::string Compare::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Compare::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Compare::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvCompare>(*this);
 }

@@ -4,8 +4,8 @@
 #include <evenflow/engine/cv_cycle.hpp>
 #include <evenflow/engine/cv_note_events.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <cmath>
 #include <optional>
@@ -43,15 +43,19 @@ constexpr std::array<EffectSetting, GateSequencer::count> sequencer_settings{{
      .choices = detail::direction_choices},
 }};
 
-class CvGateSequencer final : public detail::CvToolModule,
+class CvGateSequencer final : public detail::CvKindModule,
                               public CvMakesNotes,
                               public GateSequencerPlaces {
 public:
     CvGateSequencer(const GateSequencer& tool, std::uint64_t seed)
-        : CvToolModule(tool, detail::GateInputs{.first = GateSequencer::clocks, .count = 2}),
+        : CvKindModule(tool, detail::GateInputs{.first = GateSequencer::clocks, .count = 2}),
           rows_(tool.rows), seed_(detail::seed_for(seed, tool.sequence))
     {}
 
+    [[nodiscard]] CvLinks links() noexcept override
+    {
+        return {.sends = &made(), .places = this};
+    }
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
         sample_rate_ = sample_rate;
@@ -322,9 +326,9 @@ std::string GateSequencer::output_name(std::size_t output) const
     return rows.size() == 1 ? name : std::string(name) + " " + std::to_string(row + 1);
 }
 
-std::unique_ptr<CvModule> GateSequencer::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> GateSequencer::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvGateSequencer>(*this, seed);
+    return std::make_unique<CvGateSequencer>(*this, making.seed);
 }
 
 } // namespace evenflow::engine

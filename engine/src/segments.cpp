@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/segments.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -110,10 +110,10 @@ private:
     std::int64_t since_ = 0;
 };
 
-class CvSegments final : public detail::CvToolModule {
+class CvSegments final : public detail::CvKindModule {
 public:
     CvSegments(const Segments& tool, std::uint64_t seed)
-        : CvToolModule(tool, detail::gate_at(Segments::gates)), count_(tool.segments.size()),
+        : CvKindModule(tool, detail::gate_at(Segments::gates)), count_(tool.segments.size()),
           seed_(detail::seed_for(seed, tool.sequence))
     {
         for (const Segment& each : tool.segments) {
@@ -583,9 +583,9 @@ std::string Segments::output_name(std::size_t output) const
                            : "Gate " + std::to_string(output - gate + 1);
 }
 
-std::unique_ptr<CvModule> Segments::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> Segments::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvSegments>(*this, seed);
+    return std::make_unique<CvSegments>(*this, making.seed);
 }
 
 } // namespace evenflow::engine

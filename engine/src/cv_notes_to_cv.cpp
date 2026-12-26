@@ -50,9 +50,9 @@ CvPorts CvNotesToCv::ports() const noexcept
     return {.inputs = ports_in, .outputs = ranges};
 }
 
-std::unique_ptr<CvModule> NotesToCv::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> NotesToCv::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvNotesToCv>(seed);
+    return std::make_unique<CvNotesToCv>(making.seed);
 }
 
 void CvNotesToCv::starts(std::int64_t /*frame*/, std::uint8_t /*note*/,

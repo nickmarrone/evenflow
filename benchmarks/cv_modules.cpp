@@ -48,14 +48,14 @@ engine::ModulatorId add_module(engine::Project& project, std::size_t number, Jac
         tool.channels.assign(channels, {.level = 0.5});
         each(engine::Attenuverter::channel, engine::Attenuverter::Channel::count);
         jacks.output = engine::Attenuverter::mix;
-        return project.add_tool(tool);
+        return project.add_module(tool);
     }
     case 1: {
         engine::Vca tool;
         tool.channels.assign(channels, {.level = 0.25});
         each(0, engine::Vca::Channel::count);
         jacks.output = engine::Vca::mix;
-        return project.add_tool(tool);
+        return project.add_module(tool);
     }
     case 2: {
         engine::Keyframes tool;
@@ -64,7 +64,7 @@ engine::ModulatorId add_module(engine::Project& project, std::size_t number, Jac
         tool.position = 0.5;
         each(engine::Keyframes::channel, engine::Keyframes::Channel::count);
         jacks.output = tool.mix();
-        return project.add_tool(tool);
+        return project.add_module(tool);
     }
     default: break;
     }
@@ -80,7 +80,7 @@ engine::ModulatorId add_module(engine::Project& project, std::size_t number, Jac
     each(std::size_t{engine::Segments::segment} + engine::Segments::Segment::volts,
          engine::Segments::Segment::count);
     jacks.output = engine::Segments::curve;
-    return project.add_tool(tool);
+    return project.add_module(tool);
 }
 
 } // namespace

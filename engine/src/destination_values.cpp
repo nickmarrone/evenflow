@@ -2,10 +2,6 @@
 
 #include <evenflow/engine/destination_values.hpp>
 
-#include <evenflow/engine/cv_lfo.hpp>
-#include <evenflow/engine/cv_random.hpp>
-#include <evenflow/engine/cv_step_sequencer.hpp>
-
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -174,16 +170,12 @@ CvRange range_of(const ModulationSource& source, const std::optional<Modulator>&
     return is_unipolar(source) ? cv_unipolar : cv_bipolar;
 }
 
-// The input of its module that a setting of a Modulator goes to: Level and Bias, where it has
-// them, are the last two, in that order.
+// The input of its module that a setting of a Modulator goes to.
 std::size_t input_of(const Modulator& modulator, std::size_t setting, std::size_t inputs)
 {
-    if (!has_level_and_bias(modulator.kind)) {
-        return setting;
-    }
-    return setting == ModulatorSetting::level  ? inputs - 2
-           : setting == ModulatorSetting::bias ? inputs - 1
-                                               : setting - ModulatorSetting::bias - 1;
+    return std::visit(
+        [&]<typename Kind>(const Kind&) { return cv_input_for<Kind>(setting, inputs); },
+        modulator.kind);
 }
 
 // Marks it, and says whether it was.
@@ -976,114 +968,55 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
         static_cast<std::uint64_t>(source.modulator->id)
         + (voice == no_voice ? 0U : static_cast<std::uint64_t>(voice) << 48U);
     const Id id = Id(Part::source).add(source.id).add(voice);
-    // Beyond Lfo::max_rate_hz an LFO is worked out on every frame (TOOL-38).
-    const auto may_be_fast = [&](const Lfo& lfo) {
-        const auto settings = modulator_settings(source.modulator->kind);
-        for (std::size_t n = 0; n < source.settings.size(); ++n) {
-            if ((settings[n].key == "rate_hz" || settings[n].key == "synced"
-                 || settings[n].key == "cycle")
-                && destinations_[source.settings[n]].active()) {
-                return true;
-            }
-        }
-        constexpr double fastest = static_cast<double>(Tempo::max_hundredths_of_bpm) / 6000.0
-                                   * static_cast<double>(ticks_per_quarter_note);
-        return lfo.synced ? fastest / static_cast<double>(
-                                          lfo.cycle.ticks(TimeSignature{}.ticks_per_bar()))
-                                > Lfo::max_rate_hz
-                          : lfo.rate_hz > Lfo::max_rate_hz;
-    };
-    const double level_at = modulator_setting(*source.modulator, ModulatorSetting::level);
-    const double bias_at = modulator_setting(*source.modulator, ModulatorSetting::bias);
-    std::size_t node = none;
+    const auto settings = modulator_settings(source.modulator->kind);
+    ModuleMaking making{.seed = seed,
+                        .range = source.range,
+                        .clips = &source.clips,
+                        .device_inputs = &cv_inputs_};
+    for (std::size_t n = 0; n < source.settings.size(); ++n) {
+        making.rate_moves = making.rate_moves
+                            || ((settings[n].key == "rate_hz" || settings[n].key == "synced"
+                                 || settings[n].key == "cycle")
+                                && destinations_[source.settings[n]].active());
+    }
+    std::vector<double> inputs;
     std::size_t gate = none;
     std::size_t velocity = none;
     std::size_t draw = none;
-    std::size_t level = 0;
-    std::size_t bias = 0;
     std::visit(
-        [&](const auto& kind) {
-            using Kind = std::decay_t<decltype(kind)>;
-            const CvRange range = source.range;
-            const auto shaped = [&]<typename Module>(std::type_identity<Module>) {
-                level = Module::level;
-                bias = Module::bias;
+        [&]<typename Kind>(const Kind& kind) {
+            const auto inputs_as = [&](const Kind& set) {
+                return cv_inputs_of(set, source.modulator->level, source.modulator->bias);
             };
-            if constexpr (std::is_same_v<Kind, Lfo>) {
-                node = building
-                           .add<CvLfo>(id, CvLfo::settings_of(kind, level_at, bias_at), seed,
-                                       range, may_be_fast(kind))
-                           .first;
-                gate = CvLfo::reset;
-                shaped(std::type_identity<CvLfo>{});
-            } else if constexpr (std::is_same_v<Kind, Envelope>) {
-                Envelope settings = kind;
-                if (voice != no_voice) {
-                    // Each note has a copy of its own (VOX-1), also one that takes over a voice.
-                    settings.from_zero = true;
-                    settings.legato = false;
-                }
-                const auto [at, envelope] = building.add<CvEnvelope>(
-                    id, CvEnvelope::settings_of(settings, level_at, bias_at), range);
-                node = at;
-                source.envelopes.push_back(envelope);
-                gate = CvEnvelope::gate;
-                velocity = CvEnvelope::velocity;
-                shaped(std::type_identity<CvEnvelope>{});
-            } else if constexpr (std::is_same_v<Kind, StepSequencer>) {
-                node = building
-                           .add<CvStepSequencer>(
-                               id, CvStepSequencer::settings_of(kind, level_at, bias_at), kind,
-                               seed, range)
-                           .first;
-                gate = CvStepSequencer::reset;
-                shaped(std::type_identity<CvStepSequencer>{});
-            } else if constexpr (MadeCvTool<Kind>) {
-                std::unique_ptr<CvModule> module = kind.module(seed);
-                source.hears = dynamic_cast<CvHeldNotes*>(module.get());
-                auto* const makes = dynamic_cast<CvMakesNotes*>(module.get());
-                source.sends = makes != nullptr ? &makes->made() : nullptr;
-                source.places = dynamic_cast<const GateSequencerPlaces*>(module.get());
-                source.from_device = nullptr;
-                source.device_channel.reset();
-                if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
-                    source.from_device = dynamic_cast<CvFromDevice*>(module.get());
-                    const auto input = std::ranges::find(cv_inputs_, kind.input, &CvInput::name);
-                    if (input != cv_inputs_.end()) {
-                        source.from_device->connect(*input);
-                        source.device_channel = input->channel;
-                    }
-                }
-                std::vector<double> inputs = cv_inputs_of(kind);
-                if constexpr (MixingCvTool<Kind>) {
-                    for (std::size_t n = 0; n < kind.channels.size(); ++n) {
-                        const auto patched = std::ranges::find(source.patched, Kind::output(n));
-                        inputs.push_back(patched != source.patched.end() ? 1.0 : 0.0);
-                    }
-                }
-                node = building.put(id, std::move(inputs), std::move(module));
-                if constexpr (StartedCvTool<Kind>) {
-                    gate = Kind::started_by();
-                }
-            } else if constexpr (std::is_same_v<Kind, RandomModulator>) {
-                node = building
-                           .add<CvRandom>(id, CvRandom::settings_of(kind, level_at, bias_at),
-                                          kind, seed, range)
-                           .first;
-                gate = CvRandom::reset;
-                draw = CvRandom::draw;
-                shaped(std::type_identity<CvRandom>{});
-            } else if constexpr (std::is_same_v<Kind, Follower>) {
-                std::tie(node, source.follower) = building.add<CvFollower>(
-                    id, CvFollower::settings_of(kind, level_at, bias_at), range);
-                shaped(std::type_identity<CvFollower>{});
+            if constexpr (requires { kind.of_one_note(); }) {
+                inputs = inputs_as(voice != no_voice ? kind.of_one_note() : kind);
             } else {
-                std::tie(node, source.plays) = building.add<CvClipModulation>(
-                    id, CvClipModulation::settings_of(level_at, bias_at), source.clips, range);
-                shaped(std::type_identity<CvClipModulation>{});
+                inputs = inputs_as(kind);
+            }
+            if constexpr (StartedKind<Kind>) {
+                gate = cv_input_for<Kind>(Kind::started_by(), inputs.size());
+            }
+            if constexpr (StruckKind<Kind>) {
+                velocity = cv_input_for<Kind>(Kind::struck_by(), inputs.size());
+            }
+            if constexpr (drawn_by_notes<Kind>) {
+                draw = cv_input_for<Kind>(kind.settings().size(), inputs.size());
+            }
+            if constexpr (MixingKind<Kind>) {
+                for (std::size_t n = 0; n < kind.channels.size(); ++n) {
+                    const auto patched = std::ranges::find(source.patched, Kind::output(n));
+                    inputs.push_back(patched != source.patched.end() ? 1.0 : 0.0);
+                }
             }
         },
         source.modulator->kind);
+    std::unique_ptr<CvModule> module = std::visit(
+        [&making](const auto& kind) { return kind.module(making); }, source.modulator->kind);
+    source.links = module->links();
+    if (source.links.envelope != nullptr) {
+        source.envelopes.push_back(source.links.envelope);
+    }
+    const std::size_t node = building.put(id, std::move(inputs), std::move(module));
     building.patch.modules[node].stage = source.stage;
     if (source.node == none) {
         source.node = node;
@@ -1385,7 +1318,7 @@ void DestinationValues::build_watched(Building& building)
             }
             const HardwareCvOut jack;
             watched.node = building.put(Id(Part::watched).add(probe), cv_inputs_of(jack),
-                                        jack.module(0));
+                                        jack.module({}));
             watched.output = 0;
             watched.scale = 1.0;
             patch_cable(building, *found, destinations_[found->destination], Source{}, no_voice,
@@ -1489,7 +1422,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         source.starts = nullptr;
         source.envelopes.clear();
         build_source(building, n);
-        if ((source.feed != nullptr && !source.first) || source.follower != nullptr) {
+        if ((source.feed != nullptr && !source.first) || source.links.follower != nullptr) {
             feeds_.emplace_back(source.stage, n);
         }
     }
@@ -1525,8 +1458,8 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         made.delay = 0;
         if (made.module) {
             const SourceIndex from = source_of(ModuleOutput(*made.module, 0));
-            if (from < sources_.size() && sources_[from].sends != nullptr) {
-                made.log = sources_[from].sends;
+            if (from < sources_.size() && sources_[from].links.sends != nullptr) {
+                made.log = sources_[from].links.sends;
                 const std::size_t late = sources_[from].tap_lateness;
                 made.delay = made.lateness > late ? made.lateness - late : 0;
                 makes_notes.push_back(sources_[from].node);
@@ -1810,7 +1743,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     from_outside_.clear();
     for (SourceIndex n = 0; n < sources_.size(); ++n) {
         const Source& source = sources_[n];
-        if (std::holds_alternative<TransportSource>(source.id) || source.from_device != nullptr
+        if (std::holds_alternative<TransportSource>(source.id) || source.links.from_device != nullptr
             || (source.given != nullptr && source.feed == nullptr)) {
             from_outside_.push_back(n);
         }
@@ -1850,8 +1783,8 @@ void DestinationValues::set_source_parts(SourceIndex source,
     EVENFLOW_REALTIME
 {
     settle();
-    if (sources_[source].plays != nullptr) {
-        sources_[source].plays->play(parts, graph_->now());
+    if (sources_[source].links.plays != nullptr) {
+        sources_[source].links.plays->play(parts, graph_->now());
     }
 }
 
@@ -1897,7 +1830,7 @@ void DestinationValues::note_on(SourceIndex module, std::size_t frame, std::uint
                                 std::uint8_t velocity, double tune) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvHeldNotes* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].links.hears) {
         hears->note_on(graph_->now() + static_cast<std::int64_t>(frame), pitch, velocity, tune);
     }
 }
@@ -1906,7 +1839,7 @@ void DestinationValues::note_off(SourceIndex module, std::size_t frame,
                                  std::uint8_t pitch) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvHeldNotes* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].links.hears) {
         hears->note_off(graph_->now() + static_cast<std::int64_t>(frame), pitch);
     }
 }
@@ -1914,7 +1847,7 @@ void DestinationValues::note_off(SourceIndex module, std::size_t frame,
 void DestinationValues::end_notes(SourceIndex module) noexcept EVENFLOW_REALTIME
 {
     settle();
-    if (CvHeldNotes* const hears = sources_[module].hears) {
+    if (CvHeldNotes* const hears = sources_[module].links.hears) {
         hears->end_all();
     }
 }
@@ -1996,11 +1929,12 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
         if (source.given != nullptr && source.feed == nullptr) {
             source.given->give(std::exchange(source.next_output, nullptr), frames, graph_->now());
         }
-        if (source.from_device != nullptr) {
-            const std::size_t channel = source.device_channel.value_or(device_channels_.size());
+        if (source.links.from_device != nullptr) {
+            const std::size_t channel =
+                source.links.from_device->channel().value_or(device_channels_.size());
             const float* const samples =
                 channel < device_channels_.size() ? device_channels_[channel] : nullptr;
-            source.from_device->give(samples != nullptr ? samples + device_first_ : nullptr,
+            source.links.from_device->give(samples != nullptr ? samples + device_first_ : nullptr,
                                      frames, graph_->now());
         }
     }
@@ -2138,8 +2072,8 @@ void DestinationValues::drop_taken_notes() noexcept EVENFLOW_REALTIME
         }
     }
     for (const Source& source : sources_) {
-        if (source.sends != nullptr) {
-            drop(*source.sends);
+        if (source.links.sends != nullptr) {
+            drop(*source.links.sends);
         }
     }
 }
@@ -2149,8 +2083,8 @@ void DestinationValues::reach_stage(std::size_t stage) noexcept EVENFLOW_REALTIM
     // What comes from outside first, given what was worked out before.
     for (; next_feed_ < feeds_.size() && feeds_[next_feed_].first <= stage; ++next_feed_) {
         Source& source = sources_[feeds_[next_feed_].second];
-        if (source.follower != nullptr) {
-            source.follower->hear(std::exchange(source.sound_left, nullptr),
+        if (source.links.follower != nullptr) {
+            source.links.follower->hear(std::exchange(source.sound_left, nullptr),
                                   std::exchange(source.sound_right, nullptr), frames_);
         } else {
             feeding_ = true;
@@ -2512,9 +2446,9 @@ std::optional<std::size_t> DestinationValues::step_of(ModulatorId module,
 {
     const auto found = std::ranges::find_if(sources_, [module](const Source& source) {
         const auto* const output = std::get_if<ModuleOutput>(&source.id);
-        return source.places != nullptr && output != nullptr && output->module == module;
+        return source.links.places != nullptr && output != nullptr && output->module == module;
     });
-    return found != sources_.end() ? found->places->of(row) : std::nullopt;
+    return found != sources_.end() ? found->links.places->of(row) : std::nullopt;
 }
 
 std::optional<double> DestinationValues::volts_of(const ModuleOutput& output) const noexcept

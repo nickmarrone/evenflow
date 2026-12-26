@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 namespace evenflow::engine {
 
@@ -22,8 +23,8 @@ constexpr auto ports_in = detail::cv_ports<CvEnvelope::inputs>(
     std::array<std::size_t, 1>{CvEnvelope::velocity});
 
 constexpr std::size_t own_settings = CvEnvelope::legato + 1;
-static_assert(own_settings + detail::first_own_setting == EnvelopeSetting::gate);
-static_assert(CvEnvelope::velocity + detail::first_own_setting == EnvelopeSetting::gate_velocity);
+static_assert(own_settings + first_own_setting<Envelope> == EnvelopeSetting::gate);
+static_assert(CvEnvelope::velocity + first_own_setting<Envelope> == EnvelopeSetting::gate_velocity);
 
 constexpr double for_ever = std::numeric_limits<double>::infinity();
 
@@ -33,17 +34,6 @@ constexpr double slack = 1.0e-6;
 } // namespace
 
 CvEnvelope::CvEnvelope(CvRange range) : ranges_{range, cv_unipolar, cv_unipolar, cv_unipolar} {}
-
-std::vector<double> CvEnvelope::settings_of(const Envelope& envelope, double level_at,
-                                            double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    detail::put_settings(envelope, own_settings, all);
-    all[velocity] = cv_gate_volts;
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
-}
 
 CvPorts CvEnvelope::ports() const noexcept
 {
@@ -228,6 +218,11 @@ void CvEnvelope::take_over_from(const CvModule& previous) noexcept EVENFLOW_REAL
     peak_ = was.peak_;
     struck_ = was.struck_;
     ended_.take_over_from(was.ended_);
+}
+
+std::unique_ptr<CvModule> Envelope::module(const ModuleMaking& making) const
+{
+    return std::make_unique<CvEnvelope>(making.range);
 }
 
 } // namespace evenflow::engine

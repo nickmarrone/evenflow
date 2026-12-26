@@ -193,7 +193,8 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
     };
     waveforms_.on_pick = [this](engine::LfoWaveform waveform) {
         edit_modulator([&](const auto& shown) {
-            return model_.set_lfo_waveform(shown.target, shown.id, waveform);
+            return model_.set_setting(shown.id, engine::LfoSetting::waveform,
+                                      static_cast<double>(waveform));
         });
     };
     for (const engine::NoteValue value :
@@ -277,7 +278,7 @@ void ModulationView::make_head()
     on_.setTooltip("Switches it off, with all it moves, or on");
     on_.onClick = [this] {
         edit_modulator([&](const auto& shown) {
-            return model_.set_modulator_on(shown.target, shown.id, !shown.modulator->on);
+            return model_.set_modulator_on(shown.target, shown.id, !shown.modulator.on);
         });
     };
     name_.setEditable(true, false, false);
@@ -301,7 +302,7 @@ void ModulationView::make_head()
     move_.onClick = [this] { show_move_menu(); };
     presets_button_.setTooltip("Loads a preset, and saves the settings as one or as the default");
     presets_button_.onClick = [this] {
-        if (const auto shown = selected_modulator()) {
+        if (const auto* const shown = selected_modulator()) {
             show_presets(presets_button_, *this, presets_, presets_.of(shown->id),
                          [this](const std::string& message) { done(message); });
         }
@@ -385,13 +386,13 @@ void ModulationView::make_press_button()
 {
     // Held while the mouse holds it; a click from the keyboard or a screen reader is a press
     // let go at once. An LFO only starts its cycle again.
-    const auto is_lfo = [](const SelectedModulator& shown) {
-        return shown.modulator->lfo() != nullptr;
+    const auto is_lfo = [](const ModulationModel::ModuleView& shown) {
+        return shown.modulator.lfo() != nullptr;
     };
     press_.onStateChange = [this, is_lfo] {
         const bool down = press_.isDown();
         if (down && !pressed_) {
-            const auto shown = selected_modulator();
+            const auto* const shown = selected_modulator();
             if (shown && !is_lfo(*shown)) {
                 pressed_ = std::pair{shown->target, shown->id};
                 done(model_.press(shown->target, shown->id, true));
@@ -454,7 +455,7 @@ void ModulationView::refresh()
     if (view_.selected) {
         structure += "," + std::to_string(view_.selected->index());
     }
-    if (const auto shown = selected_modulator()) {
+    if (const auto* const shown = selected_modulator()) {
         structure += "," + id_text(shown->id);
     } else if (const auto* const macro = selected_macro()) {
         structure += "," + id_text(macro->id);
@@ -589,26 +590,17 @@ void ModulationView::rebuild_amounts()
 
 // ---- What is selected -------------------------------------------------------------------
 
-std::optional<ModulationView::SelectedModulator> ModulationView::selected_modulator() const
+const ModulationModel::ModuleView* ModulationView::selected_modulator() const
 {
-    std::optional<SelectedModulator> found;
-    const auto look_in = [&](const auto& views) {
-        if (const auto* const shown = selected_in(views, view_)) {
-            found = SelectedModulator{shown->target, shown->id, &shown->modulator};
-        }
-    };
-    look_in(view_.lfos);
-    look_in(view_.envelopes);
-    look_in(view_.sequencers);
-    look_in(view_.followers);
-    look_in(view_.randoms);
-    look_in(view_.clip_modulations);
-    return found;
+    const ModulationModel::ModuleView* const shown = view_.selected_module();
+    return shown != nullptr && ModulationModel::has_own_view(shown->modulator.kind) ? shown
+                                                                                   : nullptr;
 }
 
-const ModulationModel::SequencerView* ModulationView::selected_sequencer() const
+const ModulationModel::ModuleView* ModulationView::selected_sequencer() const
 {
-    return selected_in(view_.sequencers, view_);
+    const ModulationModel::ModuleView* const shown = selected_modulator();
+    return shown != nullptr && shown->modulator.step_sequencer() != nullptr ? shown : nullptr;
 }
 
 const ModulationModel::MacroView* ModulationView::selected_macro() const
@@ -618,7 +610,7 @@ const ModulationModel::MacroView* ModulationView::selected_macro() const
 
 std::string ModulationView::owner_name() const
 {
-    if (const auto shown = selected_modulator()) {
+    if (const auto* const shown = selected_modulator()) {
         const auto owner =
             std::ranges::find(view_.owners, shown->target, &ModulationModel::OwnerView::target);
         return owner == view_.owners.end() ? std::string() : owner->name;
@@ -629,7 +621,7 @@ std::string ModulationView::owner_name() const
 template <class Edit>
 void ModulationView::edit_modulator(Edit&& edit)
 {
-    if (const auto shown = selected_modulator()) {
+    if (const auto* const shown = selected_modulator()) {
         done(std::forward<Edit>(edit)(*shown));
     }
 }
@@ -644,7 +636,7 @@ void ModulationView::edit_sequencer(Edit&& edit)
 
 std::optional<engine::ModulatorId> ModulationView::modulator_shown() const
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     return shown ? std::optional(shown->id) : std::nullopt;
 }
 
@@ -666,7 +658,7 @@ void ModulationView::remove_shown()
 
 void ModulationView::show_head()
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     const auto* const macro = selected_macro();
     const bool any = view_.selected.has_value();
     const auto kind = any ? model_.kind_of(*view_.selected) : look::Source::note;
@@ -680,26 +672,26 @@ void ModulationView::show_head()
     };
     tag_.show(kind, any ? utf8(model_.tag_of(*view_.selected)) : juce::String());
     bool changed = see(tag_, any);
-    changed = see(on_, shown.has_value()) || changed;
+    changed = see(on_, shown != nullptr) || changed;
     changed = see(name_, shown || macro != nullptr) || changed;
     changed = see(colour_, shown || macro != nullptr) || changed;
     changed = see(remove_, shown || macro != nullptr) || changed;
-    changed = see(duplicate_, shown.has_value()) || changed;
-    changed = see(move_, shown.has_value()) || changed;
-    changed = see(presets_button_, shown.has_value()) || changed;
+    changed = see(duplicate_, shown != nullptr) || changed;
+    changed = see(move_, shown != nullptr) || changed;
+    changed = see(presets_button_, shown != nullptr) || changed;
     changed = see(per_voice_, view_.can_be_per_voice) || changed;
     std::optional<engine::Colour> colour;
     if (shown) {
-        const juce::String word = engine::modulator_kind_name(shown->modulator->kind);
+        const juce::String word = engine::modulator_kind_name(shown->modulator.kind);
         name_.setTitle(word + " name");
         name_.setTooltip("Its name: click to change it");
         on_.setTitle("On");
-        on_.setToggleState(shown->modulator->on, juce::dontSendNotification);
+        on_.setToggleState(shown->modulator.on, juce::dontSendNotification);
         colour_.setTitle("Colour");
         per_voice_.setToggleState(view_.per_voice, juce::dontSendNotification);
-        colour = shown->modulator->colour;
+        colour = shown->modulator.colour;
         if (!name_.isBeingEdited()) {
-            name_.setText(utf8(shown->modulator->name), juce::dontSendNotification);
+            name_.setText(utf8(shown->modulator.name), juce::dontSendNotification);
         }
     } else if (macro != nullptr) {
         name_.setTitle("Macro name");
@@ -759,26 +751,26 @@ void ModulationView::show_settings()
 
 void ModulationView::show_pictures()
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     if (!shown) {
         trace_.follow(std::nullopt, {});
         return;
     }
     const auto kind = model_.kind_of(engine::ModulationSource{shown->id});
     const auto colour = parts::to_juce(look::source_colour(kind));
-    trace_.follow(shown->id, shown->modulator->on ? colour : parts::to_juce(look::muted));
-    if (shown->modulator->of_clips()) {
+    trace_.follow(shown->id, shown->modulator.on ? colour : parts::to_juce(look::muted));
+    if (shown->modulator.of_clips()) {
         clip_curve_.set_source(shown->id);
         clip_curve_.refresh();
     }
-    if (const auto* const lfo = selected_in(view_.lfos, view_)) {
-        waveforms_.show(lfo->settings().waveform);
+    if (const engine::Lfo* const lfo = shown->modulator.lfo()) {
+        waveforms_.show(lfo->waveform);
     }
-    if (const auto* const envelope = selected_in(view_.envelopes, view_)) {
-        envelope_.show(envelope->settings(), envelope->output);
+    if (const engine::Envelope* const envelope = shown->modulator.envelope()) {
+        envelope_.show(*envelope, shown->output);
     }
     if (const auto* const sequencer = selected_sequencer()) {
-        const engine::StepSequencer& settings = sequencer->settings();
+        const engine::StepSequencer& settings = *sequencer->modulator.step_sequencer();
         int& picked = picked_steps_[sequencer->id];
         picked = std::clamp(picked, 0, settings.count - 1);
         step_display_.show(settings, picked);
@@ -886,12 +878,12 @@ void ModulationView::show_touched()
 
 void ModulationView::show_colour_menu()
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     const auto* const macro = selected_macro();
     if (!shown && macro == nullptr) {
         return;
     }
-    const auto now = shown ? shown->modulator->colour : macro->colour;
+    const auto now = shown ? shown->modulator.colour : macro->colour;
     juce::Component::SafePointer<ModulationView> self(this);
     std::function<std::string(ModulationView&, std::optional<engine::Colour>)> set;
     if (shown) {
@@ -922,7 +914,7 @@ void ModulationView::show_colour_menu()
 
 void ModulationView::show_duplicate_menu()
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     if (!shown) {
         return;
     }
@@ -942,18 +934,18 @@ void ModulationView::show_duplicate_menu()
 
 void ModulationView::show_move_menu()
 {
-    const auto shown = selected_modulator();
+    const auto* const shown = selected_modulator();
     if (!shown) {
         return;
     }
     juce::Component::SafePointer<ModulationView> self(this);
     juce::PopupMenu menu;
-    if (shown->modulator->of_clips()) {
+    if (shown->modulator.of_clips()) {
         menu.addSectionHeader("Its curves are in this track's clips");
     }
     for (const auto& owner : view_.owners) {
         menu.addItem(utf8(owner.name),
-                     owner.target != shown->target && !shown->modulator->of_clips(),
+                     owner.target != shown->target && !shown->modulator.of_clips(),
                      owner.target == shown->target,
                      [self, target = shown->target, id = shown->id, to = owner.target] {
                          if (self != nullptr) {
@@ -1005,27 +997,21 @@ void add_modulator_items(juce::PopupMenu& menu, juce::Component& owner, Modulati
                          const ModulationModel::Target& target,
                          std::function<void(const std::string&)> done)
 {
-    using Add = std::string (ModulationModel::*)(const ModulationModel::Target&);
     const juce::Component::SafePointer<juce::Component> self(&owner);
-    for (const auto& [name, add] : std::initializer_list<std::pair<const char*, Add>>{
-             {"LFO", &ModulationModel::add_lfo},
-             {"Envelope", &ModulationModel::add_envelope},
-             {"Step sequencer", &ModulationModel::add_step_sequencer},
-             {"Follower", &ModulationModel::add_follower},
-             {"Random", &ModulationModel::add_random}}) {
-        menu.addItem(name, [self, &model, target, done, what = add] {
+    const auto add = [&](const char* name, const engine::ModulatorKind& kind, bool enabled) {
+        menu.addItem(name, enabled, false, [self, &model, target, done, kind] {
             if (self != nullptr) {
-                done((model.*what)(target));
+                done(model.add_module(target, kind));
             }
         });
-    }
+    };
+    add("LFO", engine::Lfo{}, true);
+    add("Envelope", engine::Envelope{}, true);
+    add("Step sequencer", engine::StepSequencer{}, true);
+    add("Follower", engine::Follower{}, true);
+    add("Random", engine::RandomModulator{}, true);
     if (model.takes_clip_modulation(target)) {
-        menu.addItem("Clip Modulation", model.can_add_clip_modulation(target), false,
-                     [self, &model, target, done] {
-                         if (self != nullptr) {
-                             done(model.add_clip_modulation(target));
-                         }
-                     });
+        add("Clip Modulation", engine::ClipModulation{}, model.can_add_clip_modulation(target));
     }
 }
 
@@ -1138,8 +1124,8 @@ void ModulationView::layout_settings()
 {
     using What = SourceSetting::What;
     const auto see = [](juce::Component& part, bool visible) { part.setVisible(visible); };
-    const auto shown = selected_modulator();
-    const auto* const modulator = shown ? shown->modulator : nullptr;
+    const auto* const shown = selected_modulator();
+    const engine::Modulator* const modulator = shown != nullptr ? &shown->modulator : nullptr;
     const bool lfo = modulator != nullptr && modulator->lfo() != nullptr;
     const bool envelope = modulator != nullptr && modulator->envelope() != nullptr;
     const bool steps = modulator != nullptr && modulator->step_sequencer() != nullptr;

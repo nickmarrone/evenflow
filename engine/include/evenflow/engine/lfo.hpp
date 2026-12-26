@@ -3,14 +3,19 @@
 
 // The LFO: its settings, as the document holds them, and the output they make.
 
+#include <evenflow/engine/cv_slopes.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace evenflow::engine {
@@ -95,11 +100,29 @@ inline constexpr std::array<SettingWord<LfoCycle>, 22> lfo_cycle_words{
      {{.bars = 4}, "4 bars"},
      {{.bars = 8}, "8 bars"}}};
 
+struct LfoSetting {
+    static constexpr std::size_t waveform = 2;
+    static constexpr std::size_t rate = 3;
+    static constexpr std::size_t synced = 4;
+    static constexpr std::size_t cycle = 5;
+    static constexpr std::size_t phase = 6;
+    static constexpr std::size_t shape = 7;
+    static constexpr std::size_t steps = 8; // its place in "Off", "2", ... "24"
+    static constexpr std::size_t jitter = 9;
+    static constexpr std::size_t smooth = 10;
+    static constexpr std::size_t hold = 11;
+    static constexpr std::size_t gate = 12;
+    static constexpr std::size_t count = 13;
+};
+
 // An LFO (LFO-1): a kind of Modulator (modulator.hpp), bipolar, its output from -1
 // to +1 before the Modulator's Level and Bias. It lists its settings in `describe`
 // (settings.hpp). As it is here it runs freely, as one does that a document says no
 // more about; a new one is synced (Project::add_lfo()).
 struct Lfo {
+    static constexpr ModuleWords words{"lfo", "LFO", "LFO", 'L'};
+    static constexpr bool has_level_and_bias = true;
+    static constexpr bool runs_per_voice = true;
     // LFO-3. The x10 range is ten times the other, at both ends.
     static constexpr double min_rate_hz = 0.01;
     static constexpr double max_rate_hz = 40.0;
@@ -137,17 +160,18 @@ struct Lfo {
     template <typename Self, typename Settings>
     static void describe(Self& lfo, Settings& settings)
     {
+        // In the order of its table; what is no Destination comes after those.
         settings.word("waveform", lfo.waveform, lfo_waveform_words);
         settings.number("rate_hz", lfo.rate_hz, min_rate_hz, times_ten_factor * max_rate_hz);
-        settings.flag("times_ten", lfo.times_ten, false);
         settings.flag("synced", lfo.synced, false);
         settings.word("cycle", lfo.cycle, lfo_cycle_words);
         settings.number("phase_degrees", lfo.phase_degrees, 0.0, 360.0);
         settings.number("shape", lfo.shape, -max_shape, max_shape);
-        settings.whole("steps", lfo.steps, 0, max_steps);
+        settings.whole_or_off("steps", lfo.steps, min_steps, max_steps);
         settings.number("jitter", lfo.jitter, 0.0, 1.0);
         settings.number("smooth", lfo.smooth, 0.0, 1.0);
         settings.flag("hold", lfo.hold, false);
+        settings.flag("times_ten", lfo.times_ten, false);
     }
 
     // Whether its rate is set on the x10 range. One beyond the other always is.
@@ -163,6 +187,26 @@ struct Lfo {
                && jitter == other.jitter && smooth == other.smooth
                && phase_degrees == other.phase_degrees;
     }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static constexpr std::size_t output_count() noexcept
+    {
+        return SlopeOutput::count;
+    }
+    [[nodiscard]] std::string output_name(std::size_t output) const
+    {
+        return SlopeOutput::name(output);
+    }
+    [[nodiscard]] static constexpr bool one_way(std::size_t output) noexcept
+    {
+        return output != SlopeOutput::value;
+    }
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output != SlopeOutput::value;
+    }
+    [[nodiscard]] static constexpr std::size_t started_by() noexcept { return LfoSetting::gate; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };

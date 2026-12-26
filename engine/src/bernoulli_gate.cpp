@@ -3,8 +3,8 @@
 
 #include <evenflow/engine/lfo.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <array>
 #include <optional>
@@ -19,10 +19,10 @@ constexpr std::array<EffectSetting, BernoulliGate::count> all_settings{{
     {.key = "stay_on", .name = "Stay On", .type = EffectSetting::Type::flag},
 }};
 
-class CvBernoulliGate final : public detail::CvToolModule {
+class CvBernoulliGate final : public detail::CvKindModule {
 public:
     CvBernoulliGate(const BernoulliGate& bernoulli, std::uint64_t seed)
-        : CvToolModule(bernoulli, detail::all_gates),
+        : CvKindModule(bernoulli, detail::all_gates),
           seed_(detail::seed_for(seed, bernoulli.sequence))
     {}
 
@@ -85,9 +85,9 @@ std::string BernoulliGate::output_name(std::size_t output) const
     return output == heads ? "Heads" : "Tails";
 }
 
-std::unique_ptr<CvModule> BernoulliGate::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> BernoulliGate::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvBernoulliGate>(*this, seed);
+    return std::make_unique<CvBernoulliGate>(*this, making.seed);
 }
 
 } // namespace evenflow::engine

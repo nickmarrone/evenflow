@@ -5,8 +5,8 @@
 #include <evenflow/engine/cv_notes.hpp>
 #include <evenflow/engine/modulation.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -51,12 +51,13 @@ constexpr double beyond = 0.05;
 // What it takes as notes goes on as notes, each on the nearest step: a chord as a chord. So does
 // what it makes of the voltage at its input. Its outputs put out that voltage's, or, with
 // nothing patched there, the most recent of the notes.
-class CvQuantizer final : public detail::CvToolModule, public CvHeldNotes, public CvMakesNotes {
+class CvQuantizer final : public detail::CvKindModule, public CvHeldNotes, public CvMakesNotes {
 public:
     explicit CvQuantizer(const Quantizer& quantizer)
-        : CvToolModule(quantizer, detail::gate_at(Quantizer::gates))
+        : CvKindModule(quantizer, detail::gate_at(Quantizer::gates))
     {}
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.hears = this, .sends = &made()}; }
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
         pulse_.prepare(sample_rate);
@@ -272,7 +273,7 @@ std::string Quantizer::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Quantizer::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Quantizer::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvQuantizer>(*this);
 }

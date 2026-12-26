@@ -8,6 +8,8 @@
 #include "../plugins/process_support.hpp"
 #include "plugin_test_support.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -47,6 +49,8 @@ using Catch::Approx;
 namespace tp = evenflow::test_plugins;
 using namespace std::chrono_literals;
 using evenflow::test::mappings_of;
+namespace engine = evenflow::engine;
+
 
 namespace {
 
@@ -918,7 +922,8 @@ struct EffectRig {
         rig.session.grid().set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
         REQUIRE(rig.session.grid().import_file(rig.audio, 0, file).empty());
         rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
-                                                       .plugins = {found_plugin(Kind::recorder_effect)},
+                                                       .plugins =
+                                                           {found_plugin(Kind::recorder_effect)},
                                                        .wait = 10s,
                                                        .loading = PluginLoading::blocking});
         target = rig.select_audio();
@@ -1008,7 +1013,8 @@ TEST_CASE("A value changed in the parameter panel reaches the effect as a parame
     CHECK_FALSE(panel.set_value(tp::param_hidden, 1.0).empty());
     CHECK_FALSE(panel.set_value(tp::param_meter, 1.0).empty());
     (void)renderer.render(2 * block);
-    const auto values = tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "param_value");
+    const auto values =
+        tp::events_of_kind(tp::read_recorder_log(fixture.log.path()), "param_value");
     REQUIRE(values.size() == 2);
     CHECK(values[0].integer("param") == tp::param_gain);
     CHECK(values[0].real("value") == -9.0);
@@ -1076,7 +1082,7 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     CHECK_FALSE(panel.map(tp::param_tone).empty()); // no Source is picked
 
     const ModulationModel::Target target{rig.session.generation(), fixture.target.track};
-    REQUIRE(modulation.add_lfo(target).empty());
+    REQUIRE(modulation.add_module(target, engine::Lfo{}).empty());
     const auto lfo = *modulation.view().selected;
     modulation.start_mapping(lfo);
     CHECK(row(0).mappable);
@@ -1148,7 +1154,7 @@ TEST_CASE("The mapping of a plugin that is not loaded is listed, and its range i
                                                      .plugin_id = "gone",
                                                      .name = "Gone"});
     ModulationModel modulation(rig.session, rig.engine);
-    REQUIRE(modulation.add_lfo({rig.session.generation(), target.track}).empty());
+    REQUIRE(modulation.add_module({rig.session.generation(), target.track}, engine::Lfo{}).empty());
     const auto lfo = *modulation.view().selected;
     const auto amount = project.add_offset(
         lfo, PluginParameterDestination{device, 7}, 0.5);

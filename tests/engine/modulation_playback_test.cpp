@@ -644,9 +644,9 @@ TEST_CASE("A module of the Project moves any track, a Return and Main, and a tra
     const TrackId back = mix.project.add_return("Echo");
     mix.project.set_track_volume(back, -6.0);
     // A steady 5 V, all of the way of what has both sides.
-    const ModulatorId steady = mix.project.add_tool(Attenuverter{.offset = 5.0}, {});
+    const ModulatorId steady = mix.project.add_module(Attenuverter{.offset = 5.0}, {});
     const ModulationSource out = ModuleOutput(steady, 0);
-    const ModulatorId own = mix.project.add_tool(Attenuverter{.channels = {{.level = 1.0}}}, track);
+    const ModulatorId own = mix.project.add_module(Attenuverter{.channels = {{.level = 1.0}}}, track);
     (void)mix.project.add_offset(out, TrackVolumeDestination{track}, -0.25);
     (void)mix.project.add_offset(out, TrackVolumeDestination{back}, -0.25);
     (void)mix.project.add_offset(out, MainVolumeDestination{}, -0.25);

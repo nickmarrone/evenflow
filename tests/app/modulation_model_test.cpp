@@ -6,6 +6,8 @@
 #include "../engine/wav_writer.hpp"
 #include "../support/mappings.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
@@ -43,8 +45,11 @@ using evenflow::engine::TrackVolumeDestination;
 using evenflow::engine::VoiceOutput;
 using evenflow::engine::VoiceSource;
 using evenflow::test::TempFolder;
-using LfoSetting = ModulationModel::LfoSetting;
+using LfoSetting = evenflow::engine::LfoSetting;
 using evenflow::test::mappings_of;
+namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
+using evenflow::test::place_of;
 
 namespace {
 
@@ -76,7 +81,7 @@ struct Rig {
     // Maps a new LFO of the first track to the volume of `track`.
     evenflow::engine::AmountId map_volume(std::size_t track)
     {
-        REQUIRE(modulation.add_lfo(target(first)).empty());
+        REQUIRE(modulation.add_module(target(first), engine::Lfo{}).empty());
         modulation.start_mapping(*modulation.view().selected);
         REQUIRE(modulation.click_track_volume(id(track)).empty());
         return amounts().back().id;
@@ -95,26 +100,26 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     auto view = rig.modulation.view();
     REQUIRE(view.track == rig.target(rig.first));
     CHECK(view.track_name == "Drums");
-    CHECK(view.lfos.empty());
+    CHECK(of_kind<engine::Lfo>(view).empty());
     CHECK_FALSE(view.selected);
 
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
     view = rig.modulation.view();
-    REQUIRE(view.lfos.size() == 2);
-    CHECK(view.lfos[0].name == "LFO 1");
-    CHECK(view.lfos[1].name == "LFO 2");
-    CHECK(view.lfos[0].settings().synced);
-    CHECK(view.lfos[0].settings().waveform == LfoWaveform::sine);
+    REQUIRE(of_kind<engine::Lfo>(view).size() == 2);
+    CHECK(of_kind<engine::Lfo>(view)[0].name == "LFO 1");
+    CHECK(of_kind<engine::Lfo>(view)[1].name == "LFO 2");
+    CHECK(of_kind<engine::Lfo>(view)[0].settings().synced);
+    CHECK(of_kind<engine::Lfo>(view)[0].settings().waveform == LfoWaveform::sine);
     // A new LFO is the selected one, whose Amounts the panel lists.
     REQUIRE(view.selected);
-    CHECK(*view.selected == ModulationSource{view.lfos[1].id});
+    CHECK(*view.selected == ModulationSource{of_kind<engine::Lfo>(view)[1].id});
     CHECK(view.selected_name == "LFO 2");
     CHECK(rig.session.has_unsaved_changes());
 
     // The other track has its own.
     rig.session.grid().select_track(rig.second);
-    CHECK(rig.modulation.view().lfos.empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).empty());
     CHECK_FALSE(rig.modulation.view().selected);
 }
 
@@ -124,9 +129,9 @@ TEST_CASE("The Sources are listed by group, with their tags and how much they mo
     using Kind = ModulationModel::SourceGroup::Kind;
     Rig rig;
     const auto groups = [&rig] { return rig.modulation.source_groups(rig.modulation.view()); };
-    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    REQUIRE(rig.modulation.add_module(rig.the_project(), engine::Lfo{}).empty());
     rig.map_volume(rig.second);
-    REQUIRE(rig.modulation.add_envelope(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Envelope{}).empty());
 
     // An Audio Track has no notes.
     auto shown = groups();
@@ -163,8 +168,8 @@ TEST_CASE("The Sources are listed by group, with their tags and how much they mo
 TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app][MOD-10][UI-5]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     // Clicking a volume does nothing until a Source is picked.
     CHECK_FALSE(rig.modulation.mapping());
@@ -205,32 +210,31 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
           "[app][UI-5][LFO-1][MOD-11]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
     rig.session.grid().clear_selection();
-    CHECK(rig.modulation.view().lfos.empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).empty());
     CHECK(rig.modulation.view().project == rig.the_project());
 
-    REQUIRE(rig.modulation.add_lfo(rig.modulation.view().project).empty());
+    REQUIRE(rig.modulation.add_module(rig.modulation.view().project, engine::Lfo{}).empty());
     auto view = rig.modulation.view();
-    REQUIRE(view.lfos.size() == 1);
-    CHECK(view.lfos[0].name == "Project LFO 2");
-    CHECK(view.lfos[0].target == rig.the_project());
-    CHECK(view.selected == ModulationSource{view.lfos[0].id});
-    const auto lfo = view.lfos[0].id;
+    REQUIRE(of_kind<engine::Lfo>(view).size() == 1);
+    CHECK(of_kind<engine::Lfo>(view)[0].name == "Project LFO 2");
+    CHECK(of_kind<engine::Lfo>(view)[0].target == rig.the_project());
+    CHECK(view.selected == ModulationSource{of_kind<engine::Lfo>(view)[0].id});
+    const auto lfo = of_kind<engine::Lfo>(view)[0].id;
     CHECK(rig.session.history().undo_name() == "Add LFO");
 
     // Before the track's own.
     rig.session.grid().select_track(rig.first);
     view = rig.modulation.view();
-    REQUIRE(view.lfos.size() == 2);
-    CHECK(view.lfos[0].id == lfo);
-    CHECK(view.lfos[1].name == "LFO 1");
-    CHECK(view.lfos[1].target == rig.target(rig.first));
+    REQUIRE(of_kind<engine::Lfo>(view).size() == 2);
+    CHECK(of_kind<engine::Lfo>(view)[0].id == lfo);
+    CHECK(of_kind<engine::Lfo>(view)[1].name == "LFO 1");
+    CHECK(of_kind<engine::Lfo>(view)[1].target == rig.target(rig.first));
 
-    // An LFO is changed and removed where it is, and nowhere else.
-    CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
-    REQUIRE(rig.modulation.set_lfo_rate(rig.the_project(), lfo, 2.0).empty());
-    CHECK(rig.modulation.view().lfos[0].settings().rate_hz == 2.0);
+    // An LFO is removed where it is, and nowhere else.
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 2.0).empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view())[0].settings().rate_hz == 2.0);
     for (const auto track : {rig.first, rig.second}) {
         rig.modulation.start_mapping(lfo);
         REQUIRE(rig.modulation.click_track_volume(rig.id(track)).empty());
@@ -239,7 +243,7 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
     CHECK_FALSE(rig.modulation.remove_modulator(rig.target(rig.first), lfo).empty());
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), lfo).empty());
     CHECK(rig.amounts().empty());
-    CHECK(rig.modulation.view().lfos.size() == 1);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).size() == 1);
     REQUIRE(rig.session.undo());
     CHECK(rig.amounts().size() == 2);
 }
@@ -248,8 +252,8 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
           "[app][MOD-10][MOD-11][MOD-12]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     CHECK(rig.modulation.view().mapping_source.empty());
     rig.modulation.start_mapping(lfo);
 
@@ -258,7 +262,7 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     auto view = rig.modulation.view();
     CHECK(view.mapping == ModulationSource{lfo});
     CHECK(view.mapping_source == "Drums: LFO 1");
-    CHECK(view.lfos.empty());
+    CHECK(of_kind<engine::Lfo>(view).empty());
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.second)).empty());
     REQUIRE(rig.amounts().size() == 1);
     CHECK(rig.amounts()[0].source == ModulationSource{lfo});
@@ -276,16 +280,16 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     CHECK(rig.amounts()[0].source == ModulationSource{lfo});
 
     // A Project LFO names itself.
-    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
-    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    REQUIRE(rig.modulation.add_module(rig.the_project(), engine::Lfo{}).empty());
+    rig.modulation.start_mapping(of_kind<engine::Lfo>(rig.modulation.view()).at(0).id);
     CHECK(rig.modulation.view().mapping_source == "Project LFO 2");
 }
 
 TEST_CASE("Mapping can be cancelled", "[app][MOD-10]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     rig.modulation.start_mapping(lfo);
     rig.modulation.cancel_mapping();
@@ -310,8 +314,8 @@ TEST_CASE("Clicking the level of a CV level device maps an Offset to it",
     const auto sends = rig.session.project().add_device(
         rig.id(rig.first), CvLevelDevice{.output = "Mod", .level_volts = 0.0});
     const auto others = rig.session.project().add_device(rig.id(rig.second), CvLevelDevice{});
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     CHECK_FALSE(rig.modulation.click_cv_level(device).empty()); // no Source yet
 
@@ -346,9 +350,9 @@ TEST_CASE("A CV level tells what is mapped to it, and Invert turns each over",
     Rig rig;
     const auto device = rig.session.project().add_device(
         rig.id(rig.first), evenflow::engine::CvLevelDevice{.output = "Mod"});
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    REQUIRE(rig.modulation.add_random(rig.target(rig.second)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.second), engine::RandomModulator{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     const evenflow::engine::CvLevelDestination level{device};
     CHECK(rig.modulation.mappings_to(level).empty());
     rig.modulation.start_mapping(lfo);
@@ -398,8 +402,8 @@ TEST_CASE("Clicking a setting of Evenflow's own effect maps an Offset to it",
     const auto bass = project.add_device(rig.id(rig.second), EffectDevice::of(EffectKind::utility));
     const auto main =
         project.add_device(evenflow::engine::main_track, EffectDevice::of(EffectKind::utility));
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_effect_setting(bass, UtilitySetting::gain).empty());
@@ -431,8 +435,8 @@ TEST_CASE("Clicking a setting of Evenflow's own effect maps an Offset to it",
 TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-5][MOD-2]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    rig.modulation.start_mapping(of_kind<engine::Lfo>(rig.modulation.view()).at(0).id);
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
     const auto amount = rig.amounts().at(0).id;
 
@@ -472,8 +476,8 @@ TEST_CASE("The panel changes an Amount's strength, a drag at a time", "[app][UI-
 TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][PRJ-30]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
     const auto amount = rig.amounts().at(0).id;
@@ -492,10 +496,10 @@ TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][P
     // Removing the LFO removes its Amounts too, as one step.
     REQUIRE(rig.modulation.remove_modulator(rig.target(rig.first), lfo).empty());
     CHECK(rig.amounts().empty());
-    CHECK(rig.modulation.view().lfos.empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).empty());
     CHECK(rig.session.history().undo_name() == "Remove LFO");
     REQUIRE(rig.session.undo());
-    CHECK(rig.modulation.view().lfos.size() == 1);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).size() == 1);
     CHECK(rig.amounts().size() == 1);
     REQUIRE(rig.session.redo());
     CHECK(rig.amounts().empty());
@@ -504,47 +508,47 @@ TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][P
 TEST_CASE("An LFO's rate can be changed", "[app][LFO-1][UI-5]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     const auto spec = ModulationModel::rate_control();
     CHECK(spec.unit == "Hz");
     CHECK(spec.default_value == 1.0);
 
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 4.5).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 4.5);
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 4.5).empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings().rate_hz == 4.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 1e6).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 40.0);
-    CHECK_FALSE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, std::nan("")).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 1e6).empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings().rate_hz == 400.0);
+    CHECK_FALSE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, std::nan("")).empty());
 }
 
 TEST_CASE("An LFO goes by its rate, on either range, or by its cycle", "[app][LFO-3][UI-5]")
 {
     Rig rig;
     const auto target = rig.target(rig.first);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto shown =
+        [&rig] { return of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings(); };
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     // A new one by its cycle; each brings the LFO over.
     CHECK(shown().synced);
-    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 3.0).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 3.0).empty());
     CHECK_FALSE(shown().synced);
     const LfoCycle eighths{.bars = 0, .note = 8, .feel = NoteFeel::triplet};
-    REQUIRE(rig.modulation.set_lfo_cycle(target, lfo, eighths).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::cycle, place_of(eighths)).empty());
     CHECK(shown().synced);
     CHECK(shown().cycle == eighths);
     CHECK(rig.session.history().undo_name() == "Change LFO Rate");
-    CHECK_FALSE(rig.modulation.set_lfo_cycle(target, lfo, {.bars = 5}).empty());
     CHECK(shown().cycle == eighths);
     // Each is kept while the other is used.
-    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, false).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::synced, 0.0).empty());
     CHECK(shown().rate_hz == 3.0);
     CHECK(rig.session.history().undo_name() == "Unsync LFO");
-    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, true).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::synced, 1.0).empty());
     CHECK(shown().cycle == eighths);
     CHECK(rig.session.history().undo_name() == "Sync LFO");
-    REQUIRE(rig.modulation.set_lfo_synced(target, lfo, false).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::synced, 0.0).empty());
 
     // The x10 range.
     const auto wide = ModulationModel::rate_control(true);
@@ -553,7 +557,7 @@ TEST_CASE("An LFO goes by its rate, on either range, or by its cycle", "[app][LF
     REQUIRE(rig.modulation.set_lfo_times_ten(target, lfo, true).empty());
     CHECK(shown().rate_hz == Approx(30.0));
     CHECK(shown().on_times_ten());
-    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 1000.0).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 1000.0).empty());
     CHECK(shown().rate_hz == 400.0);
     REQUIRE(rig.modulation.set_lfo_times_ten(target, lfo, false).empty());
     CHECK(shown().rate_hz == Approx(40.0));
@@ -569,11 +573,11 @@ TEST_CASE("A free LFO is retriggered, and a synced one is not", "[app][LFO-8][UI
     OfflineRenderer renderer(rig.engine, stereo);
     (void)rig.map_volume(rig.first);
     const auto target = rig.target(rig.first);
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     CHECK_FALSE(rig.modulation.retrigger_lfo(target, lfo).empty());
 
     rig.now += ModulationModel::drag_interval;
-    REQUIRE(rig.modulation.set_lfo_rate(target, lfo, 1.0).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 1.0).empty());
     (void)renderer.render(64);
     const double start = mixer.strip(rig.first).volume_modulation.now.value();
     (void)renderer.render(9600);
@@ -588,113 +592,125 @@ TEST_CASE("A free LFO is retriggered, and a synced one is not", "[app][LFO-8][UI
     CHECK_FALSE(rig.modulation.retrigger_lfo(target, lfo).empty());
 }
 
+namespace {
+
+std::string set_waveform(Rig& rig, engine::ModulatorId lfo, LfoWaveform waveform)
+{
+    return rig.modulation.set_setting(lfo, LfoSetting::waveform, static_cast<double>(waveform));
+}
+
+} // namespace
+
 TEST_CASE("An LFO's settings can be changed",
           "[app][LFO-2][LFO-4][LFO-5][LFO-6][LFO-9][UI-5]")
 {
     Rig rig;
     const auto target = rig.target(rig.first);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto shown =
+        [&rig] { return of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings(); };
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     CHECK(shown().shape == 0.0);
     CHECK(shown().steps == 0);
 
-    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
+    REQUIRE(set_waveform(rig, lfo, LfoWaveform::triangle).empty());
     CHECK(shown().waveform == LfoWaveform::triangle);
     CHECK(rig.session.history().undo_name() == "Change LFO Waveform");
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, -50.0).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::shape, -0.5).empty());
     CHECK(shown().shape == -0.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Shape");
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 8).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::steps, 7.0).empty());
     CHECK(shown().steps == 8);
     CHECK(rig.session.history().undo_name() == "Change LFO Steps");
 
-    for (const auto setting :
-         {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level, LfoSetting::bias,
-          LfoSetting::phase}) {
-        REQUIRE(rig.modulation.change_setting(target, lfo, setting, 25.0).empty());
-        CHECK(ModulationModel::setting_value(rig.modulation.view().lfos.at(0).modulator, setting)
-              == 25.0);
-        CHECK(rig.session.history().undo_name()
-              == "Change LFO " + ModulationModel::setting_name(setting));
+    for (const std::size_t setting :
+         {LfoSetting::jitter, LfoSetting::smooth, engine::ModulatorSetting::level,
+          engine::ModulatorSetting::bias, LfoSetting::phase}) {
+        const double value = setting == LfoSetting::phase ? 25.0 : 0.25;
+        REQUIRE(rig.modulation.set_setting(lfo, setting, value).empty());
+        const auto now = rig.modulation.setting(*rig.modulation.modulator(lfo), setting).shown;
+        CHECK(now.value == value);
+        CHECK(rig.session.history().undo_name() == "Change LFO " + now.name);
     }
     CHECK(shown().jitter == 0.25);
     CHECK(shown().smooth == 0.25);
-    CHECK(rig.modulation.view().lfos.at(0).modulator.level == 0.25);
-    CHECK(rig.modulation.view().lfos.at(0).modulator.bias == 0.25);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).modulator.level == 0.25);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).modulator.bias == 0.25);
     CHECK(shown().phase_degrees == 25.0);
-    REQUIRE(rig.modulation.set_lfo_hold(target, lfo, true).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::hold, 1.0).empty());
     CHECK(shown().hold);
     CHECK(rig.session.history().undo_name() == "Hold LFO");
-    REQUIRE(rig.modulation.set_lfo_hold(target, lfo, false).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::hold, 0.0).empty());
     CHECK_FALSE(shown().hold);
     CHECK(rig.session.history().undo_name() == "Release LFO");
 
     // Held to what there is.
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 700.0).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::shape, 7.0).empty());
     CHECK(shown().shape == 1.0);
-    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, std::nan("")).empty());
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 100).empty());
+    CHECK_FALSE(rig.modulation.set_setting(lfo, LfoSetting::shape, std::nan("")).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::steps, 100.0).empty());
     CHECK(shown().steps == 24);
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 1).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::steps, 0.0).empty());
     CHECK(shown().steps == 0);
 
     // What is set already is no step of the history.
-    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
+    REQUIRE(set_waveform(rig, lfo, LfoWaveform::triangle).empty());
     CHECK(rig.session.history().undo_name() == "Change LFO Steps");
 
     REQUIRE(rig.modulation.remove_modulator(target, lfo).empty());
-    CHECK_FALSE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::sine).empty());
-    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 0.0).empty());
-    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 0).empty());
+    CHECK_FALSE(set_waveform(rig, lfo, LfoWaveform::sine).empty());
+    CHECK_FALSE(rig.modulation.set_setting(lfo, LfoSetting::shape, 0.0).empty());
+    CHECK_FALSE(rig.modulation.set_setting(lfo, LfoSetting::steps, 0.0).empty());
 }
 
-TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
+TEST_CASE("An LFO keeps the shape and steps that its waveform does not take",
           "[app][LFO-4][UI-5]")
 {
     Rig rig;
     const auto target = rig.target(rig.first);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto shown = [&rig] { return rig.modulation.view().lfos.at(0).settings(); };
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto shown =
+        [&rig] { return of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings(); };
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     CHECK(takes_shape(shown().waveform));
     CHECK(takes_steps(shown().waveform));
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 50.0).empty());
-    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 4).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::shape, 0.5).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, LfoSetting::steps, 3.0).empty());
 
-    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::square).empty());
+    REQUIRE(set_waveform(rig, lfo, LfoWaveform::square).empty());
     CHECK(takes_shape(shown().waveform));
     CHECK_FALSE(takes_steps(shown().waveform));
-    CHECK(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 25.0).empty());
-    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 5).empty());
+    CHECK(rig.modulation.set_setting(lfo, LfoSetting::shape, 0.25).empty());
 
-    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::random).empty());
+    REQUIRE(set_waveform(rig, lfo, LfoWaveform::random).empty());
     CHECK_FALSE(takes_shape(shown().waveform));
     CHECK_FALSE(takes_steps(shown().waveform));
-    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 0.0).empty());
 
     // They are there again with a waveform that takes them.
-    REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::ramp_up).empty());
+    REQUIRE(set_waveform(rig, lfo, LfoWaveform::ramp_up).empty());
     CHECK(shown().shape == 0.25);
     CHECK(shown().steps == 4);
 }
 
 TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO-6][UI-21]")
 {
-    const auto control = [](LfoSetting setting) {
-        return ControlModel(ModulationModel::setting_control(setting));
+    Rig rig;
+    const engine::Modulator lfo{.kind = engine::Lfo{}};
+    const auto control = [&](std::size_t setting) {
+        return ControlModel(rig.modulation.setting(lfo, setting).shown.control);
     };
-    for (const auto setting : {LfoSetting::shape, LfoSetting::bias}) {
-        CHECK(control(setting).spec().min == -100.0);
-        CHECK(control(setting).spec().max == 100.0);
+    for (const std::size_t setting : {LfoSetting::shape, engine::ModulatorSetting::bias}) {
+        CHECK(control(setting).display(-1.0) == "-100%");
+        CHECK(control(setting).display(control(setting).spec().max) == "100%");
         CHECK(control(setting).display() == "0%");
     }
-    for (const auto setting : {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level}) {
+    for (const std::size_t setting :
+         {LfoSetting::jitter, LfoSetting::smooth, engine::ModulatorSetting::level}) {
         CHECK(control(setting).spec().min == 0.0);
-        CHECK(control(setting).spec().max == 100.0);
+        CHECK(control(setting).spec().max == 1.0);
     }
     CHECK(control(LfoSetting::smooth).display() == "0%");
-    CHECK(control(LfoSetting::level).display() == "100%");
+    CHECK(control(engine::ModulatorSetting::level).display() == "100%");
 
     ControlModel phase = control(LfoSetting::phase);
     CHECK(phase.display() == "0\u00b0");
@@ -702,11 +718,11 @@ TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO
     CHECK(phase.set_text("90\u00b0"));
     CHECK(phase.value() == 90.0);
 
-    const ControlModel steps = control(LfoSetting::steps);
-    CHECK(steps.display() == "Off");
-    CHECK(steps.display(ModulationModel::setting_value(evenflow::engine::Modulator{.kind = evenflow::engine::Lfo{.steps = 2}},
-                                                                 LfoSetting::steps)) == "2");
-    CHECK(steps.display(steps.spec().max) == "24");
+    const std::vector<std::string> steps =
+        rig.modulation.setting(lfo, LfoSetting::steps).shown.choices;
+    CHECK(steps.front() == "Off");
+    CHECK(steps.at(1) == "2");
+    CHECK(steps.back() == "24");
 
     CHECK(ModulationModel::waveform_name(LfoWaveform::ramp_up) == "Ramp up");
 }
@@ -717,8 +733,8 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
     MixerModel& mixer = rig.session.mixer();
     OfflineRenderer renderer(rig.engine, stereo);
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
     // How far the volume the LFO moves goes in a moment, in dB.
@@ -732,13 +748,13 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     // The first move of the drag is heard at once: an LFO that hardly moves.
     const Gesture drag = Gesture::start();
     rig.now += ModulationModel::drag_interval;
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 0.01, drag).empty());
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 0.01, drag).empty());
     const double slow = movement();
     CHECK(slow < 0.1);
     // The moves just after are in the Project but held back from the engine...
     rig.now += ModulationModel::drag_interval / 2;
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 5.0, drag).empty());
-    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 5.0);
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 5.0, drag).empty());
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings().rate_hz == 5.0);
     rig.session.editor().poll();
     CHECK(movement() < 0.1);
     // ...until the interval is over, and the last of them is never lost.
@@ -747,7 +763,7 @@ TEST_CASE("A drag of an LFO's rate reaches the engine only now and then", "[app]
     CHECK(movement() > 0.5);
     // The drag is one undo step.
     REQUIRE(rig.session.undo());
-    CHECK(rig.modulation.view().lfos.at(0).settings().rate_hz == 1.0);
+    CHECK(of_kind<engine::Lfo>(rig.modulation.view()).at(0).settings().rate_hz == 1.0);
 }
 
 TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")
@@ -755,7 +771,7 @@ TEST_CASE("Edits to a track that is gone say so", "[app][UI-5]")
     Rig rig;
     const auto stale = rig.target(rig.second);
     rig.session.grid().remove_track(rig.second);
-    CHECK_FALSE(rig.modulation.add_lfo(stale).empty());
+    CHECK_FALSE(rig.modulation.add_module(stale, engine::Lfo{}).empty());
     for (const auto& track : rig.session.project().tracks()) {
         CHECK(track.modulators.empty());
     }
@@ -773,11 +789,10 @@ TEST_CASE("A modulated volume is marked and shows its value moving", "[app][MOD-
     CHECK_FALSE(mixer.strip(rig.first).volume_modulation.modulated);
     CHECK_FALSE(mixer.strip(rig.first).volume_modulation.now);
 
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
-                                        rig.modulation.view().lfos.at(0).id, 2.0)
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    REQUIRE(rig.modulation.set_setting(of_kind<engine::Lfo>(rig.modulation.view()).at(0).id, engine::LfoSetting::rate, 2.0)
                 .empty());
-    rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
+    rig.modulation.start_mapping(of_kind<engine::Lfo>(rig.modulation.view()).at(0).id);
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
 
     auto strip = mixer.strip(rig.first);
@@ -912,9 +927,9 @@ TEST_CASE("A Source is mapped straight to a Destination, and the mapping taken t
 {
     using evenflow::engine::TrackPanDestination;
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
     const ModulationSource selected = *rig.modulation.view().selected;
     const ModulationDestination volume = TrackVolumeDestination{rig.id(rig.second)};
     const ModulationDestination pan = TrackPanDestination{rig.id(rig.second)};
@@ -985,7 +1000,7 @@ TEST_CASE("A Range mapping of a CV level is in volts, across the output's span",
     auto& project = rig.session.project();
     const auto device = project.add_device(
         rig.id(rig.first), evenflow::engine::CvLevelDevice{.output = "Mod", .level_volts = 1.0});
-    REQUIRE(modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
     modulation.start_mapping(*modulation.view().selected);
     REQUIRE(modulation.click_cv_level(device).empty());
     const auto amount = rig.amounts()[0].id;
@@ -1016,7 +1031,7 @@ TEST_CASE("Feedback above 100 % that a Range sets is turned down at once, and gi
     const ChainModel::Target target{rig.session.generation(), track};
     REQUIRE(chain.add_effect(target, evenflow::engine::EffectKind::delay).empty());
     const auto device = chain.view().effects.at(0).id;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
     rig.modulation.start_mapping(*rig.modulation.view().selected);
     REQUIRE(rig.modulation.click_effect_setting(device, DelaySetting::feedback).empty());
     const auto amount = rig.amounts().back().id;
@@ -1115,8 +1130,8 @@ TEST_CASE("A volume with a Range mapping is shown as driven, and moving it takes
 TEST_CASE("An LFO is mapped to a track's pan and to its mute", "[app][MIX-6][MOD-10][UI-5]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
 
     rig.modulation.start_mapping(lfo);
     REQUIRE(rig.modulation.click_track_pan(rig.id(rig.first)).empty());
@@ -1168,9 +1183,9 @@ TEST_CASE("An LFO is mapped to a Send, which shows the level it has now",
     MixerModel& mixer = rig.session.mixer();
     const auto room = rig.session.project().add_return("Room");
     OfflineRenderer renderer(rig.engine, stereo);
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 2.0).empty());
     mixer.set_send_level(rig.first, room, -20.0);
 
     rig.modulation.start_mapping(lfo);
@@ -1212,9 +1227,9 @@ TEST_CASE("A modulated pan and mute show what they are now, and stay while drive
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
     MixerModel& mixer = rig.session.mixer();
     OfflineRenderer renderer(rig.engine, stereo);
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first), lfo, 2.0).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
+    REQUIRE(rig.modulation.set_setting(lfo, engine::LfoSetting::rate, 2.0).empty());
     mixer.set_pan(rig.first, 0.5);
     auto strip = mixer.strip(rig.first);
     CHECK_FALSE(strip.pan_modulation.modulated);
@@ -1272,7 +1287,7 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     Rig rig;
     const auto moved = rig.map_volume(rig.second);
     const auto first = *rig.modulation.view().selected;
-    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    REQUIRE(rig.modulation.add_module(rig.the_project(), engine::Lfo{}).empty());
     const auto other = *rig.modulation.view().selected;
     // The user picks one LFO and selects the other, to get at its mapping.
     rig.modulation.start_mapping(other);
@@ -1344,9 +1359,8 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     CHECK_FALSE(shown().modulation.modulated);
     CHECK_FALSE(shown().modulation.now);
 
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
-    REQUIRE(rig.modulation.set_lfo_rate(rig.target(rig.first),
-                                        rig.modulation.view().lfos.at(1).id, 1.0)
+    REQUIRE(rig.modulation.add_module(rig.target(rig.first), engine::Lfo{}).empty());
+    REQUIRE(rig.modulation.set_setting(of_kind<engine::Lfo>(rig.modulation.view()).at(1).id, engine::LfoSetting::rate, 1.0)
                 .empty());
     const auto other = *rig.modulation.view().selected;
     rig.modulation.start_mapping(other);
@@ -1414,9 +1428,9 @@ struct VoiceRig : Rig {
 TEST_CASE("The voices of the selected track are listed as Sources", "[app][CV-17][UI-5]")
 {
     VoiceRig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.lead)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.lead), engine::Lfo{}).empty());
     auto view = rig.modulation.view();
-    CHECK(view.lfos.size() == 1);
+    CHECK(of_kind<engine::Lfo>(view).size() == 1);
     REQUIRE(view.voices.size() == 6);
     CHECK(view.voices[0].name == "Voice 1 pitch");
     CHECK(view.voices[0].source == rig.source(0, VoiceOutput::pitch));
@@ -1466,8 +1480,9 @@ TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
 {
     VoiceRig rig;
     const auto target = rig.target(rig.lead);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto lfo = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto lfo =
+        std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     CHECK(rig.modulation.view().can_be_per_voice);
     CHECK_FALSE(rig.modulation.view().per_voice);
     rig.modulation.start_mapping(lfo);
@@ -1481,12 +1496,13 @@ TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
     CHECK_FALSE(rig.modulation.view().per_voice);
 
     // An envelope there is from the start; elsewhere none can be.
-    REQUIRE(rig.modulation.add_envelope(target).empty());
+    REQUIRE(rig.modulation.add_module(target, engine::Envelope{}).empty());
     CHECK(rig.modulation.view().per_voice);
     rig.session.grid().select_track(rig.first);
     const auto drums = rig.target(rig.first);
-    REQUIRE(rig.modulation.add_lfo(drums).empty());
-    const auto other = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
+    REQUIRE(rig.modulation.add_module(drums, engine::Lfo{}).empty());
+    const auto other =
+        std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     CHECK_FALSE(rig.modulation.view().can_be_per_voice);
     CHECK_FALSE(rig.modulation.set_per_voice(drums, other, true).empty());
 }
@@ -1496,12 +1512,13 @@ TEST_CASE("A per-voice Source says it is per voice on the setting of another per
 {
     VoiceRig rig;
     const auto target = rig.target(rig.lead);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto lfo = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto lfo =
+        std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     const ModulationSource velocity = rig.modulation.view().notes.at(0).source;
     rig.modulation.start_mapping(velocity);
     REQUIRE(
-        rig.modulation.click_setting(lfo, ModulationModel::LfoSetting::level).empty());
+        rig.modulation.click_setting(lfo, engine::ModulatorSetting::level).empty());
     // The LFO is one for all notes until it is switched.
     CHECK(rig.modulation.view().amounts.at(0).voices == "Mono");
     REQUIRE(rig.modulation.set_per_voice(target, lfo, true).empty());
@@ -1537,7 +1554,7 @@ TEST_CASE("A voice's gate is mapped to a volume as an LFO is", "[app][CV-17][MOD
 TEST_CASE("Clicking a voice's pitch maps an LFO to it", "[app][CV-17][MOD-10]")
 {
     VoiceRig rig;
-    REQUIRE(rig.modulation.add_lfo(rig.target(rig.lead)).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(rig.lead), engine::Lfo{}).empty());
     const ModulationSource lfo = *rig.modulation.view().selected;
     CHECK_FALSE(rig.modulation.click_voice_pitch(rig.device, 0).empty()); // nothing is picked
     rig.modulation.start_mapping(lfo);
@@ -1588,11 +1605,11 @@ TEST_CASE("Mapped into a module an output is at 100 %, and one of several is tol
 {
     Rig rig;
     const auto target = rig.target(rig.first);
-    REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_module(target, engine::Lfo{}).empty());
+    const auto lfo = of_kind<engine::Lfo>(rig.modulation.view()).at(0).id;
     const auto module =
         rig.session.project().add_attenuverter(target.owner());
-    const evenflow::engine::ModulatorSettingDestination input{
+    const engine::ModulatorSettingDestination input{
         module, evenflow::engine::Attenuverter::channel};
     REQUIRE(rig.modulation.map(lfo, input).empty());
     REQUIRE(rig.modulation.map(module, input).empty()); // it may feed itself

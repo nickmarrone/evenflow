@@ -3,7 +3,7 @@
 
 // Noise (TOOL-60): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -31,6 +31,8 @@ inline constexpr std::array<SettingWord<NoiseColour>, 4> noise_colour_words{
 
 // Noise from -5 to +5 V. It is the same each time the Project is played from the start (TOOL-7).
 struct Noise {
+    // Z for the hiss
+    static constexpr ModuleWords words{"noise", "Noise", "NOI", 'Z'};
     enum Setting : std::size_t { of_colour, count };
 
     NoiseColour colour = NoiseColour::white;
@@ -50,7 +52,8 @@ struct Noise {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
     [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Noise&, const Noise&) = default;
 };

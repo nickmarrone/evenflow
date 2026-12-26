@@ -3,7 +3,7 @@
 
 // The Gate sequencer (TOOL-55 to TOOL-58): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
@@ -32,6 +32,9 @@ inline constexpr auto gate_step_words = [] {
 
 // Rows of steps that are gates, all in one time, each with a number of steps of its own.
 struct GateSequencer {
+    // T for triggers
+    static constexpr ModuleWords words{"gate_sequencer", "Gate Sequencer", "GSQ", 'T'};
+    static constexpr bool sends_notes = true;
     static constexpr double max_volts = 10.0;
     static constexpr std::size_t max_rows = 8;
     static constexpr std::size_t max_steps = 64;
@@ -108,7 +111,11 @@ struct GateSequencer {
     [[nodiscard]] std::size_t output_count() const noexcept { return of_a_row * rows.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output % of_a_row == gate;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const GateSequencer&, const GateSequencer&) = default;
 };

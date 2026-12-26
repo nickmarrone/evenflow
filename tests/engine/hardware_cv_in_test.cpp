@@ -41,9 +41,10 @@ Heard hear(const std::vector<double>& volts, CvInput input = {.name = "In"},
            const HardwareCvIn& tool = {}, std::size_t block = 256)
 {
     Built built;
-    built.add_tool(tool);
-    auto& module = dynamic_cast<CvFromDevice&>(*built.patch.modules.back().module);
-    module.connect(input);
+    HardwareCvIn jack = tool;
+    jack.input = input.name;
+    built.add_tool(jack, 1, {input});
+    CvFromDevice& module = *built.patch.modules.back().module->links().from_device;
     const auto graph = built.graph(256);
     std::vector<float> samples;
     for (const double each : volts) {
@@ -161,7 +162,7 @@ TEST_CASE("Through a loopback a voltage comes back within a thousandth of the sp
     const TrackId track = project.add_audio_track("Audio");
     const double sent = GENERATE(-4.2, 0.0, 1.0 / 12.0, 5.0);
     (void)project.add_device(track, CvLevelDevice{.output = "Out", .level_volts = sent});
-    const ModulatorId in = project.add_tool(HardwareCvIn{.input = "In"});
+    const ModulatorId in = project.add_module(HardwareCvIn{.input = "In"});
     // It moves another output, 1 V for 1 V: 5 V of a source are a whole, and so are the 20 V
     // that an output can be moved over.
     const CvLevelDestination arrives{project.add_device(track, CvLevelDevice{.output = "Back"})};
@@ -203,7 +204,7 @@ TEST_CASE("Pitch and gate of a modular play a track", "[engine][cv][CV-37][TOOL-
     const TrackId track = project.add_midi_track("Synth");
     project.set_track_midi_output(track, MidiOutputTarget{.port = "Out", .channel = 1});
     const auto patch = [&](const char* input, std::size_t output, NotesJack jack) {
-        const ModulatorId in = project.add_tool(HardwareCvIn{.input = input});
+        const ModulatorId in = project.add_module(HardwareCvIn{.input = input});
         (void)project.add_offset(ModuleOutput(in, output),
                                  NotesJackDestination{.to = track, .jack = jack}, 1.0);
     };
@@ -267,7 +268,7 @@ TEST_CASE("Hardware CV ins are checked, and what a Project keeps of one is its n
 
     const TempFolder folder;
     Project project(folder.path());
-    const ModulatorId id = project.add_tool(HardwareCvIn{.smooth_s = 0.5, .input = "From \"it\""});
+    const ModulatorId id = project.add_module(HardwareCvIn{.smooth_s = 0.5, .input = "From \"it\""});
     const Project opened = read_project_document(project_document(project), folder.path());
     CHECK(opened.modulator(id) == project.modulator(id));
     CHECK(opened.modulator(id).range(HardwareCvIn::signal) == cv_bipolar);

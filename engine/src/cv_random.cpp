@@ -9,6 +9,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace evenflow::engine {
@@ -20,7 +21,7 @@ constexpr auto ports_in = detail::cv_ports<CvRandom::inputs>(
     std::array<std::size_t, 1>{CvRandom::reset}, std::array<std::size_t, 1>{CvRandom::draw});
 
 constexpr std::size_t own_settings = CvRandom::density + 1;
-static_assert(own_settings + detail::first_own_setting == RandomSetting::gate);
+static_assert(own_settings + first_own_setting<RandomModulator> == RandomSetting::gate);
 
 // Spread out, so that no two seeds, sequences or kinds meet.
 constexpr std::uint64_t sequence_spread = 0x9e3779b97f4a7c15U;
@@ -98,16 +99,6 @@ double turned_back(double value) noexcept EVENFLOW_REALTIME
 CvRandom::CvRandom(const RandomModulator& random, std::uint64_t seed, CvRange range)
     : seed_(seed ^ (static_cast<std::uint64_t>(random.sequence) * sequence_spread)), range_(range)
 {
-}
-
-std::vector<double> CvRandom::settings_of(const RandomModulator& random, double level_at,
-                                          double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    detail::put_settings(random, own_settings, all);
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
 }
 
 CvPorts CvRandom::ports() const noexcept
@@ -412,6 +403,11 @@ void CvRandom::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTI
     pattern_ = was.pattern_;
     orbit_ = was.orbit_;
     trail_ = was.trail_;
+}
+
+std::unique_ptr<CvModule> RandomModulator::module(const ModuleMaking& making) const
+{
+    return std::make_unique<CvRandom>(*this, making.seed, making.range);
 }
 
 } // namespace evenflow::engine

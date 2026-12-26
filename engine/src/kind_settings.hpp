@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// What the kinds of CV tool (cv_tool.hpp) have in common on the inside: their tables of
+// What the kinds of CV module (module_kind.hpp) have in common on the inside: their tables of
 // settings, and their modules. Internal.
 
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/cv_slopes.hpp>
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
@@ -70,6 +70,22 @@ numbered(const std::array<EffectSetting, Each>& settings, const NumberedText<Ite
         all[n].starts_group = n % Each == 0;
     }
     return all;
+}
+
+// Level and Bias (MOD-20), which are the first settings of a kind that has them.
+inline constexpr EffectSetting level_setting{
+    .key = "level", .name = "Level", .max = 1.0, .initial = 1.0, .decimals = 2, .share = true};
+inline constexpr EffectSetting bias_setting{
+    .key = "bias", .name = "Bias", .min = -1.0, .max = 1.0, .decimals = 2, .share = true};
+
+// What starts a module (TOOL-47): an input in volts.
+inline constexpr EffectSetting starting_gate{
+    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true,
+    .gate = true};
+
+[[nodiscard]] constexpr double last_of(std::size_t count) noexcept
+{
+    return static_cast<double>(count - 1);
 }
 
 // Two tables, one after the other.
@@ -168,7 +184,7 @@ inline constexpr GateInputs all_gates{.count = std::numeric_limits<std::size_t>:
 }
 
 // A module whose inputs are the settings of a tool.
-class CvToolModule : public CvModule {
+class CvKindModule : public CvModule {
 public:
     [[nodiscard]] CvPorts ports() const noexcept override
     {
@@ -176,8 +192,8 @@ public:
     }
 
 protected:
-    template <CvTool Kind>
-    explicit CvToolModule(const Kind& tool, GateInputs gates = {}, std::size_t further = 0)
+    template <ModuleKind Kind>
+    explicit CvKindModule(const Kind& tool, GateInputs gates = {}, std::size_t further = 0)
     {
         for (const EffectSetting& setting : tool.settings()) {
             ranges_.push_back(setting.range());

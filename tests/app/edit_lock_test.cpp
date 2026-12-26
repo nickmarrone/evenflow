@@ -2,6 +2,8 @@
 
 // Lock (UI-110, UI-111): what it holds back, and what goes on.
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -29,6 +31,7 @@
 
 using namespace evenflow::app;
 namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
 using evenflow::test::TempFolder;
 using evenflow::test::mappings_of;
 
@@ -50,7 +53,7 @@ struct Rig {
         grid().select_track(0);
         REQUIRE(chain.add_effect(target(), engine::EffectKind::utility).empty());
         REQUIRE(chain.add_effect_stack(target()).empty());
-        REQUIRE(modulation.add_lfo(sources()).empty());
+        REQUIRE(modulation.add_module(sources(), engine::Lfo{}).empty());
         REQUIRE(modulation.map(lfo(), engine::TrackVolumeDestination{track()}).empty());
         const std::size_t midi = grid().add_midi_track();
         REQUIRE(grid().create_midi_clip(midi, 0).empty());
@@ -65,7 +68,7 @@ struct Rig {
     engine::TrackId track() { return project().tracks().front().id; }
     ChainModel::Target target() const { return chain.view().target; }
     ModulationModel::Target sources() { return {session.generation(), track()}; }
-    engine::ModulatorId lfo() const { return modulation.view().lfos.at(0).id; }
+    engine::ModulatorId lfo() const { return of_kind<engine::Lfo>(modulation.view()).at(0).id; }
     engine::AmountId amount() { return mappings_of(project()).front().id; }
     engine::DeviceId effect() { return engine::id_of(project().tracks().front().devices.at(0)); }
     engine::DeviceId stack() { return engine::id_of(project().tracks().front().devices.at(1)); }
@@ -73,6 +76,7 @@ struct Rig {
 };
 
 using Deeds = std::vector<std::pair<const char*, std::function<void(Rig&)>>>;
+using evenflow::test::of_kind;
 
 } // namespace
 
@@ -119,7 +123,10 @@ TEST_CASE("Under Lock nothing is added, moved, deleted, renamed, copied or mappe
          [](Rig& r) { CHECK_FALSE(r.chain.add_layer(r.target(), r.stack()).empty()); }},
         {"a Layer renamed",
          [](Rig& r) { CHECK_FALSE(r.chain.rename_layer(r.target(), r.layer(), "Air").empty()); }},
-        {"a new LFO", [](Rig& r) { CHECK_FALSE(r.modulation.add_lfo(r.sources()).empty()); }},
+        {"a new LFO",
+         [](Rig& r) {
+             CHECK_FALSE(r.modulation.add_module(r.sources(), engine::Lfo{}).empty());
+         }},
         {"an LFO removed",
          [](Rig& r) { CHECK_FALSE(r.modulation.remove_modulator(r.sources(), r.lfo()).empty()); }},
         {"an LFO renamed",
@@ -389,7 +396,8 @@ TEST_CASE("Under Lock playing goes on", "[app][UI-111]")
          }},
         {"an LFO's waveform",
          [](Rig& r) {
-             CHECK(r.modulation.set_lfo_waveform(r.sources(), r.lfo(), engine::LfoWaveform::square)
+             CHECK(r.modulation.set_setting(r.lfo(), engine::LfoSetting::waveform,
+                                             static_cast<double>(engine::LfoWaveform::square))
                        .empty());
          }},
         {"a mapping's strength",

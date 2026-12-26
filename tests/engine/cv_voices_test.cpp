@@ -38,7 +38,7 @@ struct Voices {
         followed = &built.add<CvFollowedVoice>({}, cv_unipolar);
         for (std::size_t n = 0; n < NoteVoices::count; ++n) {
             notes[n] = &built.add<CvVoiceNote>({}, n);
-            envelopes[n] = &built.add<CvEnvelope>(CvEnvelope::settings_of(envelope), cv_unipolar);
+            envelopes[n] = &built.add<CvEnvelope>(cv_inputs_of(envelope), cv_unipolar);
             built.join(1 + 2 * n, 2 + 2 * n);
             built.patch.cables.back().input = CvEnvelope::gate;
             built.join(2 + 2 * n, 0);

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/div_mult.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -38,9 +38,9 @@ constexpr std::array<EffectSetting, DivMult::count> all_settings{{
      .share = true},
 }};
 
-class CvDivMult final : public detail::CvToolModule {
+class CvDivMult final : public detail::CvKindModule {
 public:
-    explicit CvDivMult(const DivMult& div_mult) : CvToolModule(div_mult, detail::all_gates) {}
+    explicit CvDivMult(const DivMult& div_mult) : CvKindModule(div_mult, detail::all_gates) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
@@ -177,7 +177,7 @@ std::span<const EffectSetting> DivMult::settings() const noexcept
     return all_settings;
 }
 
-std::unique_ptr<CvModule> DivMult::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> DivMult::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvDivMult>(*this);
 }

@@ -372,7 +372,7 @@ TEST_CASE("A cycle of bars starts with the bar that a time signature starts", "[
     lfo.cycle = {.bars = 1};
     const auto first_output = [&lfo](Tick tick, Tick first_bar, const TimeSignature& signature) {
         Built built;
-        built.add<CvLfo>(CvLfo::settings_of(lfo), 1U, cv_bipolar, false);
+        built.add<CvLfo>(cv_inputs_of(lfo), 1U, cv_bipolar, false);
         const auto graph = built.graph(64);
         graph->run(64, 0, {.seconds_per_frame = 1.0 / 48'000.0,
                             .ticks_per_frame = 3.5,

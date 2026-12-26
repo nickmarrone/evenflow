@@ -8,6 +8,8 @@
 #include "../plugins/process_support.hpp"
 #include "../plugins/test_desktop.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
@@ -37,6 +39,8 @@ using evenflow::test_plugins::Kind;
 namespace tp = evenflow::test_plugins;
 using namespace std::chrono_literals;
 using Selected = GridModel::Selection::Kind;
+namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
 
 namespace {
 
@@ -208,7 +212,7 @@ TEST_CASE("A parameter of an effect on Main is mapped and named after Main",
     OfflineRenderer renderer(rig.engine, stereo);
     const DeviceId effect = rig.add_effect();
     ModulationModel modulation{rig.session, rig.engine};
-    REQUIRE(modulation.add_lfo(modulation.view().project).empty());
+    REQUIRE(modulation.add_module(modulation.view().project, engine::Lfo{}).empty());
     modulation.start_mapping(*modulation.view().selected);
     REQUIRE(modulation.click_plugin_parameter(effect, tp::param_gain).empty());
     modulation.cancel_mapping();
@@ -216,7 +220,7 @@ TEST_CASE("A parameter of an effect on Main is mapped and named after Main",
     // Main can hold Modulators of its own (MOD-17); this one is the Project's.
     REQUIRE(view.track.has_value());
     CHECK(view.track->track == main_track);
-    CHECK(view.lfos.size() == 1);
+    CHECK(of_kind<engine::Lfo>(view).size() == 1);
     REQUIRE(view.amounts.size() == 1);
     const std::string plugin = found_plugin(Kind::recorder_effect).name;
     CHECK(view.amounts[0].destination.starts_with("Main: "));

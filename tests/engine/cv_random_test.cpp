@@ -28,7 +28,7 @@ std::unique_ptr<CvGraph> graph_of(const RandomModulator& random,
                                   std::vector<std::int64_t> resets = {}, std::uint64_t seed = 3)
 {
     Built built;
-    built.add<CvRandom>(CvRandom::settings_of(random), random, seed, cv_bipolar);
+    built.add<CvRandom>(cv_inputs_of(random), random, seed, cv_bipolar);
     built.add<Gates>({}, std::move(resets), 10);
     built.join(1, 0);
     built.patch.cables.back().input = CvRandom::reset;

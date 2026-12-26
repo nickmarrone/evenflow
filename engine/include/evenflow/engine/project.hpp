@@ -1742,12 +1742,10 @@ public:
     ModulatorId add_random(ModulatorOwner owner = {});
     // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
     ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
-    // A VCA, a Mixer or another of the CV tools (cv_tool.hpp), with these settings.
-    template <CvTool Kind>
-    ModulatorId add_tool(Kind tool, ModulatorOwner owner = {})
-    {
-        return add_modulator(owner, {.kind = std::move(tool)});
-    }
+    // One of any kind, with these settings, as those above add theirs. On a MIDI Track, one that
+    // notes start has a copy for each voice (VOX-1); Clip Modulation only goes on an Audio or
+    // MIDI Track (CLM-1).
+    ModulatorId add_module(ModulatorKind kind, ModulatorOwner owner = {});
     // Notes to CV (TOOL-54), which on a MIDI Track takes its notes from the start.
     ModulatorId add_notes_to_cv(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in

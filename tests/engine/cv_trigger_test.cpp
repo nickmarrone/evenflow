@@ -27,7 +27,7 @@ TEST_CASE("A trigger's gate is on while anything holds it, and each press strike
     strikes.release_curve = 0.0;
     Built built;
     CvTrigger& trigger = built.add<CvTrigger>({});
-    built.add<CvEnvelope>(CvEnvelope::settings_of(strikes), cv_unipolar);
+    built.add<CvEnvelope>(cv_inputs_of(strikes), cv_unipolar);
     built.join(0, 1);
     built.patch.cables.back().input = CvEnvelope::gate;
     built.join(0, 1);
@@ -67,7 +67,7 @@ TEST_CASE("A press that is let go on its own frame still strikes", "[engine][cv]
     const Envelope envelope{.attack_s = 0.01, .decay_s = 1.0, .mode = EnvelopeMode::ad};
     Built built;
     CvTrigger& trigger = built.add<CvTrigger>({});
-    built.add<CvEnvelope>(CvEnvelope::settings_of(envelope), cv_unipolar);
+    built.add<CvEnvelope>(cv_inputs_of(envelope), cv_unipolar);
     built.join(0, 1);
     built.patch.cables.back().input = CvEnvelope::gate;
     const auto graph = built.graph(1000);

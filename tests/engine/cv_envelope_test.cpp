@@ -36,7 +36,7 @@ std::unique_ptr<CvGraph> graph_of(const Envelope& envelope, std::vector<std::int
                                   std::int64_t length, double velocity = 10.0)
 {
     Built built;
-    std::vector<double> settings = CvEnvelope::settings_of(envelope);
+    std::vector<double> settings = cv_inputs_of(envelope);
     settings[CvEnvelope::velocity] = velocity;
     built.add<CvEnvelope>(std::move(settings), cv_unipolar);
     built.add<Gates>({}, std::move(starts), length);
@@ -260,7 +260,7 @@ TEST_CASE("An envelope without times is a gate", "[engine][cv][ENV-2]")
 TEST_CASE("An LFO starts an envelope", "[engine][cv][TOOL-47]")
 {
     Built built;
-    built.add<CvEnvelope>(CvEnvelope::settings_of(plain), cv_unipolar);
+    built.add<CvEnvelope>(cv_inputs_of(plain), cv_unipolar);
     // Over 2 V 1001 frames after each start.
     built.add<Saw>({}, 5000, 2.0 / 1000.0);
     built.join(1, 0);

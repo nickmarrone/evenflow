@@ -1162,7 +1162,7 @@ bool Project::hears_notes(ModulatorId modulator) const noexcept
 ModulationSource Project::usual_gate(ModulatorId modulator) const
 {
     const std::optional<TrackId> on = modulator_track(modulator);
-    if (on && this->modulator(modulator).envelope() != nullptr) {
+    if (on && notes_start(this->modulator(modulator).kind)) {
         const NoteValueSource notes{.track = *on, .value = NoteValue::gate};
         if (has(notes)) {
             return notes;
@@ -1321,47 +1321,52 @@ std::string Project::tag_of(const ModulationSource& source) const
     return "V" + std::to_string(std::get<VoiceSource>(source).voice + 1);
 }
 
-ModulatorId Project::add_lfo(ModulatorOwner owner)
-{
-    return add_modulator(owner, {.kind = Lfo{.synced = true}});
-}
-
-ModulatorId Project::add_envelope(ModulatorOwner owner)
+ModulatorId Project::add_module(ModulatorKind kind, ModulatorOwner owner)
 {
     (void)modulators_of(owner); // throws if it is not there
+    if (std::holds_alternative<ClipModulation>(kind)) {
+        if (!owner.track || owner.stack) {
+            throw std::invalid_argument("Project: only a track with clips has Clip Modulation");
+        }
+        return add_clip_modulation(*owner.track);
+    }
     const Track* const track = owner.stack                                  ? track_with(*owner.stack)
                                : owner.track && *owner.track != main_track ? &this->track(*owner.track)
                                                                             : nullptr;
-    // On a MIDI Track, one for each voice (VOX-1).
-    return add_modulator(owner, {.kind = Envelope{},
-                                 .per_voice = track != nullptr && track->kind == TrackKind::midi});
+    const bool per_voice =
+        notes_start(kind) && track != nullptr && track->kind == TrackKind::midi;
+    return add_modulator(owner, {.kind = std::move(kind), .per_voice = per_voice});
 }
 
-ModulatorId Project::add_follower(ModulatorOwner owner)
+ModulatorId Project::add_lfo(ModulatorOwner owner)
 {
-    return add_modulator(owner, {.kind = Follower{}});
+    return add_module(Lfo{.synced = true}, owner);
 }
+
+ModulatorId Project::add_envelope(ModulatorOwner owner) { return add_module(Envelope{}, owner); }
+
+ModulatorId Project::add_follower(ModulatorOwner owner) { return add_module(Follower{}, owner); }
 
 ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
 {
-    return add_modulator(owner, {.kind = StepSequencer{}});
+    return add_module(StepSequencer{}, owner);
 }
 
 ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
 {
-    return add_modulator(owner,
-                         {.kind = inverts ? Attenuverter{.channels = {{.level = -1.0, .turns_over = true}}}
-                                          : Attenuverter{}});
+    return add_module(inverts ? Attenuverter{.channels = {{.level = -1.0, .turns_over = true}}}
+                              : Attenuverter{},
+                      owner);
 }
 
 ModulatorId Project::add_notes_to_cv(ModulatorOwner owner)
 {
-    return add_modulator(owner, {.kind = NotesToCv{}});
+    return add_module(NotesToCv{}, owner);
 }
 
 ModulatorId Project::add_random(ModulatorOwner owner)
 {
-    return add_modulator(owner, {.kind = RandomModulator{}});
+    return add_module(RandomModulator{}, owner);
 }
 
 namespace {

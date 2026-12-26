@@ -181,6 +181,7 @@ add_executable(evenflow_tests
     engine/cv_holding_test.cpp
     engine/cv_keyframes_test.cpp
     engine/cv_mixing_test.cpp
+    engine/module_kind_test.cpp
     engine/cv_notes_test.cpp
     engine/cv_notes_to_cv_test.cpp
     engine/notes_cable_test.cpp

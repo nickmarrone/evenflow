@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/slew.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,9 +26,9 @@ constexpr std::array<EffectSetting, Slew::count> slew_settings{{
 
 constexpr double slack = 1.0e-9; // rounding, in volts
 
-class CvSlew final : public detail::CvToolModule {
+class CvSlew final : public detail::CvKindModule {
 public:
-    explicit CvSlew(const Slew& slew) : CvToolModule(slew) {}
+    explicit CvSlew(const Slew& slew) : CvKindModule(slew) {}
 
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
@@ -177,7 +177,7 @@ std::span<const EffectSetting> Slew::settings() const noexcept
     return slew_settings;
 }
 
-std::unique_ptr<CvModule> Slew::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Slew::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvSlew>(*this);
 }

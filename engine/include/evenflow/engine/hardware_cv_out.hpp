@@ -3,7 +3,7 @@
 
 // A Hardware CV out in the patch (TOOL-34): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <cstddef>
@@ -18,6 +18,7 @@ namespace evenflow::engine {
 // (CV-4). It adds to what else goes there (CV-20). The Project names the output; what that is,
 // is a setting of the computer (Engine::set_cv_outputs()).
 struct HardwareCvOut {
+    static constexpr ModuleWords words{"hardware_cv_out", "Hardware CV Out", "CVO", 'O'};
     static constexpr double max_volts = 10.0;
 
     enum Setting : std::size_t { signal, count };
@@ -37,7 +38,8 @@ struct HardwareCvOut {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
     [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const HardwareCvOut&, const HardwareCvOut&) = default;
 };

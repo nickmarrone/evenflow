@@ -19,6 +19,7 @@ public:
     // `seed` picks the random values.
     explicit CvNotesToCv(std::uint64_t seed) noexcept : random_(seed) {}
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.hears = this}; }
     [[nodiscard]] CvPorts ports() const noexcept override;
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] std::int64_t wakes_at() const noexcept EVENFLOW_REALTIME override

@@ -162,10 +162,10 @@ TEST_CASE("An LFO's settings are saved and opened",
                ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", "row": 0, )"
                                  R"("level": 0.5, "bias": -0.5, )"
                                  R"("waveform": "ramp_up", "rate_hz": 250, )"
-                                 R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
+                                 R"("synced": true, "cycle": "1/8 dotted", )"
                                  R"("phase_degrees": 90, )"
                                  R"("shape": 0.25, "steps": 5, "jitter": 0.125, "smooth": 0.75, )"
-                                 R"("hold": true})"));
+                                 R"("hold": true, "times_ten": true})"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulators() == project.modulators());
 }

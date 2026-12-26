@@ -5,7 +5,7 @@
 // Each channel puts out as much of its input as its level says. The first output is Mix, the sum
 // of the channels whose own output is not patched (TOOL-9).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -30,6 +30,7 @@ inline constexpr std::array<SettingWord<VcaResponse>, 3> vca_response_words{
      {VcaResponse::logarithmic, "logarithmic"}}};
 
 struct Vca {
+    static constexpr ModuleWords words{"vca", "VCA", "VCA", 'V'};
     static constexpr std::size_t max_channels = 8;
     static constexpr double max_volts = 10.0; // of an input's own control
     static constexpr double range_db = 60.0;  // that Exponential goes through before silence
@@ -71,7 +72,8 @@ struct Vca {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1 + channels.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Vca&, const Vca&) = default;
 };

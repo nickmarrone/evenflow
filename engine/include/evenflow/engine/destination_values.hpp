@@ -422,17 +422,10 @@ private:
         // What presses it: a gate itself, or what stands before its module's gate.
         CvTrigger* starts = nullptr;
         std::size_t starts_node = none; // that of the module
-        CvFollower* follower = nullptr;
-        CvClipModulation* plays = nullptr;
         CvGiven* given = nullptr;
-        // Of a Hardware CV in, and the channel it hears, if it is there.
-        CvFromDevice* from_device = nullptr;
-        std::optional<std::uint32_t> device_channel{};
         CvFollowedVoice* followed = nullptr;
-        CvHeldNotes* hears = nullptr; // of a module that takes notes
-        CvNoteLog* sends = nullptr;   // of one that sends them
-        const GateSequencerPlaces* places = nullptr; // of a Gate Sequencer
-        std::vector<const CvEnvelope*> envelopes{};
+        CvLinks links{}; // of its module
+        std::vector<const CvEnvelope*> envelopes{}; // of its voices
         // The stage from which a feed can hand it over.
         std::size_t stage = 0;
         const double* next_output = nullptr;
