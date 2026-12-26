@@ -1644,9 +1644,13 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     app.wait_for({"Chain", "component:Effect 2"});
     app.press("ctrl+d");
     app.wait_for({"Chain", "component:Effect 3"});
-    app.press("ctrl+z");
-    app.press("ctrl+z");
+    // And so does Delete, by the key and by the menu.
+    app.press("delete");
+    app.wait_gone({"Chain", "component:Effect 3"});
+    app.click({"Chain", "component:Effect 2", "Caption"});
+    app.pick_from_menu({"Edit", "Delete"});
     app.wait_gone({"Chain", "component:Effect 2"});
+    CHECK(app.shows({"Grid", "track:Audio 1"}));
 
     // A track, by the menu.
     app.click({"Grid", "track:Audio 1"});

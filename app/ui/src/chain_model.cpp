@@ -1646,6 +1646,25 @@ std::string ChainModel::duplicate_selected(const Target& target)
     });
 }
 
+std::string ChainModel::remove_selected(const Target& target)
+{
+    const engine::Track* const now = find(target);
+    const bool several = now != nullptr && selected_in(chain_of(*now, target.layer)).size() > 1;
+    return edit(target, several ? "Remove Devices" : "Remove Device",
+                [&](const engine::Track& track) -> std::string {
+                    const std::vector<engine::DeviceId> devices =
+                        selected_in(chain_of(track, target.layer));
+                    if (devices.empty()) {
+                        return "Select the devices to delete first: click one, then Shift-click "
+                               "another.";
+                    }
+                    for (const engine::DeviceId device : devices) {
+                        session_.project().remove_device(target.track, device);
+                    }
+                    return {};
+                });
+}
+
 std::string ChainModel::paste_devices(const Target& target, const engine::Project& from,
                                       const std::vector<engine::DeviceId>& devices,
                                       const PluginStateOf& state_of)

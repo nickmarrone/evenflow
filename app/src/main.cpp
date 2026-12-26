@@ -759,11 +759,11 @@ public:
         audio_.on_status_changed = nullptr;
     }
 
-    // ---- Copy, Paste and Duplicate (PRJ-42) ---------------------------------
+    // ---- Copy, Paste, Duplicate and Delete (PRJ-42) --------------------------
     //
-    // Copy and Duplicate take what is selected in the part of the window that was clicked
-    // last: the Grid's tracks, the chain's devices, or a Modulator. Paste goes by what
-    // was copied.
+    // Copy, Duplicate and Delete take what is selected in the part of the window that was
+    // clicked last: the Grid's tracks, the chain's devices, or a Modulator. Paste goes by
+    // what was copied.
     // While the clips of the Timeline were clicked last, these are for them, and a time
     // selection (TED-15).
     [[nodiscard]] bool on_clips() const
@@ -949,7 +949,7 @@ public:
         case Part::chain:
             return true; // it says what to select first
         case Part::modulation:
-            return modulation_.modulator_shown().has_value();
+            return module_selected().has_value();
         case Part::other:
             break;
         }
@@ -972,7 +972,7 @@ public:
         }
         if (part() == Part::chain) {
             chain_.say(clipboard_.copy_devices());
-        } else if (const auto modulator = modulation_.modulator_shown();
+        } else if (const auto modulator = module_selected();
                    part() == Part::modulation && modulator) {
             modulation_.say(clipboard_.copy_modulator(*modulator));
         } else if (slot_selected()) {
@@ -1012,10 +1012,10 @@ public:
         }
         grid_.pasted(message);
     }
-    // Whether Duplicate is for something other than the Grid's selection.
-    [[nodiscard]] bool duplicates_in_detail() const
+    // Whether Duplicate and Delete are for what is selected in the Chain or the CV tab.
+    [[nodiscard]] bool in_detail() const
     {
-        return part() == Part::chain || part() == Part::modulation || on_clips();
+        return part() == Part::chain || part() == Part::modulation;
     }
     void duplicate_in_detail()
     {
@@ -1025,8 +1025,20 @@ public:
         }
         if (part() == Part::chain) {
             chain_.duplicate_selected();
+        } else if (cv_.isVisible()) {
+            cv_.duplicate_selected();
         } else {
             modulation_.duplicate_shown();
+        }
+    }
+    void delete_in_detail()
+    {
+        if (part() == Part::chain) {
+            chain_.remove_selected();
+        } else if (cv_.isVisible()) {
+            cv_.remove_selected();
+        } else {
+            modulation_.remove_shown();
         }
     }
 
@@ -1145,6 +1157,12 @@ private:
     }
 
     enum class Part { grid, chain, modulation, other };
+
+    // Of the CV tab: the strip that is outlined, or the module whose settings show.
+    [[nodiscard]] std::optional<engine::ModulatorId> module_selected() const
+    {
+        return cv_.isVisible() ? cv_.selected() : modulation_.modulator_shown();
+    }
 
     [[nodiscard]] Frame frame() const
     {
@@ -2148,7 +2166,8 @@ public:
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                           || (main_view() != nullptr && main_view()->duplicates_in_detail()));
+                           || (main_view() != nullptr
+                               && (main_view()->in_detail() || main_view()->on_clips())));
             break;
         case cut_command:
             info.setInfo("Cut", "Takes the selected clips away, for Paste", "Edit", 0);
@@ -2245,12 +2264,16 @@ public:
             break;
         }
         case delete_command:
-            info.setInfo("Delete", "Deletes the selected clip, tracks or Scene", "Edit", 0);
+            info.setInfo("Delete",
+                         "Deletes the selected clip, tracks, Scene, devices or CV module", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
-            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                           || (main_view() != nullptr
-                               && (main_view()->clips_selected() || main_view()->take_selected())));
+            info.setActive(main_view() != nullptr && main_view()->in_detail()
+                               ? main_view()->can_copy()
+                               : kind == Kind::clip || kind == Kind::track || kind == Kind::scene
+                                     || (main_view() != nullptr
+                                         && (main_view()->clips_selected()
+                                             || main_view()->take_selected())));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
@@ -2884,7 +2907,8 @@ private:
         return true;
     }
 
-    // Delete, Duplicate, Group, Ungroup and Launch act on the Grid's selection. From the keyboard
+    // Delete, Duplicate, Group, Ungroup and Launch act on the Grid's selection, but for the first
+    // two while the Chain or the CV tab was clicked last. From the keyboard
     // they apply only while the Grid has the focus, so Delete pressed with a
     // slider or the transport focused never removes a track.
     bool perform_on_grid(const InvocationInfo& info)
@@ -2893,8 +2917,12 @@ private:
         if (grid == nullptr) {
             return false;
         }
-        if (info.commandID == duplicate_command && main_view()->duplicates_in_detail()) {
+        if (info.commandID == duplicate_command && (main_view()->in_detail() || main_view()->on_clips())) {
             main_view()->duplicate_in_detail();
+            return true;
+        }
+        if (info.commandID == delete_command && main_view()->in_detail()) {
+            main_view()->delete_in_detail();
             return true;
         }
         if (info.commandID == delete_command && main_view()->on_takes()) {

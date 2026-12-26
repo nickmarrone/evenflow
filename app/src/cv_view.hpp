@@ -41,6 +41,13 @@ public:
 
     // Brings the strip of this module into sight, open and selected, if it is one of these.
     void go_to(engine::ModulatorId module);
+    // The module whose strip is outlined, for Copy; Duplicate and Delete do that to it.
+    [[nodiscard]] std::optional<engine::ModulatorId> selected() const noexcept
+    {
+        return selected_;
+    }
+    void duplicate_selected();
+    void remove_selected();
     // Puts back the cable in the hand; false if there is none.
     bool cancel_drag();
     // The Scope (TOOL-62): whether that point is over it, in the coordinates of the view; shows

@@ -64,6 +64,7 @@ public:
     [[nodiscard]] std::optional<engine::ModulatorId> modulator_shown() const;
     // Duplicate, for that one, without its mappings.
     void duplicate_shown();
+    void remove_shown();
     void say(const std::string& message) { done(message); }
 
     void paint(juce::Graphics& g) override;

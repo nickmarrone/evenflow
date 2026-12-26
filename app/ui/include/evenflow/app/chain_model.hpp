@@ -591,6 +591,8 @@ public:
     std::string duplicate_stack(const Target& target, engine::DeviceId stack);
     // Puts copies of the Devices selected after them, and selects those (PRJ-42).
     std::string duplicate_selected(const Target& target);
+    // Takes the Devices selected away, as one undo step.
+    std::string remove_selected(const Target& target);
     // Puts copies of neighbouring Devices of `from`, the Project as it was, after those
     // selected, or else at the end, and selects them. An Instrument takes the place of the
     // one there.

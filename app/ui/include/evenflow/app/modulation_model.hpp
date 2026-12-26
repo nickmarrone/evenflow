@@ -394,6 +394,8 @@ public:
     // What a Modulator added from now on starts with, if there is a default for its kind
     // (DEV-6).
     void set_default_presets(DefaultPreset presets) { default_preset_ = std::move(presets); }
+    // Gives one just added the settings of that default. Part of the edit that adds it.
+    engine::ModulatorId with_default(engine::ModulatorId added);
 
     // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
     std::string add_lfo(const Target& target);
@@ -865,7 +867,6 @@ public:
 
 private:
     [[nodiscard]] Incoming shown(const engine::ModulationAmount& amount, std::string name) const;
-    engine::ModulatorId with_default(engine::ModulatorId added);
     DefaultPreset default_preset_;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
                                        const engine::StackDevice& stack, std::size_t place) const;

@@ -213,6 +213,35 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
     app.wait_gone({"component:CV modules", "LOG 1"});
 }
 
+TEST_CASE("The strip that was clicked is copied, duplicated and deleted, whatever its kind",
+          "[ui][TOOL-41][PRJ-42][UI-20]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Hold", "HLD 1");
+    add_module(app, "LFO", "LFO 1");
+    app.click(listed("LFO 1")); // selected in the left panel, and not the strip that is clicked
+    app.click({"button:All modules"});
+    const Point head{90, 12};
+    app.click_at({"component:CV modules", "HLD 1"}, head);
+    app.press("ctrl+d");
+    app.wait_for({"component:CV modules", "HLD 2"});
+    app.press("delete"); // the copy
+    app.wait_gone({"component:CV modules", "HLD 2"});
+    app.click_at({"component:CV modules", "HLD 1"}, head);
+    app.press("ctrl+c");
+    app.press("ctrl+v");
+    app.wait_for({"component:CV modules", "HLD 2"});
+    app.click_at({"component:CV modules", "HLD 1"}, head);
+    app.pick_from_menu({"Edit", "Delete"});
+    app.wait_gone({"component:CV modules", "HLD 1"});
+    CHECK(app.shows({"component:CV modules", "HLD 2"}));
+    CHECK(app.shows({"component:CV modules", "LFO 1"}));
+    CHECK(app.shows({"Grid", "track:Audio 1"}));
+    app.pick_from_menu({"Edit", "Undo Remove Hold"});
+    app.wait_for({"component:CV modules", "HLD 1"});
+}
+
 TEST_CASE("The CV of the Project is patched into that of a track", "[ui][TOOL-70]")
 {
     AppWindow app;
