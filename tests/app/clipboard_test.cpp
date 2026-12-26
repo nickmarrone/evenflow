@@ -146,6 +146,21 @@ TEST_CASE("Every copy of a plugin starts with its state", "[app][plugins][PRJ-42
         REQUIRE(rig.chain.duplicate_selected(target).empty());
         check(2);
     }
+    SECTION("devices deleted, as one step")
+    {
+        rig.chain.select_device(rig.effect, false);
+        REQUIRE(rig.chain.duplicate_selected(target).empty()); // which selects the copy
+        rig.chain.select_device(rig.effect, false);
+        rig.chain.select_device(rig.chain.view().effects.back().id, true);
+        const std::size_t steps = rig.session.history().size();
+        REQUIRE(rig.chain.remove_selected(target).empty());
+        CHECK(rig.chain.view().effects.empty());
+        CHECK(rig.session.history().undo_name() == "Remove Devices");
+        CHECK(rig.session.history().size() == steps + 1);
+        CHECK_FALSE(rig.chain.remove_selected(target).empty()); // nothing is selected
+        rig.session.undo();
+        check(2);
+    }
     SECTION("a Stack, a Layer of it, and that Layer pasted")
     {
         rig.chain.select_device(rig.effect, false);

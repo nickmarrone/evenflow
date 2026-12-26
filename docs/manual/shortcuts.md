@@ -16,7 +16,7 @@
 | Ctrl+C, Ctrl+V | Copy and paste tracks, devices, Layers or a Modulator |
 | Ctrl+D | Duplicate what is selected |
 | Ctrl+G, Ctrl+Shift+G | Group the selected tracks, or ungroup a Group |
-| Delete, Backspace | Delete the selected clip, track, Scene or notes |
+| Delete, Backspace | Delete the selected clip, track, Scene or notes, or the devices or the CV module selected in the lower area |
 | Ctrl+N | New Project |
 | Ctrl+O | Open a Project |
 | Ctrl+S | Save |

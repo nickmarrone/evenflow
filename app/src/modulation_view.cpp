@@ -176,7 +176,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
     : model_(model), presets_(presets), clip_curve_(curves, {}, engine::ModulatorId{})
 {
     clip_curve_.on_message = [this](std::string message) { done(std::move(message)); };
-    setWantsKeyboardFocus(true); // for the keys of Copy and Duplicate
+    setWantsKeyboardFocus(true); // for the keys of Copy, Duplicate and Delete
     make_head();
     make_steps();
     make_press_button();
@@ -652,6 +652,13 @@ void ModulationView::duplicate_shown()
 {
     edit_modulator([&](const auto& shown) {
         return model_.duplicate_modulator(shown.target, shown.id, false);
+    });
+}
+
+void ModulationView::remove_shown()
+{
+    edit_modulator([&](const auto& shown) {
+        return model_.remove_modulator(shown.target, shown.id);
     });
 }
 

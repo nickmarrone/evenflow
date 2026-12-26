@@ -52,8 +52,9 @@ public:
     void go_to(engine::DeviceId device);
     // The Layer of a Stack, opened.
     void go_to(engine::LayerId layer, engine::DeviceId stack);
-    // Duplicate, for the devices selected.
+    // Duplicate and Delete, for the devices selected.
     void duplicate_selected();
+    void remove_selected();
     // Says why something could not be done, or nothing.
     void say(const std::string& message) { done(message); }
 

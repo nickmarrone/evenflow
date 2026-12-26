@@ -75,7 +75,7 @@ says "None:" and why.
 | `Take the Tempo from This Clip` in *Edit > Clips and Time* | The tempo is taken from a clip, by the menu |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+K` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
-| `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
+| `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted; The strip that was clicked is copied, duplicated and deleted, whatever its kind |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
 
 ## Finding something (`find_panel`)

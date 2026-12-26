@@ -378,6 +378,7 @@ CvView::CvView(ProjectSession& session, ModulationModel& modulation)
       head_("CV modules head", "owner", "kind"), rack_(std::make_unique<Rack>(*this)),
       cables_(std::make_unique<Cables>(*this))
 {
+    setWantsKeyboardFocus(true); // for the keys of Copy, Duplicate and Delete
     middle_.setViewedComponent(rack_.get(), false);
     left_scroll_.setViewedComponent(&left_, false);
     right_scroll_.setViewedComponent(&right_, false);
@@ -1106,7 +1107,10 @@ void CvView::wire(CvStrip& strip)
     strip.on_message = [this](const std::string& message) { done(message); };
     strip.on_new_jack = [this](CvJack& jack) { wire(jack); };
     strip.on_pick = [this] { refresh_soon(); };
-    strip.on_select = [this, id] { select(id); };
+    strip.on_select = [this, id] {
+        grabKeyboardFocus(); // the keys for Copy, Duplicate and Delete go to what was clicked last
+        select(id);
+    };
     strip.on_menu = [this, id](juce::Component& at) { show_module_menu(id, at); };
     strip.on_fold = [this, id] {
         if (folded_.erase(id) == 0) {
@@ -1136,6 +1140,24 @@ void CvView::select(engine::ModulatorId module)
 {
     selected_ = module;
     refresh_soon();
+}
+
+void CvView::duplicate_selected()
+{
+    refresh();
+    if (selected_) {
+        done(modulation_.duplicate_modulator(shown_, *selected_, false));
+        refresh();
+    }
+}
+
+void CvView::remove_selected()
+{
+    refresh();
+    if (selected_) {
+        done(modulation_.remove_modulator(shown_, *selected_));
+        refresh();
+    }
 }
 
 void CvView::go_to(engine::ModulatorId module)

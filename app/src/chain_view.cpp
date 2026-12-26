@@ -3845,6 +3845,14 @@ void ChainView::duplicate_selected()
     }
 }
 
+void ChainView::remove_selected()
+{
+    refresh();
+    if (view_.shown) {
+        done(model_.remove_selected(view_.target));
+    }
+}
+
 ChainView::~ChainView()
 {
     stopTimer();

@@ -265,7 +265,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 |---|---|
 | PRJ-40 | `engine/milestone_1_project_test.cpp` |
 | PRJ-41 | `app/milestone_2_project_test.cpp`; what each part adds is saved and undone in the tests of its own requirements |
-| PRJ-42 | `engine/paste_test.cpp`, `plugins/plugin_state_test.cpp`, `ui/chain_view_test.cpp` |
+| PRJ-42 | `engine/paste_test.cpp`, `plugins/plugin_state_test.cpp`, `app/clipboard_test.cpp`, `ui/chain_view_test.cpp`, `ui/cv_view_test.cpp` |
 | UI-30 | `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
 | UI-31 | `app/mixer_model_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-32 | `app/effect_stack_model_test.cpp`, `app/instrument_stack_model_test.cpp`, `ui/chain_view_test.cpp` |
