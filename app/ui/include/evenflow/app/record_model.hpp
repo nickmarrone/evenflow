@@ -113,7 +113,7 @@ public:
     [[nodiscard]] std::string no_room();
     [[nodiscard]] std::uint64_t notes_late() const
     {
-        return engine_.notes_late(output_latency_ ? output_latency_() : 0);
+        return engine_.recorder().notes_late(output_latency_ ? output_latency_() : 0);
     }
     // Hears what armed MIDI Tracks take, recorded or not, and where their clips are.
     void add_hearer(const void* whose, std::function<void(const engine::RecordedEvent&)> hearer)

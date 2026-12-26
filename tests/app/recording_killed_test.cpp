@@ -72,7 +72,7 @@ TEST_CASE("Records until it is killed", "[.][records-until-killed]")
         bench.project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});
     });
     (void)bench.armed("Voice", "Mic");
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     if (environment("EVENFLOW_KILL_SAVED") == "1") {
         bench.session->save_as(bench.folder.path() / "Saved");
     }

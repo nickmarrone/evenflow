@@ -158,6 +158,7 @@ add_library(evenflow_engine
     src/next_action_node.cpp
     src/reverse.cpp
     src/recorder_disk.cpp
+    src/recorder.cpp
     src/recording.cpp
     src/slot_recording.cpp
     src/audio_file_writer.cpp

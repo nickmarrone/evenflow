@@ -26,7 +26,7 @@ TrackId takes_main(Bench& bench)
         bench.project().set_main_input(track);
     });
     bench.run(256);
-    bench.engine.arm(track, true);
+    bench.engine.recorder().arm(track, true);
     return track;
 }
 
@@ -41,7 +41,7 @@ TEST_CASE("Main is recorded as it goes out, on its place, and not heard through 
     const std::vector<float> song = bench.noise(0, 4 * second);
     (void)bench.session->editor().edit("Main", [&] { bench.project().set_main_volume(-6.0); });
     const TrackId whole = takes_main(bench);
-    CHECK(bench.engine.taken_channels(whole) == 2);
+    CHECK(bench.engine.recorder().taken_channels(whole) == 2);
     bench.start();
     bench.run(3 * second);
     (void)bench.stop();
@@ -86,14 +86,14 @@ TEST_CASE("Main counts as recorded while it is, and not for being remembered", "
     Bench bench;
     const TrackId whole = takes_main(bench);
     bench.run(256);
-    CHECK_FALSE(bench.engine.records_main());
+    CHECK_FALSE(bench.engine.recorder().records_main());
     bench.start();
-    CHECK(bench.engine.records_main());
+    CHECK(bench.engine.recorder().records_main());
     (void)bench.stop();
-    bench.run_until([&] { return !bench.engine.records_main(); });
+    bench.run_until([&] { return !bench.engine.recorder().records_main(); });
 
     // Kept in memory alone, it is no reason to.
-    CHECK(bench.engine.is_armed(whole));
+    CHECK(bench.engine.recorder().is_armed(whole));
     CHECK(bench.session->kept().remembers());
 }
 

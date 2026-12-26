@@ -176,7 +176,7 @@ TEST_CASE("Record begins and ends where it is pressed, and Play may follow at on
     bench.run(second);
     bench.record().toggle();
     bench.run(2 * second);
-    CHECK(bench.engine.recording_now());
+    CHECK(bench.engine.recorder().state().now);
     bench.record().toggle();
     CHECK(bench.record().state() == State::off);
     bench.run(2'048);
@@ -212,7 +212,7 @@ TEST_CASE("A track armed or disarmed meanwhile is recorded from or up to then",
     bench.run(second);
     const TrackId second_track = bench.armed("Second", "Mic");
     bench.run(second);
-    bench.engine.arm(first, false);
+    bench.engine.recorder().arm(first, false);
     bench.run(second);
     // Moving ends the clips and begins new ones, in the same file.
     bench.engine.transport().locate(16 * beat);
@@ -256,7 +256,7 @@ TEST_CASE("What another track plays is recorded where that track has it",
         bench.project().set_track_volume(taker, -20.0);
     });
     bench.run(256);
-    bench.engine.arm(taker, true);
+    bench.engine.recorder().arm(taker, true);
     bench.start();
     bench.run(2 * second);
     CAPTURE(bench.stop().message, bench.project().track(taker).takes.size());
@@ -440,7 +440,7 @@ TEST_CASE("Other work goes on while a track is recorded", "[app][REC-36]")
     const TrackId track = bench.armed("Voice", "Mic");
     bench.session->save_as(bench.folder.path() / "saved");
     bench.run(256);
-    bench.engine.arm(track, true);
+    bench.engine.recorder().arm(track, true);
     bench.start();
     bench.run(second);
 
@@ -473,7 +473,7 @@ TEST_CASE("Other work goes on while a track is recorded", "[app][REC-36]")
         bench.project().set_hardware_input(track, "Line");
     });
     bench.run(second);
-    CHECK_FALSE(bench.engine.records_sound(track));
+    CHECK_FALSE(bench.engine.recorder().records_sound(track));
     CHECK(grid.why_tracks_stay({track}).empty());
     CHECK(bench.stop().written);
     REQUIRE(bench.clips(track).size() == 1);

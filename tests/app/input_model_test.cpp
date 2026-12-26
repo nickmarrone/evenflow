@@ -160,7 +160,7 @@ TEST_CASE("What is recorded can be seen as it grows", "[app][UI-144]")
         bench.project().set_track_midi_input(keys, {.port = "Keyboard"});
     });
     bench.run(256);
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     CHECK(bench.record().growing().empty());
     bench.start();
     bench.device->send_midi(0, bench.started + second / 2, MidiMessage::note_on(0, 60, 100));
@@ -253,7 +253,7 @@ TEST_CASE("The room on the disk is told while a track is armed", "[app][UI-146][
     const auto refused = bench.record().take_result();
     REQUIRE(refused.has_value());
     CHECK(refused->message.find("less than a minute") != std::string::npos);
-    bench.engine.arm(voice, false); // without sound there is nothing to want room for
+    bench.engine.recorder().arm(voice, false); // without sound there is nothing to want room for
     bench.record().toggle();
     CHECK(bench.record().state() == State::waits);
     bench.record().toggle();

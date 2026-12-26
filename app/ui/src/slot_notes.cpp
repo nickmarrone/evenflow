@@ -58,7 +58,7 @@ bool SlotNotes::can_add(engine::TrackId id, std::size_t scene) const
 {
     const engine::Track* const track = track_of(editor_.project(), id);
     return track != nullptr && scene < track->slots.size()
-           && track->slots[scene].clip.is_midi() && engine_.is_armed(id);
+           && track->slots[scene].clip.is_midi() && engine_.recorder().is_armed(id);
 }
 
 bool SlotNotes::adds(engine::TrackId id, std::size_t scene) const
@@ -89,7 +89,7 @@ void SlotNotes::press(engine::TrackId track, std::size_t scene)
 
 std::int64_t SlotNotes::heard_now() const
 {
-    return static_cast<std::int64_t>(engine_.told_until())
+    return static_cast<std::int64_t>(engine_.recorder().state().told_until)
            - static_cast<std::int64_t>(record_.notes_late());
 }
 
@@ -320,7 +320,8 @@ void SlotNotes::poll()
     std::vector<engine::TrackId> over;
     for (const auto& [id, adding] : adding_) {
         const engine::Track* const track = track_of(editor_.project(), id);
-        if (track == nullptr || clip_of(*track, adding.clip) == nullptr || !engine_.is_armed(id)) {
+        if (track == nullptr || clip_of(*track, adding.clip) == nullptr
+            || !engine_.recorder().is_armed(id)) {
             over.push_back(id);
         }
     }

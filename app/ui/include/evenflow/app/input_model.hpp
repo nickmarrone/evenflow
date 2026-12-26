@@ -55,7 +55,7 @@ public:
     // none could be, or nothing.
     std::string switch_armed(const std::vector<engine::TrackId>& tracks);
     void disarm_all();
-    [[nodiscard]] std::size_t armed_count() const { return engine_.armed_tracks().size(); }
+    [[nodiscard]] std::size_t armed_count() const { return engine_.recorder().armed_tracks().size(); }
     // Of the hardware input it takes, wherever else that is shown.
     void clear_clip(engine::TrackId track);
 

@@ -59,14 +59,14 @@ SlotRecorder::~SlotRecorder()
     record_.set_clips_to_come({});
     for (Item& item : items_) {
         item.recording->in_project = true; // no graph is to play it any more
-        engine_.forget_slot(item.recording);
+        engine_.recorder().forget_slot(item.recording);
         if (item.sound) {
-            engine_.stop_slot(*item.recording);
+            engine_.recorder().stop_slot(*item.recording);
             record_.drop_sound(item.sound->sound);
         }
     }
     for (const auto& [recording, since] : settling_) {
-        engine_.forget_slot(recording);
+        engine_.recorder().forget_slot(recording);
     }
 }
 
@@ -171,7 +171,7 @@ bool SlotRecorder::can_record(engine::TrackId id, std::size_t scene) const
 {
     const engine::Track* const track = track_of(editor_.project(), id);
     return track != nullptr && scene < track->slots.size() && track->slots[scene].empty()
-           && engine_.is_armed(id) && find(id, scene) == nullptr;
+           && engine_.recorder().is_armed(id) && find(id, scene) == nullptr;
 }
 
 std::string SlotRecorder::press(engine::TrackId track, std::size_t scene)
@@ -201,7 +201,7 @@ void SlotRecorder::end(Item& item)
 
 bool SlotRecorder::can_record_scene(std::size_t scene) const
 {
-    return std::ranges::any_of(engine_.armed_tracks(), [&](engine::TrackId track) {
+    return std::ranges::any_of(engine_.recorder().armed_tracks(), [&](engine::TrackId track) {
         return can_record(track, scene);
     });
 }
@@ -218,7 +218,7 @@ std::string SlotRecorder::press_scene(std::size_t scene)
                 end(*item);
             } else if (state == Recorded::records && records != item->group) {
                 records = item->group;
-                (void)engine_.end_slots(item->group);
+                (void)engine_.recorder().end_slots(item->group);
             }
         }
     }
@@ -226,7 +226,7 @@ std::string SlotRecorder::press_scene(std::size_t scene)
         return {};
     }
     std::vector<Place> places;
-    for (const engine::TrackId track : engine_.armed_tracks()) {
+    for (const engine::TrackId track : engine_.recorder().armed_tracks()) {
         if (can_record(track, scene)) {
             places.push_back({.track = track, .scene = scene});
         }
@@ -240,7 +240,7 @@ std::string SlotRecorder::record_below(std::span<const engine::TrackId> tracks)
     std::size_t needed = 0;
     for (const engine::TrackId id : tracks) {
         const engine::Track* const track = track_of(editor_.project(), id);
-        if (track == nullptr || !engine_.is_armed(id)) {
+        if (track == nullptr || !engine_.recorder().is_armed(id)) {
             continue;
         }
         std::size_t scene = track->slots.size();
@@ -279,7 +279,7 @@ std::string SlotRecorder::begin(std::span<const Place> places)
         return refused;
     }
     const engine::Project& project = editor_.project();
-    std::vector<engine::Engine::IntoSlot> into;
+    std::vector<engine::Recorder::IntoSlot> into;
     std::vector<Item> items;
     const auto give_up = [&](std::string why) {
         for (const Item& item : items) {
@@ -295,7 +295,7 @@ std::string SlotRecorder::begin(std::span<const Place> places)
         Item& item = items.emplace_back();
         item.track = place.track;
         item.scene = project.scenes()[place.scene].id;
-        engine::Engine::IntoSlot& slot = into.emplace_back();
+        engine::Recorder::IntoSlot& slot = into.emplace_back();
         slot.track = place.track;
         slot.clip = editor_.project().reserve_clip_id();
         slot.length = bars() * project.time_signature().ticks_per_bar();
@@ -310,7 +310,7 @@ std::string SlotRecorder::begin(std::span<const Place> places)
         slot.sound = item.sound->sound;
         slot.round_trip = item.sound->round_trip;
     }
-    const auto begun = engine_.record_into_slots(into);
+    const auto begun = engine_.recorder().record_into_slots(into);
     if (begun.size() != items.size()) {
         return give_up("The recording could not begin.");
     }
@@ -390,7 +390,7 @@ void SlotRecorder::poll()
     std::erase_if(settling_, [this](const auto& each) {
         const bool settled = Clock::now() - each.second > settles;
         if (settled) {
-            engine_.forget_slot(each.first);
+            engine_.recorder().forget_slot(each.first);
         }
         return settled;
     });
@@ -398,7 +398,7 @@ void SlotRecorder::poll()
         if (item.recording->state() != Recorded::dropped) {
             return false;
         }
-        engine_.forget_slot(item.recording);
+        engine_.recorder().forget_slot(item.recording);
         if (item.sound) {
             record_.drop_sound(item.sound->sound);
         }
@@ -413,7 +413,7 @@ void SlotRecorder::poll()
             if (played.empty()) {
                 played.emplace_back();
             }
-            engine_.set_slot_notes(*item.recording, std::move(played.front().notes),
+            engine_.recorder().set_slot_notes(*item.recording, std::move(played.front().notes),
                                    std::move(played.front().controllers));
         }
     }
@@ -431,7 +431,8 @@ bool SlotRecorder::look_at(Item& item, bool patient)
     }
     if (!item.sound) {
         item.ready = !patient
-                     || engine_.told_until() >= recording.until_frame() + record_.notes_late();
+                     || engine_.recorder().state().told_until
+                            >= recording.until_frame() + record_.notes_late();
     } else {
         if (patient && !item.sound->sound->finished()) {
             return false;
@@ -587,11 +588,11 @@ void SlotRecorder::finish()
 {
     using namespace std::chrono_literals;
     for (const Item& item : items_) {
-        engine_.stop_slot(*item.recording);
+        engine_.recorder().stop_slot(*item.recording);
     }
     const auto begun = Clock::now();
     while (!items_.empty() && Clock::now() - begun < 3s) {
-        (void)engine_.end_recording_without_device();
+        (void)engine_.recorder().end_without_device();
         record_.poll();
         poll();
         std::this_thread::sleep_for(5ms);
