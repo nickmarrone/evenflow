@@ -276,16 +276,16 @@ TEST_CASE("Listen rests while Main is recorded", "[app][TAKE-8][TRK-33]")
         rig.project().set_main_input(whole);
     });
     rig.bench.run(256);
-    rig.bench.engine.arm(whole, true);
+    rig.bench.engine.recorder().arm(whole, true);
     rig.takes.switch_listening(rig.track, 2);
     CHECK(near(rig.level_at(beat), 0.3F));
     rig.bench.record().toggle();
     rig.bench.run(256);
-    CHECK(rig.bench.engine.records_main());
+    CHECK(rig.bench.engine.recorder().records_main());
     CHECK(near(rig.level_at(beat), 0.1F));
     CHECK(rig.takes.listens(rig.track, 2));
     // Stopping the transport ended the recording.
-    rig.bench.run_until([&] { return !rig.bench.engine.records_main(); });
+    rig.bench.run_until([&] { return !rig.bench.engine.recorder().records_main(); });
     // What was recorded is then on that track, and sounds too.
     rig.bench.run_until([&] { return !rig.bench.clips(whole).empty(); });
     CHECK(rig.bench.session->editor()
@@ -336,7 +336,7 @@ TEST_CASE("With Lock on, of all that records and is recorded only an empty Slot 
     const TrackId armed = bench.armed("Voice", "Mic");
     const TrackId other = bench.armed("Other", "Line");
     session.inputs().click(other, false);
-    REQUIRE_FALSE(bench.engine.is_armed(other));
+    REQUIRE_FALSE(bench.engine.recorder().is_armed(other));
     const ClipId take = rig.project().track(rig.track).takes[1][0].id();
     rig.takes.select(take);
     int told = 0;
@@ -370,8 +370,8 @@ TEST_CASE("With Lock on, of all that records and is recorded only an empty Slot 
         CHECK(told > 0);
         CHECK(project_document(rig.project()) == before);
         CHECK(session.recorder().state() == RecordModel::State::off);
-        CHECK(bench.engine.is_armed(armed));
-        CHECK_FALSE(bench.engine.is_armed(other));
+        CHECK(bench.engine.recorder().is_armed(armed));
+        CHECK_FALSE(bench.engine.recorder().is_armed(other));
     }
 
     // What is no edit goes on: listening, the count-in, and letting go of an armed track.
@@ -388,6 +388,6 @@ TEST_CASE("With Lock on, of all that records and is recorded only an empty Slot 
     bench.run_until([&] { return !session.slots().busy(); });
     CHECK_FALSE(rig.project().track(armed).slots[0].empty());
     (void)session.inputs().click(armed, false);
-    CHECK_FALSE(bench.engine.is_armed(armed));
+    CHECK_FALSE(bench.engine.recorder().is_armed(armed));
     CHECK(told == 0);
 }

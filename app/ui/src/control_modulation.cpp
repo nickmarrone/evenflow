@@ -125,7 +125,7 @@ bool take_over(const engine::Project& project, engine::Engine& engine,
     // A Lane that rests drives nothing, nor does a clip that does not play: moving the control
     // is an edit then (AUT-9).
     // While a performance is recorded any is taken over, and its own value stays (REC-4).
-    const bool drives = engine.recording_now() || project.amounts_to(destination).range
+    const bool drives = engine.recorder().state().now || project.amounts_to(destination).range
                         || (is_automated(project, destination)
                             && (engine.held(destination) != nullptr
                                 || engine.driven_base(destination).has_value()));

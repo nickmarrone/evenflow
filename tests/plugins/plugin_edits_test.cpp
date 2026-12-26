@@ -259,9 +259,9 @@ TEST_CASE("A knob turned in a plugin's own window is recorded, and stays as it w
     evenflow::app::ProjectEditor editor(session.project, session.engine);
     const PluginParameterDestination gain{session.device, tp::param_gain};
     const double own = session.value(tp::param_gain);
-    session.engine.set_recording(true);
+    session.engine.recorder().set_on(true);
     REQUIRE(session.engine.transport().play());
-    REQUIRE(session.render_until([&] { return session.engine.recording_now(); }));
+    REQUIRE(session.render_until([&] { return session.engine.recorder().state().now; }));
     session.set_mode(1.0); // the plugin turns its knob
     session.follow = [&](const DevicePluginEdit& made) { editor.follow_plugin_edit(made); };
     REQUIRE(session.render_until([&] { return session.took(Edit::end); }));
@@ -272,10 +272,10 @@ TEST_CASE("A knob turned in a plugin's own window is recorded, and stays as it w
     CHECK(editor.history().position() == 0);
 
     session.render_for(100ms);
-    session.engine.set_recording(false);
+    session.engine.recorder().set_on(false);
     (void)session.renderer.render(2 * block);
     Recording recording;
-    while (const auto event = session.engine.take_recorded()) {
+    while (const auto event = session.engine.recorder().take_event()) {
         recording.take(*event, session.project);
     }
     REQUIRE(recording.ended());

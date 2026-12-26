@@ -274,7 +274,8 @@ void ProjectSession::poll_recordings()
     slots_->poll();
     slot_notes_->poll();
     kept_->poll();
-    if (std::exchange(main_recorded_, engine_.records_main()) != engine_.records_main()) {
+    if (const bool now = engine_.recorder().records_main();
+        std::exchange(main_recorded_, now) != now) {
         editor_->hand_over(); // Listen rests meanwhile (TRK-33)
     }
 }
@@ -585,7 +586,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     slot_notes_.reset();
     slots_.reset();
     recorder_.reset();
-    engine_.set_recording(false);
+    engine_.recorder().set_on(false);
     editor_.reset();
     project_ = std::move(project);
     ++generation_;
@@ -593,7 +594,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     // A different Project: its plugins load afresh, each with its own state.
     engine_.plugins().forget();
     engine_.release_all(); // what is held is not saved (MOD-25)
-    engine_.disarm_all(); // its tracks may have the ids of others (TRK-38)
+    engine_.recorder().disarm_all(); // its tracks may have the ids of others (TRK-38)
     engine_.listen_to_sidechain({}); // its devices have the ids of other ones
     engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);

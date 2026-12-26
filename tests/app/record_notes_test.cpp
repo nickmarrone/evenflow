@@ -42,7 +42,7 @@ struct Notes {
             project().set_track_midi_output(keys, MidiOutputTarget{.port = "Out", .channel = 1});
         });
         bench.run(256);
-        bench.engine.arm(keys, true);
+        bench.engine.recorder().arm(keys, true);
     }
     Project& project() { return bench.project(); }
     // Presses or lets go of a key when that place of the song is heard, in beats since start().
@@ -413,8 +413,8 @@ TEST_CASE("The notes another track plays are recorded on the ticks it has them",
         rig.project().set_track_midi_input(taker, MidiInputSource{.track = rig.keys});
     });
     (void)rig.clip(beat, 3, 45);
-    rig.bench.engine.arm(rig.keys, false);
-    rig.bench.engine.arm(taker, true);
+    rig.bench.engine.recorder().arm(rig.keys, false);
+    rig.bench.engine.recorder().arm(taker, true);
     rig.bench.start();
     rig.bench.run(5 * beat_frames);
     CHECK(rig.bench.stop().written);
@@ -438,7 +438,7 @@ TEST_CASE("Sound and notes are recorded together, and are one undo step",
     rig.note(0.5, 1.0, 60);
     rig.bench.run(beat_frames);
     CHECK_FALSE(rig.bench.session->grid().why_tracks_stay({rig.keys}).empty());
-    rig.bench.engine.arm(rig.keys, false);
+    rig.bench.engine.recorder().arm(rig.keys, false);
     rig.note(1.5, 2.0, 62); // of a track that is not armed any more
     rig.bench.run(2 * beat_frames);
     const RecordModel::Result result = rig.bench.stop();

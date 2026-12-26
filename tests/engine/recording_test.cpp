@@ -37,7 +37,7 @@ constexpr std::int64_t bar_frames = 2 * rate; // at 120 BPM
 
 void drain(Engine& engine, Recording& recording, const Project& project)
 {
-    while (const auto event = engine.take_recorded()) {
+    while (const auto event = engine.recorder().take_event()) {
         recording.take(*event, project);
     }
 }
@@ -52,7 +52,7 @@ struct Played : Notes {
     {
         device.step(static_cast<std::size_t>(frames));
         frame += frames;
-        while (const auto event = engine.take_recorded()) {
+        while (const auto event = engine.recorder().take_event()) {
             if (event->kind == RecordedEvent::Kind::with_timeline) {
                 back.push_back(event->tick);
             }
@@ -150,11 +150,11 @@ TEST_CASE("A launched clip is on the Timeline from where it started to where it 
     Played rig;
     const ClipId phrase = rig.phrase(60);
     rig.project.set_launch_quantization(LaunchQuantization{.grid = QuantizationGrid::one_bar});
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.engine.update(rig.project);
     rig.device.start();
     rig.run(4'000); // it waits
-    CHECK(rig.engine.records());
+    CHECK(rig.engine.recorder().state().on);
     CHECK_FALSE(rig.recording.begun());
     REQUIRE(rig.engine.transport().play());
     rig.run(bar_frames / 2);
@@ -166,7 +166,7 @@ TEST_CASE("A launched clip is on the Timeline from where it started to where it 
     REQUIRE(rig.engine.transport().stop());
     rig.run(4'000);
     CHECK(rig.recording.ended());
-    CHECK_FALSE(rig.engine.records()); // Stop has ended it
+    CHECK_FALSE(rig.engine.recorder().state().on); // Stop has ended it
 
     const auto timeline = Played::timeline(rig.recorded());
     REQUIRE(timeline.size() == 1); // its passes are one clip
@@ -192,7 +192,7 @@ TEST_CASE("What was on the Timeline is replaced while the track is with the Grid
                                         {.tick = 8 * bar, .value = 0.0}});
     const AutomationPoints line = rig.project.lane(volume)->points();
     rig.project.set_launch_quantization(LaunchQuantization{.grid = QuantizationGrid::one_bar});
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     rig.run(bar_frames / 2);
     REQUIRE(rig.engine.launch_clip(rig.track, phrase)); // at 1 bar
@@ -201,7 +201,7 @@ TEST_CASE("What was on the Timeline is replaced while the track is with the Grid
     rig.run(bar_frames);
     REQUIRE(rig.engine.back_to_timeline(rig.track)); // at 3 bars
     rig.run(2 * bar_frames);
-    rig.engine.set_recording(false);
+    rig.engine.recorder().set_on(false);
     rig.run(441);
     CHECK(rig.recording.ended());
 
@@ -242,7 +242,7 @@ TEST_CASE("A recorded performance plays back as it was heard", "[engine][REC-2][
     rig.project.set_clip_legato(clips[2], true);
     rig.project.set_midi_clip_loop(clips[3], false);
     copy_to_timeline(rig.project, clips[0], rig.track, 0);
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     for (int n = 0; n < 30; ++n) {
         switch (any(0, 7)) {
@@ -271,7 +271,7 @@ TEST_CASE("A recorded performance plays back as it was heard", "[engine][REC-2][
     const auto last = std::ranges::max(rig.heard(), {}, &Event::frame).frame;
     // The song goes on after the recording, where nothing was heard.
     Project after = rig.recorded();
-    after.clear_timeline(rig.track, rig.engine.recorded_until(), 1'000 * bar);
+    after.clear_timeline(rig.track, rig.engine.recorder().state().until, 1'000 * bar);
     std::vector<Event> heard = rig.heard();
     std::vector<Event> again = replayed(after, 256, last + 2 * rate);
     // A track that goes back to its Timeline in the middle of a note plays the rest of it. The
@@ -329,7 +329,7 @@ TEST_CASE("Recorded audio gives the same samples", "[engine][REC-7]")
     OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
                                       .max_block_frames = 441,
                                       .output_channels = 2});
-    engine.set_recording(true);
+    engine.recorder().set_on(true);
     Recording recording;
     std::vector<float> heard;
     const auto run = [&](std::size_t frames) {
@@ -345,14 +345,14 @@ TEST_CASE("Recorded audio gives the same samples", "[engine][REC-7]")
     run(static_cast<std::size_t>(bar_frames / 4));
     REQUIRE(engine.launch_clip(sound.track, sound.source)); // on the half bar
     run(static_cast<std::size_t>(bar_frames));
-    engine.set_recording(false);
+    engine.recorder().set_on(false);
     run(441);
     REQUIRE(recording.ended());
 
     Project after = sound.project;
     CHECK(recording.write(after, nothing_around, 0).tracks == std::vector{sound.track});
     const auto until = static_cast<std::size_t>(
-        frame_of(engine.recorded_until(), 0, sound.project.tempo()));
+        frame_of(engine.recorder().state().until, 0, sound.project.tempo()));
     std::swap(after, sound.project);
     std::vector<float> again = sound.render(until, 441);
     heard.resize(until);
@@ -380,14 +380,14 @@ TEST_CASE("While recording the loop range does nothing, and a jump begins anew",
     const ClipId phrase = rig.phrase(60);
     rig.project.set_loop_range({.start = 0, .end = bar});
     rig.project.set_loops(true);
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     REQUIRE(rig.engine.launch_clip(rig.track, phrase));
     rig.run(2 * bar_frames);
     CHECK(rig.engine.transport().state().tick >= 2 * bar - quarter);
     REQUIRE(rig.engine.transport().locate(8 * bar));
     rig.run(bar_frames);
-    rig.engine.set_recording(false);
+    rig.engine.recorder().set_on(false);
     rig.run(441);
     const auto timeline = Played::timeline(rig.recorded());
     REQUIRE(timeline.size() == 2);
@@ -400,14 +400,14 @@ TEST_CASE("A clip that is changed while it is recorded goes on as it is then", "
 {
     Played rig;
     const ClipId phrase = rig.phrase(60);
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     REQUIRE(rig.engine.launch_clip(rig.track, phrase));
     rig.run(3 * bar_frames / 2);
     rig.project.add_midi_note(phrase, {.pitch = 100, .start = 3 * quarter, .length = quarter,
                                        .velocity = 90});
     rig.engine.update(rig.project);
-    rig.recording.follow(rig.project, rig.engine.recorded_until());
+    rig.recording.follow(rig.project, rig.engine.recorder().state().until);
     rig.run(bar_frames);
     REQUIRE(rig.engine.transport().stop()); // on a note, which is not heard
     rig.run(441);
@@ -423,14 +423,14 @@ TEST_CASE("What is recorded up to now can be written while it goes on", "[engine
 {
     Played rig;
     const ClipId phrase = rig.phrase(60);
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     REQUIRE(rig.engine.launch_clip(rig.track, phrase));
     rig.run(3 * bar_frames);
     CHECK_FALSE(rig.recording.ended());
-    const auto timeline = Played::timeline(rig.recorded(rig.engine.recorded_until()));
+    const auto timeline = Played::timeline(rig.recorded(rig.engine.recorder().state().until));
     REQUIRE(timeline.size() == 1);
-    CHECK(timeline[0].position + timeline[0].plays_for() == rig.engine.recorded_until());
+    CHECK(timeline[0].position + timeline[0].plays_for() == rig.engine.recorder().state().until);
 }
 
 TEST_CASE("A recording that is not kept up with ends, and what there is is good",
@@ -442,19 +442,19 @@ TEST_CASE("A recording that is not kept up with ends, and what there is is good"
         const TrackId more = rig.project.add_midi_track("More");
         (void)rig.project.create_midi_clip(more, 0);
     }
-    rig.engine.set_recording(true);
+    rig.engine.recorder().set_on(true);
     rig.play(0);
     REQUIRE(rig.engine.launch_clip(rig.track, phrase));
     const SceneId scene = rig.project.scenes().front().id;
-    for (int n = 0; n < 400 && !rig.engine.recording_overran(); ++n) {
+    for (int n = 0; n < 400 && !rig.engine.recorder().state().overran; ++n) {
         REQUIRE(rig.engine.launch_scene(scene));
         rig.device.step(64); // and nobody takes what it tells
     }
-    REQUIRE(rig.engine.recording_overran());
-    CHECK_FALSE(rig.engine.records());
+    REQUIRE(rig.engine.recorder().state().overran);
+    CHECK_FALSE(rig.engine.recorder().state().on);
     drain(rig.engine, rig.recording, rig.project);
     CHECK_FALSE(rig.recording.ended());
-    const Tick until = rig.engine.recorded_until();
+    const Tick until = rig.engine.recorder().state().until;
     CHECK(until > 0);
     rig.recording.end(until);
     const Project after = rig.recorded();
@@ -464,6 +464,6 @@ TEST_CASE("A recording that is not kept up with ends, and what there is is good"
         }
     }
     // And another one can begin.
-    rig.engine.set_recording(true);
-    CHECK_FALSE(rig.engine.recording_overran());
+    rig.engine.recorder().set_on(true);
+    CHECK_FALSE(rig.engine.recorder().state().overran);
 }

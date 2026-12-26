@@ -38,12 +38,12 @@ struct Moved : Notes {
     Moved() : Notes(441)
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_recording(true);
+        engine.recorder().set_on(true);
     }
     void run(std::int64_t frames)
     {
         device.step(static_cast<std::size_t>(frames));
-        while (const auto event = engine.take_recorded()) {
+        while (const auto event = engine.recorder().take_event()) {
             recording.take(*event, project);
         }
     }
@@ -62,7 +62,7 @@ struct Moved : Notes {
     // Ends it, and gives the Project with what it has.
     Project finish()
     {
-        engine.set_recording(false);
+        engine.recorder().set_on(false);
         run(882);
         REQUIRE(recording.ended());
         Project after = project;
@@ -91,7 +91,7 @@ TEST_CASE("A control that nothing drives is recorded from its first move to its 
     const double own = destination_reach(rig.project, nothing_around, volume)->base_value;
     rig.play(0);
     rig.run(bar_frames);
-    REQUIRE(rig.engine.recording_now());
+    REQUIRE(rig.engine.recorder().state().now);
     rig.engine.take_over(volume, -20.0);
     rig.run(bar_frames / 2);
     CHECK(rig.engine.held(volume) != nullptr);

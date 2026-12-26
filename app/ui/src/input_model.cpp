@@ -24,7 +24,7 @@ bool InputModel::shows(const engine::Track& track) const
     if (!track.can_record()) {
         return false;
     }
-    if (engine_.is_armed(track.id)) {
+    if (engine_.recorder().is_armed(track.id)) {
         return true;
     }
     if (track.kind != engine::TrackKind::midi) {
@@ -54,7 +54,8 @@ void InputModel::update(double seconds)
         if (track.kind == engine::TrackKind::midi) {
             const RecordModel::NotesIn notes = recorder_.notes_in(track.id);
             now.notes = std::max(notes.level, now.notes - notes_fall_per_second * seconds);
-        } else if (const auto channels = engine_.taken_hardware(track.id); !channels.empty()) {
+        } else if (const auto channels = engine_.recorder().taken_hardware(track.id);
+                   !channels.empty()) {
             const double left = peak_of(channels.front());
             const double right = peak_of(channels.back());
             now.level.update({.peak_left = left, .peak_right = right}, seconds);
@@ -83,9 +84,9 @@ InputModel::View InputModel::view(engine::TrackId id) const
     const bool records = recorder_.records(id)
                          || (slot && slot->state == SlotRecorder::State::records);
     view.arm = !track->can_record()       ? Arm::no_input
-               : !engine_.can_arm(id)     ? Arm::missing
+               : !engine_.recorder().can_arm(id)     ? Arm::missing
                : records                  ? Arm::records
-               : engine_.is_armed(id)     ? Arm::armed
+               : engine_.recorder().is_armed(id)     ? Arm::armed
                                           : Arm::off;
     const auto found = shown_.find(id);
     if (found == shown_.end()) {
@@ -94,7 +95,7 @@ InputModel::View InputModel::view(engine::TrackId id) const
     view.shown = true;
     view.note_level = found->second.notes;
     if (!view.notes) {
-        view.stereo = engine_.taken_channels(id) == 2;
+        view.stereo = engine_.recorder().taken_channels(id) == 2;
         const auto from = track->audio_input.track;
         const auto at = from ? mixer_.track_position(*from) : std::nullopt;
         view.level = at ? mixer_.track_meter(*at) : found->second.level.view();
@@ -111,12 +112,12 @@ std::string InputModel::click(engine::TrackId id, bool only)
     if (track == nullptr) {
         return {};
     }
-    const bool armed = engine_.is_armed(id);
+    const bool armed = engine_.recorder().is_armed(id);
     if (!armed || only) {
         if (!track->can_record()) {
             return track->name + " has no input. Choose one in its Input row to arm it.";
         }
-        if (!engine_.can_arm(id)) {
+        if (!engine_.recorder().can_arm(id)) {
             return "The audio device has no input \"" + track->audio_input.hardware + "\", which "
                    + track->name + " takes.";
         }
@@ -128,7 +129,7 @@ std::string InputModel::click(engine::TrackId id, bool only)
     if (only) {
         disarm_all();
     }
-    engine_.arm(id, only || !armed);
+    engine_.recorder().arm(id, only || !armed);
     return {};
 }
 
@@ -139,9 +140,9 @@ std::string InputModel::switch_armed(const std::vector<engine::TrackId>& tracks)
     std::string refused;
     for (const engine::TrackId id : tracks) {
         const engine::Track* const track = find(id);
-        if (engine_.is_armed(id)) {
+        if (engine_.recorder().is_armed(id)) {
             any = true;
-        } else if (engine_.can_arm(id)) {
+        } else if (engine_.recorder().can_arm(id)) {
             off.push_back(id);
         } else if (track != nullptr && refused.empty()
                    && (track->kind == engine::TrackKind::audio
@@ -156,19 +157,19 @@ std::string InputModel::switch_armed(const std::vector<engine::TrackId>& tracks)
         return {};
     }
     for (const engine::TrackId id : off.empty() ? tracks : off) {
-        engine_.arm(id, !off.empty());
+        engine_.recorder().arm(id, !off.empty());
     }
     return {};
 }
 
 void InputModel::disarm_all()
 {
-    engine_.disarm_all();
+    engine_.recorder().disarm_all();
 }
 
 void InputModel::clear_clip(engine::TrackId track)
 {
-    for (const std::uint32_t channel : engine_.taken_hardware(track)) {
+    for (const std::uint32_t channel : engine_.recorder().taken_hardware(track)) {
         engine_.input_meters().clear_clip(channel);
     }
     if (const auto found = shown_.find(track); found != shown_.end()) {
