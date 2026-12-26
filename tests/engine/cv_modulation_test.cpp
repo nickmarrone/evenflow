@@ -5,6 +5,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -31,6 +32,7 @@ using Catch::Approx;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -62,7 +64,7 @@ struct Rig {
     {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_lfo_rate(lfo, rate_hz);
-        engine.set_cv_outputs({{"Pitch", 2, span}, {"Mod", 3, span, calibration}});
+        set_cv_outputs(engine, {{"Pitch", 2, span}, {"Mod", 3, span, calibration}});
     }
     ~Rig() { device.stop(); }
 
@@ -314,7 +316,7 @@ TEST_CASE("The modulated level can be read in volts", "[engine][MOD-6][CV-20]")
 TEST_CASE("A test level is held raw while an LFO drives the output", "[engine][CV-3][MOD-13]")
 {
     Rig rig(50.0);
-    rig.engine.set_cv_outputs({CvOutput{"Mod", 3, span, {.offset_volts = 1.0, .gain = 1.0}, 2.5}});
+    set_cv_outputs(rig.engine, {CvOutput{"Mod", 3, span, {.offset_volts = 1.0, .gain = 1.0}, 2.5}});
     (void)rig.map(rig.level(6.0), 1.0);
     rig.engine.update(rig.project);
     rig.run(2000);

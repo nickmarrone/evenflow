@@ -10,6 +10,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -44,6 +45,8 @@ using evenflow::engine::Project;
 using evenflow::engine::TrackId;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_inputs;
 
 namespace {
 
@@ -74,7 +77,7 @@ struct Rig {
     {
         project.set_launch_quantization(evenflow::engine::LaunchQuantization::none());
         device_id = project.add_device(track, ClockDevice{.output = "Clock"});
-        engine.set_cv_outputs({{"Clock", clock_channel, 10.0}, {"Other", other_channel, 10.0},
+        set_cv_outputs(engine, {{"Clock", clock_channel, 10.0}, {"Other", other_channel, 10.0},
                                {"Run", run_channel, 10.0}});
     }
     ~Rig() { device.stop(); }
@@ -436,7 +439,7 @@ TEST_CASE("The pulses add to a CV level device sending to the same output", "[en
 TEST_CASE("A pulse above the span clips like any other voltage", "[engine][CV-30][CV-4]")
 {
     Rig rig;
-    rig.engine.set_cv_outputs({{"Clock", clock_channel, 2.0}});
+    set_cv_outputs(rig.engine, {{"Clock", clock_channel, 2.0}});
     rig.play();
     rig.run(6000);
     CHECK(rig.all(clock_channel, 0, 3000, 1.0f));
@@ -575,7 +578,7 @@ TEST_CASE("The clock, reset and run outputs start on the frame an incoming clock
                         .midi_output_ports = 0,
                         .midi_input_ports = 1}};
     use_reset_and_run(rig);
-    rig.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    set_midi_inputs(rig.engine, {{.name = "In", .sync = true}});
     rig.update();
     constexpr std::size_t start = 1000;
     // The device brings each one buffer late.

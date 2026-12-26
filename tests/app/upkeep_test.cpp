@@ -5,6 +5,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "plugin_test_support.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
@@ -30,6 +31,7 @@ using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
 using evenflow::test::wait_until;
 using evenflow::test_plugins::Kind;
+using evenflow::test::set_midi_inputs;
 namespace fs = std::filesystem;
 
 namespace {
@@ -158,7 +160,7 @@ TEST_CASE("The status lists a lost clock until it comes again", "[app][SYNC-13][
                                                   .max_block_frames = 64,
                                                   .output_channels = 2,
                                                   .midi_input_ports = 1});
-    rig.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    set_midi_inputs(rig.engine, {{.name = "In", .sync = true}});
     device.start();
     rig.engine.update(rig.session.project());
     const auto clocks = [&](int count) {

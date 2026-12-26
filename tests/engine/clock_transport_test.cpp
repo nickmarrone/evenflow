@@ -5,6 +5,7 @@
 // coming (SYNC-13).
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/incoming_clock.hpp>
@@ -44,6 +45,8 @@ using evenflow::engine::Tick;
 using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -75,8 +78,8 @@ struct Rig {
                                            .length = ticks_per_quarter_note / 8,
                                            .velocity = 100});
         }
-        engine.set_midi_outputs({{.name = "Out", .sync = true}});
-        engine.set_midi_inputs({{.name = "In", .offset_ms = offset_ms, .sync = true}});
+        set_midi_outputs(engine, {{.name = "Out", .sync = true}});
+        set_midi_inputs(engine, {{.name = "In", .offset_ms = offset_ms, .sync = true}});
         device.start();
         engine.update(project);
         device.step(block_frames);
@@ -315,7 +318,7 @@ TEST_CASE("Stop cancels a launch that waits for the source, and Play does not wa
     }
     SECTION("the source is turned off")
     {
-        rig.engine.set_midi_inputs({{.name = "In"}});
+        set_midi_inputs(rig.engine, {{.name = "In"}});
         rig.device.step(1000);
         CHECK_FALSE(rig.playing());
         CHECK_FALSE(rig.engine.playback(rig.track).pending);
@@ -530,7 +533,7 @@ TEST_CASE("An Evenflow follows another through a jump of its tempo",
 {
     // Acceptance scenario 7.
     Rig leader;
-    leader.engine.set_midi_inputs({});
+    set_midi_inputs(leader.engine, {});
     leader.device.step(3'000);
     REQUIRE(leader.engine.launch_clip(leader.track, leader.clip));
     leader.device.step(8 * 24'000);

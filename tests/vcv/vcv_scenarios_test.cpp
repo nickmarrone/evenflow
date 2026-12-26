@@ -7,6 +7,7 @@
 
 #include "../engine/output_tap.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 #include "../support/patch_of_modules.hpp"
 #include "vcv_rig.hpp"
 
@@ -37,6 +38,7 @@ namespace {
 namespace engine = evenflow::engine;
 using namespace evenflow::test::vcv;
 using std::chrono::seconds;
+using evenflow::test::set_cv_outputs;
 
 constexpr std::size_t second_frames = 48'000;
 // At 120 BPM.
@@ -145,7 +147,7 @@ TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio
         (void)project.import_audio_clip(
             audio, 0,
             folder.write("click.wav", evenflow::test::float_wav_file(second_frames, {click})));
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
         engine.update(project);
 
         // Calibrate each pitch output as a user with a meter would (CV-3).
@@ -172,7 +174,7 @@ TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio
             CHECK(calibration->gain < 0.995);
             output.calibration = *calibration;
         }
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
 
         rig.app.record(3 * second_frames);
         REQUIRE(engine.launch_scene(project.scenes()[0].id));
@@ -226,7 +228,7 @@ TEST_CASE("Rack's oscillators are tuned to within 2 cents over their range",
             outputs.emplace_back("Pitch " + number, 2 + v);
             outputs.emplace_back("Gate " + number, 6 + v);
         }
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
         // Each oscillator comes back on an input of its own.
         for (std::uint32_t v = 0; v < gains.size(); ++v) {
             INFO("voice " << v + 1);
@@ -294,7 +296,7 @@ TEST_CASE("Clock and reset drive Rack's sequencer for ten minutes without losing
         const engine::TrackId track = project.add_audio_track("Clock");
         (void)project.add_device(track,
                                  engine::ClockDevice{.output = "Clock", .reset_output = "Reset"});
-        engine.set_cv_outputs({{"Clock", clock_out}, {"Reset", reset_out}});
+        set_cv_outputs(engine, {{"Clock", clock_out}, {"Reset", reset_out}});
         engine.update(project);
 
         // Leave the sequencer in the middle, so that the reset has work to do.
@@ -382,7 +384,7 @@ TEST_CASE("A patch of CV modules plays in Rack as it does in the loopback",
     std::array<std::vector<float>, signals> expected;
     {
         engine::Engine alone;
-        alone.set_cv_outputs(outputs);
+        set_cv_outputs(alone, outputs);
         evenflow::test::Tap tap{alone};
         engine::LoopbackDevice device{tap, {.sample_rate = static_cast<double>(second_frames),
                                             .max_block_frames = 64,
@@ -403,7 +405,7 @@ TEST_CASE("A patch of CV modules plays in Rack as it does in the loopback",
         Rig rig("four_loopbacks.json", 8);
         REQUIRE(rig.app.sample_rate() == static_cast<double>(second_frames));
         engine::Engine& engine = rig.app.engine();
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
         engine.update(project);
         rig.app.record(frames + 2 * second_frames);
         REQUIRE(engine.transport().play());

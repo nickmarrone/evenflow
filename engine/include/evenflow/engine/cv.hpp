@@ -20,7 +20,7 @@ inline constexpr double default_cv_span_volts = 10.0;
 // The two-point calibration of one CV output (CV-3): what it really produces
 // is `offset_volts + gain * asked`, where `asked` is the voltage the engine
 // commands as if the output were perfect. The default is an output that is
-// already right. Engine::set_cv_outputs() takes it; the render graph asks for
+// already right. DeviceConnections::cv_outputs takes it; the render graph asks for
 // `(requested - offset_volts) / gain` so that the requested voltage comes out.
 struct CvCalibration {
     double offset_volts = 0.0;
@@ -76,7 +76,7 @@ struct CvTestLevels {
 // (CV-1): its name, which Projects refer to it by (CV-3), the channel number
 // counted from 0, and its span (CV-2). These are device settings: they belong
 // to the user's settings, never to a Project (PRJ-5), and the app hands them
-// to the engine with Engine::set_cv_outputs().
+// to the engine with DeviceConnections::cv_outputs.
 struct CvOutput {
     CvOutput() = default;
     CvOutput(std::string name_, std::uint32_t channel_,

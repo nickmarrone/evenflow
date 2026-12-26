@@ -50,7 +50,7 @@ std::string voice_text(std::size_t voice)
 const engine::CvOutput* output_named(const engine::Engine& engine,
                                      const std::optional<std::string>& name)
 {
-    const auto& outputs = engine.cv_outputs();
+    const auto& outputs = engine.connections().cv_outputs;
     const auto found =
         name ? std::ranges::find(outputs, *name, &engine::CvOutput::name) : outputs.end();
     return found != outputs.end() ? &*found : nullptr;

@@ -6,6 +6,7 @@
 
 #include "wav_writer.hpp"
 #include "note_event.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -27,6 +28,7 @@
 
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
+using evenflow::engine::DeviceConnections;
 using evenflow::engine::Engine;
 using evenflow::engine::IncompatibleSlot;
 using evenflow::engine::LaunchQuantization;
@@ -42,6 +44,8 @@ using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::TempFolder;
 using evenflow::test::NoteEvent;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -63,8 +67,8 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_track_midi_output(one, MidiOutputTarget{.port = "Out 1", .channel = 1});
         project.set_track_midi_output(two, MidiOutputTarget{.port = "Out 2", .channel = 1});
-        engine.set_midi_outputs({{"Out 1"}, {"Out 2"}});
-        engine.set_midi_inputs({{.name = "Keys"}, {.name = "Pads"}});
+        set_midi_outputs(engine, {{"Out 1"}, {"Out 2"}});
+        set_midi_inputs(engine, {{.name = "Keys"}, {.name = "Pads"}});
     }
     ~Rig() { device.stop(); }
 
@@ -212,7 +216,7 @@ TEST_CASE("A track hears the port and channel it listens to", "[engine][TRK-10]"
 TEST_CASE("No track hears a port whose Track switch is off", "[engine][TRK-10][SYNC-4]")
 {
     Rig rig;
-    rig.engine.set_midi_inputs({{.name = "Keys", .track = false}, {.name = "Pads"}});
+    set_midi_inputs(rig.engine, {{.name = "Keys", .track = false}, {.name = "Pads"}});
     rig.listen(rig.one, InputMonitor::on);
     rig.listen(rig.two, InputMonitor::on, "Keys");
     rig.play(0, 10, 20, 60);
@@ -308,7 +312,7 @@ TEST_CASE("An edit leaves a held note alone unless it changes what the track hea
     SECTION("its channel") { rig.listen(rig.one, InputMonitor::on, {}, std::uint8_t{1}); }
     SECTION("the port's Track switch")
     {
-        rig.engine.set_midi_inputs({{.name = "Keys", .track = false}, {.name = "Pads"}});
+        set_midi_inputs(rig.engine, {{.name = "Keys", .track = false}, {.name = "Pads"}});
     }
     SECTION("where its notes go")
     {
@@ -338,14 +342,14 @@ TEST_CASE("A held note that came in ends when the engine is released", "[engine]
 TEST_CASE("MIDI inputs and what a track listens to are checked", "[engine][TRK-10]")
 {
     Rig rig;
-    CHECK_THROWS_AS(rig.engine.set_midi_inputs({{.name = ""}}), std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_midi_inputs({{.name = "A"}, {.name = "A"}}),
+    CHECK_THROWS_AS(set_midi_inputs(rig.engine, {{.name = ""}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_midi_inputs(rig.engine, {{.name = "A"}, {.name = "A"}}),
                     std::invalid_argument);
     std::vector<MidiInputPort> many;
-    for (std::size_t n = 0; n <= Engine::max_midi_inputs; ++n) {
+    for (std::size_t n = 0; n <= DeviceConnections::max_midi_inputs; ++n) {
         many.push_back({.name = std::to_string(n)});
     }
-    CHECK_THROWS_AS(rig.engine.set_midi_inputs(many), std::invalid_argument);
+    CHECK_THROWS_AS(set_midi_inputs(rig.engine, many), std::invalid_argument);
 
     Project& project = rig.project;
     CHECK(project.track(rig.one).midi_input == MidiInputSource{});

@@ -4,6 +4,7 @@
 // offline through the engine.
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/metronome.hpp>
@@ -33,6 +34,7 @@ using evenflow::engine::TickPosition;
 using evenflow::engine::TickRate;
 using evenflow::engine::TimeSignature;
 using evenflow::test::TempFolder;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -283,7 +285,7 @@ TEST_CASE("The metronome goes to Main or to a channel of its own", "[engine][TR-
 
     // Main takes the click with it to the outputs chosen for it (TRK-13).
     rig.engine.metronome().set_output(Metronome::main_output);
-    rig.engine.set_outputs({2, 3}, {});
+    set_outputs(rig.engine, {2, 3}, {});
     const auto moved = renderer.render(24'000);
     CHECK(clicks_in(moved[0]).empty());
     CHECK(clicks_in(moved[1]).empty());

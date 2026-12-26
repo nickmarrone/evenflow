@@ -55,7 +55,8 @@ private:
 void GraphBuilder::TrackDevices::add(const PluginDevice& device)
 {
     if (has_audio_) {
-        into_->add(device, of_.resolved(device), of_.project_.amounts(), of_.curves_, of_.graph_.destinations_);
+        into_->add(device, of_.resolved(device), of_.project_.amounts(), of_.curves_,
+                   of_.graph_.destinations_);
     }
 }
 
@@ -81,7 +82,8 @@ void GraphBuilder::TrackDevices::add_sender(const EffectDevice& device)
 void GraphBuilder::TrackDevices::add(const EffectDevice& device)
 {
     if (has_audio_) {
-        into_->add(device, of_.from_.sample_rate, of_.graph_.destinations_, of_.hardware_link(device, device));
+        into_->add(device, of_.from_.sample_rate, of_.graph_.destinations_,
+                   of_.hardware_link(device, device));
         add_sender(device);
     }
 }
@@ -256,7 +258,8 @@ HardwareLink GraphBuilder::hardware_link(const EffectDevice& device, const Devic
         || (!type.instrument && !device.cables.output)) {
         return link;
     }
-    if (const auto output = std::ranges::find(device_.hardware_outputs, device.cables.output.value_or(""),
+    if (const auto output = std::ranges::find(device_.hardware_outputs,
+                                              device.cables.output.value_or(""),
                                               &HardwareOutput::name);
         output != device_.hardware_outputs.end()) {
         link.output = InputChannels{.left = output->left, .right = output->right};
@@ -274,7 +277,8 @@ HardwareLink GraphBuilder::hardware_link(const EffectDevice& device, const Devic
         }
     }
     trip += std::llround(device.values[*type.setting("time")] * from_.sample_rate / 1000.0);
-    if (const Outboard* const of = outboard_of(sends, device_.outboards, device_.cv_outputs, device_.hardware_outputs)) {
+    if (const Outboard* const of = outboard_of(sends, device_.outboards, device_.cv_outputs,
+                                               device_.hardware_outputs)) {
         trip = of->trip_frames;
     }
     link.latency = static_cast<std::size_t>(std::max<std::int64_t>(0, trip));
@@ -310,7 +314,8 @@ void GraphBuilder::add_main_devices(const std::vector<Device>& devices, Chain& i
         if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
             into.add(*plugin, resolved(*plugin), project_.amounts(), curves_, graph_.destinations_);
         } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
-            into.add(*effect, from_.sample_rate, graph_.destinations_, hardware_link(*effect, *effect));
+            into.add(*effect, from_.sample_rate, graph_.destinations_,
+                     hardware_link(*effect, *effect));
         } else if (const auto* const stack = std::get_if<StackDevice>(&device)) {
             StackNode node = stack_node(*stack);
             for (std::size_t l = 0; l < stack->layers.size(); ++l) {

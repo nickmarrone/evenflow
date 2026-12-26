@@ -11,6 +11,8 @@
 #include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/outboard.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -31,11 +33,24 @@ struct DeviceConnections {
     // (SYNC-17).
     std::optional<CvClockSource> clock{};
     std::vector<MidiOutputPort> midi_outputs{};
+    static constexpr std::size_t max_midi_inputs = 64;
     std::vector<MidiInputPort> midi_inputs{};
     // The gear that is cabled to the device (LAT-9).
     std::vector<Outboard> outboards{};
 
     friend bool operator==(const DeviceConnections&, const DeviceConnections&) = default;
 };
+
+// Throws std::invalid_argument if they cannot be: if Main's two are the same channel or a CV
+// output has one of them; for a name that is empty or used twice among those of a kind, and a
+// channel that two hardware or CV inputs or outputs use; for a span that is not a positive finite
+// number of volts, a calibration, test level or pitch table that is none; for an offset beyond
+// max_midi_offset_ms, more than one clock source among the MIDI inputs or more than
+// max_midi_inputs of them; for a clock with another number of pulses than the choices; and for
+// Outboards that check_outboards() refuses.
+void check_connections(const DeviceConnections& connections, std::int64_t most_trip_frames);
+
+// The Hardware CV ins that the transport follows; none if the clock's is not there.
+[[nodiscard]] std::optional<CvClockInputs> clock_inputs(const DeviceConnections& connections);
 
 } // namespace evenflow::engine

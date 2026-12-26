@@ -8,6 +8,7 @@
 // whole number of ticks: the notes below start and end on such frames.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -33,6 +34,7 @@ using Catch::Approx;
 using evenflow::test::copy_to_timeline;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -109,7 +111,7 @@ struct Rig {
         settings.per_voice = false;
         project.set_modulator(settings);
         (void)project.add_offset(envelope, CvLevelDestination{level}, shown_volts / (2.0 * span));
-        engine.set_cv_outputs({{"Level", level_channel, span}});
+        set_cv_outputs(engine, {{"Level", level_channel, span}});
     }
     ~Rig() { loopback.stop(); }
 

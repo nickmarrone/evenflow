@@ -3,6 +3,7 @@
 // Gear that Evenflow plays and hears is in time with the mix (LAT-9 to LAT-11, SYNC-16).
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -26,6 +27,11 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test;
+
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outboards;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -87,12 +93,12 @@ struct Rig {
         project.set_track_pan(voice, 1.0);
         project.set_hardware_input(voice, "Voice");
         project.set_input_monitor(voice, InputMonitor::on);
-        engine.set_outputs({}, {{"Gate", 2, 10.0}, {"Other", 3, 10.0}},
+        set_outputs(engine, {}, {{"Gate", 2, 10.0}, {"Other", 3, 10.0}},
                            {{.name = "Sound", .left = 4, .right = {}}});
-        engine.set_hardware_inputs({{.name = "Voice", .left = 2, .right = {}},
+        set_hardware_inputs(engine, {{.name = "Voice", .left = 2, .right = {}},
                                     {.name = "Other", .left = 3, .right = {}}});
-        engine.set_midi_outputs({{.name = "Clock", .sync = true, .offset_ms = 0.0}});
-        engine.set_outboards(std::move(outboards));
+        set_midi_outputs(engine, {{.name = "Clock", .sync = true, .offset_ms = 0.0}});
+        set_outboards(engine, std::move(outboards));
         device.start();
         engine.update(project);
         device.step(6400);
@@ -199,7 +205,7 @@ TEST_CASE("An Outboard that nobody hears or that is not in time changes nothing"
         rig.engine.update(rig.project);
         rig.device.step(6400);
     }
-    CHECK_FALSE(rig.engine.leaves_early(rig.engine.outboards().front()));
+    CHECK_FALSE(rig.engine.leaves_early(rig.engine.connections().outboards.front()));
     CHECK(rig.engine.compensated_latency() == 0);
     rig.play(2 * beat);
     const auto drum = hits(rig.kept.out[0]);
@@ -209,7 +215,7 @@ TEST_CASE("An Outboard that nobody hears or that is not in time changes nothing"
     if (how == 2) {
         // Recorded, though it is not heard, it is in time again.
         rig.engine.arm(rig.voice, true);
-        CHECK(rig.engine.leaves_early(rig.engine.outboards().front()));
+        CHECK(rig.engine.leaves_early(rig.engine.connections().outboards.front()));
         CHECK(rig.engine.compensated_latency() == trip);
     }
 }
@@ -242,7 +248,7 @@ TEST_CASE("An output in no Outboard leaves with Main's sound", "[engine][LAT-11]
     // Sound to the gear leaves early too.
     Outboard with_sound = modular();
     with_sound.outputs.push_back(4);
-    rig.engine.set_outboards({with_sound});
+    set_outboards(rig.engine, {with_sound});
     rig.device.step(6400);
     REQUIRE(rig.engine.transport().stop());
     REQUIRE(rig.engine.transport().stop());
@@ -270,9 +276,9 @@ TEST_CASE("Outboards that share an output, a port or an input are refused", "[en
 {
     Engine engine;
     const auto refused = [&engine](Outboard one, Outboard other) {
-        CHECK_THROWS_AS(engine.set_outboards({std::move(one), std::move(other)}),
+        CHECK_THROWS_AS(set_outboards(engine, {std::move(one), std::move(other)}),
                         std::invalid_argument);
-        CHECK(engine.outboards().empty());
+        CHECK(engine.connections().outboards.empty());
     };
     refused({.name = "A"}, {.name = "A"});
     refused({.name = "A"}, {.name = ""});
@@ -280,7 +286,7 @@ TEST_CASE("Outboards that share an output, a port or an input are refused", "[en
     refused({.name = "A", .midi_outputs = {"Out"}}, {.name = "B", .midi_outputs = {"Out"}});
     refused({.name = "A", .inputs = {1}}, {.name = "B", .inputs = {1}});
     refused({.name = "A"}, {.name = "B", .trip_frames = -1});
-    CHECK_NOTHROW(engine.set_outboards(
+    CHECK_NOTHROW(set_outboards(engine,
         {{.name = "A", .outputs = {1}, .inputs = {1}}, {.name = "B", .outputs = {2}}}));
-    CHECK(engine.outboards().size() == 2);
+    CHECK(engine.connections().outboards.size() == 2);
 }

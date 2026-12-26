@@ -9,6 +9,7 @@
 #include "device_helpers.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 #include "../support/mappings.hpp"
 
 #include <evenflow/engine/cv.hpp>
@@ -35,6 +36,7 @@
 using namespace evenflow::engine;
 using Catch::Approx;
 using evenflow::test::mappings_of;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -366,7 +368,7 @@ struct Played {
           level(project.add_device(audio, CvLevelDevice{.output = "Level"}))
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_cv_outputs({{"Level", level_channel, span}});
+        set_cv_outputs(engine, {{"Level", level_channel, span}});
     }
     ~Played() { loopback.stop(); }
 

@@ -101,6 +101,7 @@ add_library(evenflow_engine
     src/input_meters.cpp
     src/level_meter.cpp
     src/clip_nodes.cpp
+    src/device_connections.cpp
     src/graph_builder.cpp
     src/graph_devices.cpp
     src/graph_latency.cpp

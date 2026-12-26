@@ -375,7 +375,8 @@ void GraphBuilder::wire_followers()
             }
         } else {
             const std::size_t latenesses[] = {
-                graph_.main_.input_latency, graph_.main_.input_latency + graph_.main_.chain.latency().running,
+                graph_.main_.input_latency,
+                graph_.main_.input_latency + graph_.main_.chain.latency().running,
                 graph_.latency_};
             lateness = latenesses[pass];
         }

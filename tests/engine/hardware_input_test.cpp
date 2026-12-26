@@ -6,6 +6,7 @@
 // live_midi_input_test.cpp.
 
 #include "level_mix.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -27,6 +28,7 @@
 #include <vector>
 
 using Catch::Approx;
+using evenflow::test::set_hardware_inputs;
 using namespace evenflow::engine;
 using namespace evenflow::test;
 
@@ -49,7 +51,7 @@ struct Rig {
     Rig()
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_hardware_inputs(all());
+        set_hardware_inputs(engine, all());
     }
     static std::vector<HardwareInput> all()
     {
@@ -171,22 +173,22 @@ TEST_CASE("An input the device lacks is silent until it is back", "[engine][TRK-
     Rig rig;
     const TrackId track = rig.taker("Attic");
     CHECK(rig.settled({0.5f, 0.5f, 0.5f, 0.5f}) == 0.0f);
-    rig.engine.set_hardware_inputs({{.name = "Attic", .left = 1, .right = {}}});
+    set_hardware_inputs(rig.engine, {{.name = "Attic", .left = 1, .right = {}}});
     CHECK(rig.settled({0, 0.25f, 0.5f, 0.5f}) == 0.25f);
     CHECK(rig.project.track(track).audio_input.hardware == "Attic");
     // A channel the device does not have after all.
-    rig.engine.set_hardware_inputs({{.name = "Attic", .left = 40, .right = 41}});
+    set_hardware_inputs(rig.engine, {{.name = "Attic", .left = 40, .right = 41}});
     CHECK(rig.settled({0.5f, 0.5f, 0.5f, 0.5f}) == 0.0f);
 
-    CHECK_THROWS_AS(rig.engine.set_hardware_inputs({{.name = "", .left = 0, .right = {}}}),
+    CHECK_THROWS_AS(set_hardware_inputs(rig.engine, {{.name = "", .left = 0, .right = {}}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_hardware_inputs({{.name = "a", .left = 0, .right = {}},
+    CHECK_THROWS_AS(set_hardware_inputs(rig.engine, {{.name = "a", .left = 0, .right = {}},
                                                     {.name = "a", .left = 1, .right = {}}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_hardware_inputs({{.name = "a", .left = 0, .right = 1},
+    CHECK_THROWS_AS(set_hardware_inputs(rig.engine, {{.name = "a", .left = 0, .right = 1},
                                                     {.name = "b", .left = 1, .right = {}}}),
                     std::invalid_argument);
-    CHECK(rig.engine.hardware_inputs().front().left == 40);
+    CHECK(rig.engine.connections().hardware_inputs.front().left == 40);
 }
 
 TEST_CASE("Another input, or none, comes without a click", "[engine][TRK-31][TRK-36]")
@@ -285,10 +287,10 @@ TEST_CASE("What can be recorded can be armed, several at once", "[engine][TRK-32
     CHECK(project_document(rig.project) == document);
 
     // One that was armed stays so while its input is missing, though it cannot be recorded.
-    rig.engine.set_hardware_inputs({});
+    set_hardware_inputs(rig.engine, {});
     CHECK(rig.engine.is_armed(mic));
     CHECK_FALSE(rig.engine.can_arm(mic));
-    rig.engine.set_hardware_inputs(Rig::all());
+    set_hardware_inputs(rig.engine, Rig::all());
     CHECK(rig.engine.can_arm(mic));
     // Without an input, or gone, it is not armed any more.
     rig.project.set_track_input(mic, std::nullopt);

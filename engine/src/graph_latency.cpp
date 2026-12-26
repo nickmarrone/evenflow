@@ -38,7 +38,8 @@ void GraphBuilder::leave_early()
 
 std::size_t GraphBuilder::hardware_ahead(const TrackNode& track) const noexcept
 {
-    const auto found = std::ranges::find(graph_.hardware_, track.output.channel, &HardwareNode::left);
+    const auto found = std::ranges::find(graph_.hardware_, track.output.channel,
+                                         &HardwareNode::left);
     return track.output.to == WayOut::To::hardware && found != graph_.hardware_.end() ? found->ahead : 0;
 }
 

@@ -203,9 +203,11 @@ void GraphBuilder::route_notes()
     for (TrackNode& node : graph_.tracks_) {
         const auto place = graph_.note_order_.size();
         for (TrackNode* from = &node;
-             from != nullptr && std::ranges::find(graph_.note_order_, from) == graph_.note_order_.end();
+             from != nullptr
+             && std::ranges::find(graph_.note_order_, from) == graph_.note_order_.end();
              from = from->notes_from) {
-            graph_.note_order_.insert(graph_.note_order_.begin() + static_cast<std::ptrdiff_t>(place), from);
+            graph_.note_order_.insert(
+                graph_.note_order_.begin() + static_cast<std::ptrdiff_t>(place), from);
         }
     }
 }

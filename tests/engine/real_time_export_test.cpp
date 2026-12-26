@@ -5,6 +5,7 @@
 
 #include "timeline_rig.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -27,6 +28,9 @@
 using namespace evenflow::engine;
 using namespace evenflow::test;
 using namespace evenflow::test::timeline;
+
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -51,8 +55,8 @@ struct Song : Sound {
         gear.cables.input = "From gear";
         project.add_device(through, gear);
 
-        engine.set_outputs({}, {}, {{.name = "To gear", .left = 2, .right = 3}});
-        engine.set_hardware_inputs(
+        set_outputs(engine, {}, {}, {{.name = "To gear", .left = 2, .right = 3}});
+        set_hardware_inputs(engine,
             {{.name = "From gear", .left = 2, .right = 3, .trip_frames = trip}});
         device.start();
         engine.update(project);
@@ -114,7 +118,7 @@ TEST_CASE("In real time the gear is in the files, and the rest is as in a fast e
           "[engine][EXP-17][EXP-18][EXP-21][TEST-24][acceptance][scenario-56]")
 {
     Song song;
-    CHECK(tracks_from_hardware(song.project, song.engine.hardware_inputs(), {})
+    CHECK(tracks_from_hardware(song.project, song.engine.connections().hardware_inputs, {})
           == std::vector<TrackId>{song.through});
     TimelineExport fast(song.project, song.settings("fast", false));
     while (fast.running()) {

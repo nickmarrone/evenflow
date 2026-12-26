@@ -11,13 +11,13 @@ namespace evenflow::app {
 HardwareThere hardware_there(const engine::Engine& engine)
 {
     HardwareThere there;
-    for (const engine::MidiOutputPort& port : engine.midi_outputs()) {
+    for (const engine::MidiOutputPort& port : engine.connections().midi_outputs) {
         there.midi_ports.push_back(port.name);
     }
-    for (const engine::HardwareInput& input : engine.hardware_inputs()) {
+    for (const engine::HardwareInput& input : engine.connections().hardware_inputs) {
         there.inputs.push_back(input.name);
     }
-    for (const engine::HardwareOutput& output : engine.hardware_outputs()) {
+    for (const engine::HardwareOutput& output : engine.connections().hardware_outputs) {
         there.outputs.push_back(output.name);
     }
     return there;
@@ -50,7 +50,7 @@ void for_each_other_hardware(const engine::Project& project, engine::DeviceId be
 std::vector<std::string> output_users(const engine::Project& project,
                                       const engine::Engine& engine, engine::DeviceId besides)
 {
-    const std::vector<engine::HardwareOutput>& outputs = engine.hardware_outputs();
+    const std::vector<engine::HardwareOutput>& outputs = engine.connections().hardware_outputs;
     std::vector<std::string> users(outputs.size());
     // Two outputs may have a channel in common: a pair, and one side of it.
     const auto uses = [&](std::uint32_t channel, const std::string& name) {
@@ -69,7 +69,7 @@ std::vector<std::string> output_users(const engine::Project& project,
             }
         }
     };
-    const engine::MainOutputs main = engine.main_outputs();
+    const engine::MainOutputs main = engine.connections().main;
     uses(main.left, "Main");
     uses(main.right, "Main");
     if (const std::int32_t click = engine.metronome().output(); click >= 0) {
@@ -98,7 +98,7 @@ std::string shared_cables(const engine::Project& project, const engine::Engine& 
         shared += (shared.empty() ? "" : ", ") + what + " is also used by " + by;
     };
     if (device.cables.output) {
-        const std::vector<engine::HardwareOutput>& outputs = engine.hardware_outputs();
+        const std::vector<engine::HardwareOutput>& outputs = engine.connections().hardware_outputs;
         const auto found =
             std::ranges::find(outputs, *device.cables.output, &engine::HardwareOutput::name);
         if (found != outputs.end()) {

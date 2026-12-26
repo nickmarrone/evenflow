@@ -6,6 +6,7 @@
 // are heard there, and how many times.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
@@ -69,7 +70,7 @@ struct Mix {
     Mix()
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_outputs(MainOutputs{}, {}, hardware);
+        evenflow::test::set_outputs(engine, MainOutputs{}, {}, hardware);
     }
 
     TrackId track(float level, std::optional<TrackId> group = {})

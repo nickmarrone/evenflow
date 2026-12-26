@@ -147,7 +147,8 @@ WayOut GraphBuilder::way_out(const Track& track, const TrackNode* group) const
         break;
     case AudioOutput::Kind::hardware: {
         const auto found =
-            std::ranges::find(device_.hardware_outputs, track.audio_output.hardware, &HardwareOutput::name);
+            std::ranges::find(device_.hardware_outputs, track.audio_output.hardware,
+                              &HardwareOutput::name);
         return found != device_.hardware_outputs.end()
                    ? WayOut{.to = WayOut::To::hardware, .track = {}, .channel = found->left}
                    : WayOut{.to = WayOut::To::nowhere, .track = {}, .channel = 0};
@@ -303,7 +304,8 @@ void GraphBuilder::add_midi(const Track& track, TrackNode& node)
                 .port = static_cast<std::int32_t>(port - device_.midi_outputs.begin()),
                 .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1),
                 .source = track.id};
-            graph_.midi_outputs_[static_cast<std::size_t>(port - device_.midi_outputs.begin())].used = true;
+            const auto at = static_cast<std::size_t>(port - device_.midi_outputs.begin());
+            graph_.midi_outputs_[at].used = true;
         }
     }
     for (std::size_t port = 0; port < device_.midi_inputs.size(); ++port) {
@@ -354,7 +356,8 @@ void GraphBuilder::finish_scenes()
 void GraphBuilder::join_tracks()
 {
     for (TrackNode& node : graph_.tracks_) {
-        node.output_track = node.output.to == WayOut::To::track ? graph_.find(node.output.track) : nullptr;
+        node.output_track =
+            node.output.to == WayOut::To::track ? graph_.find(node.output.track) : nullptr;
         node.live = std::ranges::find(from_.live, node.id) != from_.live.end();
     }
 }

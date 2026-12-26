@@ -621,7 +621,7 @@ TEST_CASE("MIDI input port names must be usable as port names", "[app][TRK-10][I
     }
     // As many as the engine takes.
     settings.midi_inputs.clear();
-    for (std::size_t n = 0; n < evenflow::engine::Engine::max_midi_inputs; ++n) {
+    for (std::size_t n = 0; n < evenflow::engine::DeviceConnections::max_midi_inputs; ++n) {
         settings.midi_inputs.push_back("Port " + std::to_string(n));
     }
     CHECK_FALSE(settings.problem());

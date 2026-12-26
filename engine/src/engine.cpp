@@ -10,6 +10,7 @@
 
 #include "block_renderer.hpp"
 #include "program_memory.hpp"
+#include "graph_builder.hpp"
 #include "render_graph.hpp"
 #include "scene_player.hpp"
 #include "sound_takes.hpp"
@@ -802,7 +803,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     main_meter_.configure(meter_slot_frames_);
     // Read once a block, so one block never splits between outputs.
     const std::int32_t click_channel = metronome_.output();
-    const MainOutputs main = main_outputs();
+    const MainOutputs main = main_outputs_.load(std::memory_order_relaxed);
     for (std::size_t done = 0; done < block.frames;) {
         const std::size_t count =
             capacity == 0 ? std::size_t{block.frames} - done
@@ -970,154 +971,42 @@ void Engine::take_device_back() noexcept
 
 Engine::DeviceSetup Engine::device_setup() const
 {
+    DeviceConnections connections = connections_;
+    connections.midi_inputs.clear();
+    connections.clock.reset();
     return {.format = released_.load(std::memory_order_relaxed) ? AudioFormat{.sample_rate = 0.0}
                                                                 : format_,
-            .main = main_outputs(),
-            .cv_outputs = cv_outputs_,
-            .hardware_outputs = hardware_outputs_,
-            .hardware_inputs = hardware_inputs_,
-            .cv_inputs = cv_inputs_,
-            .midi_outputs = midi_outputs_,
-            .outboards = outboards_,
+            .connections = std::move(connections),
             .render_threads = render_threads()};
 }
 
 void Engine::take_setup(const DeviceSetup& setup)
 {
-    set_outputs(setup.main, setup.cv_outputs, setup.hardware_outputs);
-    set_hardware_inputs(setup.hardware_inputs, setup.cv_inputs);
-    set_midi_outputs(setup.midi_outputs);
-    set_outboards(setup.outboards);
+    connect(setup.connections);
     set_render_threads(setup.render_threads);
 }
 
-void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
+void Engine::connect(DeviceConnections connections)
 {
-    set_outputs(main_outputs(), std::move(outputs), hardware_outputs_);
-}
-
-namespace {
-
-// Refuses hardware inputs or outputs without a name, or with a name or a channel that is
-// another's or a CV output's.
-template <typename Hardware, typename Cv>
-void require_channels(const std::vector<Hardware>& hardware, const std::vector<Cv>& cv,
-                      const std::string& where)
-{
-    std::vector<std::uint32_t> taken;
-    for (std::size_t n = 0; n < hardware.size(); ++n) {
-        const Hardware& each = hardware[n];
-        if (each.name.empty()) {
-            throw std::invalid_argument(where + ": a hardware input or output has a name");
-        }
-        if (std::ranges::count(std::span(hardware).first(n), each.name, &Hardware::name) != 0) {
-            throw std::invalid_argument(where + ": a name is used twice");
-        }
-        const std::optional<std::uint32_t> left = each.left;
-        for (const std::optional<std::uint32_t> channel : {left, each.right}) {
-            if (!channel) {
-                continue;
-            }
-            if (std::ranges::find(taken, *channel) != taken.end()
-                || std::ranges::find(cv, *channel, &Cv::channel) != cv.end()) {
-                throw std::invalid_argument(where + ": a channel is another's or CV");
-            }
-            taken.push_back(*channel);
-        }
-    }
-}
-
-// The same of CV outputs or inputs that cannot be, by themselves.
-template <typename Cv>
-void require_cv(const std::vector<Cv>& all, const std::string& where)
-{
-    for (std::size_t n = 0; n < all.size(); ++n) {
-        const Cv& each = all[n];
-        // `!(a && b)` also refuses NaN.
-        if (!(each.span_volts > 0.0 && std::isfinite(each.span_volts))) {
-            throw std::invalid_argument(where + ": a span is a positive voltage");
-        }
-        if (!is_valid(each.calibration)) {
-            throw std::invalid_argument(where + ": a calibration has a positive gain");
-        }
-        if (each.name.empty()) {
-            throw std::invalid_argument(where + ": a CV output or input has a name");
-        }
-        for (std::size_t other = 0; other < n; ++other) {
-            if (all[other].name == each.name || all[other].channel == each.channel) {
-                throw std::invalid_argument(where + ": a name or a channel is used twice");
-            }
-        }
-    }
-}
-
-} // namespace
-
-void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
-                         std::vector<HardwareOutput> hardware)
-{
-    if (main.left == main.right) {
-        throw std::invalid_argument("Engine::set_outputs: Main needs two different outputs");
-    }
-    for (const CvOutput& output : outputs) {
-        if (main.contains(output.channel)) {
-            throw std::invalid_argument("Engine::set_outputs: a CV output is one of Main's");
-        }
-        if (output.test_volts && !std::isfinite(*output.test_volts)) {
-            throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
-        }
-        if (!std::ranges::all_of(output.pitch_tables,
-                                 [](const PitchTable& table) { return is_valid(table); })) {
-            throw std::invalid_argument(
-                "Engine::set_outputs: a pitch table has a name and points that rise");
-        }
-    }
-    require_cv(outputs, "Engine::set_outputs");
-    require_channels(hardware, outputs, "Engine::set_outputs");
-    oscillator_link_.end(); // which may hold one that goes
-    // Main first: until the graph compiled here plays, what is written to a CV
-    // output covers Main, and Main has left the channels that become CV.
-    main_outputs_.store(main, std::memory_order_relaxed);
-    cv_outputs_ = std::move(outputs);
-    hardware_outputs_ = std::move(hardware);
-    if (compiled_project_) {
-        compile(*compiled_project_);
-    }
-}
-
-void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv,
-                                 std::optional<CvClockSource> clock)
-{
-    if (clock
-        && (std::ranges::count(CvClockSource::pulse_choices, clock->pulses) == 0
-            || !(std::abs(clock->offset_ms) <= max_midi_offset_ms))) {
-        throw std::invalid_argument(
-            "Engine::set_hardware_inputs: a clock has some of the numbers of pulses, and an "
-            "offset within limits");
-    }
-    require_cv(cv, "Engine::set_hardware_inputs");
-    require_channels(inputs, cv, "Engine::set_hardware_inputs");
-    if (inputs == hardware_inputs_ && cv == cv_inputs_ && clock == cv_clock_) {
+    check_connections(connections,
+                      std::llround(max_trip_seconds
+                                   * std::max(static_cast<double>(device_rate_), 192'000.0)));
+    if (connections == connections_) {
         return;
     }
-    cv_inputs_ = std::move(cv);
-    cv_clock_ = std::move(clock);
-    const auto named = [this](const std::string& name) {
-        const auto found = std::ranges::find(cv_inputs_, name, &CvInput::name);
-        return found != cv_inputs_.end() ? std::optional(*found) : std::nullopt;
-    };
-    std::optional<CvClockInputs> followed;
-    if (const auto pulses = cv_clock_ ? named(cv_clock_->clock) : std::nullopt) {
-        followed = CvClockInputs{.clock = *pulses,
-                                 .reset = named(cv_clock_->reset),
-                                 .run = named(cv_clock_->run),
-                                 .source = *cv_clock_};
+    if (connections.main != connections_.main || connections.cv_outputs != connections_.cv_outputs
+        || connections.hardware_outputs != connections_.hardware_outputs) {
+        oscillator_link_.end(); // which may hold one that goes
     }
+    // Main first: until the graph compiled here plays, what is written to a CV
+    // output covers Main, and Main has left the channels that become CV.
+    main_outputs_.store(connections.main, std::memory_order_relaxed);
+    connections_ = std::move(connections);
+    std::optional<CvClockInputs> followed = clock_inputs(connections_);
     if (followed != cv_clock_inputs_) {
         cv_clock_inputs_ = std::move(followed);
         ++cv_clocks_;
     }
-    hardware_inputs_ = std::move(inputs);
     if (compiled_project_) {
         compile(*compiled_project_);
     }
@@ -1143,21 +1032,6 @@ bool Engine::read_scope(ScopePart& into)
     return scope_ && scope_->read(into);
 }
 
-void Engine::set_outboards(std::vector<Outboard> outboards)
-{
-    check_outboards(outboards,
-                    std::llround(max_trip_seconds * std::max(static_cast<double>(device_rate_),
-                                                             192'000.0)),
-                    "Engine::set_outboards");
-    if (outboards == outboards_) {
-        return;
-    }
-    outboards_ = std::move(outboards);
-    if (compiled_project_) {
-        compile(*compiled_project_);
-    }
-}
-
 bool Engine::leaves_early(const Outboard& outboard) const
 {
     if (!outboard.in_time || !compiled_project_) {
@@ -1169,9 +1043,9 @@ bool Engine::leaves_early(const Outboard& outboard) const
     return std::ranges::any_of(compiled_project_->tracks(), [&](const Track& track) {
         const AudioInput& input = track.audio_input;
         const auto from =
-            std::ranges::find(hardware_inputs_, input.hardware, &HardwareInput::name);
+            std::ranges::find(connections_.hardware_inputs, input.hardware, &HardwareInput::name);
         return track.kind == TrackKind::audio && !input.hardware.empty()
-               && from != hardware_inputs_.end()
+               && from != connections_.hardware_inputs.end()
                && (has(from->left) || (from->right && has(*from->right)))
                && (input.monitor != InputMonitor::off || is_armed(track.id));
     });
@@ -1180,7 +1054,7 @@ bool Engine::leaves_early(const Outboard& outboard) const
 std::vector<Outboard> Engine::outboards_now() const
 {
     std::vector<Outboard> early;
-    std::ranges::copy_if(outboards_, std::back_inserter(early),
+    std::ranges::copy_if(connections_.outboards, std::back_inserter(early),
                          [this](const Outboard& each) { return leaves_early(each); });
     return early;
 }
@@ -1197,7 +1071,8 @@ const Outboard* Engine::outboard_of(const InputChannels& input) const
 bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
 {
     const bool is_cv =
-        std::ranges::find(cv_outputs_, output, &CvOutput::channel) != cv_outputs_.end();
+        std::ranges::find(connections_.cv_outputs, output, &CvOutput::channel)
+        != connections_.cv_outputs.end();
     if (!prepared() || transport_.state().playing || is_cv || output >= rest_outputs_.size()
         || input >= rest_inputs_.size()) {
         return false;
@@ -1212,15 +1087,15 @@ bool Engine::begin_answer_test(TrackId track, const std::string& input)
 
 bool Engine::begin_click_test(const std::string& output, const std::string& input)
 {
-    const auto to = std::ranges::find(hardware_outputs_, output, &HardwareOutput::name);
-    return to != hardware_outputs_.end() && begin_test(input, TrackId{}, *to);
+    const auto to = std::ranges::find(connections_.hardware_outputs, output, &HardwareOutput::name);
+    return to != connections_.hardware_outputs.end() && begin_test(input, TrackId{}, *to);
 }
 
 bool Engine::begin_test(const std::string& input, TrackId track,
                         std::optional<HardwareOutput> clicks)
 {
-    const auto from = std::ranges::find(hardware_inputs_, input, &HardwareInput::name);
-    if (!prepared() || transport_.state().playing || from == hardware_inputs_.end()
+    const auto from = std::ranges::find(connections_.hardware_inputs, input, &HardwareInput::name);
+    if (!prepared() || transport_.state().playing || from == connections_.hardware_inputs.end()
         || answer_test_.state() == AnswerTest::State::running) {
         return false;
     }
@@ -1236,8 +1111,8 @@ bool Engine::begin_oscillator_link(const std::vector<std::string>& outputs, std:
     }
     std::vector<CvOutput> held;
     for (const std::string& name : outputs) {
-        const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
-        if (found == cv_outputs_.end()) {
+        const auto found = std::ranges::find(connections_.cv_outputs, name, &CvOutput::name);
+        if (found == connections_.cv_outputs.end()) {
             return false;
         }
         held.push_back(*found);
@@ -1267,8 +1142,8 @@ bool Engine::can_arm(TrackId id) const
     }
     const std::string& input = track->audio_input.hardware;
     return input.empty()
-           || std::ranges::find(hardware_inputs_, input, &HardwareInput::name)
-                  != hardware_inputs_.end();
+           || std::ranges::find(connections_.hardware_inputs, input, &HardwareInput::name)
+                  != connections_.hardware_inputs.end();
 }
 
 void Engine::arm(TrackId track, bool armed)
@@ -1289,15 +1164,16 @@ bool Engine::plays_live(const Track& track) const
     if (track.kind == TrackKind::audio) {
         const AudioInput& input = track.audio_input;
         return !input.hardware.empty()
-               && std::ranges::find(hardware_inputs_, input.hardware, &HardwareInput::name)
-                      != hardware_inputs_.end()
+               && std::ranges::find(connections_.hardware_inputs, input.hardware, &HardwareInput::name)
+                      != connections_.hardware_inputs.end()
                && (input.monitor == InputMonitor::on
                    || (input.monitor == InputMonitor::automatic && is_armed(track.id)));
     }
     if (track.kind != TrackKind::midi || track.midi_input.track) {
         return false;
     }
-    const bool has_port = std::ranges::any_of(midi_inputs_, [&track](const MidiInputPort& port) {
+    const bool has_port = std::ranges::any_of(
+        connections_.midi_inputs, [&track](const MidiInputPort& port) {
         return port.track && (!track.midi_input.port || *track.midi_input.port == port.name);
     });
     const TrackId selected{selected_track_.load(std::memory_order_relaxed)};
@@ -1381,8 +1257,8 @@ bool Engine::is_armed(TrackId track) const noexcept
 
 void Engine::hold_cv_test_level(const std::string& name, std::optional<double> volts)
 {
-    const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
-    if (found == cv_outputs_.end()) {
+    const auto found = std::ranges::find(connections_.cv_outputs, name, &CvOutput::name);
+    if (found == connections_.cv_outputs.end()) {
         throw std::invalid_argument("Engine::hold_cv_test_level: no such CV output");
     }
     if (volts && !std::isfinite(*volts)) {
@@ -1394,69 +1270,14 @@ void Engine::hold_cv_test_level(const std::string& name, std::optional<double> v
     }
 }
 
-namespace {
-
-// Refuses MIDI ports without a name, or with the same one.
-template <typename Ports, typename NameOf>
-void require_port_names(const Ports& ports, NameOf name_of, const std::string& caller)
-{
-    for (auto port = ports.begin(); port != ports.end(); ++port) {
-        const std::string& name = std::invoke(name_of, *port);
-        if (name.empty()) {
-            throw std::invalid_argument(caller + ": a MIDI port has a name");
-        }
-        if (std::ranges::find(ports.begin(), port, name, name_of) != port) {
-            throw std::invalid_argument(caller + ": a name is used twice");
-        }
-    }
-}
-
-template <class Port>
-void require_offsets(const std::vector<Port>& ports, const std::string& caller)
-{
-    for (const Port& port : ports) {
-        if (!(std::abs(port.offset_ms) <= max_midi_offset_ms)) { // NaN is refused too
-            throw std::invalid_argument(caller + ": an offset is out of range");
-        }
-    }
-}
-
-} // namespace
-
-void Engine::set_midi_outputs(std::vector<MidiOutputPort> ports)
-{
-    require_port_names(ports, &MidiOutputPort::name, "Engine::set_midi_outputs");
-    require_offsets(ports, "Engine::set_midi_outputs");
-    midi_outputs_ = std::move(ports);
-    if (compiled_project_) {
-        compile(*compiled_project_);
-    }
-}
-
-void Engine::set_midi_inputs(std::vector<MidiInputPort> ports)
-{
-    require_port_names(ports, &MidiInputPort::name, "Engine::set_midi_inputs");
-    require_offsets(ports, "Engine::set_midi_inputs");
-    if (ports.size() > max_midi_inputs) {
-        throw std::invalid_argument("Engine::set_midi_inputs: too many MIDI input ports");
-    }
-    if (std::ranges::count(ports, true, &MidiInputPort::sync) > 1) {
-        throw std::invalid_argument("Engine::set_midi_inputs: there is one clock source at most");
-    }
-    midi_inputs_ = std::move(ports);
-    if (compiled_project_) {
-        compile(*compiled_project_);
-    }
-}
-
 bool Engine::follows_clock() const noexcept
 {
-    return cv_clock_inputs_ || std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
+    return cv_clock_inputs_ || std::ranges::any_of(connections_.midi_inputs, &MidiInputPort::sync);
 }
 
 bool Engine::sends_clock() const noexcept
 {
-    return std::ranges::any_of(midi_outputs_, &MidiOutputPort::sync);
+    return std::ranges::any_of(connections_.midi_outputs, &MidiOutputPort::sync);
 }
 
 void Engine::set_selected_track(std::optional<TrackId> track) noexcept
@@ -1750,25 +1571,31 @@ void Engine::compile(const Project& project)
     }
     outboards_early_ = outboards_now();
     click_output_ = metronome_.output();
-    auto graph = std::make_unique<RenderGraph>(
-        project,
-        [this](const AudioClip& clip) {
-            // What it played before may be there still, from the graph before.
-            Converted* const other = converted(clip.audio, !clip.reversed);
-            const AudioData* turned = other != nullptr ? other->audio.get() : nullptr;
-            if (clip.reversed && turned == nullptr
-                && clip.audio->sample_rate() == device_rate_) {
-                turned = clip.audio.get(); // which is played as it is
-            }
-            return SelectedAudio{
-                .audio = clip.reversed ? backwards(clip.audio) : at_device_rate(clip.audio),
-                .turned = turned};
-        },
-        cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
-        [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
-        [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_, outboards_early_,
-        click_output_, outboards_);
+    const auto select = [this](const AudioClip& clip) {
+        // What it played before may be there still, from the graph before.
+        Converted* const other = converted(clip.audio, !clip.reversed);
+        const AudioData* turned = other != nullptr ? other->audio.get() : nullptr;
+        if (clip.reversed && turned == nullptr
+            && clip.audio->sample_rate() == device_rate_) {
+            turned = clip.audio.get(); // which is played as it is
+        }
+        return SelectedAudio{
+            .audio = clip.reversed ? backwards(clip.audio) : at_device_rate(clip.audio),
+            .turned = turned};
+    };
+    auto graph = build_graph(
+        {.project = project,
+         .device = connections_,
+         .sample_rate = static_cast<double>(device_rate_),
+         .early = outboards_early_,
+         .click_output = click_output_,
+         .select = select,
+         .resolve = [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
+         .stretchers = [this](TrackId track,
+                              const PitchSetting& pitch) { return stretchers_for(track, pitch); },
+         .by_hand = by_hand,
+         .recordings = slots_,
+         .live = live_});
     if (cv_clock_inputs_) {
         graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
     }

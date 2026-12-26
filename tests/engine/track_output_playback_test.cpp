@@ -6,6 +6,7 @@
 // tests/plugins/send_latency_test.cpp.
 
 #include "level_mix.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -27,6 +28,8 @@
 #include <vector>
 
 using Catch::Approx;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_outputs;
 using namespace evenflow::engine;
 using namespace evenflow::test;
 
@@ -63,7 +66,7 @@ TEST_CASE("A hardware output that is also one of Main's sums the two",
           "[engine][TRK-20][TRK-21]")
 {
     Mix mix;
-    mix.engine.set_outputs(MainOutputs{}, {}, {{.name = "Out 2", .left = 1, .right = {}}});
+    set_outputs(mix.engine, MainOutputs{}, {}, {{.name = "Out 2", .left = 1, .right = {}}});
     const TrackId first = mix.track(one);
     (void)mix.track(two);
     mix.project.set_track_pan(first, 1.0);
@@ -121,12 +124,12 @@ TEST_CASE("A track whose hardware output is missing is silent until it is back",
 
     std::vector<HardwareOutput> more = hardware;
     more.push_back({.name = "Out 8", .left = 7, .right = {}});
-    mix.engine.set_outputs(MainOutputs{}, {}, more);
+    set_outputs(mix.engine, MainOutputs{}, {}, more);
     CHECK(near(mix.settled(), levels({{0, ways(0, 1, 0)}, {7, ways(0.5, 0, 0)}})));
     // CV outputs keep the hardware outputs they are set without.
-    mix.engine.set_cv_outputs({});
+    set_cv_outputs(mix.engine, {});
     CHECK(near(mix.settled(), levels({{0, ways(0, 1, 0)}, {7, ways(0.5, 0, 0)}})));
-    mix.engine.set_outputs(MainOutputs{}, {}, hardware);
+    set_outputs(mix.engine, MainOutputs{}, {}, hardware);
     CHECK(near(mix.settled(), levels({{0, ways(0, 1, 0)}})));
 }
 
@@ -188,7 +191,7 @@ TEST_CASE("The engine refuses hardware outputs that make no sense", "[engine][TR
     Engine engine;
     const auto refused = [&](std::vector<HardwareOutput> outputs,
                              std::vector<CvOutput> cv = {}) {
-        CHECK_THROWS_AS(engine.set_outputs(MainOutputs{}, std::move(cv), std::move(outputs)),
+        CHECK_THROWS_AS(set_outputs(engine, MainOutputs{}, std::move(cv), std::move(outputs)),
                         std::invalid_argument);
     };
     refused({{.name = "", .left = 2, .right = {}}});

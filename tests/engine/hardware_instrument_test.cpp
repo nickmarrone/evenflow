@@ -4,6 +4,7 @@
 // out, its sound comes in, and that is in time with the mix.
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -31,6 +32,11 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test;
+
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outboards;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -116,10 +122,10 @@ struct Rig {
         device_id = project.add_device(notes, std::move(instrument));
         project.set_track_pan(drum, -1.0);
         project.set_track_pan(notes, 1.0);
-        engine.set_outputs({}, {{"Gate", 2, 10.0}}, {});
+        set_outputs(engine, {}, {{"Gate", 2, 10.0}}, {});
         join_inputs(true);
         join_port(true);
-        engine.set_outboards(std::move(outboards));
+        set_outboards(engine, std::move(outboards));
         device.start();
         engine.update(project);
         device.step(6400);
@@ -133,11 +139,11 @@ struct Rig {
             all.push_back(
                 {.name = "Synth in", .left = to_synth, .right = {}, .trip_frames = trip});
         }
-        engine.set_hardware_inputs(std::move(all));
+        set_hardware_inputs(engine, std::move(all));
     }
     void join_port(bool there)
     {
-        engine.set_midi_outputs({{.name = there ? "Synth" : "Another",
+        set_midi_outputs(engine, {{.name = there ? "Synth" : "Another",
                                   .sync = false,
                                   .offset_ms = 0.0}});
     }

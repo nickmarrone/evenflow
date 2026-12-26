@@ -18,7 +18,7 @@
 namespace evenflow::engine {
 
 // What arrives at an input of the audio device. The Project names that; what it is, is a setting
-// of the computer (Engine::set_hardware_inputs()).
+// of the computer (DeviceConnections::hardware_inputs).
 struct HardwareCvIn {
     // J for its jack
     static constexpr ModuleWords words{"hardware_cv_in", "Hardware CV In", "CVI", 'J'};

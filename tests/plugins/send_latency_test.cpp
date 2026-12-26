@@ -8,6 +8,7 @@
 // group_effects_playback_test.cpp.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "clip_session.hpp"
 #include "playback_support.hpp"
@@ -42,6 +43,7 @@ using evenflow::test::problems_of;
 using evenflow::test::same_sound;
 using evenflow::test::silent;
 using evenflow::test::test_clip;
+using evenflow::test::set_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -186,7 +188,7 @@ TEST_CASE("A track on a hardware output of its own is in time with Main",
     constexpr std::size_t frames = 8 * block;
     const AudioFormat four{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 4};
     Session session(impulse(at));
-    session.engine.set_outputs(MainOutputs{}, {}, {{.name = "Out 3/4", .left = 2, .right = 3}});
+    set_outputs(session.engine, MainOutputs{}, {}, {{.name = "Out 3/4", .left = 2, .right = 3}});
     session.project.set_track_output(session.direct, AudioOutput::to_hardware("Out 3/4"));
     // How late Main is, after its chain.
     std::size_t total = 0;

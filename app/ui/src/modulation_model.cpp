@@ -1505,7 +1505,7 @@ std::vector<ModulationModel::Choice> ModulationModel::choices(const engine::Modu
     }
     if (const auto* const in = std::get_if<engine::HardwareCvIn>(&module.kind)) {
         std::vector<std::string> names;
-        for (const engine::CvInput& input : engine_.cv_inputs()) {
+        for (const engine::CvInput& input : engine_.connections().cv_inputs) {
             names.push_back(input.name);
         }
         const auto place = static_cast<std::size_t>(std::ranges::find(names, in->input)
