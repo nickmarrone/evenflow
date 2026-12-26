@@ -612,13 +612,13 @@ TEST_CASE("A chain reports a look-ahead compressor's latency, on and off",
     values.connect({});
     values.reserve_block(64);
     chain.reserve_block(64);
-    CHECK(chain.reported_latency() == 480);
-    CHECK(chain.running_latency() == 480);
+    CHECK(chain.latency().reported == 480);
+    CHECK(chain.latency().running == 480);
 
     project.set_device(track, device, &EffectDevice::enabled, false);
     chain.set(project.track(track));
-    CHECK(chain.reported_latency() == 480);
-    CHECK(chain.running_latency() == 480);
+    CHECK(chain.latency().reported == 480);
+    CHECK(chain.latency().running == 480);
 }
 
 TEST_CASE("A look-ahead compressor is compensated at Main and across edits",

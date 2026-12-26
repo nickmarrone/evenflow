@@ -21,10 +21,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-39 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
-| LAT-8 | `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
+| LAT-8 | `engine/latency_plan_test.cpp`, `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
 | LAT-9 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
-| LAT-10 | `engine/outboard_test.cpp`, `app/audio_gear_test.cpp` |
-| LAT-11 | `engine/outboard_test.cpp` |
+| LAT-10 | `engine/latency_plan_test.cpp`, `engine/outboard_test.cpp`, `app/audio_gear_test.cpp` |
+| LAT-11 | `engine/latency_plan_test.cpp`, `engine/outboard_test.cpp` |
 | SYNC-16 | `engine/outboard_test.cpp` |
 | MID-41 | `engine/live_midi_input_test.cpp`; `plugins/instrument_playback_test.cpp` |
 | MID-42 | `engine/pitch_gate_output_test.cpp`; `plugins/instrument_playback_test.cpp` |

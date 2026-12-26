@@ -189,19 +189,6 @@ TEST_CASE("A negative delay makes a track early by delaying all the others",
     CHECK(rig.pulses() == Frames{0, 24'000});
 }
 
-TEST_CASE("A negative delay of the notes makes the audio wait for them",
-          "[engine][TRK-30][LAT-1][LAT-3]")
-{
-    Rig rig;
-    rig.project.set_track_delay(rig.notes, ms(-10.0));
-    rig.launch();
-    CHECK(rig.engine.compensated_latency() == ten_ms);
-    rig.device.step(32'000);
-    CHECK(rig.sent_notes() == Frames{24'000, 30'000});
-    CHECK(rig.clicks(0) == Frames{ten_ms, 24'000 + ten_ms});
-    CHECK(rig.pulses() == Frames{ten_ms, 24'000 + ten_ms});
-}
-
 TEST_CASE("A delay in a Group moves all it holds", "[engine][TRK-30][LAT-4]")
 {
     Rig rig;

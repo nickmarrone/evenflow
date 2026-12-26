@@ -9,22 +9,12 @@
 
 namespace evenflow::engine {
 
-std::size_t SendNode::reported_tap(const TrackNode& track) const noexcept
+PathLatency SendNode::latency_to_tap(const Chain& chain) const noexcept
 {
     if (output) {
-        return track.input_latency + track.chain.reported_latency_to(output->device);
+        return chain.latency_to(output->device);
     }
-    return track.input_latency
-           + (is_dry() ? track.chain.reported_dry_latency() : track.chain.reported_latency());
-}
-
-std::size_t SendNode::running_tap(const TrackNode& track) const noexcept
-{
-    if (output) {
-        return track.input_latency + track.chain.running_latency_to(output->device);
-    }
-    return track.input_latency
-           + (is_dry() ? track.chain.running_dry_latency() : track.chain.running_latency());
+    return is_dry() ? chain.dry_latency() : chain.latency();
 }
 
 void SendNode::reserve_block(std::size_t frames, std::size_t device_frames)

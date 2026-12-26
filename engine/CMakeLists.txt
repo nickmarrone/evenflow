@@ -100,6 +100,7 @@ add_library(evenflow_engine
     src/midi_player.cpp
     src/input_meters.cpp
     src/level_meter.cpp
+    src/latency_plan.cpp
     src/lfo.cpp
     src/follower.cpp
     src/envelope.cpp

@@ -105,8 +105,8 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | SIDE-4 | `engine/effect_sidechain_test.cpp`, `plugins/plugin_sidechain_test.cpp`, `ui/chain_view_test.cpp` |
 | SIDE-5 | `plugins/plugin_sidechain_test.cpp`, `app/sidechain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | SIDE-6 | `engine/sidechain_test.cpp`, `plugins/plugin_sidechain_test.cpp`, `ui/chain_view_test.cpp` |
-| TRK-30 | `engine/track_delay_test.cpp`, `engine/midi_delay_test.cpp`, `ui/mixer_view_test.cpp` |
-| LAT-4 | `plugins/send_latency_test.cpp`, `engine/destination_values_test.cpp`, `plugins/track_input_latency_test.cpp` |
+| TRK-30 | `engine/latency_plan_test.cpp`, `engine/track_delay_test.cpp`, `engine/midi_delay_test.cpp`, `ui/mixer_view_test.cpp` |
+| LAT-4 | `engine/latency_plan_test.cpp`, `plugins/send_latency_test.cpp`, `engine/destination_values_test.cpp`, `plugins/track_input_latency_test.cpp` |
 | LAT-5 | `engine/return_playback_test.cpp` |
 
 ## Stacks, Layers and Macros
