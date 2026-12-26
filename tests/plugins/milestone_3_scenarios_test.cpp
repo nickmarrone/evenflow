@@ -154,7 +154,10 @@ struct Playing {
     explicit Playing(Song& song)
     {
         song.prepare(engine);
-        for (int n = 0; n < 200 && engine.compensated_latency() != latency; ++n) {
+        // The Sandbox takes it once its main thread comes round, late on a busy machine.
+        const auto until = std::chrono::steady_clock::now() + 20s;
+        while (engine.compensated_latency() != latency
+               && std::chrono::steady_clock::now() < until) {
             (void)renderer.render(block);
             (void)engine.poll_plugins();
             std::this_thread::sleep_for(1ms);
