@@ -10,6 +10,7 @@ add_library(evenflow_app_ui
     ui/src/audio_settings.cpp
     ui/src/chain_model.cpp
     ui/src/clipboard.cpp
+    ui/src/edit_commands.cpp
     ui/src/plugin_state_copies.cpp
     ui/src/preset_use.cpp
     ui/src/presets_model.cpp
