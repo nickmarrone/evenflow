@@ -161,6 +161,9 @@ TEST_CASE("Every kind of module is made with an input for each setting and all i
                            || ports.inputs[input].kind == CvInputKind::voltage)
                           == kind.settings()[n].volts);
                 }
+                for (std::size_t n = 0; n < kind.output_count(); ++n) {
+                    CHECK((!kind.is_gate(n) || kind.one_way(n))); // 0 or 10 V (TOOL-43)
+                }
             },
             each);
     }

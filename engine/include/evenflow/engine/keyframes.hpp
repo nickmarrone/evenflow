@@ -118,7 +118,7 @@ struct Keyframes {
     [[nodiscard]] std::span<const EffectSetting> settings() const noexcept;
     [[nodiscard]] std::size_t output_count() const noexcept { return channels.size() + 2; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
-    [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
+    [[nodiscard]] bool one_way(std::size_t output) const noexcept { return is_gate(output); }
     [[nodiscard]] bool is_gate(std::size_t output) const noexcept { return output == gate(); }
     [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
