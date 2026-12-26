@@ -53,6 +53,7 @@ struct Part {
     bool blocked = false;
     bool unnamed = false; // a control with no name for screen readers
     bool out_of_reach = false; // a control that Tab does not go to
+    bool keys_nowhere = false; // a window that is typed into, with nothing in it that has the keys
     int x = 0; // the part in sight, on the screen
     int y = 0;
     int width = 0;
@@ -231,7 +232,11 @@ private:
     [[nodiscard]] bool log_is_clean() const;
     // Keeps what in it cannot be used with the keys, or has no name.
     void note_gaps(const Look& seen) const;
+    void note_lost_keys() const;
     mutable std::set<std::string> gaps_;
+    // Whether something had the keys, and what a step was on last.
+    mutable bool had_keys_ = false;
+    mutable std::string last_step_;
 
     Options options_;
     support::TempFolder folder_{"ui"};

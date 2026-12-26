@@ -88,7 +88,7 @@ auto tip_begins(const std::string& words)
 } // namespace
 
 TEST_CASE("Inputs are armed and recorded, and their clips grow in the Timeline",
-          "[ui][UI-140][UI-141][UI-142][UI-143][UI-144][serial]")
+          "[ui][UI-140][UI-141][UI-142][UI-143][UI-144][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -150,7 +150,7 @@ TEST_CASE("Inputs are armed and recorded, and their clips grow in the Timeline",
 }
 
 TEST_CASE("Bars are counted in, and Punch records the loop range alone",
-          "[ui][UI-143][REC-19][REC-21][serial]")
+          "[ui][UI-143][REC-19][REC-21][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -205,7 +205,7 @@ TEST_CASE("Bars are counted in, and Punch records the loop range alone",
 }
 
 TEST_CASE("What was played is kept from its button and the keys, as far back as the settings say",
-          "[ui][UI-145][UI-154][REC-38][REC-39][serial]")
+          "[ui][UI-145][UI-154][REC-38][REC-39][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -255,7 +255,7 @@ TEST_CASE("What was played is kept from its button and the keys, as far back as 
 }
 
 TEST_CASE("Record says when the performance is all it takes, and Ctrl-click arms one track alone",
-          "[ui][TRK-37][UI-140][UI-143][serial]")
+          "[ui][TRK-37][UI-140][UI-143][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -301,7 +301,7 @@ TEST_CASE("The mark of a dropout says how long it was, and is dismissed", "[ui][
 }
 
 TEST_CASE("After a crash a Project never saved is offered with its recordings",
-          "[ui][REC-28][REC-34][serial]")
+          "[ui][REC-28][REC-34][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -366,7 +366,7 @@ TEST_CASE("Recordings found are put on new tracks or left, from the list of prob
 }
 
 TEST_CASE("Slots are recorded from their control, the keys and the menus",
-          "[ui][GRID-72][GRID-73][GRID-75][GRID-77][UI-144][UI-156][serial]")
+          "[ui][GRID-72][GRID-73][GRID-75][GRID-77][UI-144][UI-156][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_inputs}};
     heighten(app);
@@ -468,7 +468,7 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
 }
 
 TEST_CASE("Notes are added to the clip of a Slot from its control and its menu",
-          "[ui][GRID-76][serial]")
+          "[ui][GRID-76][sound]")
 {
     AppWindow app{{.sound = true}};
     heighten(app);
@@ -494,7 +494,7 @@ TEST_CASE("Notes are added to the clip of a Slot from its control and its menu",
 }
 
 TEST_CASE("A Slot is recorded and looped, and a take chosen, without the mouse",
-          "[ui][UI-156][UI-157][TEST-23][serial]")
+          "[ui][UI-156][UI-157][TEST-23][sound]")
 {
     AppWindow app{{.sound = true, .prepare = [](const AppWindow& starts) {
         using namespace evenflow::engine;

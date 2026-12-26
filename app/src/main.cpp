@@ -16,6 +16,7 @@
 #include "grid_view.hpp"
 #include "export_window.hpp"
 #include "find_panel.hpp"
+#include "focus_keeper.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
 #include "left_panel.hpp"
@@ -1610,6 +1611,7 @@ public:
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
         focus_mark_ = std::make_unique<FocusMark>();
+        focus_keeper_ = std::make_unique<FocusKeeper>();
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
@@ -1757,6 +1759,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        focus_keeper_.reset();
         focus_mark_.reset();
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }
@@ -3311,6 +3314,7 @@ private:
     // Before everything that shows, which uses it.
     AppLookAndFeel look_;
     std::unique_ptr<FocusMark> focus_mark_;
+    std::unique_ptr<FocusKeeper> focus_keeper_;
     juce::File scratch_folder_;
     std::map<juce::String, std::unique_ptr<juce::InterProcessLock>> claims_; // by claim()
     // Set once the user has answered the question that quitting asks.

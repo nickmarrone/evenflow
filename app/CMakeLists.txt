@@ -227,6 +227,7 @@ if(EVENFLOW_WITH_JACK)
         src/history_window.cpp
         src/export_window.cpp
         src/find_panel.cpp
+        src/focus_keeper.cpp
         src/look_and_feel.cpp
         src/main.cpp
         src/media_link_actions.cpp

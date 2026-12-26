@@ -7,6 +7,7 @@
 #include "unity_level.hpp"
 #include "finish_tasks.hpp"
 #include "wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/autosave.hpp>
@@ -33,6 +34,7 @@ using namespace evenflow::engine;
 using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 using Catch::Matchers::ContainsSubstring;
 namespace fs = std::filesystem;
 
@@ -46,12 +48,6 @@ MediaServices services_in(const TempFolder& cache,
 {
     return MediaServices{.cache = std::make_shared<DecodeCache>(cache.path() / "cache"),
                          .worker = std::move(worker)};
-}
-
-std::string text_of(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 std::vector<float> constant(std::size_t frames, float value)
@@ -157,7 +153,7 @@ TEST_CASE("A Project whose media file is missing opens with its clips offline", 
 TEST_CASE("Opening and saving with a file missing writes the same document", "[engine][AUD-50][PRJ-3]")
 {
     Saved saved;
-    const std::string before = text_of(saved.document());
+    const std::string before = read_text(saved.document());
     fs::remove(saved.media("loop.wav"));
     fs::remove(saved.media("pad.wav"));
 
@@ -169,7 +165,7 @@ TEST_CASE("Opening and saving with a file missing writes the same document", "[e
     // Saved to disk, too: the bytes of the file, not only the text in memory.
     fs::remove(saved.document());
     save_project(opened);
-    CHECK(text_of(saved.document()) == before);
+    CHECK(read_text(saved.document()) == before);
 
     // A clip keeps every setting while its file is away (AUD-40 to AUD-47):
     // none is clamped to, or worked out from, a length it cannot see.
@@ -197,7 +193,7 @@ TEST_CASE("A file that is there but cannot be decoded leaves its clips offline",
     Saved saved;
     // Not audio at all.
     evenflow::test::write_file(saved.media("loop.wav"), Bytes{'n', 'o', 't', ' ', 'a', 'u', 'd', 'i', 'o'});
-    const std::string before = text_of(saved.document());
+    const std::string before = read_text(saved.document());
 
     Project opened = saved.reopen();
 
@@ -230,7 +226,7 @@ TEST_CASE("A file that no longer holds what a clip plays leaves it offline", "[e
     // Shorter than the region the clip plays (to frame 20000).
     evenflow::test::write_file(saved.media("loop.wav"),
                                float_wav_file(48000, {constant(500, 0.25f)}));
-    const std::string before = text_of(saved.document());
+    const std::string before = read_text(saved.document());
 
     Project opened = saved.reopen();
 
@@ -247,7 +243,7 @@ TEST_CASE("A document that is wrong in itself is still refused", "[engine][AUD-5
     Saved saved;
     fs::remove(saved.media("loop.wav"));
     TempFolder cache;
-    const std::string document = text_of(saved.document());
+    const std::string document = read_text(saved.document());
     CHECK_THROWS_AS(read_project_document("{ not json", saved.folder.path(), services_in(cache)),
                     ProjectFileError);
     // A clip that starts after it ends is wrong whether or not its file is there.
@@ -262,7 +258,7 @@ TEST_CASE("A document that is wrong in itself is still refused", "[engine][AUD-5
 TEST_CASE("A recovery copy with a missing file opens too", "[engine][AUD-50][PRJ-21]")
 {
     Saved saved;
-    const std::string document = text_of(saved.document());
+    const std::string document = read_text(saved.document());
     fs::remove(saved.media("loop.wav"));
     fs::create_directories(autosave_document_path(saved.folder.path()).parent_path());
     evenflow::test::write_file(autosave_document_path(saved.folder.path()),
@@ -395,7 +391,7 @@ TEST_CASE("Save As keeps an offline clip and its reference", "[engine][AUD-50][P
 
     // The reference is exactly as it was; the file that was never there is not
     // made up, and the file that was is copied.
-    CHECK(text_of(target / "project.json") == before);
+    CHECK(read_text(target / "project.json") == before);
     CHECK_FALSE(fs::exists(target / "media" / "loop.wav"));
     CHECK(fs::is_regular_file(target / "media" / "pad.wav"));
     CHECK(clip_at(opened, 0, 0).offline());

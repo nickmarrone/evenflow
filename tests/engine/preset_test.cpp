@@ -4,6 +4,7 @@
 
 #include "wav_writer.hpp"
 #include "../support/mappings.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/preset.hpp>
@@ -24,6 +25,7 @@ using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using evenflow::test::TempFolder;
 using evenflow::test::mappings_of;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 
 namespace {
@@ -32,12 +34,6 @@ PluginStates state_of(DeviceId device)
 {
     return {.present = "state " + std::to_string(static_cast<std::uint64_t>(device)),
             .other = "other"};
-}
-
-std::string text_of(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 void write(const fs::path& file, const std::string& text)
@@ -222,7 +218,7 @@ TEST_CASE("A preset that cannot be read is listed as such", "[engine][DEV-5][DEV
     write(kind / "broken" / "preset.json", "{ \"format\": ");
     fs::create_directories(kind / "Empty");
     write(kind / "a file", "not a folder");
-    std::string document = text_of(kind / "Newer" / "preset.json");
+    std::string document = read_text(kind / "Newer" / "preset.json");
     const std::string version = "\"schema_version\": 1";
     REQUIRE(document.find(version) != std::string::npos);
     document.replace(document.find(version), version.size(), "\"schema_version\": 99");

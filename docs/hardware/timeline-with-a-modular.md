@@ -1,6 +1,6 @@
 # The Timeline with a modular
 
-The hardware check of milestone 3 ([#442](https://github.com/nickmarrone/evenflow/issues/442)): clock, gates and voltages that follow the Timeline, on a eurorack system. A person runs it before milestone 3 closes, and writes down [below](#results) how it went. It takes about 30 minutes.
+The hardware check of milestone 3 ([#514](https://github.com/nickmarrone/evenflow/issues/514)): clock, gates and voltages that follow the Timeline, on a eurorack system. A person runs it, in one evening with [the one of milestone 4](recording-a-modular.md) if they like, and writes down [below](#results) how it went. It takes about 30 minutes.
 
 The tests measure the same through a loopback: scenarios [33, 37, 38 and 40](../spec/m3/10-acceptance.md#scenarios). What is left to find here is what only a modular shows.
 

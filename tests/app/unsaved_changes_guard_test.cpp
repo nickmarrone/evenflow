@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "../engine/wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
@@ -28,6 +29,7 @@ using evenflow::app::UnsavedChangesGuard;
 using Answer = UnsavedChangesGuard::Answer;
 using evenflow::engine::Engine;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 using Catch::Matchers::ContainsSubstring;
 
 namespace fs = std::filesystem;
@@ -232,12 +234,6 @@ fs::path older_project_in(const fs::path& parent)
     return folder;
 }
 
-std::string text_of(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-}
-
 } // namespace
 
 TEST_CASE("The first save over a migrated document asks, and declining writes nothing",
@@ -246,7 +242,7 @@ TEST_CASE("The first save over a migrated document asks, and declining writes no
     const OlderLayout older_layout;
     App app;
     const fs::path folder = older_project_in(app.elsewhere.path());
-    const std::string before = text_of(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     app.session.open(folder);
     REQUIRE(app.session.migrated_from() == 1);
     (void)app.session.grid().add_scene("Verse");
@@ -256,7 +252,7 @@ TEST_CASE("The first save over a migrated document asks, and declining writes no
     CHECK(app.guard.save([&](bool done) { saved = done; }));
     CHECK(app.user.confirmed_from == std::vector<int>{1});
     CHECK_FALSE(saved);
-    CHECK(text_of(folder / "project.json") == before);
+    CHECK(read_text(folder / "project.json") == before);
     CHECK(app.session.migrated_from() == 1);
     CHECK_FALSE(app.guard.waiting());
 
@@ -265,7 +261,7 @@ TEST_CASE("The first save over a migrated document asks, and declining writes no
         app.user.confirm = true;
         CHECK(app.guard.save([&](bool done) { saved = done; }));
         CHECK(saved);
-        CHECK(text_of(folder / "project.json") != before);
+        CHECK(read_text(folder / "project.json") != before);
         CHECK_FALSE(app.session.migrated_from().has_value());
         app.guard.save();
         CHECK(app.user.confirmed_from.size() == 2);
@@ -278,7 +274,7 @@ TEST_CASE("Closing a migrated document with changes asks before it saves over th
     const OlderLayout older_layout;
     App app;
     const fs::path folder = older_project_in(app.elsewhere.path());
-    const std::string before = text_of(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     app.session.open(folder);
     // Opening alone changed nothing the user did: no question.
     app.guard.request(app.proceed());
@@ -291,12 +287,12 @@ TEST_CASE("Closing a migrated document with changes asks before it saves over th
     app.guard.request(app.proceed());
     CHECK(app.proceeded == 1);
     CHECK(app.user.confirmed_from == std::vector<int>{1});
-    CHECK(text_of(folder / "project.json") == before);
+    CHECK(read_text(folder / "project.json") == before);
 
     app.user.confirm = true;
     app.guard.request(app.proceed());
     CHECK(app.proceeded == 2);
-    CHECK(text_of(folder / "project.json") != before);
+    CHECK(read_text(folder / "project.json") != before);
 }
 
 TEST_CASE("Save As from a migrated document does not ask and leaves the older one alone",
@@ -305,11 +301,11 @@ TEST_CASE("Save As from a migrated document does not ask and leaves the older on
     const OlderLayout older_layout;
     App app;
     const fs::path folder = older_project_in(app.elsewhere.path());
-    const std::string before = text_of(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     app.session.open(folder);
     app.session.save_as(app.elsewhere.path() / "Copy");
     CHECK_FALSE(app.session.migrated_from().has_value());
-    CHECK(text_of(folder / "project.json") == before);
+    CHECK(read_text(folder / "project.json") == before);
     CHECK(app.user.confirmed_from.empty());
 }
 
@@ -319,7 +315,7 @@ TEST_CASE("A document from a newer Evenflow is refused by Open, naming both vers
     App app;
     const fs::path folder = app.elsewhere.path() / "Newer";
     fs::create_directories(folder);
-    std::string document = text_of(fs::path{EVENFLOW_TEST_FIXTURES} / "project_v1.json");
+    std::string document = read_text(fs::path{EVENFLOW_TEST_FIXTURES} / "project_v1.json");
     document.replace(document.find("\"schema_version\": 1"), 19, "\"schema_version\": 99");
     std::ofstream(folder / "project.json") << document;
     const std::string title = app.session.title();
@@ -342,7 +338,7 @@ TEST_CASE("Restoring a recovery copy over an older document still asks before sa
     const OlderLayout older_layout;
     App app;
     const fs::path folder = older_project_in(app.elsewhere.path());
-    const std::string before = text_of(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     // The older document was opened, changed and autosaved, then the app
     // stopped: the recovery copy is the current version, the saved document
     // is still the older one.
@@ -361,7 +357,7 @@ TEST_CASE("Restoring a recovery copy over an older document still asks before sa
     next.user.confirm = false;
     CHECK(next.guard.save());
     CHECK(next.user.confirmed_from == std::vector<int>{1});
-    CHECK(text_of(folder / "project.json") == before);
+    CHECK(read_text(folder / "project.json") == before);
 }
 
 TEST_CASE("Restoring a recovery copy over a current document does not ask, whatever was open",

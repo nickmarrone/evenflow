@@ -300,7 +300,7 @@ TEST_CASE("All lanes with automation are opened at once, each of its own height"
 }
 
 TEST_CASE("The parameter last moved in a plugin's window has its lane opened from the card",
-          "[ui][AUT-11][serial]")
+          "[ui][AUT-11][sound]")
 {
     // The test plugin's window moves its Gain when it opens, as a hand would.
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};

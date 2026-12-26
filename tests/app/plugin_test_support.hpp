@@ -13,6 +13,7 @@
 
 #include "common/plugin_spec.hpp"
 #include "host/plugin_paths.hpp"
+#include "../support/wait.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -53,21 +54,6 @@ private:
 inline app::PluginPrograms real_programs()
 {
     return {.scanner = EVENFLOW_PLUGIN_SCANNER, .sandbox = EVENFLOW_SANDBOX};
-}
-
-// Waits for `done` to be true, as long as it takes up to a generous limit,
-// and says whether it was. For conditions that come from another thread.
-template <class Done>
-bool wait_until(Done&& done, std::chrono::seconds limit = std::chrono::seconds(120))
-{
-    const auto give_up = std::chrono::steady_clock::now() + limit;
-    while (!done()) {
-        if (std::chrono::steady_clock::now() >= give_up) {
-            return false;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    return true;
 }
 
 } // namespace evenflow::test

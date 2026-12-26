@@ -285,7 +285,7 @@ TEST_CASE("What a Range sets is taken over by hand and released",
     app.wait_gone({"Mixer", "Release L1"});
 }
 
-TEST_CASE("A value is typed into a control while a Range moves it", "[ui][MOD-24]")
+TEST_CASE("A value is typed into a control while a Range moves it", "[ui][MOD-24][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});
@@ -417,7 +417,7 @@ TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD
 }
 
 TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
-          "[ui][PLG-20][PLG-21][MOD-9][VOX-3][VOX-5][UI-37][serial]")
+          "[ui][PLG-20][PLG-21][MOD-9][VOX-3][VOX-5][UI-37][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
     add_midi_track(app);
@@ -460,7 +460,7 @@ TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
 }
 
 TEST_CASE("What a plugin's panel shows is chosen, put in order, and added by touch",
-          "[ui][PLG-70][PLG-71][UI-20][UI-83][serial]")
+          "[ui][PLG-70][PLG-71][UI-20][UI-83][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
     add_midi_track(app);
@@ -505,7 +505,7 @@ TEST_CASE("What a plugin's panel shows is chosen, put in order, and added by tou
     app.wait_for(in_window("Gain", "Name"));
 }
 
-TEST_CASE("The parameter touched in a plugin's window is mapped", "[ui][PLG-21][MOD-9][serial]")
+TEST_CASE("The parameter touched in a plugin's window is mapped", "[ui][PLG-21][MOD-9][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
     add_midi_track(app);
@@ -862,7 +862,7 @@ TEST_CASE("Clip Modulation is added to a track, set and mapped", "[ui][CLM-1][CL
 }
 
 TEST_CASE("A mapping that cannot be in time with its follower says how late it is",
-          "[ui][FOL-8][UI-37]")
+          "[ui][FOL-8][UI-37][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});

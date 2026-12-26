@@ -54,15 +54,20 @@ inline void show_source(AppWindow& app)
         return false;
     });
 }
+// Clicks even if all modules show: a track that was selected just before still brings its
+// chain, a moment later. The click goes after that, and leaves all modules where they are.
 inline void show_modules(AppWindow& app)
 {
-    if (!app.shows({"component:CV modules"})) {
-        app.click({"Show the CV"});
-    }
-    if (app.shows({"button:All modules"})) {
-        app.click({"button:All modules"});
-    }
-    app.wait_for({"component:CV modules"});
+    app.click({"Show the CV"});
+    app.wait_until("all CV modules show", [&app] {
+        if (app.shows({"component:CV modules"})) {
+            return true;
+        }
+        if (app.shows({"button:All modules"})) {
+            app.click({"Show the CV"}); // from one module to all
+        }
+        return false;
+    });
 }
 
 // Adds a Modulator to the selected track, with "+ CV module", and waits until its settings show.

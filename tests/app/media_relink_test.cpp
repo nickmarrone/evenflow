@@ -5,6 +5,7 @@
 
 #include "../engine/finish_tasks.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
@@ -34,6 +35,7 @@ using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 using Catch::Matchers::ContainsSubstring;
 namespace fs = std::filesystem;
 
@@ -512,17 +514,13 @@ TEST_CASE("Saving a Project opened with a file missing writes the same document 
           "[app][AUD-50][PRJ-3]")
 {
     Rig rig;
-    const std::string before = [&] {
-        std::ifstream in(rig.folder / "project.json", std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }();
+    const std::string before = read_text(rig.folder / "project.json");
     CHECK_FALSE(rig.session.has_unsaved_changes());
 
     fs::remove(rig.folder / "project.json");
     rig.session.save();
 
-    std::ifstream in(rig.folder / "project.json", std::ios::binary);
-    CHECK(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()) == before);
+    CHECK(read_text(rig.folder / "project.json") == before);
     CHECK(rig.grid().slot(0, 0).offline);
 }
 

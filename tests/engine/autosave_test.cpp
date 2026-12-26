@@ -4,6 +4,7 @@
 // a number in the test; the writes run on a real background worker.
 
 #include "wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -30,6 +31,7 @@ using evenflow::engine::save_project;
 using evenflow::test::Bytes;
 using evenflow::test::read_file;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
@@ -43,12 +45,6 @@ bool same_time(fs::file_time_type a, fs::file_time_type b)
 }
 
 const Autosaver::Time start{};
-
-std::string text_of(const fs::path& file)
-{
-    const Bytes bytes = read_file(file);
-    return {bytes.begin(), bytes.end()};
-}
 
 // A saved Project in a folder, watched by an Autosaver.
 struct Saved {
@@ -67,7 +63,7 @@ struct Saved {
     }
     [[nodiscard]] std::string saved_bytes() const
     {
-        return text_of(folder.path() / "project.json");
+        return read_text(folder.path() / "project.json");
     }
 };
 
@@ -83,7 +79,7 @@ TEST_CASE("A Project with unsaved changes is autosaved once a minute", "[engine]
 
     CHECK(s.autosaver.poll(s.project, start + 60s));
     s.autosaver.wait_idle();
-    CHECK(text_of(autosave_document_path(s.folder.path())) == project_document(s.project));
+    CHECK(read_text(autosave_document_path(s.folder.path())) == project_document(s.project));
     CHECK_FALSE(s.autosaver.last_error());
 
     // The next one is a minute later, and only if something changed again.
@@ -92,7 +88,7 @@ TEST_CASE("A Project with unsaved changes is autosaved once a minute", "[engine]
     CHECK_FALSE(s.autosaver.poll(s.project, start + 150s));
     CHECK(s.autosaver.poll(s.project, start + 180s));
     s.autosaver.wait_idle();
-    CHECK(text_of(autosave_document_path(s.folder.path())) == project_document(s.project));
+    CHECK(read_text(autosave_document_path(s.folder.path())) == project_document(s.project));
 }
 
 TEST_CASE("A Project without unsaved changes writes no recovery copy", "[engine][PRJ-20]")
@@ -112,7 +108,7 @@ TEST_CASE("Autosave leaves the saved document's bytes unchanged", "[engine][PRJ-
     s.autosaver.wait_idle();
 
     CHECK(s.saved_bytes() == before);
-    CHECK(text_of(autosave_document_path(s.folder.path())) != before);
+    CHECK(read_text(autosave_document_path(s.folder.path())) != before);
 }
 
 TEST_CASE("The recovery copy is written without waiting for the disk", "[engine][PRJ-20][RT-1]")
@@ -270,12 +266,12 @@ TEST_CASE("Autosave writes plugin state into autosave/state, never over state/",
     s.autosaver.wait_idle();
 
     const fs::path recovery = autosave_state_folder(s.folder.path());
-    CHECK(text_of(state_file(recovery, s.loaded)) == "live");
+    CHECK(read_text(state_file(recovery, s.loaded)) == "live");
     // The one with none to give has no recovery file, and what was saved for
     // both is as it was, to the byte and the time.
     CHECK_FALSE(fs::exists(state_file(recovery, s.missing)));
-    CHECK(text_of(state_file(s.folder.path() / "state", s.loaded)) == "saved");
-    CHECK(text_of(saved_missing) == "saved");
+    CHECK(read_text(state_file(s.folder.path() / "state", s.loaded)) == "saved");
+    CHECK(read_text(saved_missing) == "saved");
     CHECK(same_time(fs::last_write_time(saved_missing), saved_time));
     CHECK(recovery_available(s.folder.path()));
 }

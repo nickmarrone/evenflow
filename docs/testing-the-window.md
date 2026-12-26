@@ -53,7 +53,8 @@ TEST_CASE("Mute works from the strip", "[ui][MIX-3]")
 - `AppWindow app({.sound = true, .test_plugins = true})` starts the app with a sound server and the test plugins. `steps.hpp` and `material.hpp` have steps and files that tests share.
 - `tab_to(path)` presses Tab until a control has the keys, and fails if it never gets there. `press("f6")` goes from area to area.
 - Every test also fails if the window showed a control that Tab does not reach, or one without a name for screen readers.
-- Tests with sound, plugins or timing are tagged `[serial]`.
+- Every test also fails if nothing in the focused window had the keys after a step, once something had them; if the app used memory after freeing it, which its allocator fills so that this shows; and if the app had crashed after the last step.
+- Tests with sound are tagged `[sound]`: CTest counts each as two, so that fewer run at a time. Only a test that judges how long something takes is tagged `[serial]`, and runs alone. Any other must pass on a busy machine.
 
 ## Adding a control
 

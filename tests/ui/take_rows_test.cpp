@@ -226,7 +226,7 @@ TEST_CASE("The next take is put in place of a clip while the loop range goes rou
 }
 
 TEST_CASE("A take is found by its name, and take rows are closed in Perform",
-          "[ui][UI-153][UI-155][serial]")
+          "[ui][UI-153][UI-155]")
 {
     AppWindow app{takes_of_a_voice()};
     open_song(app);

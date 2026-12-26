@@ -439,7 +439,7 @@ TEST_CASE("Files are imported into Slots", "[ui][AUD-1][MID-1]")
 }
 
 TEST_CASE("Clips and Scenes are launched and stopped",
-          "[ui][GRID-2][GRID-3][GRID-4][GRID-5][GRID-10][serial]")
+          "[ui][GRID-2][GRID-3][GRID-4][GRID-5][GRID-10][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -485,7 +485,7 @@ TEST_CASE("Clips and Scenes are launched and stopped",
 }
 
 TEST_CASE("A clip's launch mode decides what holding and pressing its launch controls does",
-          "[ui][GRID-30][GRID-32][GRID-33][GRID-35][UI-35][serial]")
+          "[ui][GRID-30][GRID-32][GRID-33][GRID-35][UI-35][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -531,7 +531,7 @@ TEST_CASE("A clip's launch mode decides what holding and pressing its launch con
 }
 
 TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
-          "[ui][GRID-40][GRID-41][GRID-42][GRID-44][UI-35][serial]")
+          "[ui][GRID-40][GRID-41][GRID-42][GRID-44][UI-35][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -601,7 +601,7 @@ TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
 }
 
 TEST_CASE("A Group is folded, and launches and stops the clips of its tracks",
-          "[ui][GRP-5][GRP-6][serial]")
+          "[ui][GRP-5][GRP-6][sound]")
 {
     AppWindow app{{.sound = true}};
     for (int n = 0; n < 2; ++n) {
@@ -674,7 +674,7 @@ TEST_CASE("A Group is folded, and launches and stops the clips of its tracks",
 }
 
 TEST_CASE("The strip of all tracks says what they do, and goes to one with a click",
-          "[ui][UI-71][UI-72][serial]")
+          "[ui][UI-71][UI-72][sound]")
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "+ Track"});
@@ -753,7 +753,7 @@ TEST_CASE("The Returns scroll beside Main where there are more than fit", "[ui][
 }
 
 TEST_CASE("The next change is shown, with how the selected clip is launched",
-          "[ui][UI-70][UI-73][UI-74][serial]")
+          "[ui][UI-70][UI-73][UI-74][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);

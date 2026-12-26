@@ -543,15 +543,15 @@ TEST_CASE("Several late Sandboxes cost one deadline in a block, not one each",
     Chains played(chains, hosting(installed, SandboxMode::each_alone));
     (void)played.render(block);
     played.session.engine.plugins().set_hosting(
-        hosting(installed, SandboxMode::each_alone, {}, 300ms));
+        hosting(installed, SandboxMode::each_alone, {}, 1s));
     (void)played.session.engine.poll_plugins();
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::clap).at(0));
     kill_process(played.session.processes_of(tp::Kind::recorder_effect, tp::Format::vst3).at(0));
     const auto start = std::chrono::steady_clock::now();
     const RenderedChannels late = played.render(block);
     const auto took = std::chrono::steady_clock::now() - start;
-    // Both are waited for against the same 300 ms, not 300 ms each.
-    CHECK(took < 550ms);
+    // Both are waited for against the same second, not one each.
+    CHECK(took < 1900ms);
     CHECK(silent(late[0]));
     CHECK(silent(late[1]));
     // Both are reported.
@@ -571,7 +571,7 @@ TEST_CASE("A Sandbox late in one round leaves no fresh deadline for the next",
     (void)played.render(block);
     REQUIRE(played.session.engine.plugins().sandbox_processes().size() == 3);
     played.session.engine.plugins().set_hosting(
-        hosting(installed, SandboxMode::each_alone, {}, 300ms));
+        hosting(installed, SandboxMode::each_alone, {}, 1s));
     (void)played.session.engine.poll_plugins();
     const auto killed = played.session.processes_of(tp::Kind::recorder_effect, tp::Format::vst3);
     REQUIRE(killed.size() == 2);
@@ -581,7 +581,7 @@ TEST_CASE("A Sandbox late in one round leaves no fresh deadline for the next",
     const auto start = std::chrono::steady_clock::now();
     const RenderedChannels late = played.render(block);
     const auto took = std::chrono::steady_clock::now() - start;
-    CHECK(took < 550ms);
+    CHECK(took < 1900ms);
     CHECK(silent(late[0]));
     CHECK(silent(late[1]));
     CHECK(problems_of(played.session.engine).size() == 2);

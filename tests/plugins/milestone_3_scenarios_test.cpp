@@ -18,6 +18,7 @@
 #include "common/plugin_spec.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../support/text_file.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -41,6 +42,7 @@ using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 using namespace std::chrono_literals;
 
 namespace {
@@ -142,12 +144,6 @@ void wait_for(const TimelineExport& made)
     }
     INFO(made.failure());
     REQUIRE(made.state() == TimelineExport::State::done);
-}
-
-std::string bytes_of(const std::filesystem::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
 }
 
 // The engine with the plugins as they are to be, resting at the start.
@@ -279,18 +275,18 @@ TEST_CASE("A song is exported as Main and as tracks, as it plays, and as a loop"
     CHECK(apart < 1.0e-6F);
 
     // Again, it is the same file; so it is in 24 bits, as WAV and as FLAC.
-    const std::string first = bytes_of(file("Main.wav"));
+    const std::string first = read_text(file("Main.wav"));
     make(as_float);
-    CHECK(bytes_of(file("Main.wav")) == first);
+    CHECK(read_text(file("Main.wav")) == first);
     for (const bool flac : {false, true}) {
         CAPTURE(flac);
         const auto name = file(flac ? "Main.flac" : "Main 24.wav");
         ExportSettings settings = song.settings({{.path = name}});
         settings.format = {.kind = flac ? AudioFileKind::flac : AudioFileKind::wav, .bits = 24};
         make(settings);
-        const std::string once = bytes_of(name);
+        const std::string once = read_text(name);
         make(settings);
-        CHECK(bytes_of(name) == once);
+        CHECK(read_text(name) == once);
         const AudioData read = read_audio_file(name);
         REQUIRE(read.frames() == main.frames());
         float most = 0.0F;

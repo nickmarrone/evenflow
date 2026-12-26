@@ -6,6 +6,7 @@
 // point would leave (the flushes are what carry it through a power cut).
 
 #include "wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/durable_file.hpp>
 
@@ -33,17 +34,12 @@ using evenflow::engine::write_file_durably;
 using evenflow::test::Bytes;
 using evenflow::test::read_file;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 
 namespace {
 
 using Steps = std::vector<std::pair<DurableStep, fs::path>>;
-
-std::string text_of(const fs::path& file)
-{
-    const Bytes bytes = read_file(file);
-    return {bytes.begin(), bytes.end()};
-}
 
 void write_text(const fs::path& file, std::string_view text)
 {
@@ -74,7 +70,7 @@ TEST_CASE("A durable write flushes the temporary, renames it, then flushes the f
     write_file_durably(file, "new\n",
                        [&](DurableStep step, const fs::path& path) { steps.emplace_back(step, path); });
 
-    CHECK(text_of(file) == "new\n");
+    CHECK(read_text(file) == "new\n");
     CHECK(steps == Steps{{DurableStep::temporary_written, temporary},
                          {DurableStep::file_flushed, temporary},
                          {DurableStep::replaced, file},
@@ -98,10 +94,10 @@ TEST_CASE("A write stopped at any step leaves the old file or the new one, whole
         ++steps;
         replaced = replaced || step == DurableStep::replaced;
         // A crash now leaves exactly this on the disk.
-        CHECK(text_of(file) == (replaced ? new_text : old_text));
+        CHECK(read_text(file) == (replaced ? new_text : old_text));
     });
     CHECK(steps == 4);
-    CHECK(text_of(file) == new_text);
+    CHECK(read_text(file) == new_text);
 }
 
 TEST_CASE("A temporary left behind by a crash is replaced by the next write", "[engine][PRJ-10]")
@@ -113,7 +109,7 @@ TEST_CASE("A temporary left behind by a crash is replaced by the next write", "[
 
     write_file_durably(file, "new\n");
 
-    CHECK(text_of(file) == "new\n");
+    CHECK(read_text(file) == "new\n");
     CHECK_FALSE(fs::exists(temporary_name_for(file)));
 }
 
@@ -130,7 +126,7 @@ TEST_CASE("A write that fails leaves the old file and no temporary", "[engine][P
                                            }
                                        }),
                     std::runtime_error);
-    CHECK(text_of(file) == "old\n");
+    CHECK(read_text(file) == "old\n");
     CHECK(entries_in(folder.path()) == 1);
 
     // A folder that does not exist cannot be written into.
@@ -219,6 +215,6 @@ TEST_CASE("A file that is being read is replaced once it has been", "[engine][PR
     }
     reading.join();
     CHECK(failed.empty());
-    CHECK(text_of(file) == "new");
+    CHECK(read_text(file) == "new");
     CHECK(entries_in(folder.path()) == 1);
 }

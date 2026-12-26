@@ -4,6 +4,7 @@
 // (TOOL-54). The loopback device records what each track sends (TEST-2).
 
 #include "wav_writer.hpp"
+#include "note_event.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -26,24 +27,12 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::NoteEvent;
 
 namespace {
 
 constexpr std::uint32_t block_frames = 64;
 constexpr std::uint64_t delay = block_frames; // of notes that come in (SYNC-6)
-
-struct Ev {
-    std::uint64_t frame = 0;
-    std::uint8_t pitch = 0;
-    std::uint8_t velocity = 0; // 0 as it ends
-
-    friend bool operator==(const Ev&, const Ev&) = default;
-};
-std::ostream& operator<<(std::ostream& out, const Ev& ev)
-{
-    return out << "{frame " << ev.frame << " pitch " << int{ev.pitch} << " vel "
-               << int{ev.velocity} << "}";
-}
 
 // MIDI Tracks "A", "B" and "C", each sending to a port of its own. "A" plays what comes in.
 struct Rig {
@@ -94,14 +83,14 @@ struct Rig {
             device.step(step);
         }
     }
-    [[nodiscard]] std::vector<Ev> heard(std::uint32_t output) const
+    [[nodiscard]] std::vector<NoteEvent> heard(std::uint32_t output) const
     {
-        std::vector<Ev> events;
+        std::vector<NoteEvent> events;
         for (const auto& event : device.midi_events(output)) {
             const MidiMessage& m = event.message;
             REQUIRE((m.is_note_on() || m.is_note_off()));
             events.push_back(
-                Ev{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
+                NoteEvent{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
         }
         return events;
     }
@@ -150,7 +139,7 @@ TEST_CASE("Notes to CV and back again are the same notes on the same samples",
     rig.release(630, 35);
     rig.run(960, GENERATE(as<std::size_t>{}, 64, 48, 7));
     CHECK(rig.heard(1)
-          == std::vector<Ev>{{3 + delay, 60, 100},  {64 + delay, 60, 0},
+          == std::vector<NoteEvent>{{3 + delay, 60, 100},  {64 + delay, 60, 0},
                              {127 + delay, 72, 1},  {500 + delay, 72, 0},
                              {500 + delay, 35, 127}, {630 + delay, 35, 0}});
 }
@@ -173,7 +162,7 @@ TEST_CASE("Of a chord the module puts out the note it is set to", "[engine][TOOL
     rig.release(300, 60);
     rig.run(640);
     CHECK(rig.heard(1)
-          == std::vector<Ev>{{delay, 60, 100},
+          == std::vector<NoteEvent>{{delay, 60, 100},
                              {100 + delay, 60, 0}, {100 + delay, 64, 100},
                              {200 + delay, 64, 0}, {200 + delay, 62, 100},
                              {300 + delay, 62, 0}});
@@ -195,12 +184,12 @@ TEST_CASE("A module hears the notes that CV made, of two tracks at once",
     rig.press(10, 60);
     rig.release(200, 60);
     rig.run(640);
-    CHECK(rig.heard(1) == std::vector<Ev>{{10 + delay, 60, 100}, {200 + delay, 60, 0}});
+    CHECK(rig.heard(1) == std::vector<NoteEvent>{{10 + delay, 60, 100}, {200 + delay, 60, 0}});
     // Both hold the same note, which ends with the last of them.
-    const std::vector<Ev> heard = rig.heard(2);
+    const std::vector<NoteEvent> heard = rig.heard(2);
     REQUIRE(heard.size() >= 2);
-    CHECK(heard.front() == Ev{10 + delay, 60, 100});
-    CHECK(heard.back() == Ev{200 + delay, 60, 0});
+    CHECK(heard.front() == NoteEvent{10 + delay, 60, 100});
+    CHECK(heard.back() == NoteEvent{200 + delay, 60, 0});
 }
 
 TEST_CASE("No note hangs when a cable is taken out, or all sound is stopped",
@@ -224,7 +213,7 @@ TEST_CASE("No note hangs when a cable is taken out, or all sound is stopped",
         rig.engine.stop_all_sound();
     }
     rig.run(48'000);
-    std::vector<Ev> heard;
+    std::vector<NoteEvent> heard;
     for (const auto& event : rig.device.midi_events(1)) {
         if (event.message.is_note_on() || event.message.is_note_off()) {
             heard.push_back({event.frame, event.message.data1,
@@ -260,15 +249,15 @@ TEST_CASE("A chord goes through a Quantizer as a chord, on the same samples",
     rig.release(531, 68);
     rig.run(960, GENERATE(as<std::size_t>{}, 64, 48, 7));
     CHECK(rig.heard(1)
-          == std::vector<Ev>{{3 + delay, 60, 90}, {3 + delay, 64, 80}, {3 + delay, 67, 70},
+          == std::vector<NoteEvent>{{3 + delay, 60, 90}, {3 + delay, 64, 80}, {3 + delay, 67, 70},
                              {200 + delay, 64, 0}, {300 + delay, 60, 0},
                              {400 + delay, 60, 100}, {530 + delay, 60, 0},
                              {531 + delay, 67, 0}});
     // The CV is of the most recent.
-    const std::vector<Ev> cv = rig.heard(2);
+    const std::vector<NoteEvent> cv = rig.heard(2);
     REQUIRE(cv.size() >= 2);
-    CHECK(cv.back() == Ev{531 + delay, 67, 0});
-    CHECK(std::ranges::count(cv, Ev{400 + delay, 60, 100}) == 1);
+    CHECK(cv.back() == NoteEvent{531 + delay, 67, 0});
+    CHECK(std::ranges::count(cv, NoteEvent{400 + delay, 60, 100}) == 1);
 }
 
 TEST_CASE("The Quantizer makes a note of each new step, held until the next",
@@ -285,7 +274,7 @@ TEST_CASE("The Quantizer makes a note of each new step, held until the next",
         ModuleOutput(lfo, 0), ModulatorSettingDestination{quantizer, Quantizer::signal}, 0.2);
     rig.engine.update(rig.project);
     rig.run(48'000);
-    const std::vector<Ev> notes = rig.heard(1);
+    const std::vector<NoteEvent> notes = rig.heard(1);
     REQUIRE(notes.size() > 10);
     for (std::size_t n = 0; n < notes.size(); ++n) {
         CAPTURE(n, notes[n]);
@@ -294,7 +283,7 @@ TEST_CASE("The Quantizer makes a note of each new step, held until the next",
             CHECK((notes[n].pitch % 12 == 0 || notes[n].pitch % 12 == 4
                    || notes[n].pitch % 12 == 7));
         } else {
-            CHECK(notes[n] == Ev{notes[n].frame, notes[n - 1].pitch, 0});
+            CHECK(notes[n] == NoteEvent{notes[n].frame, notes[n - 1].pitch, 0});
             CHECK((n + 1 == notes.size() || notes[n + 1].frame == notes[n].frame));
         }
     }
@@ -317,7 +306,7 @@ TEST_CASE("No note of a module hangs when its cable is taken out, at either end"
     rig.press(10, 61);
     rig.press(10, 68);
     rig.run(256);
-    REQUIRE(rig.heard(1) == std::vector<Ev>{{10 + delay, 60, 100}, {10 + delay, 67, 100}});
+    REQUIRE(rig.heard(1) == std::vector<NoteEvent>{{10 + delay, 60, 100}, {10 + delay, 67, 100}});
     SECTION("before it")
     {
         rig.project.remove_notes_cable(in);
@@ -347,7 +336,7 @@ TEST_CASE("No note of a module hangs when its cable is taken out, at either end"
     }
     rig.engine.update(rig.project);
     rig.run(640);
-    const std::vector<Ev> notes = rig.heard(1);
+    const std::vector<NoteEvent> notes = rig.heard(1);
     REQUIRE(notes.size() == 4);
     CHECK(notes[2].velocity == 0);
     CHECK(notes[3].velocity == 0);

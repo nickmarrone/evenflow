@@ -6,6 +6,7 @@
 #include "app_window.hpp"
 #include "material.hpp"
 #include "steps.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/app/app_preferences.hpp>
 
@@ -22,6 +23,7 @@
 namespace {
 
 using namespace evenflow::test::ui;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 
 const std::string open_dialog = "Open a Project folder";
@@ -29,12 +31,6 @@ const std::string save_dialog = "Save the Project as a new folder";
 const Path tempo = {"Transport", "slider:Tempo"};
 const Path save_question = {"dialog:Save changes?"};
 const Path recover_question = {"dialog:Recover unsaved changes?"};
-
-std::string contents(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
 
 void wait_title(const AppWindow& app, const std::string& project)
 {
@@ -71,7 +67,7 @@ void answer(AppWindow& app, const Path& question, const std::string& button)
 void wait_saved(const AppWindow& app, const fs::path& folder, const std::string& before)
 {
     app.wait_until("the document is written anew",
-                   [&] { return contents(folder / "project.json") != before; });
+                   [&] { return read_text(folder / "project.json") != before; });
 }
 
 } // namespace
@@ -92,7 +88,7 @@ TEST_CASE("A Project is saved as a new folder, saved again and opened", "[ui][PR
     CHECK(fs::exists(folder / "media" / "tone.wav"));
 
     // Later ones do not.
-    const std::string before = contents(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     app.enter(tempo, "101");
     app.press("ctrl+s");
     wait_saved(app, folder, before);
@@ -102,7 +98,7 @@ TEST_CASE("A Project is saved as a new folder, saved again and opened", "[ui][PR
     wait_title(app, "Other");
     app.enter(tempo, "140");
     app.press("ctrl+s");
-    wait_saved(app, app.home() / "Other", contents(folder / "project.json"));
+    wait_saved(app, app.home() / "Other", read_text(folder / "project.json"));
 
     // Opened by its folder, and by its document.
     app.pick_from_menu({"File", "Open..."});
@@ -134,7 +130,7 @@ TEST_CASE("What cannot be opened is refused with a message", "[ui][PRJ-2][UI-22]
     AppWindow app;
     save_as(app, app.home() / "Song");
     app.enter(tempo, "97");
-    std::string document = contents(app.home() / "Song" / "project.json");
+    std::string document = read_text(app.home() / "Song" / "project.json");
     std::string says;
     SECTION("a document of a newer version")
     {
@@ -226,7 +222,7 @@ TEST_CASE("A number still being typed counts when the user saves or quits",
     const fs::path folder = app.home() / "Song";
     app.enter(tempo, "97");
     save_as(app, folder);
-    const std::string before = contents(folder / "project.json");
+    const std::string before = read_text(folder / "project.json");
     app.click(tempo);
     app.wait_for({"Transport", "slider:Tempo", "ignored:", "editor:"});
     app.press("ctrl+a");
@@ -265,7 +261,7 @@ TEST_CASE("A Project is recovered after a crash", "[ui][PRJ-20][PRJ-21][PRJ-22]"
     const fs::path folder = app.home() / "Song";
     app.enter(tempo, "97");
     save_as(app, folder);
-    const std::string saved = contents(folder / "project.json");
+    const std::string saved = read_text(folder / "project.json");
     app.enter(tempo, "140");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
     while (!fs::exists(folder / "autosave" / "project.json")
@@ -274,7 +270,7 @@ TEST_CASE("A Project is recovered after a crash", "[ui][PRJ-20][PRJ-21][PRJ-22]"
     }
     REQUIRE(fs::exists(folder / "autosave" / "project.json"));
     app.crash_and_restart();
-    CHECK(contents(folder / "project.json") == saved);
+    CHECK(read_text(folder / "project.json") == saved);
 
     open(app, folder);
     answer(app, recover_question, "Cancel");
@@ -323,7 +319,7 @@ TEST_CASE("Files referenced in place are collected into the Project", "[ui][PRJ-
                    [&] { return fs::exists(folder / "media" / "tone.wav"); });
     app.press("ctrl+s");
     app.wait_until("the document refers to it", [&] {
-        return contents(folder / "project.json").find("media/tone.wav") != std::string::npos;
+        return read_text(folder / "project.json").find("media/tone.wav") != std::string::npos;
     });
 }
 

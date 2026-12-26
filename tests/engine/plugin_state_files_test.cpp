@@ -6,6 +6,7 @@
 // stand-in for the engine.
 
 #include "wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -25,6 +26,7 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
@@ -50,12 +52,6 @@ PluginInfo plugin(std::string id, bool instrument = false)
 fs::path state_of(const fs::path& folder, DeviceId device)
 {
     return folder / "state" / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
-}
-
-std::string read(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 void write(const fs::path& file, const std::string& bytes)
@@ -107,8 +103,8 @@ TEST_CASE("Save writes each loaded plugin's state to state/<id>.bin, durably",
     save_project(f.project, [&](DurableStep step, const fs::path& path) { steps.emplace_back(step, path); },
                  source_of({{f.loaded, std::string("state \0 of one", 14)}, {f.instrument, "synth"}}));
 
-    CHECK(read(state_of(f.folder.path(), f.loaded)) == std::string("state \0 of one", 14));
-    CHECK(read(state_of(f.folder.path(), f.instrument)) == "synth");
+    CHECK(read_text(state_of(f.folder.path(), f.loaded)) == std::string("state \0 of one", 14));
+    CHECK(read_text(state_of(f.folder.path(), f.instrument)) == "synth");
     // The plugin that gave none has no file.
     CHECK_FALSE(fs::exists(state_of(f.folder.path(), f.missing)));
 
@@ -150,7 +146,7 @@ TEST_CASE("Save without a source writes no state, and an unchanged state is not 
     save_project(f.project, {}, source_of({{f.loaded, "same"}}));
     CHECK(same_time(fs::last_write_time(file), before));
     save_project(f.project, {}, source_of({{f.loaded, "changed"}}));
-    CHECK(read(file) == "changed");
+    CHECK(read_text(file) == "changed");
 }
 
 TEST_CASE("A plugin with no state to give keeps its state file, untouched, through a save",
@@ -163,12 +159,12 @@ TEST_CASE("A plugin with no state to give keeps its state file, untouched, throu
     const auto before = fs::last_write_time(file);
 
     save_project(f.project, {}, source_of({{f.loaded, "loaded"}}));
-    CHECK(read(file) == "state from a machine that had the plugin");
+    CHECK(read_text(file) == "state from a machine that had the plugin");
     CHECK(same_time(fs::last_write_time(file), before));
 
     // Nor does a Project without any source touch it.
     save_project(f.project);
-    CHECK(read(file) == "state from a machine that had the plugin");
+    CHECK(read_text(file) == "state from a machine that had the plugin");
     CHECK(same_time(fs::last_write_time(file), before));
 }
 
@@ -181,8 +177,8 @@ TEST_CASE("The state file of a device taken out of the Project is left in place"
     save_project(f.project, {}, source_of({{f.loaded, "one"}, {f.missing, "two"}}));
     f.project.remove_device(f.audio, f.loaded);
     save_project(f.project, {}, source_of({{f.missing, "two"}}));
-    CHECK(read(state_of(f.folder.path(), f.loaded)) == "one");
-    CHECK(read(state_of(f.folder.path(), f.missing)) == "two");
+    CHECK(read_text(state_of(f.folder.path(), f.loaded)) == "one");
+    CHECK(read_text(state_of(f.folder.path(), f.missing)) == "two");
 }
 
 TEST_CASE("Save As writes live state and carries the others across, leaving the old folder alone",
@@ -199,17 +195,17 @@ TEST_CASE("Save As writes live state and carries the others across, leaving the 
     const fs::path target = destination.path() / "copy";
     save_project_as(f.project, target, {}, source_of({{f.loaded, "live"}, {f.instrument, "synth"}}));
 
-    CHECK(read(state_of(target, f.loaded)) == "live");
-    CHECK(read(state_of(target, f.instrument)) == "synth");
-    CHECK(read(state_of(target, f.missing)) == "kept for a missing plugin");
+    CHECK(read_text(state_of(target, f.loaded)) == "live");
+    CHECK(read_text(state_of(target, f.instrument)) == "synth");
+    CHECK(read_text(state_of(target, f.missing)) == "kept for a missing plugin");
     // The old folder keeps what it had, to the byte and the time.
-    CHECK(read(kept) == "kept for a missing plugin");
+    CHECK(read_text(kept) == "kept for a missing plugin");
     CHECK(same_time(fs::last_write_time(kept), before));
     CHECK_FALSE(fs::exists(state_of(f.folder.path(), f.loaded)));
     // The Project now lives in the new folder, and a Save there keeps its files.
     CHECK(f.project.folder() == target);
     save_project(f.project);
-    CHECK(read(state_of(target, f.missing)) == "kept for a missing plugin");
+    CHECK(read_text(state_of(target, f.missing)) == "kept for a missing plugin");
 }
 
 TEST_CASE("A recovery copy's state is carried from the folders the source names, first first",
@@ -226,18 +222,18 @@ TEST_CASE("A recovery copy's state is carried from the folders the source names,
     SECTION("Save puts the recovered state where the Project keeps it")
     {
         save_project(f.project, {}, source_of({}, folders));
-        CHECK(read(state_of(f.folder.path(), f.missing)) == "recovered");
-        CHECK(read(state_of(f.folder.path(), f.loaded)) == "saved too");
+        CHECK(read_text(state_of(f.folder.path(), f.missing)) == "recovered");
+        CHECK(read_text(state_of(f.folder.path(), f.loaded)) == "saved too");
     }
     SECTION("Save As carries it into the new folder")
     {
         TempFolder destination;
         const fs::path target = destination.path() / "copy";
         save_project_as(f.project, target, {}, source_of({}, folders));
-        CHECK(read(state_of(target, f.missing)) == "recovered");
-        CHECK(read(state_of(target, f.loaded)) == "saved too");
+        CHECK(read_text(state_of(target, f.missing)) == "recovered");
+        CHECK(read_text(state_of(target, f.loaded)) == "saved too");
         // The saved Project it came from is not changed (PRJ-22).
-        CHECK(read(state_of(f.folder.path(), f.missing)) == "saved");
+        CHECK(read_text(state_of(f.folder.path(), f.missing)) == "saved");
     }
 }
 
@@ -246,7 +242,7 @@ TEST_CASE("The document does not change with plugin state", "[engine][PRJ-13][PR
     Fixture f;
     const std::string document = project_document(f.project);
     save_project(f.project, {}, source_of({{f.loaded, "state"}}));
-    CHECK(read(f.folder.path() / "project.json") == document);
+    CHECK(read_text(f.folder.path() / "project.json") == document);
     CHECK(document.find("\"schema_version\": 1") != std::string::npos);
 }
 

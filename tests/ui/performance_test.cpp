@@ -20,7 +20,7 @@
 
 using namespace evenflow::test::ui;
 
-TEST_CASE("The targets hold with the window open", "[.][benchmark][ui][TEST-12][UI-23]")
+TEST_CASE("The targets hold with the window open", "[.][benchmark][ui][TEST-12][UI-23][sound]")
 {
     const char* const folder = std::getenv("EVENFLOW_BENCHMARK_PROJECTS");
     if (folder == nullptr) {

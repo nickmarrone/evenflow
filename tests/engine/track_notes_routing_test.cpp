@@ -5,6 +5,7 @@
 // another track are tested with the plugins, in tests/plugins/.
 
 #include "wav_writer.hpp"
+#include "note_event.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -24,24 +25,12 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::NoteEvent;
 
 namespace {
 
 constexpr std::uint32_t block_frames = 64;
 constexpr std::uint64_t delay = block_frames; // of notes that come in (SYNC-6)
-
-struct Ev {
-    std::uint64_t frame = 0;
-    std::uint8_t pitch = 0;
-    std::uint8_t velocity = 0; // 0 as it ends
-
-    friend bool operator==(const Ev&, const Ev&) = default;
-};
-std::ostream& operator<<(std::ostream& out, const Ev& ev)
-{
-    return out << "{frame " << ev.frame << " pitch " << int{ev.pitch} << " vel "
-               << int{ev.velocity} << "}";
-}
 
 // MIDI Tracks "A", "B" and "C", each sending to a port of its own.
 struct Rig {
@@ -83,14 +72,14 @@ struct Rig {
     {
         device.send_midi(0, frame, MidiMessage::note_off(0, pitch));
     }
-    [[nodiscard]] std::vector<Ev> heard(std::uint32_t output) const
+    [[nodiscard]] std::vector<NoteEvent> heard(std::uint32_t output) const
     {
-        std::vector<Ev> events;
+        std::vector<NoteEvent> events;
         for (const auto& event : device.midi_events(output)) {
             const MidiMessage& m = event.message;
             REQUIRE((m.is_note_on() || m.is_note_off()));
             events.push_back(
-                Ev{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
+                NoteEvent{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
         }
         return events;
     }
@@ -130,7 +119,7 @@ TEST_CASE("A MIDI Track plays the notes of the track it takes, on the same sampl
     for (std::size_t run = 0; run < 700; run += step) {
         rig.device.step(step);
     }
-    const std::vector<Ev> expected{
+    const std::vector<NoteEvent> expected{
         {3 + delay, 60, 100}, {63 + delay, 64, 100}, {64 + delay, 60, 0}, {501 + delay, 64, 0}};
     CHECK(rig.heard(1) == expected);
     CHECK(rig.heard(2) == expected);
@@ -154,9 +143,9 @@ TEST_CASE("Taken notes play along with the track's own clip", "[engine][TRK-26][
     REQUIRE(rig.engine.launch_clip(rig.a, from));
     REQUIRE(rig.engine.launch_clip(rig.b, own));
     rig.device.step(50'000); // two beats and a little at 120 BPM
-    CHECK(rig.heard(0) == std::vector<Ev>{{0, 60, 90}, {24'000, 60, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{0, 60, 90}, {24'000, 60, 0}});
     CHECK(rig.heard(1)
-          == std::vector<Ev>{{0, 60, 90}, {24'000, 60, 0}, {24'000, 48, 80}, {48'000, 48, 0}});
+          == std::vector<NoteEvent>{{0, 60, 90}, {24'000, 60, 0}, {24'000, 48, 80}, {48'000, 48, 0}});
 }
 
 TEST_CASE("Off does not hear a taken track; Auto and On always do", "[engine][TRK-26][TRK-11]")
@@ -184,7 +173,7 @@ TEST_CASE("A held note ends when the track it is from is taken no more", "[engin
     rig.engine.update(rig.project);
     rig.press(0, 60);
     rig.device.step(640);
-    REQUIRE(rig.heard(2) == std::vector<Ev>{{delay, 60, 100}});
+    REQUIRE(rig.heard(2) == std::vector<NoteEvent>{{delay, 60, 100}});
 
     SECTION("another input")
     {
@@ -195,7 +184,7 @@ TEST_CASE("A held note ends when the track it is from is taken no more", "[engin
     SECTION("what that track hears") { rig.project.set_track_midi_input(rig.a, {}); }
     rig.engine.update(rig.project);
     rig.device.step(64);
-    const std::vector<Ev> expected{{delay, 60, 100}, {640, 60, 0}};
+    const std::vector<NoteEvent> expected{{delay, 60, 100}, {640, 60, 0}};
     CHECK(rig.heard(1) == expected);
     CHECK(rig.heard(2) == expected);
     // It ends once.
@@ -217,5 +206,5 @@ TEST_CASE("An edit elsewhere leaves a taken note held", "[engine][TRK-26][MID-11
     (void)rig.project.add_midi_track("D");
     rig.engine.update(rig.project);
     rig.device.step(640);
-    CHECK(rig.heard(1) == std::vector<Ev>{{delay, 60, 100}});
+    CHECK(rig.heard(1) == std::vector<NoteEvent>{{delay, 60, 100}});
 }

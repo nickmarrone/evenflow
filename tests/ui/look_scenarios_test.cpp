@@ -56,7 +56,7 @@ void find(AppWindow& app, const std::string& text, const std::string& found)
 
 } // namespace
 
-TEST_CASE("Scenario 24: a set is played in Perform", "[ui][acceptance][scenario-24][serial]")
+TEST_CASE("Scenario 24: a set is played in Perform", "[ui][acceptance][scenario-24][sound]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "choice:Launch quantization"}, "None");
@@ -164,7 +164,7 @@ TEST_CASE("Scenario 24: a set is played in Perform", "[ui][acceptance][scenario-
 }
 
 TEST_CASE("Scenario 25: a track is built in Build, and everything in it found again",
-          "[ui][acceptance][scenario-25][serial]")
+          "[ui][acceptance][scenario-25][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     on_a_laptop(app);

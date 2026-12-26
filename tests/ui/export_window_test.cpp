@@ -186,7 +186,7 @@ TEST_CASE("While an export runs, the Project cannot be edited, and Cancel ends i
 }
 
 TEST_CASE("An export with hardware is played once and heard",
-          "[ui][EXP-17][EXP-18][EXP-19][serial]")
+          "[ui][EXP-17][EXP-18][EXP-19][sound]")
 {
     AppWindow app{{.sound = true, .prepare = write_song_with_gear}};
     open_song(app);
@@ -220,7 +220,7 @@ TEST_CASE("An export with hardware is played once and heard",
 }
 
 TEST_CASE("An export with hardware that was interrupted says so and is done again",
-          "[ui][EXP-20][serial]")
+          "[ui][EXP-20][sound]")
 {
     AppWindow app{{.sound = true, .prepare = write_song_with_gear}};
     open_song(app);

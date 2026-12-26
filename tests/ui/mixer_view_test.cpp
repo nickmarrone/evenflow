@@ -126,7 +126,7 @@ TEST_CASE("Solo makes a Return solo safe with Ctrl", "[ui][MIX-13]")
 }
 
 TEST_CASE("The meters show what plays, and keep a clip until it is cleared",
-          "[ui][MIX-5][SIG-2][serial]")
+          "[ui][MIX-5][SIG-2][sound]")
 {
     AppWindow app{{.sound = true}};
     write_tone(app.home() / "tone.wav", 4.0);
@@ -317,7 +317,7 @@ TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][U
 }
 
 TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the device lacks it",
-          "[ui][TRK-31][TRK-32][TRK-34][UI-142][REC-13][LAT-8][serial]")
+          "[ui][TRK-31][TRK-32][TRK-34][UI-142][REC-13][LAT-8][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cue}};
     heighten(app);
@@ -360,7 +360,7 @@ TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the
 }
 
 TEST_CASE("A strip shows its output missing while the device lacks it",
-          "[ui][TRK-22][serial]")
+          "[ui][TRK-22][sound]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cue}};
     heighten(app);
@@ -450,7 +450,7 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
 }
 
 TEST_CASE("A plugin's further outputs go to tracks of their own, or are chosen as inputs",
-          "[ui][PLG-60][PLG-61][PLG-62][TRK-23][UI-83][serial]")
+          "[ui][PLG-60][PLG-61][PLG-62][TRK-23][UI-83][sound]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     widen(app);

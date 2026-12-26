@@ -3,6 +3,8 @@
 // Exporting what Main plays (EXP-2, EXP-3, EXP-11 to EXP-13): the file against playing.
 
 #include "timeline_rig.hpp"
+#include "../support/text_file.hpp"
+#include "finished_export.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/timeline_export.hpp>
@@ -26,6 +28,8 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
+using evenflow::test::read_text;
+using evenflow::test::wait_for;
 
 namespace {
 
@@ -81,19 +85,6 @@ struct Song : Sound {
     TimelineClip clip = project.as_on_timeline(source);
 };
 
-void wait_for(const TimelineExport& made)
-{
-    while (made.running()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-}
-
-std::string bytes_of(const std::filesystem::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-
 } // namespace
 
 TEST_CASE("An export of Main is what playing from there puts out",
@@ -112,7 +103,7 @@ TEST_CASE("An export of Main is what playing from there puts out",
         wait_for(made);
         REQUIRE(made.state() == TimelineExport::State::done);
         CHECK(made.progress() == 1.0);
-        files.push_back(bytes_of(song.out.path() / "Main.wav"));
+        files.push_back(read_text(song.out.path() / "Main.wav"));
     }
     CHECK(files[0] == files[1]);
     CHECK(song.files_left() == 1);
@@ -153,7 +144,7 @@ TEST_CASE("A cancelled export leaves nothing, and what was there before stays",
         CHECK(made.state() == TimelineExport::State::cancelled);
     }
     CHECK(song.files_left() == 1);
-    CHECK(bytes_of(there) == "before");
+    CHECK(read_text(there) == "before");
 }
 
 TEST_CASE("An export that cannot be written says so and leaves nothing", "[engine][EXP-11]")
