@@ -128,6 +128,11 @@ TEST_CASE("Missing files are searched for in a folder", "[ui][AUD-50][UI-22]")
         app.pick({(app.home() / "Twice" / "Two" / "tone.wav").string()});
         app.wait_value(tone_slot, "tone");
         wait_offline(app, bell_slot);
+        // And one by one, from the menu of any track.
+        app.right_click({"Grid", "track:Audio 1"});
+        app.pick({"Link \"bell.wav\"..."});
+        app.answer_chooser(chooser_for("bell.wav"), app.home() / "Found" / "bell.wav");
+        app.wait_value(bell_slot, "bell");
     }
 }
 

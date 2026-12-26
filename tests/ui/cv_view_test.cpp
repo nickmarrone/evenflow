@@ -3,6 +3,7 @@
 // The CV tab: modules as strips in rows, and the cables between their jacks (TOOL-32, TOOL-33,
 // TOOL-41, TOOL-68 to TOOL-70), and those that are drawn on (TOOL-35).
 
+#include "material.hpp"
 #include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -77,6 +78,9 @@ TEST_CASE("Random notes are patched with cables, from Noise to the track",
     wait_plug(app, "QNT 1 Input", "3");
     app.click(jack("QNT 1 Input"));
     app.pick({"From MIDI 1: Notes", "Carry CV"});
+    app.click(jack("QNT 1 Input"));
+    app.pick({"From MIDI 1: Notes", "Carry Notes"});
+    app.pick_from_menu({"Edit", "Undo Carry Notes"});
     app.pick_from_menu({"Edit", "Undo Carry CV"});
     app.pick_from_menu({"Edit", "Undo Patch Notes"});
     wait_plug(app, "QNT 1 Input", "2");
@@ -116,6 +120,32 @@ TEST_CASE("A cable is patched, turned over and removed without the mouse",
     wait_plug(app, "SLW 1 Input", "");
 }
 
+TEST_CASE("A cable has a strength, and its menu leads to the other end and to the Scope",
+          "[ui][TOOL-32][TOOL-41][TOOL-61][sound]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Noise", "NOI 1");
+    add_module(app, "Slew", "SLW 1");
+    app.click(jack("NOI 1 Out"));
+    app.pick({"Patch To", "S1 Slew", "Input"});
+    wait_plug(app, "SLW 1 Input", "Z1");
+    app.click({"button:NOI 1 menu"});
+    app.pick({"Goes To"});
+    const Path strength{"component:CV modules", "slider:Audio 1: SLW 1 Input strength"};
+    for (const std::string percent : {"75%", "50%", "25%", "10%", "100%"}) {
+        app.click(jack("SLW 1 Input"));
+        app.pick({"From Z1 Noise", "Strength", percent});
+        app.wait_value(strength, percent.substr(0, percent.size() - 1) + ".0%");
+    }
+    app.click(jack("SLW 1 Input"));
+    app.pick({"From Z1 Noise", "Go to Noise"});
+    app.click(jack("SLW 1 Input"));
+    app.pick({"From Z1 Noise", "Show in Scope"});
+    app.wait_until({"window:Scope", "button:Trace 1"}, "shows the cable",
+                   [](const Part& part) { return part.value.ends_with(" V"); });
+}
+
 TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their settings",
           "[ui][TOOL-41][TOOL-68][TOOL-69]")
 {
@@ -139,6 +169,24 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
                > app.part({"component:CV modules", "LOG 1"}).y;
     });
     app.keep_picture("cv-two-rows");
+    app.click({"button:HLD 1 menu"});
+    app.pick({"Move to the Row Above"});
+    app.wait_until("Hold is beside Logic again, at its right", [&app] {
+        const Part hold = app.part({"component:CV modules", "HLD 1"});
+        const Part logic = app.part({"component:CV modules", "LOG 1"});
+        return hold.y == logic.y && hold.x > logic.x;
+    });
+    app.click({"button:HLD 1 menu"});
+    app.pick({"Move Left"});
+    app.wait_until("Hold is at the left", [&app] {
+        return app.part({"component:CV modules", "HLD 1"}).x
+               < app.part({"component:CV modules", "LOG 1"}).x;
+    });
+    app.click({"button:HLD 1 menu"});
+    app.pick({"Duplicate"});
+    app.wait_for({"component:CV modules", "HLD 2"});
+    app.pick_from_menu({"Edit", "Undo Duplicate Hold"});
+    app.wait_gone({"component:CV modules", "HLD 2"});
     app.click({"Fill the window"});
 
     app.click({"button:Fold LOG 1"});
@@ -278,6 +326,11 @@ TEST_CASE("Keyframes are made, dragged, copied and turned in their lanes",
     app.click({"button:KEY 1 menu"});
     app.pick({"Remove Last Channel"});
     app.wait_gone({"level:Keyframe 1 of channel 5"});
+    app.click({"button:KEY 1 menu"});
+    app.pick({"Add Channel"});
+    app.wait_for({"level:Keyframe 1 of channel 5"});
+    app.press("ctrl+z");
+    app.wait_gone({"level:Keyframe 1 of channel 5"});
     app.double_click({"KEY 1 channel 2 name"});
     app.press("ctrl+a");
     app.type("Pad");
@@ -350,7 +403,7 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
 TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds",
           "[ui][TOOL-61][TOOL-62][TOOL-63][TOOL-64][TOOL-65][sound]")
 {
-    AppWindow app{{.sound = true}};
+    AppWindow app{{.sound = true, .prepare = offer_cv_outputs}};
     app.click({"Grid", "track:Audio 1"});
     add_module(app, "LFO", "LFO 1");
     app.click({"Scope"});
@@ -403,6 +456,11 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     app.pick({"Read as Notes"});
     app.wait_until(trace(1), "is a note",
                    [](const Part& part) { return !part.value.ends_with(" V"); });
+    app.click(trace(2));
+    app.pick({"Hardware CV Out", "CV 1"});
+    app.wait_until(trace(2), "shows the output", [](const Part& part) {
+        return part.value.starts_with("CV CV 1: ");
+    });
     app.click(trace(3));
     app.pick({"Follow What Is Selected"});
     // It stays open over the other tabs, and moves by its head.
@@ -443,6 +501,7 @@ TEST_CASE("The Scope compares CV of different tracks, in groups with names",
     // Another group has its own, and its name is typed at once.
     app.click({"window:Scope", "New group"});
     app.wait_value({"window:Scope", "Scope group"}, "Group 2");
+    app.wait_for({"window:Scope", "Name of the group"});
     app.press("ctrl+a");
     app.type("Drums");
     app.press("return");
@@ -529,6 +588,9 @@ TEST_CASE("Every kind of module has a strip with its jacks, and a range for its 
         if (called == "NOI 1") {
             app.click(jack("NOI 1 Out"));
             app.pick({"Range", "0\u20138 V"});
+            app.click(jack("NOI 1 Out"));
+            app.pick({"Range", "Usual"});
+            app.pick_from_menu({"Edit", "Undo Change Output Range"});
             app.pick_from_menu({"Edit", "Undo Change Output Range"});
         }
         app.keep_picture("cv-strip-" + called.substr(0, 3));
@@ -556,6 +618,21 @@ TEST_CASE("Where a module goes folds out of its strip", "[ui][TOOL-41][TOOL-45]"
     app.keep_picture("cv-goes-to");
     app.click({"Remove Audio 1: Mute"});
     app.wait_gone({"Audio 1: Mute strength"});
+    // To a frequency a volt can be an octave.
+    show_chain(app);
+    app.click({"Chain", "+ Device"});
+    app.pick({"Filter"});
+    app.wait_for({"Chain", "component:Effect 1 settings"});
+    show_modules(app);
+    app.drag_to(jack("NOI 1 Out"), jack("A control"));
+    show_chain(app);
+    app.click({"Chain", "component:Effect 1 settings", "Map Frequency"});
+    show_modules(app);
+    const Path octaves{"component:CV modules", "button:Audio 1: Frequency (Filter) by octaves"};
+    app.click(octaves);
+    wait_on(app, octaves);
+    app.pick_from_menu({"Edit", "Undo Change Mapping to 1 V/oct"});
+    wait_off(app, octaves);
     app.click({"button:NOI 1 menu"});
     app.pick({"Goes To"});
 }

@@ -60,7 +60,7 @@ TEST_CASE("Mute works from the strip", "[ui][MIX-3]")
 
 1. Give it a name a screen reader can say: its text, or `setTitle()`. A part a view paints itself goes into the view's `painted_parts()`.
 2. Write the test that works it.
-3. Add it to the table of its source file in `tests/ui/controls.md`. The test "Every control of the window has a test" fails until it is there. It finds names in the source, so add gestures such as a drag by hand.
+3. Add it to the table of its source file in `tests/ui/controls.md`. The test "Every control of the window has a test" fails until it is there. It finds names in the source, so add gestures such as a drag by hand. "Every control is named by a test that the list says works it" fails while the named test does not say the name. Names of one control go together: `Name` (`Another name`), or a shortcut after its command.
 
 ## Working the app from a script
 

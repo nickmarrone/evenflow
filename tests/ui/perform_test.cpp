@@ -193,6 +193,15 @@ TEST_CASE("Controls are chosen for Perform with a right-click, and played there"
     app.wait_value({"Perform", "Track in Perform"}, "Main");
     app.click({"Grid", "track:Audio 1"});
     app.wait_for(feedback);
+
+    // They are mapped there too: the Source picked in Build waits.
+    app.click({"Transport", "button:Build"});
+    add_source(app, "LFO", "LFO 1");
+    app.click({"component:CV", "button:Map LFO 1"});
+    app.click({"Transport", "button:Perform"});
+    app.click({"Perform", "Map Feedback"});
+    app.wait_gone({"Perform", "Map Feedback"});
+    app.pick_from_menu({"Edit", "Undo Map Modulation"});
 }
 
 TEST_CASE("The Macros of the first Stack are in Perform, and more rows as it is made taller",
@@ -274,6 +283,8 @@ TEST_CASE("Devices are switched, frozen and cleared one by one in Perform",
         app.click(clear);
         app.wait_until(level, "is silent", is_silent);
     }
+    app.click({"Lower area", "button:Show the controls"});
+    app.wait_gone(utility);
 }
 
 TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-105][sound]")

@@ -317,6 +317,10 @@ TEST_CASE("After a crash a Project never saved is offered with its recordings",
     const Path question{"dialog:Restore the unsaved Project?"};
     app.wait_for(question);
     app.save_picture(pictures() / "restore-the-unsaved.png");
+    // Left for later, it is offered at the next start again.
+    app.click({question.front(), "button:Not now"});
+    app.wait_gone(question);
+    app.crash_and_restart();
     app.click({question.front(), "button:Restore"});
     app.wait_gone(question);
     app.wait_for({"Timeline", "clip:Audio 1 1"});
@@ -385,8 +389,10 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
     // How long, in the menu of Record.
     app.click(more);
     app.wait_until({"Record settings", "button:Record length open"}, "is chosen", is_on);
-    for (const char* length : {"1 bar", "2 bars", "4 bars", "8 bars", "16 bars"}) {
-        const Path button{"Record settings", std::string("button:Record length ") + length};
+    for (const char* length : {"Record length 1 bar", "Record length 2 bars",
+                               "Record length 4 bars", "Record length 8 bars",
+                               "Record length 16 bars"}) {
+        const Path button{"Record settings", std::string("button:") + length};
         app.click(button);
         app.wait_until(button, "is chosen", is_on);
     }

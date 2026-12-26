@@ -36,7 +36,7 @@ says "None:" and why.
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
-| `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
+| The audio status line | The device, rate, buffer, threads and MIDI ports are set |
 | `Settings...` in the menu and in the window, `Ctrl+,` | The device, rate, buffer, threads and MIDI ports are set; The menus hold every command |
 | The menus File, Edit and View | The menus hold every command |
 | `New`, `Ctrl+N` | A new Project replaces the open one |
@@ -197,12 +197,12 @@ says "None:" and why.
 | `Placed as heard` in the menu of a monitor | An Audio Track takes a hardware input, and shows it missing while the device lacks it; What a MIDI Track plays from and sends to is chosen |
 | A hardware input as a track's input, and one the device lacks (`<name> (missing)`) | An Audio Track takes a hardware input, and shows it missing while the device lacks it |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
-| An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
+| An input or output that would close a loop (`<name> (closes a loop: <loop>)`) | A track goes into an Audio Track, and what would close a loop says so |
 | A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Hide delays`, `Delays` | A strip's delay is set in ms or samples, and hidden |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
-| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
-| `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
+| A Macro on a strip (`<track> Macro <name>`), `Map <track> Macro <name>` (`Map Macro`); `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
+| `Map <track> volume`, `Map <track> pan` (`Map pan`), `Map <track> mute` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## Back to Timeline (`back_button`)
 
@@ -216,7 +216,7 @@ says "None:" and why.
 | --- | --- |
 | `S`, `M` and the volume in a strip | Mute and Solo work from the strips; A strip's volume and pan are typed, dragged and reset |
 | The same in a row of the Timeline | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes; Rows select, rename, fold and mix, and are made higher |
-| `Map volume`, `Map mute` (`Map <track> volume`) | An LFO is mapped to the mixer, and the mappings are set |
+| `Map <track> volume` (`Map volume`), `Map <track> mute` (`Map mute`) | An LFO is mapped to the mixer, and the mappings are set |
 
 ## Arm, and what comes in (`arm_button`)
 
@@ -233,10 +233,10 @@ says "None:" and why.
 | `Row height` | Rows select, rename, fold and mix, and are made higher |
 | A clip of the Timeline: dragged, by its middle or an edge, with Ctrl, Shift or Alt; Esc | Clips are dragged, copied, trimmed and slid, and Esc leaves all as it was |
 | The handles of a clip's fades, at its upper corners: dragged | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
-| A clip dragged over `Show Grid` or `Show Timeline`, from the Grid or the Timeline; `Cut`, `Copy` and `Paste` between them | Clips go from the Grid to the Timeline and back, over the switch or by the clipboard |
+| A clip dragged over `Show Grid` or `Show Timeline`, from the Grid or the Timeline; `Ctrl+C`, `Ctrl+X` and `Ctrl+V` between them | Clips go from the Grid to the Timeline and back, over the switch or by the clipboard |
 | Files dropped on a row; a double-click on an empty place | Files are dropped on the Timeline, and a double-click makes a clip |
 | Clips and time selected with the mouse; the arrows on what is selected; `Snap` | Clips and time are selected with the mouse, and clips moved with the keys |
-| `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher |
+| `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher; Clips and time are selected with the mouse, and clips moved with the keys |
 | `Ruler`: a click, and the arrows | A click on the ruler and a typed position go there |
 | `What the ruler counts`: `Bars`, `Time` | A click on the ruler and a typed position go there |
 | The arrows from clip to clip | The arrows go from clip to clip, and say which it is |
@@ -269,9 +269,9 @@ says "None:" and why.
 | `Points: <lane>`: a double-click on an empty place or a point, a drag of a point, of a line with Alt, and over an empty place | A lane is opened for any parameter of a track, and its points made with the mouse; Points are moved, bent, held, typed and deleted with the mouse |
 | `Points: <lane>`: the arrows, with Ctrl and Shift, Ctrl+Return, Delete, Ctrl+A | Points are made, moved and deleted with the keys |
 | `Hold`, `Straight Line`, `Type Position and Value...` with `Position of the point` and `Value of the point` | Points are moved, bent, held, typed and deleted with the mouse |
-| `Delete Point`, `Delete Points`, `Select All Points` | Points are made, moved and deleted with the keys |
+| `Delete Point`, `Delete Points`, `Select All Points`; `Copy`, `Paste`, `Duplicate` in the menu | The menu of a lane deletes a point or all of them, and copies and pastes |
 | `Points: <lane>`: a drag while `Draw` is on | Automation is drawn by the grid, and with Alt as the hand goes |
-| `Time selected`, and the handles of its frame: `Stretch at the start`, `Stretch at the end`, `Scale from below`, `Scale from above`, `Skew at the start`, `Skew at the end`; `Insert Shape`, with a shape and its cycles; `Cut`, `Copy`, `Paste`, `Duplicate` | The time selected in a lane is filled, stretched, scaled, copied and simplified |
+| `Time selected`, and the handles of its frame: `Stretch at the start`, `Stretch at the end`, `Scale from below`, `Scale from above`, `Skew at the start`, `Skew at the end`; `Insert Shape`, with a shape and its cycles; copied, pasted and doubled with the keys | The time selected in a lane is filled, stretched, scaled, copied and simplified |
 | `Simplify` | A lane is simplified from its menu |
 
 ## The lanes of the Timeline (`lane_rows`)
@@ -321,7 +321,9 @@ says "None:" and why.
 | --- | --- |
 | `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Random notes are patched with cables, from Noise to the track |
 | The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
-| The jacks with the keys: `Patch To` and `Patch From` with the modules, `To <jack>` and `From <jack>` with `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Invert`, `Carry Notes`, `Carry CV`, `Show in Scope`, `Go to <module>`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
+| The jacks with the keys: `Patch From` with the modules, `To <jack>` and `From <jack>` with `Invert`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
+| `Patch To`, and of a cable `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Show in Scope`, `Go to <module>` | A cable has a strength, and its menu leads to the other end and to the Scope |
+| `Carry Notes`, `Carry CV` of a cable | Random notes are patched with cables, from Noise to the track |
 | `Goes To` in the menu of a strip, with `<destination> strength`, `<destination> by octaves`, `Invert <destination>` and `Remove <destination>` | Where a module goes folds out of its strip |
 | `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
 | `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
@@ -353,7 +355,7 @@ says "None:" and why.
 | `Scope time`, `Scope volts`, `Scope starts`, and the mark of the start voltage | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Hold the Scope` (`Hold`), and the pointer over the `Scope picture`, which gives the `Scope reading` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Trace <number>` with `Follow What Is Selected`, `Hardware CV Out`, `Read as Notes`, `Remove Trace` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
-| `Show` in the menu of a trace, with the outputs of each track (`Project`, `Main`) | The Scope compares CV of different tracks, in groups with names |
+| `Show` in the menu of a trace, with the outputs of each track (`Project`) | The Scope compares CV of different tracks, in groups with names |
 | `Scope group`, `New group` (`+`), `Name of the group`; `Group menu` with `Rename Group`, `Duplicate Group`, `Remove Group` | The Scope compares CV of different tracks, in groups with names |
 
 ## The lower area in Perform (`perform_view`)
@@ -369,7 +371,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
-| `<module>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
+| `<module>`, `This track`, `Notes and voices`, `Project`, `Add to this track` (`+ Add`), `Add to the Project` | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
 | `Map` and `Remove` in a module's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Hardware CV outs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
 
@@ -412,7 +414,7 @@ says "None:" and why.
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
 | The Compressor's settings (`Threshold`, `Ratio`, `Ratio inf:1`, `Knee`, `Attack`, `Release`, `Auto Release`, `Detect`, `Make-up`, `Auto Make-up`, `Look Ahead`, `Mix`) and its graph (`Compressor graph`) | The compressor is set from its card |
 | The Reverb: `Pre-delay`, `Size`, `Decay`, `Early`, `Density`, `Damping Low`, `Damping Low Freq`, `Damping High`, `Damping High Freq`, `Low Cut`, `High Cut`, `Width`, `Freeze`, and `Mix` | The reverb is set from its card |
-| `Map here` on such a setting (`Map <setting>`) | A setting of Evenflow's own effect is mapped in the chain |
+| `Map <setting>` (`Map here`) on such a setting | A setting of Evenflow's own effect is mapped in the chain |
 | `Looking for plugins...` | A scan that takes long shows how far it is |
 | `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
@@ -426,7 +428,7 @@ says "None:" and why.
 | `Hardware Effect`: `Audio out`, `Audio in`, `Measure`, `Level out`, `Level in` | A Hardware Effect is joined to an output and an input |
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
-| `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
+| `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
@@ -434,7 +436,7 @@ says "None:" and why.
 | `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
-| `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
+| `Instrument Stack` in the Instrument's menu, and its card's `Choose` (`Replace...`); a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
 
 ## An open Stack (`open_stack`)
 
@@ -456,7 +458,7 @@ says "None:" and why.
 | --- | --- |
 | The presets in the menu of `Presets`, `Save...`, `Save as Default`, `Forget the Default` | Presets are saved, loaded, added and made the default from a card |
 | `Save Preset`: `Preset name`, `Save`, `Cancel`; `Replace the preset?`: `Replace`, `Cancel` | Presets are saved, loaded, added and made the default from a card |
-| `From Preset` in the menus of `+ Effect...` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
+| `From Preset` in the menus of `+ Device` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
 | `Evenflow`: the presets that come with an effect, in both menus | The presets that come with an effect are in its menus |
 | `No presets yet` | None: a line that does nothing, where there are no presets |
 
@@ -541,7 +543,7 @@ says "None:" and why.
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
 | A random Modulator's `Algorithm`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
-| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ CV module` and `+ Add` | Clip Modulation is added to a track, set and mapped |
+| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ CV module` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
 
 ## The pictures of a module (`source_displays`)
@@ -561,7 +563,7 @@ says "None:" and why.
 | `Automation`, the bent line | Show Automation opens the lane of a control, whose sign leads there |
 | `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
 | `Release <tag>` (`Release`, or the tag where there is no room) | What a Range sets is taken over by hand and released |
-| `Map here` | An LFO is mapped to the mixer, and the mappings are set |
+| `Map <control>` (`Map here`) | An LFO is mapped to the mixer, and the mappings are set |
 | `Tag` | None: only a sign before the name |
 
 ## A plugin's parameters (`parameter_panel`)
@@ -575,14 +577,15 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| The steps (`Steps`), and `Note` | The history list jumps to any step |
+| The steps (`Steps`) | The history list jumps to any step |
+| `Note` | None: it shows only when a step cannot be gone to |
 
 ## The status bar (`status_bar`)
 
 | Control | Test |
 | --- | --- |
 | `Problems`, `Worst problem` | The list of problems opens when asked, and each is dismissed |
-| `Disk` | The room on the disk is told while a track is armed |
+| `Disk` | None: it shows only while the disk has little room; "The room on the disk is told while a track is armed" tests that |
 | `Clock out`, `Dropouts`, `CPU load` (`CPU`), `Saved`, `Audio`, `Settings...` | The status bar says how the app does |
 | `Message` | Missing files are searched for in a folder |
 
@@ -601,7 +604,8 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the list of problems |
+| `Link "<file>"...` | Missing files are searched for in a folder |
+| `Choose the file for "<file>"` | Missing files are linked from the list of problems |
 | `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"`, `Another file...` | Missing files are searched for in a folder |
 | `Stop searching for missing media` | None: a search of a test's few folders is over before the menu opens; "A search can be cancelled" tests it without the window |
 
@@ -609,8 +613,8 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
-| Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
+| Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
+| Device (`System default`), rate, buffer, threads (`Default (<number>)`), MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
 | `In <number> level` | The audio settings show what comes in, and an Outboard is made there |
 | `+ Outboard`, `<Outboard> name`, `<Outboard> in time`, `<Outboard> time`, `<Outboard> outputs`, `<Outboard> MIDI`, `<Outboard> inputs`, `Remove <Outboard>` | The audio settings show what comes in, and an Outboard is made there; What a cable brings back is measured, and an Outboard is heard over it |
@@ -623,7 +627,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured |
+| `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured; What a cable brings back is measured, and an Outboard is heard over it |
 
 ## Remove unused files (`unused_files_window`)
 

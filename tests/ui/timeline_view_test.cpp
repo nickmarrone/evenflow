@@ -186,6 +186,8 @@ TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124]")
 
     app.choose({"Timeline", "choice:What the ruler counts"}, "Time");
     app.wait_for({"Timeline", "mark:0:30"});
+    app.choose({"Timeline", "choice:What the ruler counts"}, "Bars");
+    app.wait_gone({"Timeline", "mark:0:30"});
     // It plays from there, and the clip under it lights.
     app.click({"Transport", "button:Play"});
     wait_on(app, clip("Stabs"));
@@ -248,6 +250,10 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
     app.wait_until(clip("Chords"), "is out of the middle", [&](const Part& part) {
         return part.width > clips.width / 4 + 10;
     });
+    const int once = app.part(clip("Stabs")).width;
+    app.pick_from_menu({"View", "Zoom In"});
+    app.wait_until(clip("Stabs"), "is wider still",
+                   [once](const Part& part) { return part.width > once; });
     app.pick_from_menu({"View", "Zoom Out"});
     app.pick_from_menu({"View", "Show Whole Timeline"});
     app.wait_until(clip("Root"), "is all in sight again", [&](const Part& part) {

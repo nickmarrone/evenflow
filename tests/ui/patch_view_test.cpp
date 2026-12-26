@@ -88,6 +88,9 @@ TEST_CASE("A plug for several mappings asks which one is pulled out", "[ui][UI-9
     app.drag_to({"jack:L2 LFO 2"}, {volume});
     app.wait_value({volume}, "L1 +1");
     app.drag({volume}, 300, -200);
+    app.wait_until("the menu asks", [&app] {
+        return app.look().text().find("Which one?") != std::string::npos;
+    });
     app.pick({"L1  Audio 1: LFO 1"});
     app.wait_value({volume}, "L2");
 

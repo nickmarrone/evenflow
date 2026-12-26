@@ -826,4 +826,7 @@ TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-50]")
     app.wait_gone({"Grid", "scene:1"});
     app.scroll({"Grid", "slot:Audio 1, 12"}, 20);
     app.wait_for({"Grid", "scene:1"});
+    // And by its bar, whose thumb is at the top.
+    app.drag_at({"Grid", "scroll bar:Scenes"}, {5, 10}, {5, 400});
+    app.wait_gone({"Grid", "scene:1"});
 }

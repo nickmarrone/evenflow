@@ -48,6 +48,9 @@ TEST_CASE("Every part says its name, role, value and state", "[ui][UI-60][UI-61]
     CHECK(part("choice:Field, The output is not there").value == "Phones (missing)");
     CHECK(part("editor:Field, Typed in").value == "Phones");
 
+    CHECK(only({sheet, "Meter, Silent", "meter:Peak"}).value == "silent");
+    CHECK(only({sheet, "Meter, Plays", "meter:Peak"}).value == "-6.0 dB");
+
     const std::vector<std::string> cells{"Nothing moves it", "An Offset", "A Range",
                                          "Three mappings", "Keyboard focus"};
     for (const std::string& cell : cells) {

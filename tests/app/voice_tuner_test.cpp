@@ -560,11 +560,21 @@ TEST_CASE("One button goes through the tuning, and says what it does next",
     trouble_keeping.clear();
     press();
     CHECK_FALSE(model.has_trouble());
+
     REQUIRE(kept.size() == 2);
     CHECK(kept[1].voice == 1);
     CHECK(kept[1].table.name == "Left");
     CHECK(std::abs(rig.cents_off(0, 65, kept[0].table)) < 2.0);
     CHECK(std::abs(rig.cents_off(1, 41, kept[1].table)) < 2.0);
+
+    // Off by as much on every note, a table is moved; by more here than there, nothing but
+    // to tune again helps.
+    rig.gear.voices[0].octaves = off_by(32.0, 1.02, 10.0);
+    model.press(Press::check);
+    until("Move the table");
+    rig.gear.voices[0].octaves = off_by(32.0, 1.10, 10.0);
+    model.press(Press::check);
+    until("Tune again");
     model.close();
 }
 

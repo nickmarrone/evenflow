@@ -134,6 +134,8 @@ TEST_CASE("The latency is corrected, and the round trip measured", "[ui][LAT-6][
     says(in_measuring("label:Round trip"), "Listening, 1 of 3");
     says(in_measuring("label:Round trip"), "Nothing came back in 2 s");
     says(in_measuring("label:About the measurement"), "Nothing was changed.");
+    app.click(in_measuring("button:Try again"));
+    says(in_measuring("label:Round trip"), "Listening, 1 of 3");
     app.click(in_measuring("button:Cancel"));
     app.wait_gone({"window:Measure round trip"});
     says(round_trip, "the correction adds 100.0 ms");
@@ -158,6 +160,7 @@ TEST_CASE("The device, rate, buffer, threads and MIDI ports are set",
     app.choose(in_settings("choice:Device"), "System default");
     app.choose(in_settings("choice:Sample rate"), "96.0 kHz");
     app.choose(in_settings("choice:Buffer size"), "512 frames");
+    CHECK(app.value(in_settings("choice:Render threads")).starts_with("Default ("));
     app.choose(in_settings("choice:Render threads"), "1");
     app.enter(in_settings("editor:MIDI outputs"), "Synth, Drums");
     app.enter(in_settings("editor:MIDI inputs"), "Keys");
@@ -235,6 +238,7 @@ TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and teste
     app.click(in_settings("Test In 2"));
     app.wait_value(note, "Apply the settings first");
     app.enter(in_settings("In 2 span"), "5");
+    CHECK(app.value(in_settings("choice:In 2 passes")) == "Steady voltages");
     app.choose(in_settings("choice:In 2 passes"), "Changes only");
     app.click(in_settings("button:Apply"));
     wait_status(app, "JACK");
@@ -496,6 +500,10 @@ TEST_CASE("The audio settings show what comes in, and an Outboard is made there"
     app.enter(in_settings("editor:Outboard 1 time"), "200");
     app.wait_value(note, "What an Outboard takes itself is from -20 to 100 ms");
     app.enter(in_settings("editor:Outboard 1 time"), "1.5");
+    const Path in_time = in_settings("toggle:Outboard 1 in time");
+    wait_on(app, in_time);
+    app.click(in_time);
+    wait_off(app, in_time);
 
     // A second one cannot have the same.
     app.click(in_settings("button:+ Outboard"));
@@ -512,6 +520,7 @@ TEST_CASE("The audio settings show what comes in, and an Outboard is made there"
     app.wait_value(in_settings("editor:Outboard 1 name"), "Modular");
     app.wait_value(in_settings("button:Outboard 1 inputs"), "Inputs: In 1, In 2");
     app.wait_value(in_settings("editor:Outboard 1 time"), "1.5");
+    wait_off(app, in_time);
 }
 
 TEST_CASE("What a cable brings back is measured, and an Outboard is heard over it",
