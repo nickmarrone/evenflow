@@ -175,7 +175,9 @@ TEST_CASE("Notes played live leave at once, and those of a clip on the same trac
 {
     // On a MIDI port, or as voltages of a pitch and gate device.
     const bool volts = GENERATE(false, true);
-    CAPTURE(volts);
+    // With a Device on Main they leave later than what goes into Main.
+    const std::size_t on_main = GENERATE(std::size_t{0}, std::size_t{480});
+    CAPTURE(volts, on_main);
     TempFolder folder;
     Project project{folder.path()};
     project.set_launch_quantization(LaunchQuantization::none());
@@ -183,6 +185,12 @@ TEST_CASE("Notes played live leave at once, and those of a clip on the same trac
     const TrackId early = project.add_audio_track("Early");
     project.set_track_delay(early, {.amount = -static_cast<double>(late),
                                     .unit = TrackDelay::Unit::samples});
+    if (on_main > 0) {
+        const DeviceId device =
+            project.add_device(main_track, EffectDevice::of(EffectKind::compressor));
+        project.set_effect_setting(main_track, device, CompressorSetting::look_ahead,
+                                   static_cast<double>(LookAheadChoice::ten_ms));
+    }
     if (volts) {
         PitchGateDevice device;
         device.voices.front().gate = "Gate";
@@ -210,7 +218,7 @@ TEST_CASE("Notes played live leave at once, and those of a clip on the same trac
     device.start();
     engine.set_selected_track(notes); // that alone makes it live
     engine.update(project);
-    REQUIRE(engine.compensated_latency() == late);
+    REQUIRE(engine.compensated_latency() == late + on_main);
     REQUIRE(engine.launch_clip(notes, clip));
     device.send_midi(0, 6400, MidiMessage::note_on(0, 72, 100));
     device.send_midi(0, 9600, MidiMessage::note_off(0, 72));
@@ -232,7 +240,7 @@ TEST_CASE("Notes played live leave at once, and those of a clip on the same trac
     }
     device.stop();
     // One buffer after it arrived (SYNC-6).
-    CHECK(starts == std::vector<std::size_t>{6400 + 64, 24'000 + late});
+    CHECK(starts == std::vector<std::size_t>{6400 + 64, 24'000 + late + on_main});
 }
 
 TEST_CASE("A live track waits for a Return it sends to and for Main's Devices, and says so",

@@ -853,7 +853,10 @@ void RenderGraph::compensate_latency()
         if (track.kind == TrackKind::audio) {
             track.clip_delay.prepare(track.input_latency, room);
         }
-        track.delay.prepare(late - track.input_latency - track.chain.running_latency(), room);
+        // A live MIDI Track without an Instrument starts by its port and its CV alone, which
+        // may be later than that, and has no sound to hold back (LAT-8).
+        const std::size_t through = track.input_latency + track.chain.running_latency();
+        track.delay.prepare(late - std::min(late, through), room);
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
