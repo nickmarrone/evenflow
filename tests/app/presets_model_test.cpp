@@ -7,6 +7,7 @@
 #include "plugin_test_support.hpp"
 
 #include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/cv_patch_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -265,6 +266,21 @@ TEST_CASE("New devices and Modulators start with the user's defaults", "[app][pl
     REQUIRE(rig.project().modulators().size() == 2);
     CHECK(rig.project().modulators()[1].level == 0.5);
     CHECK(rig.project().modulators()[1].name != rig.project().modulators()[0].name);
+
+    // The same in the CV tab, where there are more kinds.
+    CvPatchModel patch(rig.session, rig.modulation);
+    const ModulationModel::Target of_project = rig.modulation.view().project;
+    REQUIRE(patch.add(of_project, engine::Lfo{}) == "");
+    REQUIRE(rig.project().modulators().size() == 3);
+    CHECK(rig.project().modulators()[2].level == 0.5);
+    REQUIRE(patch.add(of_project, engine::Slew{}) == "");
+    const engine::ModulatorId slew = rig.project().modulators()[3].id;
+    REQUIRE(rig.modulation.set_setting(slew, engine::Slew::rise, 2.0) == "");
+    REQUIRE(rig.presets.save_as_default(rig.presets.of(slew)) == "");
+    const std::size_t steps = rig.session.history().size();
+    REQUIRE(patch.add(of_project, engine::Slew{}) == "");
+    CHECK(std::get<engine::Slew>(rig.project().modulators()[4].kind).rise_s == 2.0);
+    CHECK(rig.session.history().size() == steps + 1);
 }
 
 TEST_CASE("The presets that come with an effect are loaded and added, and stay as they are",

@@ -1012,6 +1012,7 @@ std::string CvPatchModel::add(const ModulationModel::Target& target,
                 module.outputs[engine::Segments::curve].range = engine::OutputRange::up_10;
                 project.set_modulator(module);
             }
+            (void)modulation_.with_default(*added);
             if (place) {
                 arrange(project, target, *added, *place);
             }
