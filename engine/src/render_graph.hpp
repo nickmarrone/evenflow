@@ -102,6 +102,7 @@
 
 #include "chain.hpp"
 #include "device_input.hpp"
+#include "latency_plan.hpp"
 #include "mix_routes.hpp"
 #include "pace.hpp"
 #include "hardware_notes.hpp"
@@ -893,7 +894,7 @@ public:
     void feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // How much earlier than it is heard a sound comes in from an Outboard, for what Main takes
     // (LAT-10).
-    [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.reported_latency(); }
+    [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.latency().reported; }
     [[nodiscard]] const ClockSource& clock_source() const noexcept EVENFLOW_REALTIME
     {
         return clock_source_;
@@ -1340,12 +1341,11 @@ private:
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
-    void start_live_late();
+    [[nodiscard]] LatencyRouting latency_routing() const;
     void leave_early(std::span<const Outboard> outboards,
                      std::span<const MidiOutputPort> midi_ports, std::int32_t click_output);
-    // Of those that the track goes to; 0 if none is ahead.
+    // Of the one that the track goes to; 0 if it is not ahead.
     [[nodiscard]] std::size_t hardware_ahead(const TrackNode& track) const noexcept;
-    [[nodiscard]] std::size_t voltages_ahead(const TrackNode& track) const noexcept;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.

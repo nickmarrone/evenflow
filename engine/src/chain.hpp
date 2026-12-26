@@ -63,6 +63,7 @@
 #include "effect_node.hpp"
 #include "side_input.hpp"
 #include "instrument_notes.hpp"
+#include "latency_plan.hpp"
 #include "note_zones.hpp"
 #include "strip_gains.hpp"
 
@@ -176,18 +177,15 @@ public:
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
-    // add themselves, in frames (LAT-1).
-    [[nodiscard]] std::size_t reported_latency() const noexcept;
-    [[nodiscard]] std::size_t running_latency() const noexcept;
-    // The same of its Instrument, or Instrument Stack, alone: how late the sound is before the effects.
-    [[nodiscard]] std::size_t reported_dry_latency() const noexcept;
-    [[nodiscard]] std::size_t running_dry_latency() const noexcept;
+    // add themselves (LAT-1).
+    [[nodiscard]] PathLatency latency() const noexcept;
+    // The same of its Instrument, or Instrument Stack, alone: how late the sound is before
+    // the effects.
+    [[nodiscard]] PathLatency dry_latency() const noexcept;
     // The same of all up to `device` and with it: how late what it puts out is.
-    [[nodiscard]] std::size_t reported_latency_to(DeviceId device) const noexcept;
-    [[nodiscard]] std::size_t running_latency_to(DeviceId device) const noexcept;
-    // How late the sound is that reaches `device`, by what the plugins before it that run
-    // add.
-    [[nodiscard]] std::size_t running_latency_before(DeviceId device) const noexcept;
+    [[nodiscard]] PathLatency latency_to(DeviceId device) const noexcept;
+    // And of all before it: how late the sound is that reaches `device`.
+    [[nodiscard]] PathLatency latency_before(DeviceId device) const noexcept;
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
     void set_lateness(DestinationValues& destinations, std::size_t late);
@@ -373,7 +371,7 @@ private:
     [[nodiscard]] InstrumentNotes* notes_of(DeviceId hardware) noexcept EVENFLOW_REALTIME;
     // Runs the Hardware Instrument that has its turn.
     void run_hardware(EffectNode& instrument) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] std::size_t dry_latency(bool running) const noexcept;
+    [[nodiscard]] PathLatency latency_to(DeviceId device, bool inclusive) const noexcept;
     // Its plugins, and those of its Layers, go on from the same ones anywhere in `old`, a
     // whole chain, with their notes. Whether any plays the same instance.
     [[nodiscard]] bool take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME;
@@ -384,8 +382,6 @@ private:
     [[nodiscard]] static SideInput* side_of(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static DeviceId id_of(const Entry& entry) noexcept EVENFLOW_REALTIME;
     static void reset(Entry& entry) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] std::size_t latency_to(DeviceId device, bool running,
-                                         bool inclusive = true) const noexcept;
     // Hands the plugin, which is in its Sandbox's block, what it listens to.
     void send_side(const HostedPlugin& hosted, SideInput& side, bool listened) noexcept
         EVENFLOW_REALTIME;
@@ -423,9 +419,7 @@ private:
     void end_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
     // Runs it within the call, its Layers needing no rounds.
     void run_stack(StackNode& stack) noexcept EVENFLOW_REALTIME;
-    // What the Stack adds to the latency of the sound: what its latest Layer reports,
-    // or with `running` nothing while it is switched off.
-    [[nodiscard]] static std::size_t latency_of(const StackNode& stack, bool running) noexcept;
+    [[nodiscard]] static PathLatency latency_of(const Entry& entry) noexcept;
     // Whether the chain or a Layer in it, at any depth, has this Device.
     [[nodiscard]] bool holds(DeviceId device) const noexcept EVENFLOW_REALTIME;
     // Its plugins, and those of its Layers, are no longer its to run.

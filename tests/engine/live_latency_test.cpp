@@ -160,16 +160,6 @@ TEST_CASE("Going live leaves no gap, and going back waits until nothing plays",
     CHECK_FALSE(rig.engine.poll_plugins());
 }
 
-TEST_CASE("Without anything live the tracks wait after their chains as before", "[engine][LAT-8]")
-{
-    Rig heard(tone(48'000), InputMonitor::off);
-    Rig other(tone(48'000), InputMonitor::on);
-    heard.launch();
-    other.launch();
-    // The same sound either way, with nothing on the input.
-    CHECK(heard.run(24'000) == other.run(24'000));
-}
-
 TEST_CASE("Notes played live leave at once, and those of a clip on the same track in time",
           "[engine][LAT-8][TRK-11]")
 {

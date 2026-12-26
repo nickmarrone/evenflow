@@ -407,8 +407,8 @@ TEST_CASE("A chain counts the latency of every plugin, and what those that run a
         .flip_left()
         .plugin({.plugin = rig.load(0), .latency = 20}, false)
         .plugin({.plugin = nullptr, .latency = 3, .crashed = true});
-    CHECK(held.chain.reported_latency() == 123);
-    CHECK(held.chain.running_latency() == 100);
+    CHECK(held.chain.latency().reported == 123);
+    CHECK(held.chain.latency().running == 100);
 }
 
 TEST_CASE("A chain takes over from the one an edit replaces",

@@ -42,9 +42,9 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | SIG-4 | `engine/meter_test.cpp`, `engine/mixer_playback_test.cpp`, `engine/parallel_render_test.cpp` |
 | SIG-2 | `app/meter_model_test.cpp`, `engine/audio_file_test.cpp`, `engine/meter_test.cpp` |
 | SIG-3 | `engine/delay_line_test.cpp`, `engine/engine_test.cpp`, `engine/meter_test.cpp` |
-| LAT-1 | `engine/delay_line_test.cpp`, `engine/midi_delay_test.cpp`, `plugins/latency_compensation_test.cpp` |
+| LAT-1 | `engine/latency_plan_test.cpp`, `engine/delay_line_test.cpp`, `engine/midi_delay_test.cpp`, `plugins/latency_compensation_test.cpp` |
 | LAT-2 | `engine/delay_line_test.cpp`, `engine/midi_delay_test.cpp`, `engine/voltage_delay_test.cpp` |
-| LAT-3 | `app/audio_session_test.cpp`, `app/jack_client_test.cpp`, `app/output_latency_test.cpp` |
+| LAT-3 | `engine/latency_plan_test.cpp`, `app/audio_session_test.cpp`, `app/jack_client_test.cpp`, `app/output_latency_test.cpp` |
 | PERF-1 | `evenflow-benchmarks stretched-tracks` on the development machine, and for what keeps it fast: `engine/kernels/median_test.cpp`, `engine/kernels/phase_test.cpp`, `engine/launch_preparation_test.cpp`, `engine/performance_monitor_test.cpp`, `engine/stretch_ahead_test.cpp`, `engine/worker_pool_test.cpp` |
 | PERF-2 | `evenflow-benchmarks lfo-destinations` on the development machine, and for the values it computes: `engine/destination_values_test.cpp` |
 | PERF-3 | `evenflow-benchmarks open-project` on the development machine. |

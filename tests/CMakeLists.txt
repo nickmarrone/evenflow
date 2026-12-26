@@ -245,6 +245,7 @@ add_executable(evenflow_tests
     engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp
     engine/midi_port_offset_test.cpp
+    engine/latency_plan_test.cpp
     engine/live_latency_test.cpp
     engine/track_delay_test.cpp
     engine/kernels/fft_test.cpp

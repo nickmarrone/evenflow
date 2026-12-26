@@ -69,24 +69,30 @@ void Chain::send_notes()
 
 void Chain::add(StackNode stack)
 {
-    const std::size_t latest = latency_of(stack, false);
-    for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
-        layer->align.prepare(latest - layer->chain.running_latency());
+    const Entry& entry = entries_.emplace_back(std::move(stack));
+    const std::size_t latest = latency_of(entry).reported;
+    for (const std::unique_ptr<LayerNode>& layer : std::get<StackNode>(entry).layers) {
+        layer->align.prepare(latest - layer->chain.latency().running);
     }
-    entries_.emplace_back(std::move(stack));
     levels_.push_back(std::make_unique<DeviceLevel>());
 }
 
-std::size_t Chain::latency_of(const StackNode& stack, bool running) noexcept
+PathLatency Chain::latency_of(const Entry& entry) noexcept
 {
-    if (running && !stack.enabled) {
-        return 0;
+    if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+        return {plugin->latency, plugin->runs() ? plugin->latency : 0};
     }
+    if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
+        // One of Evenflow's own delays its pass-through while switched off too (TRK-3, FX-7).
+        return {effect->latency(), effect->latency()};
+    }
+    // What a Stack adds is what its latest Layer reports, which the others wait for.
+    const auto& stack = std::get<StackNode>(entry);
     std::size_t latest = 0;
     for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
-        latest = std::max(latest, layer->chain.reported_latency());
+        latest = std::max(latest, layer->chain.latency().reported);
     }
-    return latest;
+    return {latest, stack.enabled ? latest : 0};
 }
 
 bool Chain::holds(DeviceId device) const noexcept EVENFLOW_REALTIME
@@ -256,121 +262,63 @@ void Chain::reserve_block(std::size_t frames)
     }
 }
 
-std::size_t Chain::reported_latency() const noexcept
+PathLatency Chain::latency() const noexcept
 {
-    std::size_t frames = 0;
+    PathLatency all;
     for (const Entry& entry : entries_) {
-        if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
-            frames += plugin->latency;
-        } else if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
-            frames += effect->latency();
-        } else {
-            frames += latency_of(std::get<StackNode>(entry), false);
-        }
+        all += latency_of(entry);
     }
-    return frames;
+    return all;
 }
 
-std::size_t Chain::running_latency() const noexcept
+PathLatency Chain::dry_latency() const noexcept
 {
-    std::size_t frames = 0;
-    for (const Entry& entry : entries_) {
-        if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
-            frames += plugin->runs() ? plugin->latency : 0;
-        } else if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
-            // An effect of Evenflow's own delays its pass-through while switched
-            // off too (TRK-3, FX-7).
-            frames += effect->latency();
-        } else {
-            frames += latency_of(std::get<StackNode>(entry), true);
-        }
-    }
-    return frames;
-}
-
-std::size_t Chain::reported_dry_latency() const noexcept
-{
-    return dry_latency(false);
-}
-
-std::size_t Chain::running_dry_latency() const noexcept
-{
-    return dry_latency(true);
-}
-
-std::size_t Chain::dry_latency(bool running) const noexcept
-{
-    std::size_t frames = 0;
+    PathLatency all;
     for (const Entry& entry : entries_) {
         const auto* const plugin = std::get_if<Plugin>(&entry);
+        const auto* const effect = std::get_if<EffectNode>(&entry);
         const auto* const stack = std::get_if<StackNode>(&entry);
-        if (plugin != nullptr && plugin->is_instrument) {
-            frames += !running || plugin->runs() ? plugin->latency : 0;
-        } else if (const auto* const effect = std::get_if<EffectNode>(&entry);
-                   effect != nullptr && effect->is_instrument()) {
-            frames += effect->latency();
-        } else if (stack != nullptr && stack->is_instrument) {
-            frames += latency_of(*stack, running);
+        if (plugin != nullptr   ? plugin->is_instrument
+            : effect != nullptr ? effect->is_instrument()
+                                : stack->is_instrument) {
+            all += latency_of(entry);
         }
     }
-    return frames;
+    return all;
 }
 
-std::size_t Chain::reported_latency_to(DeviceId device) const noexcept
+PathLatency Chain::latency_to(DeviceId device) const noexcept { return latency_to(device, true); }
+
+PathLatency Chain::latency_before(DeviceId device) const noexcept
 {
     return latency_to(device, false);
 }
 
-std::size_t Chain::running_latency_to(DeviceId device) const noexcept
+PathLatency Chain::latency_to(DeviceId device, bool inclusive) const noexcept
 {
-    return latency_to(device, true);
-}
-
-std::size_t Chain::running_latency_before(DeviceId device) const noexcept
-{
-    return latency_to(device, true, false);
-}
-
-std::size_t Chain::latency_to(DeviceId device, bool running, bool inclusive) const noexcept
-{
-    std::size_t frames = 0;
+    PathLatency all;
     for (const Entry& entry : entries_) {
-        if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
-            if (effect->id == device && !inclusive) {
-                break;
-            }
-            frames += effect->latency();
-            if (effect->id == device) {
-                break;
-            }
-        } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
-            if (plugin->id == device && !inclusive) {
-                break;
-            }
-            frames += !running || plugin->runs() ? plugin->latency : 0;
-            if (plugin->id == device) {
-                break;
-            }
-        } else {
-            const auto& stack = std::get<StackNode>(entry);
-            if (stack.id == device && !inclusive) {
-                break;
-            }
+        const bool here = id_of(entry) == device;
+        if (here && !inclusive) {
+            break;
+        }
+        if (const auto* const stack = std::get_if<StackNode>(&entry); stack != nullptr && !here) {
             // Within one of its Layers: up to it there.
             const auto in = std::ranges::find_if(
-                stack.layers, [device](const std::unique_ptr<LayerNode>& layer) {
+                stack->layers, [device](const std::unique_ptr<LayerNode>& layer) {
                     return layer->chain.holds(device);
                 });
-            if (in != stack.layers.end()) {
-                return frames + (*in)->chain.latency_to(device, running, inclusive);
-            }
-            frames += latency_of(stack, running);
-            if (stack.id == device) {
+            if (in != stack->layers.end()) {
+                all += (*in)->chain.latency_to(device, inclusive);
                 break;
             }
         }
+        all += latency_of(entry);
+        if (here) {
+            break;
+        }
     }
-    return frames;
+    return all;
 }
 
 void Chain::set_lateness(DestinationValues& destinations, std::size_t late)
@@ -382,26 +330,24 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late)
                     destinations.set_lateness(setting, late);
                 }
             }
-            late += effect->latency();
         } else if (auto* const plugin = std::get_if<Plugin>(&entry)) {
             plugin->lateness = late;
             for (const PluginParameters::Modulated& parameter : plugin->modulated) {
                 destinations.set_lateness(parameter.destination, late);
             }
-            late += plugin->runs() ? plugin->latency : 0;
         } else {
             const auto& stack = std::get<StackNode>(entry);
             destinations.set_lateness(stack.selector, late);
             // A Layer's strip is where the Layers are lined up.
-            const std::size_t lined_up = late + latency_of(stack, false);
+            const std::size_t lined_up = late + latency_of(entry).reported;
             for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
                 layer->chain.set_lateness(destinations, late);
                 for (const auto setting : {layer->volume, layer->pan, layer->mute}) {
                     destinations.set_lateness(setting, lined_up);
                 }
             }
-            late += latency_of(stack, true);
         }
+        late += latency_of(entry).running;
     }
 }
 

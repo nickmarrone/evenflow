@@ -182,10 +182,9 @@ struct SendNode {
         return to == other.to && kind == other.kind && listener == other.listener
                && tap == other.tap && output == other.output;
     }
-    // UI thread: how late the sound is where it takes it, by what the plugins of that
-    // track report, or by what those that run add (Chain).
-    [[nodiscard]] std::size_t reported_tap(const TrackNode& track) const noexcept;
-    [[nodiscard]] std::size_t running_tap(const TrackNode& track) const noexcept;
+    // UI thread: how much later the sound of its track is where it takes it than where the
+    // track's chain begins.
+    [[nodiscard]] PathLatency latency_to_tap(const Chain& chain) const noexcept;
 
     // UI thread: makes room for blocks of at most `frames` frames, on a device whose
     // blocks have `device_frames`.
