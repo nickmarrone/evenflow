@@ -7,11 +7,16 @@
 // CvStepSequencer.
 
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -28,7 +33,25 @@ inline constexpr std::array<SettingWord<StepDirection>, 4> step_direction_words{
      {StepDirection::there_and_back, "there_and_back"},
      {StepDirection::random_order, "random"}}};
 
+// A step sequencer's steps are not Destinations; its other settings are.
+struct StepSequencerSetting {
+    static constexpr std::size_t rate = 2;
+    static constexpr std::size_t synced = 3;
+    static constexpr std::size_t length = 4;
+    static constexpr std::size_t direction = 5;
+    static constexpr std::size_t glide = 6;
+    static constexpr std::size_t randomness = 7;
+    static constexpr std::size_t gate_length = 8;
+    static constexpr std::size_t trigger = 9;
+    static constexpr std::size_t semitones = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
+};
+
 struct StepSequencer {
+    static constexpr ModuleWords words{"step_sequencer", "Sequencer", "SEQ", 'Q'};
+    static constexpr bool has_level_and_bias = true;
+    static constexpr bool runs_per_voice = true;
     // Its outputs: the values and, beside them, the gates.
     static constexpr std::size_t gate_output = 1;
     static constexpr std::size_t outputs = 2;
@@ -74,18 +97,39 @@ struct StepSequencer {
     template <typename Self, typename Settings>
     static void describe(Self& sequencer, Settings& settings)
     {
-        settings.numbers("steps", sequencer.steps, sequencer.count, -1.0, 1.0);
+        // In the order of its table; what is no Destination comes after those.
+        settings.number("rate_hz", sequencer.rate_hz, min_rate_hz, max_rate_hz);
         settings.flag("synced", sequencer.synced, true);
         settings.word("length", sequencer.length, lfo_cycle_words);
-        settings.number("rate_hz", sequencer.rate_hz, min_rate_hz, max_rate_hz);
         settings.word("direction", sequencer.direction, step_direction_words);
         settings.number("glide", sequencer.glide, 0.0, 1.0);
         settings.number("randomness", sequencer.randomness, 0.0, 1.0);
-        settings.numbers("gates", sequencer.gates, sequencer.count, 0.0, 1.0);
         settings.number("gate_length", sequencer.gate_length, 0.0, max_gate_length);
         settings.number("trigger_s", sequencer.trigger_s, min_trigger, max_trigger);
         settings.flag("semitones", sequencer.semitones, false);
+        settings.numbers("steps", sequencer.steps, sequencer.count, -1.0, 1.0);
+        settings.numbers("gates", sequencer.gates, sequencer.count, 0.0, 1.0);
     }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static constexpr std::size_t output_count() noexcept { return outputs; }
+    [[nodiscard]] std::string output_name(std::size_t output) const
+    {
+        return output == gate_output ? "Gate" : "";
+    }
+    [[nodiscard]] static constexpr bool one_way(std::size_t output) noexcept
+    {
+        return output == gate_output;
+    }
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output == gate_output;
+    }
+    [[nodiscard]] static constexpr std::size_t started_by() noexcept
+    {
+        return StepSequencerSetting::gate;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const StepSequencer&, const StepSequencer&) = default;
 };

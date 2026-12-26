@@ -10,7 +10,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace evenflow::engine {
 
@@ -27,9 +26,6 @@ public:
 
     // `seed` and the settings' sequence pick its values.
     CvRandom(const RandomModulator& random, std::uint64_t seed, CvRange range);
-
-    [[nodiscard]] static std::vector<double> settings_of(const RandomModulator& random,
-                                                         double level = 1.0, double bias = 0.0);
 
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t /*max_frames*/) override;

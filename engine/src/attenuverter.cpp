@@ -2,8 +2,8 @@
 #include <evenflow/engine/attenuverter.hpp>
 
 #include "cv_channel_mix.hpp"
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -115,7 +115,7 @@ std::string Attenuverter::output_name(std::size_t output) const
     return output == mix ? "Mix" : "Out " + std::to_string(output);
 }
 
-std::unique_ptr<CvModule> Attenuverter::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Attenuverter::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvAttenuverter>(*this);
 }

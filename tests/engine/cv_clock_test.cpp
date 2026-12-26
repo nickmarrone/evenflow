@@ -400,9 +400,9 @@ TEST_CASE("Acceptance scenario 63: the modular leads, opens a filter and starts 
     const DeviceId filter = rig.project.add_device(track, closed_filter);
     const EffectSettingDestination cutoff{.device = filter, .setting = FilterSetting::frequency};
     const TrackVolumeDestination volume{track};
-    const ModulatorId in = rig.project.add_tool(HardwareCvIn{.input = "Volts"});
-    const ModulatorId strike = rig.project.add_tool(HardwareCvIn{.input = "Gate"});
-    const ModulatorId envelope = rig.project.add_tool(Segments::usual());
+    const ModulatorId in = rig.project.add_module(HardwareCvIn{.input = "Volts"});
+    const ModulatorId strike = rig.project.add_module(HardwareCvIn{.input = "Gate"});
+    const ModulatorId envelope = rig.project.add_module(Segments::usual());
     (void)rig.project.add_offset(ModuleOutput(in, HardwareCvIn::signal), cutoff, 0.5);
     rig.project.set_gate(envelope, ModuleOutput(strike, HardwareCvIn::gate));
     rig.project.set_track_volume(track, -30.0);

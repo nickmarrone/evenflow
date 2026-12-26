@@ -17,8 +17,6 @@
 
 namespace evenflow::engine::detail {
 
-inline constexpr std::size_t first_own_setting = ModulatorSetting::bias + 1;
-
 // The inputs of a module, `inputs` of them, of which those in `choices` are lists and switches
 // those in `gates` gates and those in `voltages` voltages. The rest are controls.
 template <std::size_t inputs, std::size_t choices, std::size_t gates, std::size_t voltages = 0>
@@ -41,18 +39,6 @@ cv_ports(const std::array<std::size_t, choices>& are_choices,
     return all;
 }
 
-// UI thread: what the inputs are set to.
-template <typename Kind>
-void put_settings(const Kind& kind, std::size_t count, std::vector<double>& inputs)
-{
-    const Modulator modulator{.kind = kind};
-    for (std::size_t n = 0; n < count; ++n) {
-        const std::size_t setting = n + first_own_setting;
-        inputs[n] = settings_of_kind<Kind>()[setting].range().travel_of(
-            modulator_setting(modulator, setting));
-    }
-}
-
 // The settings where the stretch begins, which is what a module reads first in every stretch.
 template <typename Kind>
 [[nodiscard]] const Kind& settings_from(const CvStretch& stretch, std::size_t count,
@@ -65,9 +51,9 @@ template <typename Kind>
         if (kept.known && stretch.stands(n)) {
             continue;
         }
-        const std::size_t setting = n + first_own_setting;
+        const std::size_t setting = n + first_own_setting<Kind>;
         set_modulator_setting(kept.from, setting,
-                              settings_of_kind<Kind>()[setting].range().value_at(
+                              kept.from.settings()[setting].range().value_at(
                                   stretch.in(n).from));
     }
     kept.known = true;
@@ -88,8 +74,8 @@ template <typename Kind>
         if (in.to == in.from) {
             continue;
         }
-        const std::size_t setting = n + first_own_setting;
-        const DestinationRange range = settings_of_kind<Kind>()[setting].range();
+        const std::size_t setting = n + first_own_setting<Kind>;
+        const DestinationRange range = kept.from.settings()[setting].range();
         if (range.steps > 0) {
             continue;
         }

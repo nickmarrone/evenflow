@@ -3,7 +3,7 @@
 
 // Div / Mult (TOOL-16): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -26,6 +26,7 @@ inline constexpr std::array<SettingWord<DivMultMode>, 2> div_mult_mode_words{
 //   one and the one before. Until there have been two since the reset it does not know that time,
 //   and lets them through as they are.
 struct DivMult {
+    static constexpr ModuleWords words{"div_mult", "Div / Mult", "DIV", 'D'};
     static constexpr int min_by = 2;
     static constexpr int max_by = 64;
     static constexpr double min_length = 0.01;
@@ -56,7 +57,8 @@ struct DivMult {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
     [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return true; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const DivMult&, const DivMult&) = default;
 };

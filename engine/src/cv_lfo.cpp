@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 namespace evenflow::engine {
 
@@ -21,22 +22,13 @@ constexpr auto ports_in = detail::cv_ports<CvLfo::inputs>(
     std::array<std::size_t, 1>{CvLfo::reset});
 
 constexpr std::size_t own_settings = CvLfo::hold + 1;
-static_assert(own_settings + detail::first_own_setting == LfoSetting::gate);
+static_assert(own_settings + first_own_setting<Lfo> == LfoSetting::gate);
 
 } // namespace
 
 CvLfo::CvLfo(std::uint64_t seed, CvRange range, bool fast)
     : seed_(seed), ranges_{range, cv_unipolar, cv_unipolar, cv_unipolar}, fast_(fast)
 {
-}
-
-std::vector<double> CvLfo::settings_of(const Lfo& lfo, double level_at, double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    detail::put_settings(lfo, own_settings, all);
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
 }
 
 CvPorts CvLfo::ports() const noexcept
@@ -240,6 +232,27 @@ void CvLfo::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME
     trail_ = was.trail_;
     turn_ = was.turn_;
     ended_.take_over_from(was.ended_);
+}
+
+namespace {
+
+// Beyond Lfo::max_rate_hz it is worked out on every frame (TOOL-38).
+bool beyond(const Lfo& lfo)
+{
+    constexpr double fastest = static_cast<double>(Tempo::max_hundredths_of_bpm) / 6000.0
+                               * static_cast<double>(ticks_per_quarter_note);
+    return lfo.synced ? fastest / static_cast<double>(
+                                      lfo.cycle.ticks(TimeSignature{}.ticks_per_bar()))
+                            > Lfo::max_rate_hz
+                      : lfo.rate_hz > Lfo::max_rate_hz;
+}
+
+} // namespace
+
+std::unique_ptr<CvModule> Lfo::module(const ModuleMaking& making) const
+{
+    return std::make_unique<CvLfo>(making.seed, making.range,
+                                   making.rate_moves || beyond(*this));
 }
 
 } // namespace evenflow::engine

@@ -10,7 +10,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace evenflow::engine {
 
@@ -28,9 +27,6 @@ public:
     // Its steps are `sequencer`'s, and its other settings inputs. `seed` picks its random
     // values.
     CvStepSequencer(const StepSequencer& sequencer, std::uint64_t seed, CvRange range);
-
-    [[nodiscard]] static std::vector<double> settings_of(const StepSequencer& sequencer,
-                                                         double level = 1.0, double bias = 0.0);
 
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t /*max_frames*/) override { sample_rate_ = sample_rate; }

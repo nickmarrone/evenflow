@@ -3,7 +3,7 @@
 
 // Keyframes (TOOL-21 to TOOL-25): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -31,6 +31,7 @@ inline constexpr std::array<SettingWord<KeyframeMove>, 4> keyframe_move_words{
 
 // Channels whose levels move together, from keyframe to keyframe as Position does.
 struct Keyframes {
+    static constexpr ModuleWords words{"keyframes", "Keyframes", "KEY", 'Y'};
     static constexpr double max_volts = 10.0;
     static constexpr std::size_t max_channels = 16;
     static constexpr std::size_t max_keyframes = 64;
@@ -118,7 +119,8 @@ struct Keyframes {
     [[nodiscard]] std::size_t output_count() const noexcept { return channels.size() + 2; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] bool is_gate(std::size_t output) const noexcept { return output == gate(); }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Keyframes&, const Keyframes&) = default;
 

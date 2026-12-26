@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/rectifier.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,9 +15,9 @@ constexpr std::array<EffectSetting, Rectifier::count> rectifier_settings{
     {detail::volts_input("input", "Input", Rectifier::max_volts),
      detail::volts_input("zero", "Zero", Rectifier::max_volts)}};
 
-class CvRectifier final : public detail::CvToolModule {
+class CvRectifier final : public detail::CvKindModule {
 public:
-    explicit CvRectifier(const Rectifier& rectifier) : CvToolModule(rectifier) {}
+    explicit CvRectifier(const Rectifier& rectifier) : CvKindModule(rectifier) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
@@ -58,7 +58,7 @@ std::string Rectifier::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Rectifier::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Rectifier::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvRectifier>(*this);
 }

@@ -6,7 +6,7 @@
 // Each channel puts out its input times its level. The first output is Mix: the offset, and the
 // sum of the channels whose own output is not patched.
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +18,7 @@
 namespace evenflow::engine {
 
 struct Attenuverter {
+    static constexpr ModuleWords words{"attenuverter", "Attenuverter", "ATT", 'A'};
     static constexpr std::size_t max_channels = 8;
     static constexpr double max_volts = 10.0; // of an input's own control and of the offset
 
@@ -62,7 +63,8 @@ struct Attenuverter {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1 + channels.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Attenuverter&, const Attenuverter&) = default;
 };
@@ -70,7 +72,7 @@ struct Attenuverter {
 // Throws std::invalid_argument, saying which, if a setting is outside its limits.
 void check_settings(const Attenuverter& attenuverter);
 
-// As for every CV tool. A level below 0 goes to 0 where its channel does not turn over.
+// As for every kind of CV module. A level below 0 goes to 0 where its channel does not turn over.
 void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
                            double value) noexcept;
 

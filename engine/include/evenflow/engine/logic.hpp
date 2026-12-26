@@ -4,7 +4,7 @@
 // Logic (TOOL-13, TOOL-14) and Compare (TOOL-15), of gates and of voltages:
 // kinds of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -21,6 +21,7 @@ inline constexpr std::array<SettingWord<LogicOutput>, 2> logic_output_words{
     {{LogicOutput::gates, "gates"}, {LogicOutput::cv, "cv"}}};
 
 struct Logic {
+    static constexpr ModuleWords words{"logic", "Logic", "LOG", 'G'};
     static constexpr double max_volts = 10.0;
 
     enum Setting : std::size_t { one, other, kind, count };
@@ -47,13 +48,18 @@ struct Logic {
     {
         return puts_out == LogicOutput::gates;
     }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] constexpr bool is_gate(std::size_t) const noexcept
+    {
+        return puts_out == LogicOutput::gates;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Logic&, const Logic&) = default;
 };
 void check_settings(const Logic& logic);
 
 struct Compare {
+    static constexpr ModuleWords words{"compare", "Compare", "CMP", 'P'};
     static constexpr double max_volts = 10.0;
     static constexpr double max_margin = 5.0;
 
@@ -77,7 +83,8 @@ struct Compare {
     [[nodiscard]] std::size_t output_count() const noexcept { return outputs; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return true; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Compare&, const Compare&) = default;
 };

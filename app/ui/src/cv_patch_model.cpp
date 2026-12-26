@@ -91,97 +91,6 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
     return name_of(project, engine::NotesSource{std::get<engine::ModulatorId>(input)});
 }
 
-// Whether a setting does anything as the module's others are.
-bool in_use(const engine::Modulator& module, std::size_t setting)
-{
-    if (const auto* const curve = std::get_if<engine::Segments>(&module.kind)) {
-        using S = engine::Segments;
-        using Part = S::Segment;
-        if (setting < S::segment) { // the others are drawn, or buttons in the head
-            return setting == S::order && curve->by_steps;
-        }
-        const Part& segment = curve->segments.at((setting - S::segment) / Part::count);
-        const bool waits = segment.kind == engine::SegmentKind::wait;
-        switch ((setting - S::segment) % Part::count) {
-        case Part::time: return !waits && !segment.synced;
-        case Part::sync: return !waits;
-        case Part::note: return !waits && segment.synced;
-        case Part::bends: return segment.kind == engine::SegmentKind::ramp;
-        case Part::glides: return segment.kind != engine::SegmentKind::ramp;
-        case Part::off: return waits;
-        default: return true;
-        }
-    }
-    if (const auto* const frames = std::get_if<engine::Keyframes>(&module.kind)) {
-        using S = engine::Keyframes;
-        return setting < S::channel || (setting - S::channel) % S::Channel::count != S::Channel::curve
-               || frames->channels.at((setting - S::channel) / S::Channel::count).move
-                      == engine::KeyframeMove::bend;
-    }
-    if (const engine::Lfo* const lfo = module.lfo()) {
-        using S = engine::LfoSetting;
-        return setting == S::rate ? !lfo->synced : setting != S::cycle || lfo->synced;
-    }
-    if (const engine::Envelope* const envelope = module.envelope()) {
-        using S = engine::EnvelopeSetting;
-        using Mode = engine::EnvelopeMode;
-        const Mode mode = envelope->mode;
-        switch (setting) {
-        case S::delay:
-        case S::hold: return mode == Mode::dahdsr;
-        case S::decay:
-        case S::decay_curve: return mode != Mode::ar && mode != Mode::asr;
-        case S::sustain: return mode == Mode::adsr || mode == Mode::dahdsr;
-        case S::release:
-        case S::release_curve: return mode != Mode::ad;
-        default: return true;
-        }
-    }
-    if (const engine::StepSequencer* const sequencer = module.step_sequencer()) {
-        using S = engine::StepSequencerSetting;
-        return setting == S::rate ? !sequencer->synced : setting != S::length || sequencer->synced;
-    }
-    if (const engine::Follower* const follower = module.follower()) {
-        using S = engine::FollowerSetting;
-        const bool decibels = follower->scale == engine::FollowerScale::decibels;
-        switch (setting) {
-        case S::low_cut_hz: return follower->low_cut;
-        case S::high_cut_hz: return follower->high_cut;
-        case S::floor:
-        case S::ceiling: return decibels;
-        case S::delay: return !follower->delay_synced;
-        case S::delay_note: return follower->delay_synced;
-        default: return true;
-        }
-    }
-    if (const engine::RandomModulator* const random = module.random()) {
-        using S = engine::RandomSetting;
-        return setting == S::rate     ? !random->synced
-               : setting == S::length ? random->synced
-                                      : std::ranges::all_of(ModulationModel::random_settings, [&](auto each) {
-                                            return ModulationModel::setting_index(each) != setting
-                                                   || ModulationModel::uses(random->algorithm,
-                                                                            each);
-                                        });
-    }
-    if (const auto* const slew = std::get_if<engine::Slew>(&module.kind)) {
-        using S = engine::Slew;
-        const bool by_note = setting == S::rise_note || setting == S::fall_note;
-        const bool by_time = setting == S::rise || setting == S::fall;
-        return slew->synced ? !by_time : !by_note;
-    }
-    if (const auto* const div_mult = std::get_if<engine::DivMult>(&module.kind)) {
-        const bool divides = div_mult->mode == engine::DivMultMode::divide;
-        return setting == engine::DivMult::later      ? divides
-               : setting == engine::DivMult::long_for ? !divides
-                                                      : true;
-    }
-    if (const auto* const quantizer = std::get_if<engine::Quantizer>(&module.kind)) {
-        return setting != engine::Quantizer::steps || quantizer->equal_steps;
-    }
-    return true;
-}
-
 // Whether the card has room for it: of a Quantizer the keys are its notes, and of Segments it
 // has the settings of the picked one.
 bool on_card(const engine::ModulatorKind& kind, std::size_t setting, std::size_t picked)
@@ -296,73 +205,6 @@ std::string CvPatchModel::now(const Output& output) const
     const std::string decimals = std::to_string(100 + hundredths % 100).substr(1);
     return (*volts < 0.0 && hundredths > 0 ? "\u2212" : "") + std::to_string(hundredths / 100)
            + "." + decimals + " V";
-}
-
-std::vector<CvPatchModel::Choice> CvPatchModel::choices_of(const engine::Modulator& module) const
-{
-    const engine::ModulatorId id = module.id;
-    if (const auto* const notes = std::get_if<engine::NotesToCv>(&module.kind)) {
-        return {{.name = "Puts Out",
-                 .choices = {"Most recent", "Lowest", "Highest"},
-                 .value = static_cast<std::size_t>(notes->which),
-                 .choose = [this, id](std::size_t chosen) {
-                     return modulation_.set_note_choice(id,
-                                                        static_cast<engine::NoteChoice>(chosen));
-                 }}};
-    }
-    if (const auto* const in = std::get_if<engine::HardwareCvIn>(&module.kind)) {
-        std::vector<std::string> names = modulation_.cv_inputs();
-        const auto place = static_cast<std::size_t>(std::ranges::find(names, in->input)
-                                                    - names.begin());
-        return {{.name = "Input",
-                 .choices = names,
-                 .value = place,
-                 .choose = [this, id, names](std::size_t chosen) {
-                     return modulation_.set_cv_input(id, names.at(chosen));
-                 }}};
-    }
-    const engine::ModulatorOwner owner = session_.project().modulator_owner(id);
-    const ModulationModel::Target target{
-        .project = session_.generation(), .track = owner.track, .stack = owner.stack};
-    if (const engine::StepSequencer* const sequencer = module.step_sequencer()) {
-        Choice steps{.name = "Steps",
-                     .value = static_cast<std::size_t>(sequencer->count - 1),
-                     .choose = [this, id, target](std::size_t chosen) {
-                         return modulation_.set_step_count(target, id,
-                                                           static_cast<int>(chosen) + 1);
-                     }};
-        for (int count = 1; count <= engine::StepSequencer::max_steps; ++count) {
-            steps.choices.push_back(std::to_string(count));
-        }
-        return {std::move(steps)};
-    }
-    if (const engine::Follower* const follower = module.follower()) {
-        Choice follows{.name = "Follows"};
-        std::vector<std::optional<engine::TrackId>> tracks;
-        if (target.track) {
-            follows.choices.emplace_back("Own track");
-            tracks.emplace_back(std::nullopt);
-        }
-        for (const TrackChoice& track : modulation_.follower_sources()) {
-            follows.choices.push_back(track.name);
-            tracks.emplace_back(track.id);
-        }
-        const auto place = std::ranges::find(tracks, follower->source);
-        follows.value =
-            place != tracks.end() ? static_cast<std::size_t>(place - tracks.begin()) : 0;
-        follows.choose = [this, id, target, tracks](std::size_t chosen) {
-            return modulation_.set_follower_source(target, id, tracks.at(chosen));
-        };
-        return {std::move(follows),
-                {.name = "Tap Point",
-                 .choices = {"Before effects", "After effects", "After volume and pan"},
-                 .value = static_cast<std::size_t>(follower->tap),
-                 .choose = [this, id, target](std::size_t chosen) {
-                     return modulation_.set_follower_tap(
-                         target, id, static_cast<engine::TapPoint>(chosen));
-                 }}};
-    }
-    return {};
 }
 
 void CvPatchModel::add_what_is_always_there(View& view,
@@ -564,23 +406,12 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             const bool input = is_input(module.kind, setting, n);
             const bool patched = add(to, setting.name, setting.gate ? Signal::gate : Signal::cv,
                                      input, input ? std::nullopt : std::optional(n));
-            if (input
-                || (!patched && (!on_card(module.kind, n, part) || !in_use(module, n)))) {
+            const bool shows =
+                on_card(module.kind, n, part) && ModulationModel::in_use(module, n);
+            if (input || (!patched && !shows)) {
                 continue;
             }
-            Setting& shown = card.settings.emplace_back(Setting{
-                .index = n,
-                .shown = {.name = std::string(setting.name),
-                          .type = setting.type,
-                          .control = ChainModel::effect_setting_control(setting),
-                          .choices = {},
-                          .value = engine::modulator_setting(module, n),
-                          .modulatable = setting.modulated,
-                          .modulation = modulation_.modulation_of(to)}});
-            for (const engine::EffectSettingChoice& choice : setting.choices) {
-                shown.shown.choices.emplace_back(choice.name);
-            }
-            shown.shown.value = shown.shown.modulation.shown(shown.shown.value);
+            card.settings.push_back(modulation_.setting(module, n));
         }
         if (one_input) { // for notes and CV both
             Input notes = std::move(card.inputs.front());
@@ -589,7 +420,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             input.also.push_back(notes.to);
             input.tags.insert(input.tags.end(), notes.tags.begin(), notes.tags.end());
         }
-        card.choices = choices_of(module);
+        card.choices = modulation_.choices(module);
         for (std::size_t n = 0; n < engine::output_count(module.kind); ++n) {
             const engine::ModulationSource source = engine::ModuleOutput{module.id, n};
             const engine::CvRange range = module.range(n);
@@ -978,43 +809,14 @@ std::string CvPatchModel::add(const ModulationModel::Target& target,
     if (target.project != session_.generation() || modulators_of(project, target) == nullptr) {
         return "That is no longer there.";
     }
+    if (std::holds_alternative<engine::ClipModulation>(kind)) {
+        return "Clip Modulation is added in a clip.";
+    }
     return session_.editor().edit(
         std::string("Add ") + engine::modulator_kind_name(kind), [&]() -> std::string {
-            const engine::ModulatorOwner owner = target.owner();
-            const std::optional<engine::ModulatorId> added = std::visit(
-                [&]<typename Kind>(const Kind& tool) -> std::optional<engine::ModulatorId> {
-                    if constexpr (std::is_same_v<Kind, engine::Lfo>) {
-                        return project.add_lfo(owner);
-                    } else if constexpr (std::is_same_v<Kind, engine::Envelope>) {
-                        return project.add_envelope(owner);
-                    } else if constexpr (std::is_same_v<Kind, engine::StepSequencer>) {
-                        return project.add_step_sequencer(owner);
-                    } else if constexpr (std::is_same_v<Kind, engine::Follower>) {
-                        return project.add_follower(owner);
-                    } else if constexpr (std::is_same_v<Kind, engine::RandomModulator>) {
-                        return project.add_random(owner);
-                    } else if constexpr (std::is_same_v<Kind, engine::NotesToCv>) {
-                        return project.add_notes_to_cv(owner);
-                    } else if constexpr (engine::CvTool<Kind>) {
-                        return project.add_tool(tool, owner);
-                    } else {
-                        return std::nullopt;
-                    }
-                },
-                kind);
-            if (!added) {
-                return "Clip Modulation is added in a clip.";
-            }
-            if (std::holds_alternative<engine::Segments>(kind)) {
-                // A new curve is from 0 to 10 V, and moves a control over all of its way (TOOL-43).
-                engine::Modulator module = project.modulator(*added);
-                module.outputs.resize(engine::Segments::curve + 1);
-                module.outputs[engine::Segments::curve].range = engine::OutputRange::up_10;
-                project.set_modulator(module);
-            }
-            (void)modulation_.with_default(*added);
+            const engine::ModulatorId added = modulation_.put_module(kind, target.owner());
             if (place) {
-                arrange(project, target, *added, *place);
+                arrange(project, target, added, *place);
             }
             return {};
         });

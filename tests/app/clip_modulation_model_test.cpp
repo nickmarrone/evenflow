@@ -5,6 +5,8 @@
 #include "../engine/wav_writer.hpp"
 #include "../support/mappings.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -19,6 +21,8 @@ using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
 using evenflow::test::mappings_of;
+namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
 
 namespace {
 
@@ -47,12 +51,12 @@ TEST_CASE("Clip Modulation is added to a track as any Source, listed and coloure
           "[app][CLM-1][MOD-23]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_clip_modulation(rig.on(rig.track)).empty());
+    REQUIRE(rig.modulation.add_module(rig.on(rig.track), engine::ClipModulation{}).empty());
     CHECK(rig.session.history().undo_name() == "Add Clip Modulation");
     const ModulationModel::View view = rig.modulation.view();
-    REQUIRE(view.clip_modulations.size() == 1);
-    const ModulatorId id = view.clip_modulations[0].id;
-    CHECK(view.clip_modulations[0].name == "Clip Modulation 1");
+    REQUIRE(of_kind<engine::ClipModulation>(view).size() == 1);
+    const ModulatorId id = of_kind<engine::ClipModulation>(view)[0].id;
+    CHECK(of_kind<engine::ClipModulation>(view)[0].name == "Clip Modulation 1");
     CHECK(view.selected == ModulationSource{id});
     CHECK(rig.modulation.tag_of(id) == "C1");
     CHECK(rig.modulation.kind_of(id) == look::Source::clip_modulation);
@@ -68,22 +72,22 @@ TEST_CASE("Clip Modulation is added to a track as any Source, listed and coloure
     CHECK(rig.session.project().modulator_track(id) == rig.track);
 
     for (std::size_t n = 1; n < ClipModulation::most; ++n) {
-        REQUIRE(rig.modulation.add_clip_modulation(rig.on(rig.track)).empty());
+        REQUIRE(rig.modulation.add_module(rig.on(rig.track), engine::ClipModulation{}).empty());
     }
     CHECK_FALSE(rig.modulation.can_add_clip_modulation(rig.on(rig.track)));
-    CHECK_FALSE(rig.modulation.add_clip_modulation(rig.on(rig.track)).empty());
+    CHECK_FALSE(rig.modulation.add_module(rig.on(rig.track), engine::ClipModulation{}).empty());
     CHECK_FALSE(rig.modulation.duplicate_modulator(rig.on(rig.track), id, false).empty());
-    CHECK(rig.modulation.view().clip_modulations.size() == ClipModulation::most);
+    CHECK(of_kind<engine::ClipModulation>(rig.modulation.view()).size() == ClipModulation::most);
     for (const std::optional<TrackId> owner : {std::optional<TrackId>{}, std::optional(main_track)}) {
         CHECK_FALSE(rig.modulation.takes_clip_modulation(rig.on(owner)));
-        CHECK_FALSE(rig.modulation.add_clip_modulation(rig.on(owner)).empty());
+        CHECK_FALSE(rig.modulation.add_module(rig.on(owner), engine::ClipModulation{}).empty());
     }
 }
 
 TEST_CASE("Removing Clip Modulation is one step, with its mappings and curves", "[app][CLM-5]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_clip_modulation(rig.on(rig.track)).empty());
+    REQUIRE(rig.modulation.add_module(rig.on(rig.track), engine::ClipModulation{}).empty());
     const ModulatorId id = rig.session.project().clip_modulation(rig.track).front();
     ClipId clip{};
     REQUIRE(rig.session.editor()

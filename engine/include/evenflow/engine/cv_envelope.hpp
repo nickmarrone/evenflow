@@ -10,7 +10,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace evenflow::engine {
 
@@ -30,13 +29,10 @@ public:
 
     explicit CvEnvelope(CvRange range);
 
-    // The settings as its inputs have them.
-    [[nodiscard]] static std::vector<double> settings_of(const Envelope& envelope,
-                                                         double level = 1.0, double bias = 0.0);
-
     // It is through, or has not started: nothing of it is heard (VOX-7).
     [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME { return stage_ == Stage::idle; }
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.envelope = this}; }
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {

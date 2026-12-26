@@ -9,6 +9,8 @@
 #include "../plugins/test_desktop.hpp"
 #include "plugin_test_support.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/plugin_editors_model.hpp>
@@ -43,6 +45,8 @@ using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
 using evenflow::test::TestDesktop;
 using evenflow::test::wait_until;
+namespace engine = evenflow::engine;
+
 
 namespace {
 
@@ -240,7 +244,7 @@ TEST_CASE("The parameter touched in an editor is ready to map",
     CHECK(touched->name == name);
     CHECK(touched->mappable);
 
-    REQUIRE(modulation.add_lfo(modulation.view().project) == "");
+    REQUIRE(modulation.add_module(modulation.view().project, engine::Lfo{}) == "");
     modulation.start_mapping(*modulation.view().selected);
     touched = modulation.view().touched;
     REQUIRE(touched);

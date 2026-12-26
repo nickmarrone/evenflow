@@ -50,23 +50,23 @@ inline void patch_of_modules(engine::Project& project)
     project.set_lfo_rate(lfo, 0.7);
     Attenuverter over;
     over.channels[0] = {.level = -1.0, .turns_over = true};
-    const ModulatorId attenuverter = project.add_tool(over);
-    const ModulatorId rectifier = project.add_tool(Rectifier{});
-    const ModulatorId quantizer = project.add_tool(Quantizer{});
+    const ModulatorId attenuverter = project.add_module(over);
+    const ModulatorId rectifier = project.add_module(Rectifier{});
+    const ModulatorId quantizer = project.add_module(Quantizer{});
     patch(lfo, attenuverter, Attenuverter::channel);
     patch(ModuleOutput(attenuverter, Attenuverter::output(0)), rectifier, Rectifier::signal);
     patch(ModuleOutput(rectifier, Rectifier::positive), quantizer, Quantizer::signal);
     send(ModuleOutput(quantizer, Quantizer::pitch), "Pitch");
 
-    const ModulatorId hold = project.add_tool(Hold{});
+    const ModulatorId hold = project.add_module(Hold{});
     patch(lfo, hold, Hold::signal);
     patch(gate, hold, Hold::gates);
     send(hold, "Held");
 
-    const ModulatorId bernoulli = project.add_tool(BernoulliGate{});
+    const ModulatorId bernoulli = project.add_module(BernoulliGate{});
     patch(gate, bernoulli, BernoulliGate::gates);
     for (const std::size_t side : {0U, 1U}) {
-        const ModulatorId envelope = project.add_tool(Segments::usual());
+        const ModulatorId envelope = project.add_module(Segments::usual());
         project.set_gate(envelope, ModuleOutput(bernoulli, side));
         send(ModuleOutput(envelope, Segments::curve), side == 0 ? "A" : "B");
     }

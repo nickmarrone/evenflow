@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/lfo.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
 
 #include <algorithm>
@@ -14,10 +15,71 @@
 #include <string>
 
 namespace evenflow::engine {
+namespace {
+
+constexpr std::array<EffectSettingChoice, lfo_waveform_words.size()> waveform_choices{{
+    {.word = "sine", .name = "Sine"},
+    {.word = "triangle", .name = "Triangle"},
+    {.word = "ramp_up", .name = "Ramp Up"},
+    {.word = "ramp_down", .name = "Ramp Down"},
+    {.word = "square", .name = "Square"},
+    {.word = "random", .name = "Random"},
+}};
+
+// Off, then from Lfo::min_steps to Lfo::max_steps.
+constexpr std::array<EffectSettingChoice, Lfo::max_steps - Lfo::min_steps + 2> steps_choices{{
+    {"off", "Off"}, {"2", "2"},   {"3", "3"},   {"4", "4"},   {"5", "5"},   {"6", "6"},
+    {"7", "7"},     {"8", "8"},   {"9", "9"},   {"10", "10"}, {"11", "11"}, {"12", "12"},
+    {"13", "13"},   {"14", "14"}, {"15", "15"}, {"16", "16"}, {"17", "17"}, {"18", "18"},
+    {"19", "19"},   {"20", "20"}, {"21", "21"}, {"22", "22"}, {"23", "23"}, {"24", "24"},
+}};
+
+constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
+    detail::level_setting,
+    detail::bias_setting,
+    {.key = "waveform",
+     .name = "Waveform",
+     .type = EffectSetting::Type::list,
+     .max = detail::last_of(waveform_choices.size()),
+     .choices = waveform_choices},
+    {.key = "rate_hz",
+     .name = "Rate",
+     .min = Lfo::min_rate_hz,
+     .max = Lfo::times_ten_factor * Lfo::max_rate_hz,
+     .initial = Lfo::default_rate_hz,
+     .unit = "Hz",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "synced", .name = "Sync", .type = EffectSetting::Type::flag},
+    detail::cycle_setting("cycle", "Cycle", 18.0), // 1 bar
+    {.key = "phase_degrees", .name = "Phase", .max = 360.0, .unit = "\xc2\xb0"},
+    {.key = "shape",
+     .name = "Shape",
+     .min = -Lfo::max_shape,
+     .max = Lfo::max_shape,
+     .decimals = 2,
+     .share = true},
+    {.key = "steps",
+     .name = "Steps",
+     .type = EffectSetting::Type::list,
+     .max = detail::last_of(steps_choices.size()),
+     .choices = steps_choices},
+    {.key = "jitter", .name = "Jitter", .max = 1.0, .decimals = 2, .share = true},
+    {.key = "smooth", .name = "Smooth", .max = 1.0, .decimals = 2, .share = true},
+    {.key = "hold", .name = "Hold", .type = EffectSetting::Type::flag},
+    detail::starting_gate,
+}};
+
+} // namespace
 
 void check_settings(const Lfo& lfo)
 {
     detail::check_for_project(lfo);
+}
+
+std::span<const EffectSetting> Lfo::settings() const noexcept EVENFLOW_REALTIME
+{
+    return lfo_settings;
 }
 
 double bent(double output, double curve) noexcept EVENFLOW_REALTIME

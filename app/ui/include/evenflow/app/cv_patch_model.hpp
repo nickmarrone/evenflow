@@ -58,18 +58,8 @@ public:
     };
     // One that shows now: one that does nothing as the others are, such as the rate of an LFO
     // that goes by a note value, shows only while something is patched to it.
-    struct Setting {
-        std::size_t index = 0; // in engine::modulator_settings()
-        ChainModel::EffectSettingView shown{};
-    };
-    // What is chosen for a module and is no setting that CV can move.
-    struct Choice {
-        std::string name;
-        std::vector<std::string> choices{};
-        std::size_t value = 0; // past the last one: none of them
-        // Returns why it did nothing, or nothing.
-        std::function<std::string(std::size_t)> choose{};
-    };
+    using Setting = ModulationModel::SettingView;
+    using Choice = ModulationModel::Choice;
     // Of an Attenuverter, a VCA or Keyframes: the places in `inputs` and `outputs`, and which settings.
     struct Channel {
         std::size_t input = 0;
@@ -183,7 +173,6 @@ private:
     std::string replace(const std::string& name, const CableId& cable, const From& from,
                         const To& to);
     void add_what_is_always_there(View& view, const ModulationModel::Target& target) const;
-    [[nodiscard]] std::vector<Choice> choices_of(const engine::Modulator& module) const;
 
     ProjectSession& session_;
     ModulationModel& modulation_;

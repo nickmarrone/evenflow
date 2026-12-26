@@ -228,9 +228,9 @@ TEST_CASE("A chord goes through a Quantizer as a chord, on the same samples",
           "[engine][TOOL-12][TOOL-49]")
 {
     Rig rig;
-    const ModulatorId first = rig.project.add_tool(triad());
+    const ModulatorId first = rig.project.add_module(triad());
     // On from one to the other, which leaves it as it is, and to a track by notes and by CV.
-    const ModulatorId second = rig.project.add_tool(Quantizer{});
+    const ModulatorId second = rig.project.add_module(Quantizer{});
     rig.project.add_notes_cable(rig.a, first);
     rig.project.add_notes_cable(first, second);
     rig.project.add_notes_cable(second, rig.b);
@@ -264,7 +264,7 @@ TEST_CASE("The Quantizer makes a note of each new step, held until the next",
           "[engine][TOOL-12][TOOL-51]")
 {
     Rig rig;
-    const ModulatorId quantizer = rig.project.add_tool(triad());
+    const ModulatorId quantizer = rig.project.add_module(triad());
     rig.project.add_notes_cable(quantizer, rig.b);
     const ModulatorId lfo = rig.project.add_lfo();
     Modulator slow = rig.project.modulator(lfo);
@@ -299,7 +299,7 @@ TEST_CASE("No note of a module hangs when its cable is taken out, at either end"
           "[engine][TOOL-12][TOOL-49][RT-2]")
 {
     Rig rig;
-    const ModulatorId quantizer = rig.project.add_tool(triad());
+    const ModulatorId quantizer = rig.project.add_module(triad());
     const NotesCableId in = rig.project.add_notes_cable(rig.a, quantizer);
     const NotesCableId out = rig.project.add_notes_cable(quantizer, rig.b);
     rig.engine.update(rig.project);
@@ -318,7 +318,7 @@ TEST_CASE("No note of a module hangs when its cable is taken out, at either end"
     SECTION("after it, beside another")
     {
         rig.project.remove_notes_cable(out);
-        rig.project.add_notes_cable(rig.project.add_tool(triad()), rig.b);
+        rig.project.add_notes_cable(rig.project.add_module(triad()), rig.b);
     }
     SECTION("with the module")
     {
@@ -348,8 +348,8 @@ TEST_CASE("Notes do not go round, and a cable from a module is saved and copied"
 {
     Rig rig;
     Project& project = rig.project;
-    const ModulatorId first = project.add_tool(triad());
-    const ModulatorId second = project.add_tool(Quantizer{});
+    const ModulatorId first = project.add_module(triad());
+    const ModulatorId second = project.add_module(Quantizer{});
     const ModulatorId cv = project.add_notes_to_cv();
     CHECK(project.sends_notes(first));
     CHECK(project.takes_notes(first));

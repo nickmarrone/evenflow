@@ -3,7 +3,7 @@
 
 // The Quantizer (TOOL-12): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 
 #include <array>
 #include <cstddef>
@@ -18,6 +18,10 @@ namespace evenflow::engine {
 // Puts out the step of its scale that is nearest to its input. With a gate patched in, it takes
 // a new one only as that goes on. It takes notes as well as volts, and sends either (TOOL-48).
 struct Quantizer {
+    // U for tune
+    static constexpr ModuleWords words{"quantizer", "Quantizer", "QNT", 'U'};
+    static constexpr bool takes_notes = true;
+    static constexpr bool sends_notes = true;
     static constexpr double max_volts = 10.0;
     static constexpr std::size_t semitones = 12;
     static constexpr int min_steps = 2;
@@ -59,7 +63,11 @@ struct Quantizer {
     {
         return output == gate_out;
     }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output == gate_out;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Quantizer&, const Quantizer&) = default;
 };

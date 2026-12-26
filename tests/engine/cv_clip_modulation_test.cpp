@@ -61,7 +61,7 @@ struct Playing {
     explicit Playing(const std::vector<CurveOfClip>& clips)
     {
         Built built;
-        module = &built.add<CvClipModulation>(CvClipModulation::settings_of(), clips, cv_bipolar);
+        module = &built.add<CvClipModulation>(cv_inputs_of(ClipModulation{}), clips, cv_bipolar);
         graph = built.graph(256);
     }
     // Goes through the parts in blocks of those lengths.

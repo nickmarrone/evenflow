@@ -3,8 +3,8 @@
 
 #include <evenflow/engine/lfo.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,10 +28,10 @@ constexpr std::array<EffectSetting, Hold::count> hold_settings{{
     detail::time_setting("glide_s", "Glide", Hold::max_glide),
 }};
 
-class CvHold final : public detail::CvToolModule {
+class CvHold final : public detail::CvKindModule {
 public:
     CvHold(const Hold& hold, std::uint64_t seed)
-        : CvToolModule(hold, detail::gate_at(Hold::gates)), seed_(detail::seed_for(seed, hold.sequence))
+        : CvKindModule(hold, detail::gate_at(Hold::gates)), seed_(detail::seed_for(seed, hold.sequence))
     {}
 
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
@@ -127,9 +127,9 @@ std::span<const EffectSetting> Hold::settings() const noexcept
     return hold_settings;
 }
 
-std::unique_ptr<CvModule> Hold::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> Hold::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvHold>(*this, seed);
+    return std::make_unique<CvHold>(*this, making.seed);
 }
 
 } // namespace evenflow::engine

@@ -381,7 +381,7 @@ TEST_CASE("What is patched to a segment moves with it, and goes when it goes",
     const TempFolder folder;
     Project project(folder.path());
     const ModulatorId lfo = project.add_lfo();
-    const ModulatorId id = project.add_tool(of({{}, {.level = 2.0}, {}}));
+    const ModulatorId id = project.add_module(of({{}, {.level = 2.0}, {}}));
     const auto level_of = [](std::size_t place) { return Segments::segment + 0U + place * 8U + 1U; };
     REQUIRE(Segment::count == 8);
     const auto into = [&](std::size_t place) {
@@ -431,7 +431,7 @@ TEST_CASE("Segments are saved and opened, and a new one is of use at once",
     CHECK(Segments{}.segments.size() == 3);
     const Segments usual = Segments::usual();
     CHECK(usual.segments.size() == 3);
-    const ModulatorId id = project.add_tool(usual);
+    const ModulatorId id = project.add_module(usual);
     const Project opened = read_project_document(project_document(project), folder.path());
     CHECK(opened.modulator(id) == project.modulator(id));
     const auto out = Run(usual, {0}, 24'000).frames(Segments::curve, 60'000);
@@ -441,5 +441,5 @@ TEST_CASE("Segments are saved and opened, and a new one is of use at once",
 
     Segments twice = usual;
     twice.segments[1].id = twice.segments[0].id;
-    CHECK_THROWS_AS(project.add_tool(twice), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_module(twice), std::invalid_argument);
 }

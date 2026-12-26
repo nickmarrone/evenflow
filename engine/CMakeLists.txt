@@ -106,6 +106,7 @@ add_library(evenflow_engine
     src/follower_player.cpp
     src/random_modulator.cpp
     src/step_sequencer.cpp
+    src/clip_modulation.cpp
     src/modulator.cpp
     src/mixer.cpp
     src/metronome.cpp

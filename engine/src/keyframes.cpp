@@ -3,8 +3,8 @@
 
 #include <evenflow/engine/lfo.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,10 +66,10 @@ double level_at(std::span<const Keyframes::Keyframe> keyframes, std::size_t so_f
     return from + (after.levels[channel] - from) * moved;
 }
 
-class CvKeyframes final : public detail::CvToolModule {
+class CvKeyframes final : public detail::CvKindModule {
 public:
     explicit CvKeyframes(const Keyframes& tool)
-        : CvToolModule(tool), keyframes_(tool.keyframes), trying_(tool.trying),
+        : CvKindModule(tool), keyframes_(tool.keyframes), trying_(tool.trying),
           channels_(tool.channels.size())
     {
         for (std::size_t n = 0; n < channels_; ++n) {
@@ -337,7 +337,7 @@ std::string Keyframes::output_name(std::size_t output) const
                                     : "Gate";
 }
 
-std::unique_ptr<CvModule> Keyframes::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> Keyframes::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvKeyframes>(*this);
 }

@@ -38,7 +38,7 @@ std::vector<std::int64_t> starts(std::size_t count)
 }
 
 // The output by which each of so many gates went out, on its own frames; none by none.
-template <CvTool Kind>
+template <ModuleKind Kind>
 std::vector<std::optional<std::size_t>> ways(const Kind& tool, std::size_t count,
                                              std::uint64_t seed = 1, std::size_t block = 512)
 {
@@ -211,12 +211,12 @@ TEST_CASE("A new Div / Mult starts anew with the transport", "[engine][cv][TOOL-
 {
     const TempFolder folder;
     Project project(folder.path(), 0);
-    const ModulatorId id = project.add_tool(DivMult{});
+    const ModulatorId id = project.add_module(DivMult{});
     REQUIRE(project.amounts().size() == 1);
     CHECK(project.amounts().front().source == ModulationSource{TransportSource{}});
     CHECK(project.amounts().front().destination
           == ModulationDestination{ModulatorSettingDestination{id, DivMult::restarts}});
-    (void)project.add_tool(BernoulliGate{}); // whose gate is an input like any other
+    (void)project.add_module(BernoulliGate{}); // whose gate is an input like any other
     CHECK(project.amounts().size() == 1);
 }
 

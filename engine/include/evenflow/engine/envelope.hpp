@@ -5,10 +5,17 @@
 // that something starts (TOOL-47). Its settings, as the document holds them; it
 // runs as a CvEnvelope.
 
+#include <evenflow/engine/cv_slopes.hpp>
+#include <evenflow/engine/module_kind.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -27,7 +34,30 @@ inline constexpr std::array<SettingWord<EnvelopeMode>, 5> envelope_mode_words{
      {EnvelopeMode::adsr, "adsr"},
      {EnvelopeMode::dahdsr, "dahdsr"}}};
 
+struct EnvelopeSetting {
+    static constexpr std::size_t delay = 2;
+    static constexpr std::size_t attack = 3;
+    static constexpr std::size_t hold = 4;
+    static constexpr std::size_t decay = 5;
+    static constexpr std::size_t sustain = 6;
+    static constexpr std::size_t release = 7;
+    static constexpr std::size_t attack_curve = 8;
+    static constexpr std::size_t decay_curve = 9;
+    static constexpr std::size_t release_curve = 10;
+    static constexpr std::size_t mode = 11;
+    static constexpr std::size_t loop = 12;
+    static constexpr std::size_t from_zero = 13;
+    static constexpr std::size_t velocity = 14;
+    static constexpr std::size_t legato = 15;
+    static constexpr std::size_t gate = 16;
+    static constexpr std::size_t gate_velocity = 17;
+    static constexpr std::size_t count = 18;
+};
+
 struct Envelope {
+    static constexpr ModuleWords words{"envelope", "Envelope", "ENV", 'E'};
+    static constexpr bool has_level_and_bias = true;
+    static constexpr bool runs_per_voice = true;
     // ENV-2, for each of the five times.
     static constexpr double max_seconds = 60.0;
     static constexpr double max_curve = 1.0;
@@ -75,6 +105,40 @@ struct Envelope {
         settings.number("velocity", envelope.velocity, 0.0, 1.0);
         settings.flag("legato", envelope.legato, false);
     }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static constexpr std::size_t output_count() noexcept
+    {
+        return SlopeOutput::count;
+    }
+    [[nodiscard]] std::string output_name(std::size_t output) const
+    {
+        return SlopeOutput::name(output);
+    }
+    [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output != SlopeOutput::value;
+    }
+    static constexpr bool notes_start_it = true; // unless something else is patched to it
+    [[nodiscard]] static constexpr std::size_t started_by() noexcept
+    {
+        return EnvelopeSetting::gate;
+    }
+    // How hard, in volts.
+    [[nodiscard]] static constexpr std::size_t struck_by() noexcept
+    {
+        return EnvelopeSetting::gate_velocity;
+    }
+    // As it is where each note has a copy of its own (VOX-1), also one that takes over a voice.
+    [[nodiscard]] Envelope of_one_note() const
+    {
+        Envelope own = *this;
+        own.from_zero = true;
+        own.legato = false;
+        return own;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Envelope&, const Envelope&) = default;
 };

@@ -29,7 +29,7 @@ std::unique_ptr<CvGraph> graph_of(const Lfo& lfo, double level = 1.0, double bia
                                   std::vector<std::int64_t> resets = {})
 {
     Built built;
-    built.add<CvLfo>(CvLfo::settings_of(lfo, level, bias), seed, range,
+    built.add<CvLfo>(cv_inputs_of(lfo, level, bias), seed, range,
                      lfo.rate_hz > Lfo::max_rate_hz);
     built.add<Gates>({}, std::move(resets), 10);
     built.join(1, 0);

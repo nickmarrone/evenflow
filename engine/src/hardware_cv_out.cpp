@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/hardware_cv_out.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <array>
 
@@ -14,9 +14,9 @@ constexpr std::array<EffectSetting, HardwareCvOut::count> output_settings{{
 }};
 
 // The render graph takes it from here to the output.
-class CvHardwareOut final : public detail::CvToolModule {
+class CvHardwareOut final : public detail::CvKindModule {
 public:
-    explicit CvHardwareOut(const HardwareCvOut& tool) : CvToolModule(tool) {}
+    explicit CvHardwareOut(const HardwareCvOut& tool) : CvKindModule(tool) {}
 
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
     {
@@ -40,7 +40,7 @@ std::span<const EffectSetting> HardwareCvOut::settings() const noexcept
     return output_settings;
 }
 
-std::unique_ptr<CvModule> HardwareCvOut::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> HardwareCvOut::module(const ModuleMaking& /*making*/) const
 {
     return std::make_unique<CvHardwareOut>(*this);
 }

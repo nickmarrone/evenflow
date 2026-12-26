@@ -6,11 +6,17 @@
 // runs as a CvRandom.
 
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/module_kind.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -44,7 +50,25 @@ inline constexpr std::array<SettingWord<RandomAlgorithm>, 9> random_algorithm_wo
            || algorithm == RandomAlgorithm::shuffle || algorithm == RandomAlgorithm::loop;
 }
 
+// Which sequence a random Modulator plays is not a Destination; its other settings are.
+struct RandomSetting {
+    static constexpr std::size_t algorithm = 2;
+    static constexpr std::size_t rate = 3;
+    static constexpr std::size_t synced = 4;
+    static constexpr std::size_t length = 5;
+    static constexpr std::size_t glide = 6;
+    static constexpr std::size_t step_size = 7;
+    static constexpr std::size_t values = 8;
+    static constexpr std::size_t change = 9;
+    static constexpr std::size_t density = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
+};
+
 struct RandomModulator {
+    static constexpr ModuleWords words{"random", "Random", "RND", 'R'};
+    static constexpr bool has_level_and_bias = true;
+    static constexpr bool runs_per_voice = true;
     // RND-2: steps a second, when it runs freely.
     static constexpr double min_rate_hz = 0.01;
     static constexpr double max_rate_hz = 20.0;
@@ -77,10 +101,11 @@ struct RandomModulator {
     template <typename Self, typename Settings>
     static void describe(Self& random, Settings& settings)
     {
+        // In the order of its table; what is no Destination comes after those.
         settings.word("algorithm", random.algorithm, random_algorithm_words);
+        settings.number("rate_hz", random.rate_hz, min_rate_hz, max_rate_hz);
         settings.flag("synced", random.synced, true);
         settings.word("length", random.length, lfo_cycle_words);
-        settings.number("rate_hz", random.rate_hz, min_rate_hz, max_rate_hz);
         settings.number("glide", random.glide, 0.0, 1.0);
         settings.number("step_size", random.step_size, min_step_size, 1.0);
         settings.whole("values", random.values, 1, max_values);
@@ -88,6 +113,15 @@ struct RandomModulator {
         settings.number("density", random.density, 0.0, 1.0);
         settings.whole("sequence", random.sequence, 0, max_sequence);
     }
+
+    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static constexpr std::size_t output_count() noexcept { return 1; }
+    [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
+    [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return false; }
+    static constexpr bool drawn_by_notes = true; // each has other values
+    [[nodiscard]] static constexpr std::size_t started_by() noexcept { return RandomSetting::gate; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const RandomModulator&, const RandomModulator&) = default;
 };

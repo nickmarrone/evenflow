@@ -240,14 +240,6 @@ CvClipModulation::CvClipModulation(const std::vector<CurveOfClip>& clips,
 {
 }
 
-std::vector<double> CvClipModulation::settings_of(double level_at, double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
-}
-
 CvPorts CvClipModulation::ports() const noexcept
 {
     return {.inputs = modulation_in, .outputs = {&range_, 1}};

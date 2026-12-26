@@ -4,13 +4,14 @@
 // A Hardware CV in (CV-36 to CV-40): a kind of module (modulator.hpp).
 
 #include <evenflow/engine/cv.hpp>
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -19,6 +20,8 @@ namespace evenflow::engine {
 // What arrives at an input of the audio device. The Project names that; what it is, is a setting
 // of the computer (Engine::set_hardware_inputs()).
 struct HardwareCvIn {
+    // J for its jack
+    static constexpr ModuleWords words{"hardware_cv_in", "Hardware CV In", "CVI", 'J'};
     static constexpr double max_smooth = 1.0;
 
     enum Setting : std::size_t { smooths, count };
@@ -44,7 +47,11 @@ struct HardwareCvIn {
     {
         return output == gate;
     }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output == gate;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const HardwareCvIn&, const HardwareCvIn&) = default;
 };
@@ -53,8 +60,9 @@ void check_settings(const HardwareCvIn& tool);
 // The part of its module that the sound comes to.
 class CvFromDevice {
 public:
-    // UI thread, before the module is prepared: the input it has, which there is.
-    virtual void connect(const CvInput& input) = 0;
+    // UI thread: the channel of the device that it hears, if there is such an input.
+    [[nodiscard]] virtual std::optional<std::uint32_t> channel() const noexcept
+        EVENFLOW_REALTIME = 0;
     // Before each run of the graph: `frames` samples for the frames from `now` on, read during
     // the run. Null where the device has no such channel.
     virtual void give(const float* samples, std::size_t frames, std::int64_t now) noexcept

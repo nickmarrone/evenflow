@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/hardware_cv_in.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,11 +19,25 @@ constexpr std::array<EffectSetting, HardwareCvIn::count> input_settings{{
 // What leaks away of a held voltage in this time is no change of it.
 constexpr double sudden_seconds = 0.002;
 
-class CvHardwareIn final : public detail::CvToolModule, public CvFromDevice {
+class CvHardwareIn final : public detail::CvKindModule, public CvFromDevice {
 public:
-    explicit CvHardwareIn(const HardwareCvIn& tool) : CvToolModule(tool) {}
+    CvHardwareIn(const HardwareCvIn& tool, const std::vector<CvInput>* device_inputs)
+        : CvKindModule(tool)
+    {
+        if (device_inputs == nullptr) {
+            return;
+        }
+        const auto input = std::ranges::find(*device_inputs, tool.input, &CvInput::name);
+        if (input != device_inputs->end()) {
+            input_ = *input;
+        }
+    }
 
-    void connect(const CvInput& input) override { input_ = input; }
+    [[nodiscard]] std::optional<std::uint32_t> channel() const noexcept
+        EVENFLOW_REALTIME override
+    {
+        return input_ ? std::optional(input_->channel) : std::nullopt;
+    }
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
         sample_rate_ = sample_rate;
@@ -37,9 +51,10 @@ public:
         end_ = now + static_cast<std::int64_t>(frames);
     }
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.from_device = this}; }
     [[nodiscard]] CvPorts ports() const noexcept override
     {
-        CvPorts ports = CvToolModule::ports();
+        CvPorts ports = CvKindModule::ports();
         ports.every_frame = true;
         return ports;
     }
@@ -123,9 +138,9 @@ std::span<const EffectSetting> HardwareCvIn::settings() const noexcept
     return input_settings;
 }
 
-std::unique_ptr<CvModule> HardwareCvIn::module(std::uint64_t /*seed*/) const
+std::unique_ptr<CvModule> HardwareCvIn::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvHardwareIn>(*this);
+    return std::make_unique<CvHardwareIn>(*this, making.device_inputs);
 }
 
 } // namespace evenflow::engine

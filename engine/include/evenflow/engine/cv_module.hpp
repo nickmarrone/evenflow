@@ -249,6 +249,26 @@ private:
     std::span<const std::size_t> columns_{}; // which of those an input is
 };
 
+class CvClipModulation;
+class CvEnvelope;
+class CvFollower;
+class CvFromDevice;
+class CvHeldNotes;
+class CvNoteLog;
+class GateSequencerPlaces;
+
+// What a module has to do with the engine besides its cables: what is handed to it before each
+// run, and what is read from it. Each names the module itself, or a part of it.
+struct CvLinks {
+    CvHeldNotes* hears = nullptr;                // notes come to it
+    CvNoteLog* sends = nullptr;                  // and from it
+    CvFollower* follower = nullptr;              // the sound that it follows
+    CvClipModulation* plays = nullptr;           // the clips that play
+    CvFromDevice* from_device = nullptr;         // an input of the audio device
+    const CvEnvelope* envelope = nullptr;        // it says when a voice is through (VOX-7)
+    const GateSequencerPlaces* places = nullptr; // the steps that show
+};
+
 // A module knows its ports, and nothing of what is connected to them. Its settings are inputs
 // as well, so whatever can be set can be patched.
 class CvModule {
@@ -277,6 +297,9 @@ public:
 
     // An edit has put it into a graph that runs already, so it may have to start softly.
     virtual void joins() noexcept EVENFLOW_REALTIME {}
+
+    // UI thread, once it is made.
+    [[nodiscard]] virtual CvLinks links() noexcept { return {}; }
 
     // Goes on where `previous` was, which is of the same type.
     virtual void take_over_from(const CvModule& /*previous*/) noexcept EVENFLOW_REALTIME {}

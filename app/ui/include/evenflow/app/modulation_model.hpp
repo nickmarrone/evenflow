@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/preset_use.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/control_modulation.hpp>
@@ -71,50 +72,37 @@ public:
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
 
-    // What an LFO has besides its rate and waveform, as its controls are laid out.
-    enum class LfoSetting : std::uint8_t { shape, steps, jitter, smooth, level, bias, phase };
-    static constexpr std::array lfo_settings{LfoSetting::shape,  LfoSetting::steps,
-                                             LfoSetting::jitter, LfoSetting::smooth,
-                                             LfoSetting::level,  LfoSetting::bias,
-                                             LfoSetting::phase};
-
-    struct LfoView {
+    // A CV module, of any kind.
+    struct ModuleView {
         engine::ModulatorId id{};
         // Where it is.
         Target target;
         // Its own (MOD-17): "LFO 1", "Project LFO 1", ... unless renamed.
         std::string name;
-        // Its name, colour, switch, Level, Bias and its LFO's settings.
         engine::Modulator modulator;
-        // Its output now, -1 to +1, after Level and Bias (UI-34); none until it
+        // Its first output now, -1 to +1, after Level and Bias (UI-34); none until it
         // is heard.
         std::optional<double> output;
-        // What other mappings do to each of the panel's settings (MOD-19).
-        std::array<ControlModulation, lfo_settings.size()> modulation{};
-        [[nodiscard]] const engine::Lfo& settings() const { return *modulator.lfo(); }
     };
 
-    // What an envelope has besides its mode and switches, as its controls are
-    // laid out: its times, its sustain level, its curves, and the rest.
-    enum class EnvelopeSetting : std::uint8_t {
-        delay,
-        attack,
-        hold,
-        decay,
-        sustain,
-        release,
-        attack_curve,
-        decay_curve,
-        release_curve,
-        velocity,
-        level,
-        bias
+    // One of its settings, by its place in engine::modulator_settings(), in its own units.
+    struct SettingView {
+        std::size_t index = 0;
+        ChainModel::EffectSettingView shown{};
+        // It does something as the module's others are: the rate of an LFO that goes by a note
+        // value does not.
+        bool in_use = true;
     };
-    static constexpr std::array envelope_settings{
-        EnvelopeSetting::delay,        EnvelopeSetting::attack,      EnvelopeSetting::hold,
-        EnvelopeSetting::decay,        EnvelopeSetting::sustain,     EnvelopeSetting::release,
-        EnvelopeSetting::attack_curve, EnvelopeSetting::decay_curve, EnvelopeSetting::release_curve,
-        EnvelopeSetting::velocity,     EnvelopeSetting::level,       EnvelopeSetting::bias};
+
+    // What is chosen for a module and is no setting that CV can move, such as the track that a
+    // follower listens to.
+    struct Choice {
+        std::string name;
+        std::vector<std::string> choices{};
+        std::size_t value = 0; // past the last one: none of them
+        // Returns why it did nothing, or nothing.
+        std::function<std::string(std::size_t)> choose{};
+    };
 
     // Something that can start a Modulator (TOOL-47), by the name a list of them
     // gives it: "Notes", "Launches on Bass", "Transport", "LFO 1", "By hand".
@@ -122,120 +110,9 @@ public:
         std::optional<engine::ModulationSource> trigger; // nothing: only a hand
         std::string name;
     };
-
-    struct EnvelopeView {
-        engine::ModulatorId id{};
-        Target target;
-        // "ENV 1", "Project ENV 1", ... unless renamed.
-        std::string name;
-        engine::Modulator modulator;
-        // Its output now, 0 to 1; none until it is heard.
-        std::optional<double> output;
-        // What other mappings do to each of the panel's settings (MOD-19).
-        std::array<ControlModulation, envelope_settings.size()> modulation{};
-        // What can start it, and the name of what does.
-        std::vector<TriggerView> triggers{};
-        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
-        std::string trigger_name{};
-        [[nodiscard]] const engine::Envelope& settings() const { return *modulator.envelope(); }
-    };
-
-    // What of a step sequencer can be mapped, besides its steps, as its controls
-    // are laid out (SEQ-2, SEQ-5, SEQ-6).
-    enum class SequencerSetting : std::uint8_t { rate, glide, randomness, level, bias };
-    static constexpr std::array sequencer_settings{
-        SequencerSetting::rate, SequencerSetting::glide, SequencerSetting::randomness,
-        SequencerSetting::level, SequencerSetting::bias};
-
-    struct SequencerView {
-        engine::ModulatorId id{};
-        Target target;
-        // "SEQ 1", "Project SEQ 1", ... unless renamed.
-        std::string name;
-        engine::Modulator modulator;
-        // Its output now, -1 to +1, after Level and Bias; none until it is heard.
-        std::optional<double> output;
-        std::array<ControlModulation, sequencer_settings.size()> modulation{};
-        std::vector<TriggerView> triggers{};
-        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
-        std::string trigger_name{};
-        [[nodiscard]] const engine::StepSequencer& settings() const
-        {
-            return *modulator.step_sequencer();
-        }
-    };
-
-    // What of a random Modulator can be mapped, as its controls are laid out (RND-2 to
-    // RND-4).
-    enum class RandomSetting : std::uint8_t {
-        rate, glide, step_size, values, change, density, level, bias
-    };
-    static constexpr std::array random_settings{RandomSetting::rate, RandomSetting::glide,
-                                                RandomSetting::step_size, RandomSetting::values,
-                                                RandomSetting::change, RandomSetting::density,
-                                                RandomSetting::level, RandomSetting::bias};
-
-    struct RandomView {
-        engine::ModulatorId id{};
-        Target target;
-        // "RND 1", "Project RND 1", ... unless renamed.
-        std::string name;
-        engine::Modulator modulator;
-        // Its output now, -1 to +1, after Level and Bias; none until it is heard.
-        std::optional<double> output;
-        std::array<ControlModulation, random_settings.size()> modulation{};
-        std::vector<TriggerView> triggers{};
-        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
-        std::string trigger_name{};
-        [[nodiscard]] const engine::RandomModulator& settings() const
-        {
-            return *modulator.random();
-        }
-    };
-
-    // What of a follower its controls show, as its panel lays them out: its
-    // settings by engine::FollowerSetting, and Level and Bias (FOL-2 to FOL-6).
-    static constexpr std::array follower_controls{
-        engine::FollowerSetting::gain,       engine::FollowerSetting::low_cut_hz,
-        engine::FollowerSetting::high_cut_hz, engine::FollowerSetting::rise,
-        engine::FollowerSetting::fall,       engine::FollowerSetting::floor,
-        engine::FollowerSetting::ceiling,    engine::FollowerSetting::delay,
-        engine::ModulatorSetting::level,     engine::ModulatorSetting::bias};
-
-    struct FollowerView {
-        engine::ModulatorId id{};
-        Target target;
-        // "FOL 1", "Project FOL 1", ... unless renamed.
-        std::string name;
-        engine::Modulator modulator;
-        // Its output now, 0 to 1, after Level and Bias; none until it is heard.
-        std::optional<double> output;
-        std::array<ControlModulation, follower_controls.size()> modulation{};
-        // What it listens to: "Own track", "Main" or the track's name (FOL-1).
-        std::string source_name{};
-        [[nodiscard]] const engine::Follower& settings() const { return *modulator.follower(); }
-    };
-
-    // Clip Modulation (CLM-1), of which only these are set here: its curves are the clips'.
-    static constexpr std::array clip_modulation_controls{engine::ModulatorSetting::level,
-                                                         engine::ModulatorSetting::bias};
-    struct ClipModulationView {
-        engine::ModulatorId id{};
-        Target target;
-        std::string name; // "Clip Modulation 1", ... unless renamed
-        engine::Modulator modulator;
-        // Its output now, -1 to 1, after Level and Bias; none until it is heard.
-        std::optional<double> output;
-        std::array<ControlModulation, clip_modulation_controls.size()> modulation{};
-    };
-
-    // A CV module whose settings are on its strip alone (TOOL-41).
-    struct ToolView {
-        engine::ModulatorId id{};
-        Target target;
-        std::string name;
-        engine::Modulator modulator;
-        std::optional<double> output; // the first one's
+    struct Triggers {
+        std::vector<TriggerView> all;
+        std::size_t now = 0; // the one that it has
     };
 
     // Something that can hold Modulators, for Move to (MOD-18).
@@ -322,14 +199,12 @@ public:
         Target project;
         std::optional<Target> track;
         std::string track_name;
-        // The Project's LFOs, then the track's; and the same of envelopes.
-        std::vector<LfoView> lfos;
-        std::vector<EnvelopeView> envelopes;
-        std::vector<SequencerView> sequencers;
-        std::vector<FollowerView> followers;
-        std::vector<RandomView> randoms;
-        std::vector<ClipModulationView> clip_modulations;
-        std::vector<ToolView> tools;
+        // The Project's, then the track's and those of its Stacks; by kind, those without a view
+        // of their own beside the strip last.
+        std::vector<ModuleView> modules;
+        [[nodiscard]] const ModuleView* module(engine::ModulatorId id) const;
+        // The one selected; null if another Source is, or none.
+        [[nodiscard]] const ModuleView* selected_module() const;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -383,75 +258,51 @@ public:
     // voices are, if it has any, and the Project's.
     [[nodiscard]] std::vector<SourceGroup> source_groups(const View& view) const;
     // Whether its settings and mappings have a view beside the strip.
+    [[nodiscard]] static bool has_own_view(const engine::ModulatorKind& kind) noexcept;
     [[nodiscard]] bool has_own_view(const engine::ModulationSource& source) const;
 
-    // The LFOs of the Project and of the selected track (the clip's or Slot's
-    // track too), and the selected one's Amounts.
+    // The CV modules of the Project and of the selected track (the clip's or Slot's
+    // track too), and the selected Source's Amounts.
     [[nodiscard]] View view() const;
 
-    // ---- LFOs (LFO-1) -------------------------------------------------------
+    // ---- CV modules ---------------------------------------------------------
 
     // What a Modulator added from now on starts with, if there is a default for its kind
     // (DEV-6).
     void set_default_presets(DefaultPreset presets) { default_preset_ = std::move(presets); }
-    // Gives one just added the settings of that default. Part of the edit that adds it.
-    engine::ModulatorId with_default(engine::ModulatorId added);
+    // Adds one with that, after its owner's others, as part of the edit of a caller. An LFO
+    // goes by its cycle, and a curve of Segments from 0 to 10 V (TOOL-43).
+    engine::ModulatorId put_module(engine::ModulatorKind kind, engine::ModulatorOwner owner);
+    // The same as an edit of its own, and selects it.
+    std::string add_module(const Target& target, const engine::ModulatorKind& kind);
 
-    // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
-    std::string add_lfo(const Target& target);
-    // Lets the LFO run freely at this rate, clamped to what its control covers
-    // (LFO-3).
-    std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,
-                             Gesture gesture = {});
+    // Any setting of any module, by its place in engine::modulator_settings(). It is clamped
+    // to what there is, and in its own units: a share from 0 to 1, a switch 0 or 1, the place
+    // in a list. A rate, a cycle or a length makes it go by that. Taken over while a Range
+    // mapping drives it (MOD-24).
+    std::string set_setting(engine::ModulatorId module, std::size_t setting, double value,
+                            Gesture gesture = {});
+    [[nodiscard]] SettingView setting(const engine::Modulator& module, std::size_t setting) const;
+    // Whether it does anything as the module's others are.
+    [[nodiscard]] static bool in_use(const engine::Modulator& module, std::size_t setting);
+    // Whether the Algorithm goes by it: Glide is Hold's, and Step Size Wander's.
+    [[nodiscard]] static bool uses(engine::RandomAlgorithm algorithm,
+                                   std::size_t setting) noexcept;
+    // The click on it while mapping (MOD-19). Refused on the Source's own: it would follow
+    // itself.
+    std::string click_setting(engine::ModulatorId module, std::size_t setting)
+    {
+        return click(engine::ModulatorSettingDestination{module, setting});
+    }
+    [[nodiscard]] std::vector<Choice> choices(const engine::Modulator& module);
+
+    // ---- What only one kind has ----------------------------------------------
+
     // Whether the rate's control covers the x10 range. The rate goes up or down
     // with it, ten times.
     std::string set_lfo_times_ten(const Target& target, engine::ModulatorId lfo, bool times_ten);
-    // Whether the LFO goes by its cycle, in step with the transport, or by its rate.
-    std::string set_lfo_synced(const Target& target, engine::ModulatorId lfo, bool synced);
-    // Syncs it, with a cycle of this length.
-    std::string set_lfo_cycle(const Target& target, engine::ModulatorId lfo,
-                              engine::LfoCycle cycle);
     // Starts its cycle again (LFO-8). Refused for a synced one. Not an edit.
     std::string retrigger_lfo(const Target& target, engine::ModulatorId lfo);
-    std::string set_lfo_waveform(const Target& target, engine::ModulatorId lfo,
-                                 engine::LfoWaveform waveform);
-    // `value` is as its control shows it, and clamped to that. Refused where the
-    // waveform does not take the setting (LFO-4).
-    std::string change_setting(const Target& target, engine::ModulatorId lfo, LfoSetting setting,
-                               double value, Gesture gesture = {});
-    std::string set_lfo_hold(const Target& target, engine::ModulatorId lfo, bool hold);
-
-    // ---- Envelopes (ENV-1 to ENV-7) -----------------------------------------
-
-    // Adds an envelope after the target's others, started by what suits where it
-    // is (TOOL-47), and selects it.
-    std::string add_envelope(const Target& target);
-    // `value` is as its control shows it, and clamped to that.
-    std::string change_setting(const Target& target, engine::ModulatorId envelope,
-                               EnvelopeSetting setting, double value, Gesture gesture = {});
-    std::string set_envelope_mode(const Target& target, engine::ModulatorId envelope,
-                                  engine::EnvelopeMode mode);
-    std::string set_envelope_loop(const Target& target, engine::ModulatorId envelope, bool loops);
-    std::string set_envelope_from_zero(const Target& target, engine::ModulatorId envelope,
-                                       bool from_zero);
-    std::string set_envelope_legato(const Target& target, engine::ModulatorId envelope,
-                                    bool legato);
-
-    // ---- Step sequencers (SEQ-1 to SEQ-7) -----------------------------------
-
-    // Adds a step sequencer after the target's others, and selects it.
-    std::string add_step_sequencer(const Target& target);
-    // `value` is as its control shows it, and clamped to that. A rate makes it
-    // run freely (SEQ-2).
-    std::string change_setting(const Target& target, engine::ModulatorId sequencer,
-                               SequencerSetting setting, double value, Gesture gesture = {});
-    std::string set_sequencer_synced(const Target& target, engine::ModulatorId sequencer,
-                                     bool synced);
-    // Syncs it, a step this long.
-    std::string set_sequencer_length(const Target& target, engine::ModulatorId sequencer,
-                                     engine::LfoCycle length);
-    std::string set_sequencer_direction(const Target& target, engine::ModulatorId sequencer,
-                                        engine::StepDirection direction);
     // How many steps it plays, clamped to 1 to 64. Those a shorter list leaves out
     // are kept until the Project is closed, and come back with a longer one (SEQ-7).
     std::string set_step_count(const Target& target, engine::ModulatorId sequencer, int count);
@@ -463,65 +314,27 @@ public:
     // start; a negative `by` moves them earlier.
     std::string shift_steps(const Target& target, engine::ModulatorId sequencer, int by);
 
-    // ---- Clip Modulation (CLM-1 to CLM-5) -------------------------------------
-
-    // Whether the target is an Audio or MIDI Track, and whether that has room for one more.
+    // Whether the target is an Audio or MIDI Track, which alone have Clip Modulation (CLM-1),
+    // and whether that has room for one more.
     [[nodiscard]] bool takes_clip_modulation(const Target& target) const;
     [[nodiscard]] bool can_add_clip_modulation(const Target& target) const;
-    // Adds one after the target's others, and selects it.
-    std::string add_clip_modulation(const Target& target);
 
-    // ---- Followers (FOL-1 to FOL-8) -------------------------------------------
-
-    // Adds a follower after the target's others, listening to its own track before
-    // its effects (to Main, for one on the Project), and selects it.
-    std::string add_follower(const Target& target);
-    // Any of its settings (engine::FollowerSetting, or Level or Bias), as its
-    // control shows it and clamped to that: a switch 0 or 1, a list's item from 0.
-    // A delay in seconds unsyncs it, a note value syncs it (FOL-6).
-    std::string set_follower(const Target& target, engine::ModulatorId follower,
-                             std::size_t setting, double value, Gesture gesture = {});
     // The track it listens to; none for its own, or for Main on the Project. Main
     // is engine::main_track.
     std::string set_follower_source(const Target& target, engine::ModulatorId follower,
                                     std::optional<engine::TrackId> source);
     std::string set_follower_tap(const Target& target, engine::ModulatorId follower,
                                  engine::TapPoint tap);
-    // Main, then every track, for set_follower_source().
-    [[nodiscard]] std::vector<TrackChoice> follower_sources() const;
-
-    // ---- Random Modulators (RND-1 to RND-8) -----------------------------------
-
-    // Adds a random Modulator after the target's others, and selects it.
-    std::string add_random(const Target& target);
-    // `value` is as its control shows it, and clamped to that. A rate makes it run
-    // freely (RND-2).
-    std::string change_setting(const Target& target, engine::ModulatorId random,
-                               RandomSetting setting, double value, Gesture gesture = {});
-    std::string set_random_synced(const Target& target, engine::ModulatorId random, bool synced);
-    // Syncs it, a step this long.
-    std::string set_random_length(const Target& target, engine::ModulatorId random,
-                                  engine::LfoCycle length);
-    std::string set_random_algorithm(const Target& target, engine::ModulatorId random,
-                                     engine::RandomAlgorithm algorithm);
     // Gives it a new sequence, its settings as they were (RND-8).
     std::string reseed(const Target& target, engine::ModulatorId random);
-    // Whether the Algorithm goes by it: Glide is Hold's, and Step Size Wander's.
-    [[nodiscard]] static bool uses(engine::RandomAlgorithm algorithm,
-                                   RandomSetting setting) noexcept;
-    [[nodiscard]] static std::string algorithm_name(engine::RandomAlgorithm algorithm);
-    [[nodiscard]] static std::string setting_name(RandomSetting setting);
-    [[nodiscard]] static ControlSpec setting_control(RandomSetting setting);
-    [[nodiscard]] static double setting_value(const engine::Modulator& random,
-                                              RandomSetting setting);
-    // What its control shows for the engine's value of it.
-    [[nodiscard]] static double control_from_setting(RandomSetting setting, double value) noexcept;
 
     // ---- Modulators (MOD-17, MOD-18, TOOL-47) --------------------------------
 
     // Removes the Modulator and its Amounts, as one step.
     std::string remove_modulator(const Target& target, engine::ModulatorId modulator);
-    // What is patched to its gate: one of those its view lists. Refused for the notes of a
+    // What can start it, by name, and what does (TOOL-47).
+    [[nodiscard]] Triggers triggers(engine::ModulatorId module) const;
+    // What is patched to its gate: one of triggers(). Refused for the notes of a
     // track that is not a MIDI Track, and for a track that is gone.
     std::string set_trigger(const Target& target, engine::ModulatorId modulator,
                             const std::optional<engine::ModulationSource>& trigger);
@@ -546,28 +359,6 @@ public:
     // To the end of another owner's, with its mappings.
     std::string move_modulator(const Target& target, engine::ModulatorId modulator,
                                const Target& to);
-    // The click on one of a Modulator's settings while mapping (MOD-19), by its kind's
-    // names or by its place. Refused on the Source's own: it would follow itself.
-    template <class Setting>
-    std::string click_setting(engine::ModulatorId modulator, Setting setting)
-    {
-        return click(engine::ModulatorSettingDestination{modulator, setting_index(setting)});
-    }
-    // Where a setting is in its kind's table, as a Destination.
-    [[nodiscard]] static std::size_t setting_index(std::size_t setting) noexcept
-    {
-        return setting;
-    }
-    [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
-    [[nodiscard]] static std::size_t setting_index(EnvelopeSetting setting) noexcept;
-    [[nodiscard]] static std::size_t setting_index(SequencerSetting setting) noexcept;
-    [[nodiscard]] static std::size_t setting_index(RandomSetting setting) noexcept;
-    // What its control shows for the value its Destination has (MOD-6).
-    [[nodiscard]] static double control_from_setting(LfoSetting setting, double value) noexcept;
-    [[nodiscard]] static double control_from_setting(EnvelopeSetting setting,
-                                                     double value) noexcept;
-    [[nodiscard]] static double control_from_setting(SequencerSetting setting,
-                                                     double value) noexcept;
     // The Modulator's output as the engine last played it, -1 to +1 (UI-34).
     [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
     {
@@ -682,11 +473,6 @@ public:
     }
     [[nodiscard]] double control_value(const engine::ModulationDestination& destination,
                                        double own) const;
-    // Any setting of a Modulator, by its place in engine::modulator_settings(), in its own
-    // units. A rate, a cycle or a length makes it go by that. Taken over while a Range
-    // mapping drives it (MOD-24).
-    std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
-                            Gesture gesture = {});
     // What else there is to change in a CV module, such as the segments of its curve, as one
     // undo step for each gesture. `change` returns why it cannot, or nothing.
     std::string change_module(engine::ModulatorId module, const std::string& name,
@@ -711,11 +497,6 @@ public:
     // The step that a row of a Gate Sequencer is at, from 0. None while it does not run.
     [[nodiscard]] std::optional<std::size_t> gate_step(engine::ModulatorId module,
                                                        std::size_t row) const;
-    // Which of the notes that are held a Notes to CV puts out.
-    std::string set_note_choice(engine::ModulatorId notes_to_cv, engine::NoteChoice which);
-    // The Hardware CV in that one hears, by its name, and the names there are.
-    std::string set_cv_input(engine::ModulatorId hardware_cv_in, const std::string& input);
-    [[nodiscard]] std::vector<std::string> cv_inputs() const;
     // Why `source` cannot be mapped there; empty if it can.
     [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
                                       const engine::ModulationDestination& destination) const;
@@ -817,7 +598,10 @@ public:
     // The controls (UI-21). A strength control's value is in percent, -100 to
     // +100, and so is a curve control's; a rate control's is in Hz.
     [[nodiscard]] static ControlSpec strength_control();
-    [[nodiscard]] static double strength_from_control(double value) noexcept { return value / 100.0; }
+    [[nodiscard]] static double strength_from_control(double value) noexcept
+    {
+        return value / 100.0;
+    }
     [[nodiscard]] static double control_from_strength(double strength) noexcept
     {
         return strength * 100.0;
@@ -829,42 +613,12 @@ public:
     [[nodiscard]] static double control_from_curve(double curve) noexcept { return curve * 100.0; }
     // For the x10 range, or the one without.
     [[nodiscard]] static ControlSpec rate_control(bool times_ten = false);
-    // An LFO's other settings: the name of each, its control, the value the control
-    // shows, and whether the LFO's waveform takes it.
-    [[nodiscard]] static std::string setting_name(LfoSetting setting);
-    [[nodiscard]] static ControlSpec setting_control(LfoSetting setting);
-    [[nodiscard]] static double setting_value(const engine::Modulator& lfo, LfoSetting setting);
-    [[nodiscard]] static bool takes(const engine::Lfo& lfo, LfoSetting setting) noexcept;
     // "Ramp up".
     [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
-    // An envelope's settings likewise: times in seconds, the rest in percent.
-    [[nodiscard]] static std::string setting_name(EnvelopeSetting setting);
-    [[nodiscard]] static ControlSpec setting_control(EnvelopeSetting setting);
-    [[nodiscard]] static double setting_value(const engine::Modulator& envelope,
-                                              EnvelopeSetting setting);
-    // "Held", "Once", "Loop".
-    [[nodiscard]] static std::string mode_name(engine::EnvelopeMode mode);
-    // A step sequencer's settings likewise: its rate in Hz, the rest in percent.
-    [[nodiscard]] static std::string setting_name(SequencerSetting setting);
-    [[nodiscard]] static ControlSpec setting_control(SequencerSetting setting);
-    [[nodiscard]] static double setting_value(const engine::Modulator& sequencer,
-                                              SequencerSetting setting);
     // A step's value, in percent from -100 to +100.
     [[nodiscard]] static ControlSpec step_control();
     // "Forward", "Backward", "There and back", "Random".
     [[nodiscard]] static std::string direction_name(engine::StepDirection direction);
-    // A follower's setting likewise: Level and Bias in percent, the rest as the
-    // engine has them.
-    [[nodiscard]] static std::string follower_setting_name(std::size_t setting);
-    [[nodiscard]] static ControlSpec follower_control(std::size_t setting);
-    [[nodiscard]] static double follower_control_value(const engine::Modulator& follower,
-                                                       std::size_t setting);
-    [[nodiscard]] static double follower_control_from_setting(std::size_t setting,
-                                                              double value) noexcept;
-    // The names of a list setting's items: "Peak", "RMS"; "Linear", "Decibels";
-    // the delay's note values.
-    [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
-
 private:
     [[nodiscard]] Incoming shown(const engine::ModulationAmount& amount, std::string name) const;
     DefaultPreset default_preset_;
@@ -888,14 +642,6 @@ private:
     template <class Kind, class Change>
     std::string change_kind(const Target& target, engine::ModulatorId modulator, EditName name,
                             Gesture gesture, Change&& change);
-    // Sets one of the settings of a kind whose every setting is a number, clamped to what
-    // its control shows. A rate makes it run freely.
-    template <class Kind, class Setting>
-    std::string change_setting_of(const Target& target, engine::ModulatorId modulator,
-                                  Setting setting, double value, Gesture gesture);
-    // Adds what `make` does after the target's others, and selects it.
-    std::string add(const Target& target, const char* name,
-                    engine::ModulatorId (engine::Project::*make)(engine::ModulatorOwner));
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // Where it is now; the Project where it is gone.

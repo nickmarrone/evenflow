@@ -3,8 +3,8 @@
 
 #include <evenflow/engine/lfo.hpp>
 
+#include "kind_settings.hpp"
 #include "setting_limits.hpp"
-#include "tool_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -59,14 +59,14 @@ private:
     std::array<double, 18> held_{};
 };
 
-class CvNoise final : public detail::CvToolModule {
+class CvNoise final : public detail::CvKindModule {
 public:
-    CvNoise(const Noise& noise, std::uint64_t seed) : CvToolModule(noise), seed_(seed), pink_(seed)
+    CvNoise(const Noise& noise, std::uint64_t seed) : CvKindModule(noise), seed_(seed), pink_(seed)
     {}
 
     [[nodiscard]] CvPorts ports() const noexcept override
     {
-        CvPorts all = CvToolModule::ports();
+        CvPorts all = CvKindModule::ports();
         all.every_frame = true;
         return all;
     }
@@ -145,9 +145,9 @@ std::span<const EffectSetting> Noise::settings() const noexcept
     return all_settings;
 }
 
-std::unique_ptr<CvModule> Noise::module(std::uint64_t seed) const
+std::unique_ptr<CvModule> Noise::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvNoise>(*this, detail::seed_for(seed, sequence));
+    return std::make_unique<CvNoise>(*this, detail::seed_for(making.seed, sequence));
 }
 
 } // namespace evenflow::engine

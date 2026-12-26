@@ -37,7 +37,7 @@ struct Rig {
     explicit Rig(double span = 10.0)
     {
         engine.set_cv_outputs({{"Pitch", 2, span}, {"Other", 3, span}});
-        out = project.add_tool(HardwareCvOut{.output = "Pitch"});
+        out = project.add_module(HardwareCvOut{.output = "Pitch"});
         span_volts = span;
         device.start();
     }
@@ -105,7 +105,7 @@ TEST_CASE("A note's pitch and gate leave on its frame, a volt an octave", "[engi
                                          .start = n * beat,
                                          .length = beat / 2});
     }
-    const ModulatorId gate = rig.project.add_tool(HardwareCvOut{.output = "Other"}, keys);
+    const ModulatorId gate = rig.project.add_module(HardwareCvOut{.output = "Other"}, keys);
     rig.patch(NoteValueSource{.track = keys, .value = NoteValue::pitch});
     (void)rig.project.add_offset(NoteValueSource{.track = keys, .value = NoteValue::gate},
                                  ModulatorSettingDestination{gate, HardwareCvOut::signal}, 1.0);

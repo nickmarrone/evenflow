@@ -11,7 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace evenflow::engine {
 
@@ -31,10 +30,6 @@ public:
     // `seed` picks its random values. `fast`: it may go beyond Lfo::max_rate_hz, and is then
     // worked out on every frame.
     CvLfo(std::uint64_t seed, CvRange range, bool fast);
-
-    // The settings as its inputs have them.
-    [[nodiscard]] static std::vector<double> settings_of(const Lfo& lfo, double level = 1.0,
-                                                         double bias = 0.0);
 
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t /*max_frames*/) override;

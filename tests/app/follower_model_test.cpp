@@ -6,6 +6,8 @@
 
 #include "../engine/wav_writer.hpp"
 
+#include "module_views.hpp"
+
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -37,6 +39,8 @@ using evenflow::engine::OfflineRenderer;
 using evenflow::engine::TapPoint;
 using evenflow::engine::TrackVolumeDestination;
 using evenflow::test::TempFolder;
+namespace engine = evenflow::engine;
+using evenflow::test::of_kind;
 
 namespace {
 
@@ -57,14 +61,20 @@ struct Rig {
     evenflow::engine::TrackId track_id() { return session.project().tracks().at(track).id; }
     ModulationModel::Target target() { return {session.generation(), track_id()}; }
     ModulationModel::Target the_project() { return {session.generation(), std::nullopt}; }
-    const ModulationModel::FollowerView& follower(std::size_t n = 0)
+    evenflow::test::ShownModule<engine::Follower> follower(std::size_t n = 0)
     {
-        view_ = modulation.view();
-        return view_.followers.at(n);
+        return of_kind<engine::Follower>(modulation.view()).at(n);
     }
-
-private:
-    ModulationModel::View view_;
+    // The tracks that it can follow, and the one that it does.
+    ModulationModel::Choice follows(std::size_t n = 0)
+    {
+        return modulation.choices(follower(n).modulator).at(0);
+    }
+    std::string followed(std::size_t n = 0)
+    {
+        const ModulationModel::Choice choice = follows(n);
+        return choice.choices.at(choice.value);
+    }
 };
 
 } // namespace
@@ -73,27 +83,29 @@ TEST_CASE("Followers are added to a track and to the Project, and removed",
           "[app][FOL-1][UI-5]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_follower(rig.target()).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(), engine::Follower{}).empty());
     CHECK(rig.session.history().undo_name() == "Add Follower");
     auto view = rig.modulation.view();
-    CHECK(view.lfos.empty());
-    CHECK(view.sequencers.empty());
-    REQUIRE(view.followers.size() == 1);
-    CHECK(view.followers[0].name == "FOL 1");
-    CHECK(view.followers[0].source_name == "Own track");
-    CHECK(view.followers[0].settings().tap == TapPoint::before_effects);
+    CHECK(of_kind<engine::Lfo>(view).empty());
+    CHECK(of_kind<engine::StepSequencer>(view).empty());
+    REQUIRE(of_kind<engine::Follower>(view).size() == 1);
+    CHECK(of_kind<engine::Follower>(view)[0].name == "FOL 1");
+    CHECK(rig.followed() == "Own track");
+    CHECK(of_kind<engine::Follower>(view)[0].settings().tap == TapPoint::before_effects);
     REQUIRE(view.selected);
-    CHECK(*view.selected == ModulationSource{view.followers[0].id});
+    CHECK(*view.selected == ModulationSource{of_kind<engine::Follower>(view)[0].id});
 
-    REQUIRE(rig.modulation.add_follower(rig.the_project()).empty());
+    REQUIRE(rig.modulation.add_module(rig.the_project(), engine::Follower{}).empty());
     view = rig.modulation.view();
-    REQUIRE(view.followers.size() == 2);
-    CHECK(view.followers[0].name == "Project FOL 2");
-    CHECK(view.followers[0].source_name == "Main");
+    REQUIRE(of_kind<engine::Follower>(view).size() == 2);
+    CHECK(of_kind<engine::Follower>(view)[0].name == "Project FOL 2");
+    CHECK(rig.followed() == "Main");
 
-    REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.followers[0].id).empty());
+    REQUIRE(rig.modulation
+                .remove_modulator(rig.the_project(), of_kind<engine::Follower>(view)[0].id)
+                .empty());
     CHECK(rig.session.history().undo_name() == "Remove Follower");
-    CHECK(rig.modulation.view().followers.size() == 1);
+    CHECK(of_kind<engine::Follower>(rig.modulation.view()).size() == 1);
 }
 
 TEST_CASE("A follower listens to any track, or Main, at any tap point", "[app][FOL-1]")
@@ -101,28 +113,29 @@ TEST_CASE("A follower listens to any track, or Main, at any tap point", "[app][F
     Rig rig;
     const std::size_t kick = rig.session.grid().add_audio_track("Kick");
     rig.session.grid().select_track(rig.track);
-    REQUIRE(rig.modulation.add_follower(rig.target()).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(), engine::Follower{}).empty());
     const auto id = rig.follower().id;
 
-    const auto sources = rig.modulation.follower_sources();
-    REQUIRE(sources.size() == rig.session.project().tracks().size() + 1);
-    CHECK(sources[0].name == "Main");
-    CHECK(sources[0].id == evenflow::engine::main_track);
-    CHECK(sources[kick + 1].name == "Kick");
+    // Its own, Main, and then every track.
+    const std::vector<std::string> sources = rig.follows().choices;
+    REQUIRE(sources.size() == rig.session.project().tracks().size() + 2);
+    CHECK(sources[0] == "Own track");
+    CHECK(sources[1] == "Main");
+    CHECK(sources[kick + 2] == "Kick");
 
     const auto kick_id = rig.session.project().tracks().at(kick).id;
     REQUIRE(rig.modulation.set_follower_source(rig.target(), id, kick_id).empty());
     CHECK(rig.session.history().undo_name() == "Change What It Follows");
-    CHECK(rig.follower().source_name == "Kick");
+    CHECK(rig.followed() == "Kick");
     REQUIRE(rig.modulation.set_follower_tap(rig.target(), id, TapPoint::after_strip).empty());
     CHECK(rig.session.history().undo_name() == "Change Follower Tap Point");
     CHECK(rig.follower().settings().tap == TapPoint::after_strip);
 
     REQUIRE(rig.modulation.set_follower_source(rig.target(), id, evenflow::engine::main_track)
                 .empty());
-    CHECK(rig.follower().source_name == "Main");
+    CHECK(rig.followed() == "Main");
     REQUIRE(rig.modulation.set_follower_source(rig.target(), id, std::nullopt).empty());
-    CHECK(rig.follower().source_name == "Own track");
+    CHECK(rig.followed() == "Own track");
 
     CHECK(rig.modulation.set_follower_source(rig.target(), id, evenflow::engine::TrackId{999999})
           == "That track is no longer in the Project.");
@@ -132,43 +145,43 @@ TEST_CASE("A follower's settings are set from their controls", "[app][FOL-2][FOL
                                                                 "[FOL-6]")
 {
     Rig rig;
-    REQUIRE(rig.modulation.add_follower(rig.target()).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(), engine::Follower{}).empty());
     const auto id = rig.follower().id;
 
-    REQUIRE(rig.modulation.set_follower(rig.target(), id, FollowerSetting::gain, 12.0).empty());
+    REQUIRE(rig.modulation.set_setting(id, FollowerSetting::gain, 12.0).empty());
     CHECK(rig.session.history().undo_name() == "Change Follower Gain");
     CHECK(rig.follower().settings().gain_db == 12.0);
     // Clamped to its control.
-    REQUIRE(rig.modulation.set_follower(rig.target(), id, FollowerSetting::rise, 9.0).empty());
+    REQUIRE(rig.modulation.set_setting(id, FollowerSetting::rise, 9.0).empty());
     CHECK(rig.follower().settings().rise_s == 5.0);
-    CHECK(ModulationModel::follower_control(FollowerSetting::fall).max == 5.0);
+    const auto shown = [&](std::size_t setting) {
+        return rig.modulation.setting(rig.follower().modulator, setting).shown;
+    };
+    CHECK(shown(FollowerSetting::fall).control.max == 5.0);
 
     // A switch is 0 or 1, a list's item from 0.
-    REQUIRE(rig.modulation.set_follower(rig.target(), id, FollowerSetting::low_cut, 1.0).empty());
+    REQUIRE(rig.modulation.set_setting(id, FollowerSetting::low_cut, 1.0).empty());
     CHECK(rig.follower().settings().low_cut);
-    REQUIRE(rig.modulation.set_follower(rig.target(), id, FollowerSetting::detect, 1.0).empty());
+    REQUIRE(rig.modulation.set_setting(id, FollowerSetting::detect, 1.0).empty());
     CHECK(rig.follower().settings().detect == FollowerDetect::rms);
-    CHECK(ModulationModel::follower_choices(FollowerSetting::detect)
+    CHECK(shown(FollowerSetting::detect).choices
           == std::vector<std::string>{"Peak", "RMS"});
-    CHECK(ModulationModel::follower_choices(FollowerSetting::scale)
+    CHECK(shown(FollowerSetting::scale).choices
           == std::vector<std::string>{"Linear", "Decibels"});
 
     // Level and Bias in percent.
-    CHECK(ModulationModel::follower_control(ModulatorSetting::bias).min == -100.0);
-    REQUIRE(
-        rig.modulation.set_follower(rig.target(), id, ModulatorSetting::level, 50.0).empty());
+    CHECK(shown(ModulatorSetting::bias).control.min == -1.0);
+    REQUIRE(rig.modulation.set_setting(id, ModulatorSetting::level, 0.5).empty());
     CHECK(rig.follower().modulator.level == Approx(0.5));
-    CHECK(ModulationModel::follower_control_value(rig.follower().modulator,
-                                                  ModulatorSetting::level)
-          == Approx(50.0));
-    CHECK(ControlModel(ModulationModel::follower_control(ModulatorSetting::level)).display(50.0)
+    CHECK(ControlModel(shown(ModulatorSetting::level).control)
+              .display(shown(ModulatorSetting::level).value)
           == "50%");
 
     // A delay's note syncs it; a time in seconds unsyncs it (FOL-6).
     REQUIRE(
-        rig.modulation.set_follower(rig.target(), id, FollowerSetting::delay_note, 3.0).empty());
+        rig.modulation.set_setting(id, FollowerSetting::delay_note, 3.0).empty());
     CHECK(rig.follower().settings().delay_synced);
-    REQUIRE(rig.modulation.set_follower(rig.target(), id, FollowerSetting::delay, 0.25).empty());
+    REQUIRE(rig.modulation.set_setting(id, FollowerSetting::delay, 0.25).empty());
     CHECK_FALSE(rig.follower().settings().delay_synced);
     CHECK(rig.follower().settings().delay_s == 0.25);
 
@@ -181,7 +194,7 @@ TEST_CASE("An Amount says how late it is", "[app][FOL-7][FOL-8][UI-37]")
     Rig rig;
     const std::size_t kick = rig.session.grid().add_audio_track("Kick");
     rig.session.grid().select_track(rig.track);
-    REQUIRE(rig.modulation.add_follower(rig.target()).empty());
+    REQUIRE(rig.modulation.add_module(rig.target(), engine::Follower{}).empty());
     const auto id = rig.follower().id;
     evenflow::engine::Project& project = rig.session.project();
     const auto kick_id = project.tracks().at(kick).id;

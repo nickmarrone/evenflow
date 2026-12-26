@@ -143,7 +143,7 @@ TEST_CASE("Acceptance scenario 62: sixteen volumes move over keyframes, driven b
             }
             frames.keyframes.push_back(each);
         }
-        const ModulatorId keyframes = project.add_tool(frames);
+        const ModulatorId keyframes = project.add_module(frames);
         Segments shape;
         shape.segments.clear();
         for (int n = 0; n < 12; ++n) {
@@ -152,7 +152,7 @@ TEST_CASE("Acceptance scenario 62: sixteen volumes move over keyframes, driven b
         shape.loop = true;
         shape.loop_first = 3;
         shape.loop_last = 9;
-        curve = project.add_tool(shape);
+        curve = project.add_module(shape);
         project.set_gate(curve, NoteValueSource{.track = keys, .value = NoteValue::gate});
         (void)project.add_offset(ModuleOutput(curve, Segments::curve),
                                  ModulatorSettingDestination{keyframes, Keyframes::place}, 0.5);

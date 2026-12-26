@@ -377,6 +377,10 @@ public:
         add(key, Value::number(value));
     }
     void whole(std::string_view key, int value, int, int) { add(key, Value::number(value)); }
+    void whole_or_off(std::string_view key, int value, int, int most)
+    {
+        whole(key, value, 0, most);
+    }
     void level(std::string_view key, double value, double) { add(key, decibels_value(value)); }
     template <typename Allowed>
     void choice(std::string_view key, int value, const Allowed&)
@@ -1334,6 +1338,12 @@ public:
             limits().whole(key, read, least, most);
             value = static_cast<Whole>(read);
         }
+    }
+    // Off is any number below `least`.
+    template <typename Whole>
+    void whole_or_off(std::string_view key, Whole& value, int /*least*/, int most) const
+    {
+        whole(key, value, 0, most);
     }
     template <typename Whole, typename Allowed>
     void choice(std::string_view key, Whole& value, const Allowed& allowed) const

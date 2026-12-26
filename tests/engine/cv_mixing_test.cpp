@@ -44,7 +44,7 @@ namespace {
 constexpr std::array<std::size_t, 3> blocks{64, 1, 100};
 
 // What a tool that nothing is patched to puts out.
-template <CvTool Kind>
+template <ModuleKind Kind>
 std::vector<double> outputs_of(const Kind& tool)
 {
     Built built;
@@ -220,7 +220,7 @@ TEST_CASE("A gate opens a VCA on its own frame, and what goes through moves with
 TEST_CASE("Mix has the channels whose own output is not patched",
           "[engine][cv][TOOL-9][TOOL-36][TOOL-37]")
 {
-    const auto check = []<MixingCvTool Kind>(const Kind& tool, double offset) {
+    const auto check = []<MixingKind Kind>(const Kind& tool, double offset) {
         for (std::size_t patched = 0; patched < 16; ++patched) {
             CAPTURE(patched);
             Built built;
@@ -415,13 +415,13 @@ TEST_CASE("Compare is on while A is above B, less the margin",
     }
 }
 
-TEST_CASE("Every CV tool says its settings once, and is saved and opened with them",
+TEST_CASE("Every kind of CV module says its settings once, and is saved and opened with them",
           "[engine][cv][document][TOOL-1][TOOL-2][TOOL-4][TOOL-43][PRJ-3]")
 {
     const TempFolder folder;
     Project project(folder.path(), 0);
     std::set<char> letters;
-    const auto check = [&]<CvTool Kind>(const Kind& tool, const std::string& tag,
+    const auto check = [&]<ModuleKind Kind>(const Kind& tool, const std::string& tag,
                                         const std::string& name) {
         CAPTURE(name);
         CHECK(letters.insert(modulator_letter(tool)).second);
@@ -443,7 +443,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
         }
         check_settings(changed);
 
-        const ModulatorId id = project.add_tool(changed);
+        const ModulatorId id = project.add_module(changed);
         CHECK(project.modulator(id).name == name);
         CHECK(project.tag_of(ModuleOutput(id)) == tag);
         std::set<std::string> names;

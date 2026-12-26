@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 
 namespace evenflow::engine {
 
@@ -20,21 +21,11 @@ constexpr auto ports_in = detail::cv_ports<CvFollower::inputs>(
     std::array<std::size_t, 0>{});
 
 constexpr std::size_t own_settings = CvFollower::delay_note + 1;
-static_assert(own_settings + detail::first_own_setting == FollowerSetting::count);
+static_assert(own_settings + first_own_setting<Follower> == FollowerSetting::count);
 
 } // namespace
 
 CvFollower::CvFollower(CvRange range) : range_(range), player_({}, sample_rate_) {}
-
-std::vector<double> CvFollower::settings_of(const Follower& follower, double level_at,
-                                            double bias_at)
-{
-    std::vector<double> all(inputs, 0.0);
-    detail::put_settings(follower, own_settings, all);
-    all[level] = level_at;
-    all[bias] = 0.5 * (bias_at + 1.0);
-    return all;
-}
 
 CvPorts CvFollower::ports() const noexcept
 {
@@ -156,6 +147,11 @@ void CvFollower::take_over_from(const CvModule& previous) noexcept EVENFLOW_REAL
     from_ = was.from_;
     to_ = was.to_;
     length_ = was.length_;
+}
+
+std::unique_ptr<CvModule> Follower::module(const ModuleMaking& making) const
+{
+    return std::make_unique<CvFollower>(making.range);
 }
 
 } // namespace evenflow::engine

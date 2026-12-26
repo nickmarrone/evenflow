@@ -99,12 +99,6 @@ private:
     };
     // What a note has of its own (VOX-2), one of the three.
     class NoteChoice;
-    struct SelectedModulator {
-        ModulationModel::Target target;
-        engine::ModulatorId id{};
-        const engine::Modulator* modulator = nullptr;
-    };
-
     void timerCallback() override;
     void handleAsyncUpdate() override;
     // What an edit said; the tab follows the model once this call is over.
@@ -123,8 +117,8 @@ private:
     void layout_amounts();
     [[nodiscard]] int columns() const;
 
-    [[nodiscard]] std::optional<SelectedModulator> selected_modulator() const;
-    [[nodiscard]] const ModulationModel::SequencerView* selected_sequencer() const;
+    [[nodiscard]] const ModulationModel::ModuleView* selected_modulator() const;
+    [[nodiscard]] const ModulationModel::ModuleView* selected_sequencer() const;
     [[nodiscard]] const ModulationModel::MacroView* selected_macro() const;
     [[nodiscard]] std::string owner_name() const;
     template <class Edit>

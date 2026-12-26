@@ -3,8 +3,9 @@
 
 // Patches of CV modules for the tests, and what comes out of them.
 
+#include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/cv_graph.hpp>
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 
 #include <algorithm>
 #include <array>
@@ -140,11 +141,12 @@ struct Built {
         return made;
     }
     // As it runs in a Project.
-    template <CvTool Kind>
-    void add_tool(const Kind& tool, std::uint64_t seed = 1)
+    template <ModuleKind Kind>
+    void add_tool(const Kind& tool, std::uint64_t seed = 1,
+                  const std::vector<CvInput>& device_inputs = {})
     {
         patch.modules.push_back({.id = patch.modules.size() + 1,
-                                 .module = tool.module(seed),
+                                 .module = tool.module({.seed = seed, .device_inputs = &device_inputs}),
                                  .settings = cv_inputs_of(tool)});
     }
     // By their places in the patch.

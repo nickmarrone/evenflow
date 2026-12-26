@@ -37,7 +37,7 @@ std::unique_ptr<CvGraph> graph_of(const StepSequencer& sequencer,
                                   std::vector<std::int64_t> resets = {})
 {
     Built built;
-    built.add<CvStepSequencer>(CvStepSequencer::settings_of(sequencer), sequencer, seed,
+    built.add<CvStepSequencer>(cv_inputs_of(sequencer), sequencer, seed,
                                cv_bipolar);
     built.add<Gates>({}, std::move(resets), 10);
     built.join(1, 0);

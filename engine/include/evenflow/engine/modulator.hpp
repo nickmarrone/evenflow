@@ -7,10 +7,10 @@
 
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/bernoulli_gate.hpp>
+#include <evenflow/engine/clip_modulation.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
-#include <evenflow/engine/cv_slopes.hpp>
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/div_mult.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/keyframes.hpp>
@@ -44,28 +44,11 @@
 
 namespace evenflow::engine {
 
-struct EffectSetting;
-
 // A Modulator's stable identity, unique across the Project like every other id,
 // so a Source can name it wherever it lives: on a track, Main included, or on the
 // Project. Moving it to another owner keeps it (MOD-18).
 enum class ModulatorId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
-
-// Clip Modulation (CLM-1): it puts out what the clip that its track plays has for it
-// (ClipCurve), and 0 without one. Only among an Audio or MIDI Track's own Modulators.
-struct ClipModulation {
-    // How many a track may have.
-    static constexpr std::size_t most = 8;
-
-    template <typename Self, typename Settings>
-    static void describe(Self&, Settings&)
-    {
-    }
-
-    friend bool operator==(const ClipModulation&, const ClipModulation&) = default;
-};
-inline void check_settings(const ClipModulation&) noexcept {}
 
 // What a Modulator is.
 using ModulatorKind =
@@ -73,12 +56,6 @@ using ModulatorKind =
                  NotesToCv, Vca, Rectifier, Logic, Compare, DivMult,
                  BernoulliGate, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
                  HardwareCvIn, HardwareCvOut>;
-
-// Whether its outputs are those of SlopeOutput.
-[[nodiscard]] constexpr bool has_slopes(const ModulatorKind& kind) noexcept
-{
-    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind);
-}
 
 struct Modulator {
     ModulatorId id{};
@@ -181,23 +158,12 @@ struct Modulator {
         return std::holds_alternative<ClipModulation>(kind);
     }
 
-    // Of one of its outputs: 0 to 10 V for an envelope, a follower and those that a CV tool
-    // says are, such as a gate, unless the user has chosen another, and -5 to +5 V for all others.
+    // Of one of its outputs: 0 to 10 V for those that its kind says are, such as an envelope or a
+    // gate, unless the user has chosen another, and -5 to +5 V for all others.
     [[nodiscard]] constexpr CvRange range(std::size_t output = 0) const noexcept
     {
         const bool one_way =
-            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
-            || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
-            || (std::holds_alternative<Lfo>(kind) && output != SlopeOutput::value)
-            || std::visit(
-                [output]<typename Kind>(const Kind& tool) {
-                    if constexpr (CvTool<Kind>) {
-                        return tool.one_way(output);
-                    } else {
-                        return false;
-                    }
-                },
-                kind);
+            std::visit([output](const auto& of) { return of.one_way(output); }, kind);
         return range_for(output < outputs.size() ? outputs[output].range : OutputRange::usual,
                          one_way ? cv_unipolar : cv_bipolar);
     }
@@ -220,38 +186,41 @@ struct Modulator {
                                                       const ModulatorKind& to,
                                                       std::size_t output);
 // How many outputs one of this kind has, and the name of each, empty where there is only one
-// (TOOL-4). A CV tool says them.
+// (TOOL-4).
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
 // Whether that output only ever is a gate, on or off (TOOL-33).
 [[nodiscard]] bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept;
-// Whether it has the Level and Bias of its one output (MOD-20). The CV tools do not: they put
-// out what they make of their inputs, or pitches and gates.
+// Whether it has the Level and Bias of its first output (MOD-20).
 [[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept
 {
-    return std::visit([]<typename Kind>(const Kind&) { return !CvTool<Kind>; }, kind);
+    return std::visit([]<typename Kind>(const Kind&) { return shaped<Kind>; }, kind);
 }
 // Whether it takes notes (TOOL-51), and whether there can be a copy of it for each voice
 // (TOOL-6).
 [[nodiscard]] constexpr bool takes_notes(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<NotesToCv>(kind) || std::holds_alternative<Quantizer>(kind);
+    return std::visit(
+        []<typename Kind>(const Kind&) { return requires { requires Kind::takes_notes; }; }, kind);
 }
 // Of one that takes notes, whether CV comes in by the three jacks (TOOL-51): not where it has
 // inputs of its own for the same.
 [[nodiscard]] constexpr bool has_notes_jacks(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<NotesToCv>(kind);
+    return std::visit(
+        []<typename Kind>(const Kind&) { return requires { requires Kind::has_notes_jacks; }; },
+        kind);
 }
 [[nodiscard]] constexpr bool sends_notes(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Quantizer>(kind) || std::holds_alternative<GateSequencer>(kind);
+    return std::visit(
+        []<typename Kind>(const Kind&) { return requires { requires Kind::sends_notes; }; }, kind);
 }
 [[nodiscard]] constexpr bool can_run_per_voice(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind)
-           || std::holds_alternative<StepSequencer>(kind)
-           || std::holds_alternative<RandomModulator>(kind);
+    return std::visit(
+        []<typename Kind>(const Kind&) { return requires { requires Kind::runs_per_voice; }; },
+        kind);
 }
 // What its tag starts with (MOD-23), another letter for each kind, such as L.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
@@ -265,93 +234,6 @@ struct Modulator {
 // Throws std::invalid_argument, saying which, if a setting is outside its limits.
 void check_settings(const Modulator& modulator);
 
-// The places of a Modulator's settings that are Destinations (MOD-19): Level and
-// Bias, which every one has, and then its kind's. The LFO's x10 switch is not one:
-// it is a range of the Rate control, not something the output does.
-struct ModulatorSetting {
-    static constexpr std::size_t level = 0;
-    static constexpr std::size_t bias = 1;
-};
-struct LfoSetting {
-    static constexpr std::size_t waveform = 2;
-    static constexpr std::size_t rate = 3;
-    static constexpr std::size_t synced = 4;
-    static constexpr std::size_t cycle = 5;
-    static constexpr std::size_t phase = 6;
-    static constexpr std::size_t shape = 7;
-    static constexpr std::size_t steps = 8; // its place in "Off", "2", ... "24"
-    static constexpr std::size_t jitter = 9;
-    static constexpr std::size_t smooth = 10;
-    static constexpr std::size_t hold = 11;
-    static constexpr std::size_t gate = 12;
-    static constexpr std::size_t count = 13;
-};
-struct EnvelopeSetting {
-    static constexpr std::size_t delay = 2;
-    static constexpr std::size_t attack = 3;
-    static constexpr std::size_t hold = 4;
-    static constexpr std::size_t decay = 5;
-    static constexpr std::size_t sustain = 6;
-    static constexpr std::size_t release = 7;
-    static constexpr std::size_t attack_curve = 8;
-    static constexpr std::size_t decay_curve = 9;
-    static constexpr std::size_t release_curve = 10;
-    static constexpr std::size_t mode = 11;
-    static constexpr std::size_t loop = 12;
-    static constexpr std::size_t from_zero = 13;
-    static constexpr std::size_t velocity = 14;
-    static constexpr std::size_t legato = 15;
-    static constexpr std::size_t gate = 16;
-    static constexpr std::size_t gate_velocity = 17;
-    static constexpr std::size_t count = 18;
-};
-// A step sequencer's steps are not Destinations; its other settings are.
-struct StepSequencerSetting {
-    static constexpr std::size_t rate = 2;
-    static constexpr std::size_t synced = 3;
-    static constexpr std::size_t length = 4;
-    static constexpr std::size_t direction = 5;
-    static constexpr std::size_t glide = 6;
-    static constexpr std::size_t randomness = 7;
-    static constexpr std::size_t gate_length = 8;
-    static constexpr std::size_t trigger = 9;
-    static constexpr std::size_t semitones = 10;
-    static constexpr std::size_t gate = 11;
-    static constexpr std::size_t count = 12;
-};
-// What a follower listens to is not a Destination; its other settings are.
-struct FollowerSetting {
-    static constexpr std::size_t gain = 2;
-    static constexpr std::size_t low_cut = 3;
-    static constexpr std::size_t low_cut_hz = 4;
-    static constexpr std::size_t high_cut = 5;
-    static constexpr std::size_t high_cut_hz = 6;
-    static constexpr std::size_t detect = 7;
-    static constexpr std::size_t rise = 8;
-    static constexpr std::size_t fall = 9;
-    static constexpr std::size_t scale = 10;
-    static constexpr std::size_t floor = 11;
-    static constexpr std::size_t ceiling = 12;
-    static constexpr std::size_t delay_synced = 13;
-    static constexpr std::size_t delay = 14;
-    static constexpr std::size_t delay_note = 15;
-    static constexpr std::size_t count = 16;
-};
-// Which sequence a random Modulator plays is not a Destination; its other settings are.
-struct RandomSetting {
-    static constexpr std::size_t algorithm = 2;
-    static constexpr std::size_t rate = 3;
-    static constexpr std::size_t synced = 4;
-    static constexpr std::size_t length = 5;
-    static constexpr std::size_t glide = 6;
-    static constexpr std::size_t step_size = 7;
-    static constexpr std::size_t values = 8;
-    static constexpr std::size_t change = 9;
-    static constexpr std::size_t density = 10;
-    static constexpr std::size_t gate = 11;
-    static constexpr std::size_t count = 12;
-};
-
 // The place of the setting that is the gate which starts one of this kind (TOOL-47), and of the
 // one that says how hard, in volts. They are inputs only: a cable or automation goes into them,
 // and the Modulator keeps no value of its own there. With nothing in the latter it is as hard as
@@ -359,43 +241,13 @@ struct RandomSetting {
 [[nodiscard]] std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noexcept;
 
+// Whether a new one is started by the notes of its track, or by its launches where there are none.
+[[nodiscard]] bool notes_start(const ModulatorKind& kind) noexcept;
+
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).
 [[nodiscard]] std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept;
-// The same of one kind, such as Lfo, for the audio thread.
-template <typename Kind>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind() noexcept EVENFLOW_REALTIME;
-template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<Lfo>() noexcept EVENFLOW_REALTIME;
-template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<Envelope>() noexcept
-    EVENFLOW_REALTIME;
-template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<StepSequencer>() noexcept
-    EVENFLOW_REALTIME;
-template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept
-    EVENFLOW_REALTIME;
-template <>
-[[nodiscard]] std::span<const EffectSetting> settings_of_kind<Follower>() noexcept
-    EVENFLOW_REALTIME;
 // The value of one, as modulation has it.
 [[nodiscard]] double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept;
-// Sets one of an LFO's own settings from such a value: a list or a switch to its
-// nearest step. Level and Bias are the Modulator's.
-void set_modulator_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME;
-// The same for an envelope's.
-void set_modulator_setting(Envelope& envelope, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
-// And for a step sequencer's.
-void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
-                           double value) noexcept EVENFLOW_REALTIME;
-// And for a follower's.
-void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
-// And for a random Modulator's.
-void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
-    EVENFLOW_REALTIME;
-// The CV tools do that by themselves (cv_tool.hpp).
 
 } // namespace evenflow::engine

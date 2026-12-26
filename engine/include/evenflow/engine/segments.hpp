@@ -3,7 +3,7 @@
 
 // Segments (TOOL-26 to TOOL-31): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/settings.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
@@ -30,6 +30,8 @@ inline constexpr std::array<SettingWord<SegmentKind>, 3> segment_kind_words{
 
 // A curve of segments in a row. A gate starts it at the first; or each gate moves it on by one.
 struct Segments {
+    // I for its pieces
+    static constexpr ModuleWords words{"segments", "Segments", "SEG", 'I'};
     static constexpr double max_volts = 10.0;
     static constexpr double max_seconds = 60.0;
     static constexpr std::size_t max_segments = 64;
@@ -121,7 +123,11 @@ struct Segments {
         return output != curve;
     }
     [[nodiscard]] static constexpr std::size_t started_by() noexcept { return gates; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t output) noexcept
+    {
+        return output != curve;
+    }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const Segments&, const Segments&) = default;
 

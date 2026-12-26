@@ -593,6 +593,9 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.wait_value(in_view("slider:Sustain"), "40%");
     app.double_click_at(in_view("slider:Sustain"), {20, 11});
     app.wait_value(in_view("slider:Sustain"), "70%");
+    app.wait_value(in_view("slider:Decay Curve"), "50%");
+    app.set(in_view("slider:Decay Curve"), "-20");
+    app.wait_value(in_view("slider:Decay Curve"), "-20%");
     app.wait_value(in_view("choice:Mode"), "ADSR");
     app.choose(in_view("choice:Mode"), "ASR");
     app.wait_value(in_view("choice:Mode"), "ASR");

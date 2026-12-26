@@ -3,7 +3,7 @@
 
 // The Bernoulli Gate (TOOL-17, TOOL-18): a kind of module (modulator.hpp).
 
-#include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/module_kind.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +17,7 @@ namespace evenflow::engine {
 // Lets each gate out by one of its two outputs, which is drawn as the gate goes on. The draws are
 // the same each time the Project is played from the start (TOOL-7).
 struct BernoulliGate {
+    static constexpr ModuleWords words{"bernoulli_gate", "Bernoulli Gate", "BRN", 'B'};
     static constexpr double max_volts = 10.0;
     static constexpr int max_sequence = std::numeric_limits<int>::max();
 
@@ -46,7 +47,8 @@ struct BernoulliGate {
     [[nodiscard]] std::size_t output_count() const noexcept { return outputs; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
+    [[nodiscard]] static constexpr bool is_gate(std::size_t) noexcept { return true; }
+    [[nodiscard]] std::unique_ptr<CvModule> module(const ModuleMaking& making) const;
 
     friend bool operator==(const BernoulliGate&, const BernoulliGate&) = default;
 };

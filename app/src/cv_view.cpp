@@ -1297,7 +1297,8 @@ void CvView::show_add_menu()
         menu.addItem("Clip Modulation", modulation_.can_add_clip_modulation(target()), false,
                      [self, target = target()] {
                          if (self != nullptr) {
-                             self->done(self->modulation_.add_clip_modulation(target));
+                             self->done(
+                                 self->modulation_.add_module(target, engine::ClipModulation{}));
                              self->refresh();
                          }
                      });

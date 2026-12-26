@@ -75,6 +75,10 @@ public:
             refuse_(key, quoted(key) + " must be a whole number");
         }
     }
+    void whole_or_off(std::string_view key, double value, int /*least*/, int most) const
+    {
+        whole(key, value, 0, most);
+    }
 
     template <typename Whole, std::size_t Count>
     void choice(std::string_view key, double value, const std::array<Whole, Count>& allowed) const

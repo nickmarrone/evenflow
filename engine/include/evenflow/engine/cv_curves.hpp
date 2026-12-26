@@ -108,13 +108,12 @@ public:
 
     CvClipModulation(const std::vector<CurveOfClip>& clips, CvRange range);
 
-    [[nodiscard]] static std::vector<double> settings_of(double level = 1.0, double bias = 0.0);
-
     void play(std::span<const ClipPart> parts, std::int64_t now) noexcept EVENFLOW_REALTIME
     {
         curves_.play(parts, now);
     }
 
+    [[nodiscard]] CvLinks links() noexcept override { return {.plays = this}; }
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t max_frames) override;
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
