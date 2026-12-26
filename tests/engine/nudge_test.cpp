@@ -3,6 +3,7 @@
 // Moving a clip that plays against the transport, and playing one from a place in it
 // (GRID-50 to GRID-52).
 
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "stretch_rig.hpp"
 #include "unity_level.hpp"
@@ -26,6 +27,7 @@ using namespace evenflow::engine;
 using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::largest_step_within;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -46,7 +48,7 @@ struct Notes {
                                    .length = ticks_per_quarter_note / 2,
                                    .velocity = 100});
         }
-        engine.set_midi_outputs({{"Synth"}});
+        set_midi_outputs(engine, {{"Synth"}});
     }
     ~Notes() { device.stop(); }
     Notes(const Notes&) = delete;

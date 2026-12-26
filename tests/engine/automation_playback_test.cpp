@@ -4,6 +4,7 @@
 // points (AUT-3 to AUT-10).
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "timeline_rig.hpp"
 
@@ -32,6 +33,7 @@
 using namespace evenflow::test::timeline;
 using Catch::Approx;
 using evenflow::test::copy_to_timeline;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -444,7 +446,7 @@ TEST_CASE("A jump in the Lane of a CV output is on its sample", "[engine][AUT-5]
                                   {.tick = 9'999, .value = 0.0}};
     project.set_automation(CvLevelDestination{level}, points);
     Engine engine;
-    engine.set_cv_outputs({{"Mod", 2, span}});
+    set_cv_outputs(engine, {{"Mod", 2, span}});
     engine.update(project);
     evenflow::test::Tap tap{engine};
     LoopbackDevice device{tap, {.sample_rate = static_cast<double>(rate),

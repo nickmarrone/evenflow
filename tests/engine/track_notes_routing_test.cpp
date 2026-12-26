@@ -6,6 +6,7 @@
 
 #include "wav_writer.hpp"
 #include "note_event.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -26,6 +27,8 @@
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
 using evenflow::test::NoteEvent;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -49,8 +52,8 @@ struct Rig {
         for (const TrackId track : {a, b, c}) {
             project.set_track_midi_input(track, MidiInputSource{.monitor = InputMonitor::off});
         }
-        engine.set_midi_outputs({{"Out A"}, {"Out B"}, {"Out C"}});
-        engine.set_midi_inputs({{.name = "Keys"}});
+        set_midi_outputs(engine, {{"Out A"}, {"Out B"}, {"Out C"}});
+        set_midi_inputs(engine, {{.name = "Keys"}});
     }
     ~Rig() { device.stop(); }
 

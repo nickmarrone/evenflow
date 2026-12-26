@@ -3,6 +3,7 @@
 // Recording into the Slots of the Grid (GRID-72 to GRID-79).
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/recorder_disk.hpp>
 #include <evenflow/engine/slot_recording.hpp>
@@ -19,6 +20,9 @@
 #include <memory>
 #include <span>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 using namespace evenflow::test;
 
@@ -420,8 +424,8 @@ TEST_CASE("Notes recorded into a Slot are heard in its next pass, and are its cl
 {
     Bench bench;
     TrackId keys{};
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
-    bench.engine.set_midi_outputs({{.name = "Out"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
+    set_midi_outputs(bench.engine, {{.name = "Out"}});
     (void)bench.session->editor().edit("Keys", [&] {
         keys = bench.project().add_midi_track("Keys");
         bench.project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});

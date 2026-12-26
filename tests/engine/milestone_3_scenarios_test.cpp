@@ -4,6 +4,7 @@
 // each test that covers one has its tag.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "timeline_rig.hpp"
 
@@ -29,6 +30,9 @@
 using namespace evenflow::test::timeline;
 using evenflow::test::copy_to_timeline;
 using evenflow::test::set_timeline_length;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -106,8 +110,8 @@ TEST_CASE("Eight tracks over 64 bars play from the start, each clip and note on 
     }
 
     Engine engine;
-    engine.set_midi_outputs({{"Synth"}});
-    engine.set_outputs({}, {}, outputs);
+    set_midi_outputs(engine, {{"Synth"}});
+    set_outputs(engine, {}, {}, outputs);
     engine.transport().set_tempo(quick);
     engine.update(project);
     evenflow::test::Tap tap(engine);
@@ -242,7 +246,7 @@ TEST_CASE("An Evenflow follows another through a ramp, a change of the bars and 
         {{}, {.tick = 6 * bar, .signature = {.numerator = 7, .denominator = 8}}});
     leader.project.set_loop_range({.start = 10 * bar, .end = 12 * bar});
     leader.project.set_loops(true);
-    leader.engine.set_midi_outputs({{.name = "Out", .sync = true}});
+    set_midi_outputs(leader.engine, {{.name = "Out", .sync = true}});
     leader.engine.update(leader.project);
     leader.device.start();
     leader.device.step(3'008);
@@ -251,8 +255,8 @@ TEST_CASE("An Evenflow follows another through a ramp, a change of the bars and 
 
     Side follower;
     arrange(follower.project);
-    follower.engine.set_midi_outputs({{.name = "Out"}});
-    follower.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    set_midi_outputs(follower.engine, {{.name = "Out"}});
+    set_midi_inputs(follower.engine, {{.name = "In", .sync = true}});
     follower.engine.update(follower.project);
     follower.device.start();
     follower.device.step(block);

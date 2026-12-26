@@ -5,6 +5,7 @@
 
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_mode.hpp>
@@ -26,6 +27,7 @@
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -271,7 +273,7 @@ TEST_CASE("A MIDI clip repeats with its notes ended and begun on each boundary",
         LaunchQuantization{.grid = QuantizationGrid::thirty_second_note});
     project.set_clip_launch_mode(project.clip_at(track, 0), LaunchMode::repeat);
     Engine engine;
-    engine.set_midi_outputs({{"Synth"}});
+    set_midi_outputs(engine, {{"Synth"}});
     LoopbackDevice device(engine, {.sample_rate = 48000.0,
                                    .max_block_frames = block,
                                    .input_channels = 0,

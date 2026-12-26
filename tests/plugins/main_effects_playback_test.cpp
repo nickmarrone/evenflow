@@ -5,6 +5,7 @@
 // their latency compensated (LAT-1) and the metronome kept out of them. How the
 // Project holds them is in tests/engine/main_effects_test.cpp.
 
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "clip_session.hpp"
 #include "playback_support.hpp"
@@ -48,6 +49,7 @@ using evenflow::test::recorder_effect;
 using evenflow::test::same_bits;
 using evenflow::test::silent;
 using evenflow::test::test_clip;
+using evenflow::test::set_midi_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -285,7 +287,7 @@ TEST_CASE("A MIDI port sends ahead of the audio by as much as Main's effects mak
     // 480: the tracks wait for the rest.
     const bool further = GENERATE(false, true);
     CAPTURE(further);
-    session.engine.set_midi_outputs(
+    set_midi_outputs(session.engine,
         {{.name = "synth", .sync = true, .offset_ms = further ? -10.0 : -4.0}});
     const RenderedChannels dry = Session(test_clip(block)).play(4 * block);
     const RenderedChannels wet = session.play(4 * block);

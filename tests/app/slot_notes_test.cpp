@@ -4,6 +4,7 @@
 // it is played.
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/slot_notes.hpp>
 
@@ -16,6 +17,9 @@
 #include <cstdlib>
 #include <thread>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 using namespace evenflow::test;
 
@@ -33,8 +37,8 @@ struct Loop {
     explicit Loop(std::uint32_t buffer = 128, const LoopbackDevice::Latency& latency = {})
         : bench(buffer, latency)
     {
-        bench.engine.set_midi_inputs({{.name = "Keyboard"}});
-        bench.engine.set_midi_outputs({{.name = "Out"}});
+        set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
+        set_midi_outputs(bench.engine, {{.name = "Out"}});
         (void)bench.session->editor().edit("Keys", [&] {
             keys = project().add_midi_track("Keys");
             project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});

@@ -4,6 +4,7 @@
 // SYNC-11).
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -38,6 +39,8 @@ using evenflow::engine::Tempo;
 using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -58,7 +61,7 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_tempo(Tempo::from_bpm(120.0));
         engine.transport().set_tempo(project.tempo());
-        engine.set_midi_outputs({{.name = "Out", .sync = true}});
+        set_midi_outputs(engine, {{.name = "Out", .sync = true}});
         follow("Keys");
         device.start();
         engine.update(project);
@@ -67,7 +70,7 @@ struct Rig {
 
     void follow(const std::string& port)
     {
-        engine.set_midi_inputs({{.name = "Keys", .sync = port == "Keys"},
+        set_midi_inputs(engine, {{.name = "Keys", .sync = port == "Keys"},
                                 {.name = "Pads", .sync = port == "Pads"}});
     }
     // `beats` quarter notes of clocks at `bpm` arrive on `port` from now on.
@@ -144,7 +147,7 @@ TEST_CASE("Only the clock source's clock counts", "[engine][midi][SYNC-10]")
 TEST_CASE("There is one clock source at most", "[engine][midi][SYNC-10]")
 {
     Rig rig;
-    CHECK_THROWS_AS(rig.engine.set_midi_inputs({{.name = "Keys", .sync = true},
+    CHECK_THROWS_AS(set_midi_inputs(rig.engine, {{.name = "Keys", .sync = true},
                                                 {.name = "Pads", .sync = true}}),
                     std::invalid_argument);
     rig.clocks(0, 90.0, 4.0);

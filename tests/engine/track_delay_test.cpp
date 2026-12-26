@@ -4,6 +4,7 @@
 // hardware and its CV, and a negative one delays all the others instead (LAT-3).
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -30,6 +31,8 @@ using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -65,8 +68,8 @@ struct Rig {
                                                  .length = ticks_per_quarter_note / 4,
                                                  .velocity = 100});
         (void)project.add_device(left, ClockDevice{.output = "Pulse", .pulses_per_quarter = 1});
-        engine.set_cv_outputs({{"Pulse", pulse_channel, 10.0}});
-        engine.set_midi_outputs({{"Port", false, 0.0}});
+        set_cv_outputs(engine, {{"Pulse", pulse_channel, 10.0}});
+        set_midi_outputs(engine, {{"Port", false, 0.0}});
     }
     ~Rig() { device.stop(); }
 

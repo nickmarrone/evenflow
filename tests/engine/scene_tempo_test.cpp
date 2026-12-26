@@ -5,6 +5,7 @@
 
 #include "cv_patches.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/cv_lfo.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -32,6 +33,9 @@ using Catch::Approx;
 using evenflow::test::Built;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -67,7 +71,7 @@ struct Song {
         project.set_track_midi_output(notes, MidiOutputTarget{.port = "Synth", .channel = 1});
         project.set_scene_tempo(1, slow);
         project.set_scene_time_signature(1, three_four);
-        engine.set_midi_outputs({{.name = "Synth", .sync = true}});
+        set_midi_outputs(engine, {{.name = "Synth", .sync = true}});
         engine.update(project);
     }
     ~Song() { device.stop(); }
@@ -277,7 +281,7 @@ TEST_CASE("While a MIDI clock is followed a Scene's tempo is ignored",
           "[engine][midi][GRID-47][SYNC-10]")
 {
     Song song;
-    song.engine.set_midi_inputs({{.name = "In", .sync = true}});
+    set_midi_inputs(song.engine, {{.name = "In", .sync = true}});
     // At 125 BPM: 960 frames a clock.
     song.device.send_midi(0, 0, MidiMessage::start());
     for (std::uint64_t n = 0; n < 200; ++n) {
@@ -323,7 +327,7 @@ TEST_CASE("What a Scene's tempo changes sounds the same wherever the blocks end"
         project.set_scene_time_signature(1, three_four);
         (void)project.add_device(track, ClockDevice{.output = "Clock"});
         Engine engine;
-        engine.set_cv_outputs({{"Clock", 2, 10.0}});
+        set_cv_outputs(engine, {{"Clock", 2, 10.0}});
         engine.metronome().set_enabled(true);
         engine.update(project);
         OfflineRenderer renderer(engine, {.sample_rate = 48'000.0,

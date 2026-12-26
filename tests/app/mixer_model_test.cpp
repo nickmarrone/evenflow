@@ -2,6 +2,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -29,6 +30,8 @@ using evenflow::engine::Project;
 using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -274,7 +277,7 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
     App app;
     const std::vector<HardwareOutput> outputs{{.name = "Out 3/4", .left = 2, .right = 3},
                                               {.name = "Out 5", .left = 4, .right = {}}};
-    app.engine.set_outputs({}, {}, outputs);
+    set_outputs(app.engine, {}, {}, outputs);
     const std::vector<float> samples(48000, 0.5f);
     const auto file = app.sources.write("level.wav", float_wav_file(48000, {samples}));
     const auto track = app.project.tracks()[0].id;
@@ -303,7 +306,7 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
     CHECK(played[4].back() == Approx(0.5 * evenflow::engine::pan_gains(0.0).left));
 
     // Gone from the device, it is shown as missing, and kept.
-    app.engine.set_outputs({}, {}, {outputs[0]});
+    set_outputs(app.engine, {}, {}, {outputs[0]});
     output = mixer.strip(0).output;
     CHECK(output.chosen == AudioOutput::to_hardware("Out 5"));
     CHECK(output.hardware == std::vector<std::string>{"Out 3/4"});
@@ -358,14 +361,14 @@ TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whethe
 
     // A hardware input by its name, which stays while the device lacks it (TRK-32).
     CHECK(mixer.strip(at).input->hardware.empty());
-    app.engine.set_hardware_inputs({{.name = "Microphone", .left = 0, .right = {}}});
+    set_hardware_inputs(app.engine, {{.name = "Microphone", .left = 0, .right = {}}});
     CHECK(mixer.strip(at).input->hardware == std::vector<std::string>{"Microphone"});
     mixer.set_hardware_input(at, "Microphone");
     CHECK_FALSE(mixer.strip(at).input->chosen.track);
     CHECK(mixer.strip(at).input->from == "Microphone");
     CHECK(mixer.strip(at).input->found);
     CHECK(mixer.strip(at).input->chosen.monitor == InputMonitor::automatic);
-    app.engine.set_hardware_inputs({});
+    set_hardware_inputs(app.engine, {});
     CHECK(mixer.strip(at).input->from == "Microphone");
     CHECK_FALSE(mixer.strip(at).input->found);
     editor.undo();

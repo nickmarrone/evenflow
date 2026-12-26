@@ -132,8 +132,8 @@ VoiceTuner::VoiceTuner(engine::Engine& engine, const engine::PitchGateDevice& de
 {
     const auto place_of =
         [this](const std::optional<std::string>& name) -> std::optional<std::size_t> {
-        if (!name || std::ranges::find(engine_.cv_outputs(), *name, &engine::CvOutput::name)
-                         == engine_.cv_outputs().end()) {
+        const auto& outputs = engine_.connections().cv_outputs;
+        if (!name || std::ranges::find(outputs, *name, &engine::CvOutput::name) == outputs.end()) {
             return std::nullopt;
         }
         const auto held = std::ranges::find(held_, *name);

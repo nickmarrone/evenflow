@@ -4,6 +4,7 @@
 // one that is whole is on the track. Scenario 46 in the engine.
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/takes.hpp>
 
@@ -16,6 +17,9 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 using namespace evenflow::test;
 
@@ -50,8 +54,8 @@ struct Keys {
 
     explicit Keys(std::uint32_t buffer = 128) : bench(buffer)
     {
-        bench.engine.set_midi_inputs({{.name = "Keyboard"}});
-        bench.engine.set_midi_outputs({{.name = "Out"}});
+        set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
+        set_midi_outputs(bench.engine, {{.name = "Out"}});
         (void)bench.session->editor().edit("Keys", [&] {
             keys = bench.project().add_midi_track("Keys");
             bench.project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});

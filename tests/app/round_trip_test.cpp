@@ -3,6 +3,8 @@
 // How long a sound takes out of the device and back in: what is told of it (LAT-6), and
 // measuring it (LAT-7) with a loopback that hides some of its latency (TEST-18).
 
+#include "../support/device.hpp"
+
 #include <evenflow/app/round_trip.hpp>
 #include <evenflow/app/round_trip_flow.hpp>
 
@@ -32,6 +34,7 @@ using evenflow::engine::Engine;
 using evenflow::engine::LoopbackDevice;
 using evenflow::engine::RoundTripTest;
 using Catch::Approx;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -243,7 +246,7 @@ TEST_CASE("The round trip is measured only while the transport is stopped, and n
     }
     SECTION("a CV output")
     {
-        bench.engine.set_cv_outputs({CvOutput("Pitch", 3)});
+        set_cv_outputs(bench.engine, {CvOutput("Pitch", 3)});
         CHECK_FALSE(bench.engine.begin_round_trip_test(3, 0));
         CHECK(bench.engine.begin_round_trip_test(2, 0));
     }

@@ -4,6 +4,7 @@
 // sound goes out, comes back in, and is in time with the mix.
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -26,6 +27,10 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test;
+
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_outboards;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -92,8 +97,8 @@ struct Rig {
     ~Rig() { device.stop(); }
     void join(bool there)
     {
-        engine.set_outputs({}, {}, {{.name = there ? "To gear" : "Another", .left = 4, .right = 5}});
-        engine.set_hardware_inputs(
+        set_outputs(engine, {}, {}, {{.name = there ? "To gear" : "Another", .left = 4, .right = 5}});
+        set_hardware_inputs(engine,
             {{.name = "From gear", .left = 4, .right = 5, .trip_frames = trip}});
     }
     void update()
@@ -261,7 +266,7 @@ TEST_CASE("A Hardware Effect in a Layer, and one in an Outboard", "[engine][HWD-
     SECTION("an Outboard's time counts")
     {
         device.values[HardwareEffectSetting::time] = 50.0;
-        rig.engine.set_outboards({{.name = "Rack", .outputs = {4, 5}, .trip_frames = trip}});
+        set_outboards(rig.engine, {{.name = "Rack", .outputs = {4, 5}, .trip_frames = trip}});
         (void)rig.project.add_device(rig.track, device);
         const auto through = rig.play();
         CHECK(rig.engine.compensated_latency() == trip);
@@ -321,7 +326,7 @@ TEST_CASE("Gear on a Return, with a time of its own, lines up with what it is se
     CHECK(twice(rig.play()[0], 4'800));
 
     // Without its input it lets the sound by, as late as before, and then it is back.
-    rig.engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}, .trip_frames = trip}});
+    set_hardware_inputs(rig.engine, {{.name = "Mic", .left = 0, .right = {}, .trip_frames = trip}});
     CHECK(twice(rig.play()[0], 4'800));
     rig.join(true);
     CHECK(twice(rig.play()[0], 4'800));

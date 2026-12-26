@@ -35,7 +35,7 @@ class InstrumentNotes;
 class PitchGateVoices;
 
 // Where a MIDI Track sends its notes: an index into the device's MIDI output
-// ports (Engine::set_midi_outputs()) and a channel from 0, as on the wire; or the
+// ports (DeviceConnections::midi_outputs) and a channel from 0, as on the wire; or the
 // Instruments of a track. With neither (no output, or a port the device does not
 // have), or Instruments that did not load, the notes go nowhere.
 struct MidiDestination {

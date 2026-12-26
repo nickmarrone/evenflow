@@ -3,6 +3,7 @@
 // Stop all sound (TR-14): whatever sounds is silent at once and stays so, gates fall,
 // pitches hold, and MIDI outputs are told.
 
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "device_helpers.hpp"
 #include "wav_writer.hpp"
@@ -25,6 +26,9 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test;
+
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -145,8 +149,8 @@ TEST_CASE("Stop all sound drops gates, holds pitches, and tells every MIDI outpu
     (void)project.add_device(track, PitchGateDevice{});
     set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::pitch, "Pitch");
     set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::gate, "Gate");
-    engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}});
-    engine.set_midi_outputs({{"One"}, {"Two"}});
+    set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}});
+    set_midi_outputs(engine, {{"One"}, {"Two"}});
     engine.prepare({.sample_rate = 48000.0,
                     .max_block_frames = block_frames,
                     .input_channels = 0,

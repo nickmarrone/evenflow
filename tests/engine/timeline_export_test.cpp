@@ -3,6 +3,7 @@
 // Exporting what Main plays (EXP-2, EXP-3, EXP-11 to EXP-13): the file against playing.
 
 #include "timeline_rig.hpp"
+#include "../support/device.hpp"
 #include "../support/text_file.hpp"
 #include "finished_export.hpp"
 
@@ -30,6 +31,7 @@ using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
 using evenflow::test::read_text;
 using evenflow::test::wait_for;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -301,7 +303,7 @@ TEST_CASE("An engine that rests is silent and stopped, and goes on as it was",
     Project& project = song.project;
     Engine engine;
     engine.transport().set_tempo(project.tempo());
-    engine.set_cv_outputs({CvOutput{"Bend", 2}});
+    set_cv_outputs(engine, {CvOutput{"Bend", 2}});
     project.add_device(song.track, CvLevelDevice{.output = "Bend", .level_volts = 2.5});
     engine.update(project);
     OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),

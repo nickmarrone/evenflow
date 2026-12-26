@@ -8,7 +8,7 @@ namespace evenflow::engine {
 // How far a port's timing offset may go either way, in milliseconds (SYNC-3).
 inline constexpr double max_midi_offset_ms = 100.0;
 
-// A MIDI input port of the device, for Engine::set_midi_inputs().
+// A MIDI input port of the device, for DeviceConnections::midi_inputs.
 struct MidiInputPort {
     std::string name;
     // Its Track switch: whether its notes reach the tracks (SYNC-4).
@@ -20,9 +20,11 @@ struct MidiInputPort {
     // Its Sync switch: whether it is the clock source, whose clock gives the
     // tempo (SYNC-4, SYNC-10). At most one port is.
     bool sync = false;
+
+    friend bool operator==(const MidiInputPort&, const MidiInputPort&) = default;
 };
 
-// A MIDI output port of the device, for Engine::set_midi_outputs().
+// A MIDI output port of the device, for DeviceConnections::midi_outputs.
 struct MidiOutputPort {
     std::string name;
     // Its Sync switch: whether it sends clock (SYNC-1, SYNC-4).
@@ -32,6 +34,8 @@ struct MidiOutputPort {
     // Earlier means that everything else waits, for as long as the port sends
     // clock or is a track's output.
     double offset_ms = 0.0;
+
+    friend bool operator==(const MidiOutputPort&, const MidiOutputPort&) = default;
 };
 
 } // namespace evenflow::engine

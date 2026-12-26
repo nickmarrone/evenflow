@@ -4,6 +4,7 @@
 
 #include "cv_patches.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hold.hpp>
@@ -31,6 +32,7 @@
 using namespace evenflow::engine;
 using namespace evenflow::test;
 using Catch::Matchers::WithinAbs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -526,7 +528,7 @@ TEST_CASE("Noise, Hold and the Quantizer play random notes of the scale, the sam
 
     const auto heard = [&](std::uint32_t block) {
         Engine engine;
-        engine.set_midi_outputs({{"Out"}, {"Other"}});
+        set_midi_outputs(engine, {{"Out"}, {"Other"}});
         LoopbackDevice device(engine, AudioFormat{.sample_rate = 48'000.0,
                                                   .max_block_frames = block,
                                                   .output_channels = 2,
