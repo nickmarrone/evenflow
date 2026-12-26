@@ -165,8 +165,12 @@ TEST_CASE("A Modulator's preset has its settings and what it does to itself",
     const std::string name = project.modulator(song.outside).name;
     REQUIRE(name != project.modulator(song.lfo).name + " copy");
     const std::size_t amounts = mappings_of(project).size();
+    Modulator below = project.modulator(song.outside);
+    below.row = 2;
+    project.set_modulator(below);
     project.replace_settings(song.outside, preset.content, std::get<ModulatorId>(preset.what));
     CHECK(project.modulator(song.outside).name == name);
+    CHECK(project.modulator(song.outside).row == 2); // its strip stays where it is (TOOL-68)
     CHECK(mappings_of(project).size() == amounts);
     const ModulatorId envelope = project.add_envelope(song.track);
     CHECK_THROWS_AS(project.replace_settings(envelope, preset.content,

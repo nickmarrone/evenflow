@@ -2060,6 +2060,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     changed.tag = kept.tag;
     changed.colour = kept.colour;
     changed.on = kept.on;
+    changed.row = kept.row;
     if (Follower* const follower = changed.follower()) {
         follower->source = kept.follower()->source;
     }
