@@ -129,6 +129,14 @@ TEST_CASE("A clip's region and loop are typed", "[ui][AUD-11][AUD-12][AUD-41][AU
     enter_and_wait(app, "End", "2.1", "2.1");
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "50.0 %");
 
+    // Its own time signature, or the Project's again.
+    const Path signature = in_clip("choice:Time signature");
+    app.wait_value(signature, "Project's");
+    app.choose(signature, "3/4");
+    app.wait_value(signature, "3/4");
+    app.choose(signature, "Project's");
+    app.wait_value(signature, "Project's");
+
     // Nonsense is refused in words, and the field says what still holds.
     app.enter(in_clip("editor:Start"), "soon");
     app.wait_until(in_clip("Message"), "says why", says_something);
@@ -601,6 +609,11 @@ TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AU
     app.click(in_clip("Fit to bars"));
     app.pick({"Follow the beats", "An Anchor on every beat"});
     app.wait_for(anchor(4));
+    app.press("ctrl+z");
+    app.wait_gone(anchor(4));
+    app.click(in_clip("Fit to bars"));
+    app.pick({"Follow the beats", "An Anchor on every bar"});
+    app.pick_from_menu({"Edit", "Undo Follow the Beats"});
 }
 
 TEST_CASE("Anchors are set on the transients, and the hits quantized, from the bar over the "

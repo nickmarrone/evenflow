@@ -135,5 +135,5 @@ TEST_CASE("The left panel shows the voltage at each CV output", "[ui][UI-59]")
     AppWindow app{{.prepare = offer_cv_outputs}};
     open_panel(app);
     // Without a sound device there is none.
-    app.wait_value({"Left panel", "CV 1 CV 1"}, "off");
+    app.wait_value({"Left panel", "Hardware CV outs", "CV 1 CV 1"}, "off");
 }

@@ -190,6 +190,47 @@ TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-6
     app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
 }
 
+TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pastes",
+          "[ui][AUT-12][AUT-15][AUT-17]")
+{
+    AppWindow app(song_with([](auto& project) {
+        project.set_automation(
+            evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")},
+            {{.tick = 0, .value = -6.0}, {.tick = 4 * song_bar, .value = -20.0}});
+    }));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Bass"});
+    app.wait_for(point("5.1"));
+    app.right_click(point("5.1"));
+    app.pick({"Delete Point"});
+    app.wait_gone(point("5.1"));
+    app.press("ctrl+z");
+    app.wait_for(point("5.1"));
+
+    // Time is selected: what is in it goes on behind it, and to where it is pasted.
+    app.drag_at(curve, {97, 3}, {191, 12}); // bars 5 to 9
+    const Path time{"Timeline", "Points: Volume", "Time selected"};
+    app.wait_value(time, "5.1 to 9.1");
+    app.right_click_at(curve, {140, 3});
+    app.pick({"Copy"});
+    app.right_click_at(curve, {140, 3});
+    app.pick({"Duplicate"});
+    app.wait_value(time, "9.1 to 13.1");
+    app.wait_for(point("9.1"));
+    app.drag_at(curve, {24 * 14 + 1, 3}, {24 * 16 - 1, 12}); // bars 15 and 16
+    app.wait_value(time, "15.1 to 17.1");
+    app.right_click_at(curve, {24 * 15, 3});
+    app.pick({"Paste"});
+    app.wait_for(point("15.1"));
+
+    app.right_click_at(curve, {24 * 18, 3});
+    app.pick({"Select All Points"});
+    app.wait_until(point("1.1"), "is selected", [](const Part& part) { return part.selected; });
+    app.right_click(point("1.1"));
+    app.pick({"Delete Points"});
+    app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
+}
+
 TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8][AUT-9]")
 {
     AppWindow app(song_with([](auto& project) {
@@ -294,6 +335,16 @@ TEST_CASE("All lanes with automation are opened at once, each of its own height"
     const Part low = app.part(main);
     app.drag_at(main, {60, low.height - 2}, {60, low.height + 28});
     app.wait_until(main, "is higher", [&](const Part& part) { return part.height > low.height; });
+    // Higher than there is room for, they have a bar of their own.
+    const int now = app.part(main).height;
+    app.drag_at(main, {60, now - 2}, {60, now + 400});
+    const Path bar{"Timeline", "scroll bar:Lanes of Main and Returns"};
+    app.wait_for(bar);
+    const auto top = corner_of(app, {"Timeline", "Points: Volume"});
+    app.drag_at(bar, {5, 10}, {5, 200});
+    CHECK(corner_of(app, {"Timeline", "Points: Volume"}).y == top.y);
+    app.drag_at(main, {60, app.part(main).height - 2}, {60, 20});
+    app.wait_gone(bar);
     app.right_click(main);
     app.pick({"Close Lane"});
     app.wait_gone(main);
@@ -385,6 +436,33 @@ TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and 
         return std::ranges::none_of(app.look().find(point("5.1")),
                                     [&](const Part& part) { return loudest(part.value); });
     });
+    // The other handles, each undone again.
+    const std::string before = app.value(point("7.1"));
+    app.drag({"Timeline", "Points: Volume", "handle:Scale from above"}, 0, -12);
+    app.wait_until(point("7.1"), "has moved",
+                   [&](const Part& part) { return part.value != before; });
+    app.press("ctrl+z");
+    app.wait_value(point("7.1"), before);
+    for (const char* const skew : {"handle:Skew at the start", "handle:Skew at the end"}) {
+        const auto values = [&app] {
+            std::string all;
+            for (const char* const at : {"5.1", "7.1", "9.1", "11.1"}) {
+                for (const Part& part : app.look().find(point(at))) {
+                    all += part.value + ';';
+                }
+            }
+            return all;
+        };
+        const std::string flat = values();
+        app.drag({"Timeline", "Points: Volume", skew}, 0, 8);
+        app.wait_until("the points are skewed", [&] { return values() != flat; });
+        app.press("ctrl+z");
+        app.wait_until("the points are as they were", [&] { return values() == flat; });
+    }
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, 48, 0);
+    app.wait_value(time, "7.1 to 13.1");
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, -48, 0);
+    app.wait_value(time, "5.1 to 13.1");
 
     // Into the lane of another parameter, by the keys, where the position is.
     app.press("ctrl+c");

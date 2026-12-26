@@ -244,6 +244,10 @@ TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
     app.wait_value(low, "-inf dB");
     app.click(kill_mid);
     wait_on(app, kill_mid);
+    for (const char* const kill : {"toggle:Kill Low", "toggle:Kill High"}) {
+        app.click({"Chain", settings, kill});
+        wait_on(app, {"Chain", settings, kill});
+    }
     app.set(low_split, "400");
     app.wait_value(low_split, "400 Hz");
     app.set(high_split, "5k");
@@ -299,6 +303,9 @@ TEST_CASE("The parametric EQ is set from its card",
     const Path sides{"Chain", settings, "choice:3 Sides"};
     app.choose(sides, "Mid");
     app.wait_value(sides, "Mid");
+    app.click({"Chain", "component:Effect 1", "button:Band 8"}); // the last one
+    app.wait_value({"Chain", settings, "choice:8 Sides"}, "Both");
+    app.click({"Chain", "component:Effect 1", "button:Band 3"});
 
     const Path output{"Chain", settings, "slider:Output"};
     app.set(output, "3");
@@ -438,6 +445,10 @@ TEST_CASE("The delay is set from its card",
     app.click(sync);
     wait_off(app, sync);
     app.set(left_time, "350");
+    app.wait_value(left_time, "350 ms");
+    const Path right_time{"Chain", settings, "slider:Right Time"}; // its own, without Link
+    app.set(right_time, "120");
+    app.wait_value(right_time, "120 ms");
     app.wait_value(left_time, "350 ms");
     app.set(offset, "10");
     app.wait_value(offset, "10%");
@@ -917,6 +928,7 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
     const Path voices{"Chain", "component:Instrument", "Voices"};
     const Path allocation{"Chain", "component:Instrument", "Voice allocation"};
     CHECK_FALSE(app.part(allocation).enabled);
+    app.wait_value(voices, "1 voice");
     pick_for(app, voices, "2", "2 voices");
     app.wait_for({"Chain", "component:Voice 2"});
     for (const char* name : {"Reuse", "Lowest", "Rotate"}) {
@@ -1007,6 +1019,7 @@ TEST_CASE("What a MIDI Track plays from and sends to is chosen",
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
+    app.wait_for({"Chain", "component:Notes"});
     const Path in{"Chain", "component:MIDI in", "Port"};
     pick_for(app, in, "MIDI In", "MIDI In");
     pick_for(app, in, "All ports", "All ports");
@@ -1039,6 +1052,7 @@ TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
     add_midi_track(app, "MIDI 2");
 
     const Path out{"Chain", "component:MIDI out", "Port"};
+    CHECK(app.value(out) == "No port");
     pick_for(app, out, "MIDI 1", "MIDI 1");
     pick_for(app, {"Chain", "component:MIDI out", "Channel"}, "2", "Ch 2");
     const Path in{"Chain", "component:MIDI in", "Port"};
@@ -1191,6 +1205,15 @@ TEST_CASE("The filter is set from its card",
     app.wait_value(envelope, "-2.00 oct");
     app.set(attack, "20");
     app.wait_value(attack, "20 ms");
+    const Path release{"Chain", settings, "slider:Release"};
+    app.set(release, "300");
+    app.wait_value(release, "300 ms");
+    const Path wave{"Chain", settings, "choice:LFO Wave"};
+    app.choose(wave, "Square");
+    app.wait_value(wave, "Square");
+    const Path cycle{"Chain", settings, "choice:LFO Cycle"}; // a note value, with Sync
+    app.choose(cycle, "1/8");
+    app.wait_value(cycle, "1/8");
     app.set(lfo, "1.5");
     app.wait_value(lfo, "1.50 oct");
 
@@ -1265,6 +1288,8 @@ TEST_CASE("The strip of the whole chain goes to a Device", "[ui][UI-82]")
         app.pick({name});
         app.wait_for({"Chain", std::string("block:") + name});
     }
+    CHECK(app.shows({"Chain", "Whole chain"}));
+    CHECK(app.shows({"Chain", "component:Cards"}));
     // The last was added last, and is in sight; the first is not.
     app.wait_value({"Chain", "block:EQ"}, "in sight");
     CHECK(app.value({"Chain", "block:Filter"}).empty());
@@ -1364,6 +1389,29 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     app.click({"Chain", "component:Effect 1", "Open"});
     app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
     app.click({"Chain", "component:Path", "Out"});
+    app.wait_value(stack, "Effect Stack");
+    // Along the chain, and its device taken out of it.
+    app.click({"Chain", "+ Device"});
+    app.pick({"Reverb"});
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Reverb");
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Move right"});
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Effect Stack");
+    app.click({"Chain", "component:Effect 2", "Device menu"});
+    app.pick({"Move left"});
+    app.wait_value(stack, "Effect Stack");
+    app.click({"Chain", "component:Effect 2", "Device menu"});
+    app.pick({"Remove"});
+    app.wait_gone({"Chain", "component:Effect 2"});
+    app.click({"Chain", "component:Effect 1", "Open"});
+    app.click(in_layer(2, "Layer menu"));
+    app.pick({"Remove"});
+    app.wait_gone({"Chain", "component:Layer 2"});
+    app.click({"Chain", "component:Path", "Out"});
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Unstack"});
+    app.wait_value(stack, "Utility");
+    app.pick_from_menu({"Edit", "Undo Unstack"});
     app.wait_value(stack, "Effect Stack");
     app.click(power_of("Effect 1"));
     app.wait_value({"Chain", "component:Effect 1", "text:State"}, "Off");
@@ -1697,6 +1745,14 @@ TEST_CASE("Presets are saved, loaded, added and made the default from a card",
     app.press("escape");
 
     // A name that is taken: asked first.
+    save_as(presets, "Quiet");
+    app.wait_for({"dialog:Replace the preset?"});
+    app.click({"dialog:Replace the preset?", "Cancel"});
+    app.wait_gone({"dialog:Replace the preset?"});
+    app.click(presets);
+    app.pick({"Save..."});
+    app.click({"dialog:Save Preset", "Cancel"});
+    app.wait_gone({"dialog:Save Preset"});
     save_as(presets, "Quiet");
     app.wait_for({"dialog:Replace the preset?"});
     app.click({"dialog:Replace the preset?", "Replace"});

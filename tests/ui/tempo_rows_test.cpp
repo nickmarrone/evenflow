@@ -49,6 +49,7 @@ TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the 
     app.double_click_at(row, {24 * 8 + 3, 13}); // the ninth bar
     app.wait_value(tempo_at("9.1"), first);
     app.double_click(tempo_at("9.1"));
+    app.wait_for({"editor:Tempo from here"});
     app.type("90");
     app.press("return");
     app.wait_value(tempo_at("9.1"), "90.00");
@@ -97,6 +98,7 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
     app.click({"Timeline", "Add time signature"});
     app.wait_for(signature_at("9.1"));
     app.press("return");
+    app.wait_for({"editor:Time signature from here"});
     app.type("3/4");
     app.press("return");
     app.wait_value(signature_at("9.1"), "3/4");
@@ -118,6 +120,14 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
     app.right_click_at({"Timeline", "Time signature changes"}, {24 * 12 + 2, 13});
     app.pick({"Add time signature here"});
     app.wait_value(signature_at("13.1"), "4/4");
+    app.right_click(signature_at("13.1"));
+    app.pick({"Type Time Signature..."});
+    app.type("5/4");
+    app.press("return");
+    app.wait_value(signature_at("13.1"), "5/4");
+    app.right_click(signature_at("13.1"));
+    app.pick({"Delete Time Signature"});
+    app.wait_gone(signature_at("13.1"));
 }
 
 TEST_CASE("A tempo typed against the Timeline is held until its release",

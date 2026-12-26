@@ -161,9 +161,34 @@ std::set<std::string> shortcuts_in(const std::string& text)
 
 struct Row {
     std::vector<std::string> names; // in backticks
+    // The same, with what names one control together: `Loop`, `Ctrl+L`; or `Remove` (`X`).
+    std::vector<std::vector<std::string>> controls;
     std::vector<std::string> tests;
     std::string none; // why no test works it
 };
+
+bool is_shortcut(std::string_view name)
+{
+    constexpr std::array keys{
+        std::string_view("Home"),   std::string_view("End"),   std::string_view("Up"),
+        std::string_view("Down"),   std::string_view("Left"),  std::string_view("Right"),
+        std::string_view("Return"), std::string_view("Space"), std::string_view("Delete"),
+        std::string_view("Backspace")};
+    constexpr std::array modifiers{std::string_view("Ctrl+"), std::string_view("Shift+"),
+                                   std::string_view("Alt+")};
+    bool modified = false;
+    for (bool more = true; more;) {
+        more = false;
+        for (const std::string_view modifier : modifiers) {
+            if (name.starts_with(modifier)) {
+                name.remove_prefix(modifier.size());
+                modified = true;
+                more = true;
+            }
+        }
+    }
+    return (modified && name.size() == 1) || std::ranges::find(keys, name) != keys.end();
+}
 
 // The rows of each source file's table.
 std::map<std::string, std::vector<Row>> listed()
@@ -194,7 +219,15 @@ std::map<std::string, std::vector<Row>> listed()
         for (std::size_t at = controls.find('`'); at != std::string::npos;) {
             const std::size_t end = controls.find('`', at + 1);
             REQUIRE(end != std::string::npos);
-            row.names.push_back(controls.substr(at + 1, end - at - 1));
+            const std::string name = controls.substr(at + 1, end - at - 1);
+            const bool in_brackets = at >= 3 && controls.substr(at - 3, 3) == "` ("
+                                     && controls.substr(end + 1).starts_with(')');
+            if (!row.controls.empty() && (in_brackets || is_shortcut(name))) {
+                row.controls.back().push_back(name);
+            } else {
+                row.controls.push_back({name});
+            }
+            row.names.push_back(name);
             at = controls.find('`', end + 1);
         }
         if (tests.starts_with("None:")) {
@@ -221,6 +254,90 @@ bool fits(const std::string& listed_name, const std::string& name)
     const std::size_t changing = listed_name.find('<');
     return changing != std::string::npos && changing > 0
            && listed_name.substr(0, changing) == name;
+}
+
+std::string lower_case(std::string text)
+{
+    std::ranges::transform(text, text.begin(), [](char letter) {
+        return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
+    });
+    return text;
+}
+
+// The string literals of a piece of code, those the compiler joins joined, each on a line of
+// its own and in lower case: tests write their keys so.
+std::string said_in(std::string_view code)
+{
+    std::string said;
+    bool joins = false;
+    for (std::size_t at = 0; at < code.size();) {
+        if (code.substr(at).starts_with("//") || code[at] == '#') {
+            at = std::min(code.find('\n', at), code.size());
+        } else if (code[at] == '\''
+                   && (at == 0 || code[at - 1] < '0' || code[at - 1] > '9')) { // not in 48'000
+            at += at + 1 < code.size() && code[at + 1] == '\\' ? 4U : 3U;
+            joins = false;
+        } else if (code[at] == '"') {
+            said += (joins ? "" : "\n") + literal(code, at);
+            joins = true;
+        } else {
+            joins = joins && (code[at] == ' ' || code[at] == '\n');
+            ++at;
+        }
+    }
+    return lower_case(said);
+}
+
+// What each test says: its own literals, and those its file has before its first test.
+// Under no title, what the files without tests say, which every test can use.
+std::map<std::string, std::string> said_by_tests()
+{
+    std::map<std::string, std::string> all;
+    for (const auto& entry : fs::recursive_directory_iterator(source / "tests")) {
+        const fs::path extension = entry.path().extension();
+        const bool helpers = entry.path().parent_path().filename() == "ui";
+        if (extension != ".cpp" && !(helpers && extension == ".hpp")) {
+            continue;
+        }
+        const std::string text = text_of(entry.path());
+        const std::string call = "\nTEST_CASE(";
+        std::size_t at = text.find(call);
+        const std::string before = said_in(std::string_view(text).substr(0, at));
+        if (at == std::string::npos && helpers) {
+            all[""] += before;
+        }
+        while (at != std::string::npos) {
+            const std::size_t end = text.find(call, at + 1);
+            std::size_t next = skip_to_name(text, at + call.size());
+            std::string title;
+            while (next < text.size() && text[next] == '"') {
+                title += literal(text, next);
+                next = skip_to_name(text, next);
+            }
+            all[title] += before + said_in(std::string_view(text).substr(next, end - next));
+            at = end;
+        }
+    }
+    return all;
+}
+
+// Whether every fixed part of a control's name is said: of Map <track> volume, "map " and
+// " volume".
+bool says(const std::string& said, const std::string& control)
+{
+    std::string name = lower_case(control);
+    while (name.ends_with('.')) { // a menu's item is found without them
+        name.pop_back();
+    }
+    for (std::size_t from = 0; from < name.size();) {
+        const std::size_t open = std::min(name.find('<', from), name.size());
+        if (said.find(name.substr(from, open - from)) == std::string::npos) {
+            return false;
+        }
+        const std::size_t close = name.find('>', open);
+        from = close == std::string::npos ? name.size() : close + 1;
+    }
+    return true;
 }
 
 std::set<std::string> test_titles()
@@ -308,6 +425,38 @@ TEST_CASE("Every test the list of controls names exists", "[app][UI-20][UI-38][T
         }
     }
     CHECK(rows > 50);
+}
+
+TEST_CASE("Every control is named by a test that the list says works it", "[app][UI-20][TEST-7]")
+{
+    const auto said = said_by_tests();
+    REQUIRE(said.contains(""));
+    REQUIRE(says(said.at("The Grid scrolls"), "Add Scene"));
+    REQUIRE_FALSE(says(said.at("The Grid scrolls"), "Unstack"));
+    for (const auto& [file, table] : listed()) {
+        for (const Row& row : table) {
+            std::string words = said.at("");
+            std::string tests;
+            for (const std::string& test : row.tests) {
+                if (const auto found = said.find(test); found != said.end()) {
+                    words += found->second;
+                }
+                tests += "\n  " + test;
+            }
+            if (row.tests.empty()) {
+                continue; // the row says why there is none
+            }
+            for (const std::vector<std::string>& control : row.controls) {
+                if (std::ranges::none_of(control, [&words](const std::string& name) {
+                        return says(words, name);
+                    })) {
+                    FAIL_CHECK("no test that tests/ui/controls.md names for `"
+                               << control.front() << "` of app/src/" << file << " says it:"
+                               << tests);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("The window says CV for what moves things, and Hardware CV out for a channel",

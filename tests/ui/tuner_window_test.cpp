@@ -98,12 +98,14 @@ TEST_CASE("A pitch table is checked, and the tuner says when it hears nothing",
     app.wait_value(in_tuner("label:What it is"), "Nothing is heard");
     app.choose(in_tuner("choice:Heard on"), "In 1");
     app.wait_value(in_tuner("label:What it is"), "cents too high");
+    app.choose(in_tuner("choice:Notes measured"), "Every 3 semitones");
     app.choose(in_tuner("choice:Notes measured"), "Every semitone");
     app.enter(in_tuner("editor:Lowest note"), "C2");
     app.enter(in_tuner("editor:Highest note"), "E2");
     // Without a voice there is nothing to tune.
     app.click(in_tuner("button:Voice 1"));
     app.wait_value(in_tuner("label:Now"), "It cannot begin");
+    app.wait_until(in_tuner("label:What to do"), "says why", says_something);
     app.keep_picture("tuner-trouble");
     app.click(in_tuner("button:Voice 1"));
     app.wait_value(in_tuner("label:Now"), "Voice 1 is at 0 V");

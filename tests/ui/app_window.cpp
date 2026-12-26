@@ -1057,10 +1057,7 @@ void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
 {
     // JUCE's own chooser, since there is no other here.
     const std::string window = "window:" + title;
-    wait_for({window, "label:file:"});
-    const Part label = part({window, "label:file:"});
-    // The field has no name; it is beside its label.
-    click_point({label.x + label.width + 40, label.centre().y}, Button::left, 1, {});
+    click({window, "editor:File name"});
     press("ctrl+a");
     type(file.string());
     std::this_thread::sleep_for(100ms);

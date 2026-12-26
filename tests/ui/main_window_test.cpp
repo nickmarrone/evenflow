@@ -230,6 +230,9 @@ TEST_CASE("A Scene sets the tempo and the time signature as it starts",
     app.click({"Grid", "scene:2"});
     show_scene(app);
     app.wait_for(sets_tempo);
+    app.wait_until({"Lower area", "Scene shown"}, "is the second", [](const Part& part) {
+        return part.value.find('2') != std::string::npos;
+    });
     CHECK_FALSE(app.part(tempo).enabled);
     CHECK_FALSE(app.part(beats).enabled);
     app.click(sets_tempo);
@@ -354,6 +357,7 @@ TEST_CASE("The history list jumps to any step", "[ui][PRJ-32]")
     app.pick_from_menu({"Edit", "History..."});
     app.wait_for({"window:History"});
     INFO(app.look().text({"window:History"}));
+    CHECK(app.shows({"window:History", "Steps"}));
     app.click({"window:History", "Change Tempo"});
     app.wait_for({"window:History", "Change Tempo, current"});
     app.wait_until({"Mixer", "Audio 1 mute"}, "is off",

@@ -58,6 +58,7 @@ TEST_CASE("The report of a crash is offered at the next start and saved", "[ui][
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     crash_and_restart(app);
     app.wait_for(window);
+    app.wait_until({"window:Report", "About the report"}, "says what it is", says_something);
     const std::string shown = app.value(text);
     INFO(shown);
     CHECK_THAT(shown, ContainsSubstring("SIGSEGV"));

@@ -91,6 +91,7 @@ TEST_CASE("An LFO's settings are set from its row and its panel",
     app.click({"Grid", "track:Audio 1"});
     add_track_lfo(app);
 
+    app.wait_for(in_view("Waveform"));
     for (const char* waveform : {"Triangle", "Ramp up", "Ramp down", "Square", "Random", "Sine"}) {
         app.click(in_view(std::string{"button:"} + waveform));
         wait_on(app, in_view(std::string{"button:"} + waveform));
@@ -443,6 +444,7 @@ TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
     CHECK(app.shows(gain));
     app.enter({"window:Parameters", "Search"}, "nothing like it");
     app.wait_gone(in_window("Gain", "Name"));
+    app.wait_value({"window:Parameters", "Message"}, "No parameter matches the search.");
     app.enter({"window:Parameters", "Search"}, "");
     app.wait_for(in_window("Tone", "Name"));
 
@@ -637,6 +639,8 @@ TEST_CASE("A Modulator is switched to one for each voice, and its mappings say t
 
     // Every note's own values are Sources too, and a mapping says it is mono before it is
     // made.
+    CHECK(app.shows(listed("Note pitch")));
+    CHECK(app.shows(listed("Note random")));
     app.click(listed("Note velocity"));
     app.wait_value(in_view("Mappings title"), "Moves nothing yet");
     pick_source(app, "Note velocity");
@@ -1001,6 +1005,12 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     app.wait_value(in_view("Destination 1"), "Audio 1: Air");
     app.click(listed("Air"));
     app.wait_for(in_view("Value now"));
+    // On the strip as well, by another.
+    add_source(app, "LFO", "LFO 2");
+    pick_source(app, "LFO 2");
+    app.click({"Mixer", "Map Audio 1 Macro Air"});
+    app.wait_value(in_view("Destination 1"), "Audio 1: Air");
+    app.click(listed("Air"));
 
     app.click(in_view("Remove Air"));
     app.wait_gone(listed("Air"));
