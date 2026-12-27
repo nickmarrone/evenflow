@@ -50,6 +50,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/crash_handler.hpp>
+#include <evenflow/app/edit_commands.hpp>
 #include <evenflow/app/crash_report.hpp>
 #include <evenflow/app/export_model.hpp>
 #include <evenflow/app/history_model.hpp>
@@ -124,6 +125,7 @@ struct TimelineLooks {
 // the problems (UI-22) and whether audio runs.
 class MainView final : public juce::Component,
                        public SourceGuide,
+                       private EditWindow,
                        private juce::KeyListener,
                        private juce::FocusChangeListener {
 public:
@@ -138,7 +140,6 @@ public:
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline),
           timeline_editor_(open.timeline_editor),
-          takes_(open.takes),
           consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
@@ -155,7 +156,8 @@ public:
           status_(models.engine, session_, status),
           problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
-                 [this] { repaint(); })
+                 [this] { repaint(); }),
+          edits_(session_, open, *this)
     {
         follow_choices();
         // What a screen reader calls the parts of the window.
@@ -244,7 +246,7 @@ public:
             keep(timeline_.look());
         };
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
-        timeline_.on_copy = [this] { copy_take(); };
+        timeline_.on_copy = [this] { edits_.copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
@@ -759,139 +761,13 @@ public:
         audio_.on_status_changed = nullptr;
     }
 
-    // ---- Copy, Paste, Duplicate and Delete (PRJ-42) --------------------------
-    //
-    // Copy, Duplicate and Delete take what is selected in the part of the window that was
-    // clicked last: the Grid's tracks, the chain's devices, or a Modulator. Paste goes by
-    // what was copied.
-    // While the clips of the Timeline were clicked last, these are for them, and a time
-    // selection (TED-15).
-    [[nodiscard]] bool on_clips() const
-    {
-        // globalFocusChanged() comes a little after the focus: a key can come before it.
-        return timeline_.isVisible()
-               && (part_with(juce::Component::getCurrentlyFocusedComponent())
-                       ? timeline_.on_clips()
-                       : on_clips_);
-    }
-    [[nodiscard]] bool clips_selected()
-    {
-        return on_clips() && timeline_editor_.anything_selected();
-    }
-    // A clip of the Grid is.
-    [[nodiscard]] bool slot_selected() const
-    {
-        return part() == Part::grid && !timeline_.isVisible()
-               && session_.grid().selection().kind == GridModel::Selection::Kind::clip;
-    }
-    void delete_clips() { grid_.show_message(timeline_editor_.remove()); }
-    // The keys are, or were last, in a take row.
-    [[nodiscard]] bool on_takes() const
-    {
-        return timeline_.isVisible()
-               && (part_with(juce::Component::getCurrentlyFocusedComponent())
-                       ? timeline_.on_takes()
-                       : on_takes_);
-    }
-    [[nodiscard]] bool take_selected() { return on_takes() && takes_.selected().has_value(); }
-    void delete_takes() { grid_.show_message(takes_.remove_selected()); }
-    void copy_take()
-    {
-        if (CopiedClips clips = takes_.copied(); !clips.rows.empty()) {
-            clipboard_.copy_clips(std::move(clips));
-            grid_.show_message({});
-        } else {
-            grid_.show_message("No take is selected.");
-        }
-    }
-    [[nodiscard]] bool can_use_next_take()
-    {
-        return timeline_.isVisible()
-               && (takes_.selected().has_value() || timeline_editor_.anything_selected());
-    }
-    void switch_armed()
-    {
-        if (const std::string refused = session_.inputs().switch_armed(selected_tracks());
-            !refused.empty()) {
-            grid_.show_message(refused);
-        }
-    }
-    void quantize()
-    {
-        if (clip_.can_quantize()) {
-            clip_.quantize();
-        } else {
-            grid_.show_message("Quantize is for the audio clip that the Clip tab shows.");
-        }
-    }
-    void use_next_take(bool below) { grid_.show_message(takes_.use_next(below)); }
-    [[nodiscard]] std::vector<engine::TrackId> selected_tracks() const
-    {
-        std::vector<engine::TrackId> tracks;
-        for (const std::size_t track : session_.grid().selected_tracks()) {
-            tracks.push_back(session_.grid().track_id(track));
-        }
-        return tracks;
-    }
-    [[nodiscard]] bool can_delete_unused_takes() const
-    {
-        return takes_.can_remove_unused(selected_tracks());
-    }
-    void delete_unused_takes()
-    {
-        grid_.show_message(takes_.remove_unused(selected_tracks()));
-    }
-    void cut_clips()
-    {
-        if (session_.edit_lock().holds_back()) {
-            return;
-        }
-        if (slot_selected()) {
-            const auto slot = session_.grid().selection();
-            if (session_.grid().copied(slot.track, slot.scene).rows.empty()) {
-                copy(); // says why, and it stays
-                return;
-            }
-            copy();
-            grid_.delete_selected();
-            return;
-        }
-        copy();
-        grid_.show_message(timeline_editor_.remove("Cut"));
-    }
-    // What is selected of the Timeline's time, or in the clip that the lower area shows.
-    [[nodiscard]] bool can_crop()
-    {
-        return time_selected() || (part() == Part::other && clip_.can_crop());
-    }
-    void crop()
-    {
-        if (time_selected()) {
-            grid_.show_message(timeline_editor_.crop());
-        } else {
-            clip_.crop();
-        }
-    }
-    [[nodiscard]] bool time_selected()
-    {
-        return on_clips() && timeline_editor_.time().has_value();
-    }
-    void insert_time() { grid_.show_message(timeline_editor_.insert_time()); }
-    void remove_time() { grid_.show_message(timeline_editor_.remove_time()); }
+    // The commands for what is selected.
+    EditCommands& edits() { return edits_; }
+
     // What the user chose for all Projects.
     void follow_choices()
     {
         timeline_editor_.set_automation_follows(session_.automation_follows());
-    }
-    [[nodiscard]] std::optional<engine::LoopRange> selected_range()
-    {
-        return timeline_editor_.selected_range();
-    }
-    void loop_selection()
-    {
-        if (const auto range = selected_range()) {
-            grid_.show_message(timeline_model_.set_loop_range(*range));
-        }
     }
     void switch_loop() { timeline_model_.set_loops(!timeline_model_.loops()); }
     void go_to_end() { timeline_model_.locate(timeline_model_.end()); }
@@ -899,16 +775,6 @@ public:
     void back_to_timeline() { grid_.selected_back_to_timeline(); }
     [[nodiscard]] bool can_release() const { return modulation_model_.holds_any(); }
     void release_all() { modulation_model_.release_all(); }
-    void split_clips() { grid_.show_message(timeline_editor_.split()); }
-    void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
-    void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
-    void consolidate()
-    {
-        const std::string refusal = consolidator_.begin();
-        grid_.show_message(!refusal.empty()          ? refusal
-                           : consolidator_.running() ? "The clips are consolidated in the background."
-                                                     : "");
-    }
     // Often, while the clips are rendered.
     void poll_consolidating()
     {
@@ -929,119 +795,6 @@ public:
             status_.show_message(result.message);
         }
     }
-    [[nodiscard]] bool has_dropout_marks() const { return timeline_editor_.can_dismiss_gaps(); }
-    void dismiss_dropout_marks() { grid_.show_message(timeline_editor_.dismiss_gaps()); }
-    void take_tempo() { grid_.show_message(timeline_editor_.take_tempo()); }
-
-    [[nodiscard]] bool can_copy()
-    {
-        if (on_takes()) {
-            return take_selected();
-        }
-        if (clips_selected()) {
-            return true;
-        }
-        switch (part()) {
-        case Part::grid:
-            return !on_clips()
-                   && (session_.grid().selection().kind == GridModel::Selection::Kind::track
-                       || slot_selected());
-        case Part::chain:
-            return true; // it says what to select first
-        case Part::modulation:
-            return module_selected().has_value();
-        case Part::other:
-            break;
-        }
-        return false;
-    }
-    void copy()
-    {
-        if (on_takes()) {
-            copy_take();
-            return;
-        }
-        if (on_clips()) {
-            if (CopiedClips clips = timeline_editor_.copied(); !clips.rows.empty()) {
-                clipboard_.copy_clips(std::move(clips));
-                grid_.show_message({});
-            } else {
-                grid_.show_message("No clip is selected.");
-            }
-            return;
-        }
-        if (part() == Part::chain) {
-            chain_.say(clipboard_.copy_devices());
-        } else if (const auto modulator = module_selected();
-                   part() == Part::modulation && modulator) {
-            modulation_.say(clipboard_.copy_modulator(*modulator));
-        } else if (slot_selected()) {
-            const auto slot = session_.grid().selection();
-            CopiedClips clips = session_.grid().copied(slot.track, slot.scene);
-            if (clips.rows.empty()) {
-                grid_.show_message("A clip whose file is missing cannot be copied.");
-                return;
-            }
-            clipboard_.copy_clips(std::move(clips));
-            grid_.show_message({});
-        } else if (part() == Part::grid) {
-            grid_.show_message(clipboard_.copy_tracks());
-        }
-    }
-    // Such as "Track"; empty if there is nothing to paste.
-    [[nodiscard]] std::string pastes() const { return clipboard_.holds(); }
-    void paste()
-    {
-        if (session_.edit_lock().holds_back()) {
-            return;
-        }
-        std::string message;
-        if (const CopiedClips* const clips = clipboard_.clips();
-            clips != nullptr && timeline_.isVisible()) {
-            grid_.show_message(timeline_editor_.paste(*clips));
-            return;
-        }
-        try {
-            message = clipboard_.paste();
-        } catch (const std::exception& problem) {
-            juce::Logger::writeToLog(juce::String("Paste: ") + problem.what());
-            message = "It could not be pasted.";
-        }
-        if (const auto modulator = clipboard_.pasted_modulator()) {
-            modulation_model_.select(*modulator);
-        }
-        grid_.pasted(message);
-    }
-    // Whether Duplicate and Delete are for what is selected in the Chain or the CV tab.
-    [[nodiscard]] bool in_detail() const
-    {
-        return part() == Part::chain || part() == Part::modulation;
-    }
-    void duplicate_in_detail()
-    {
-        if (on_clips()) {
-            grid_.show_message(timeline_editor_.duplicate());
-            return;
-        }
-        if (part() == Part::chain) {
-            chain_.duplicate_selected();
-        } else if (cv_.isVisible()) {
-            cv_.duplicate_selected();
-        } else {
-            modulation_.duplicate_shown();
-        }
-    }
-    void delete_in_detail()
-    {
-        if (part() == Part::chain) {
-            chain_.remove_selected();
-        } else if (cv_.isVisible()) {
-            cv_.remove_selected();
-        } else {
-            modulation_.remove_shown();
-        }
-    }
-
     void resized() override
     {
         const Frame now = frame();
@@ -1156,13 +909,62 @@ private:
         }
     }
 
-    enum class Part { grid, chain, modulation, other };
-
-    // Of the CV tab: the strip that is outlined, or the module whose settings show.
-    [[nodiscard]] std::optional<engine::ModulatorId> module_selected() const
+    // ---- What the commands of the Edit menu ask (EditWindow) ------------------
+    [[nodiscard]] Part part() const override
+    {
+        // globalFocusChanged() comes some time after the focus moved, and a key may come
+        // before it: so what has the focus now is looked at first.
+        const Part part =
+            part_with(juce::Component::getCurrentlyFocusedComponent()).value_or(part_);
+        const bool gone = (part == Part::clips || part == Part::takes) && !timeline_.isVisible();
+        return gone ? Part::grid : part;
+    }
+    [[nodiscard]] bool timeline_chosen() const override { return choices_.timeline; }
+    [[nodiscard]] bool timeline_shows() const override { return timeline_.isVisible(); }
+    [[nodiscard]] std::optional<engine::ModulatorId> module_selected() const override
     {
         return cv_.isVisible() ? cv_.selected() : modulation_.modulator_shown();
     }
+    void say(Part part, const std::string& message) override
+    {
+        if (part == Part::chain) {
+            chain_.say(message);
+        } else if (part == Part::modulation) {
+            modulation_.say(message);
+        } else {
+            grid_.show_message(message);
+        }
+    }
+    void duplicate(Part part) override
+    {
+        if (part == Part::chain) {
+            chain_.duplicate_selected();
+        } else if (part == Part::grid) {
+            grid_.duplicate_selected();
+        } else if (cv_.isVisible()) {
+            cv_.duplicate_selected();
+        } else {
+            modulation_.duplicate_shown();
+        }
+    }
+    void remove(Part part) override
+    {
+        if (part == Part::chain) {
+            chain_.remove_selected();
+        } else if (part == Part::grid) {
+            grid_.delete_selected();
+        } else if (cv_.isVisible()) {
+            cv_.remove_selected();
+        } else {
+            modulation_.remove_shown();
+        }
+    }
+    void pasted(const std::string& message) override { grid_.pasted(message); }
+    void log(const std::string& fault) override { juce::Logger::writeToLog(fault); }
+    [[nodiscard]] bool can_crop_clip() const override { return clip_.can_crop(); }
+    void crop_clip() override { clip_.crop(); }
+    [[nodiscard]] bool can_quantize_clip() const override { return clip_.can_quantize(); }
+    void quantize_clip() override { clip_.quantize(); }
 
     [[nodiscard]] Frame frame() const
     {
@@ -1186,8 +988,6 @@ private:
     {
         if (const auto part = part_with(focused)) {
             part_ = *part;
-            on_clips_ = timeline_.on_clips();
-            on_takes_ = timeline_.on_takes();
         }
         if (focused == nullptr || !isParentOf(focused)) {
             return;
@@ -1221,13 +1021,6 @@ private:
         }
     }
 
-    // The part clicked last. The call above comes some time after the focus moved, and a key
-    // may come before it: so what has the focus now is looked at first.
-    [[nodiscard]] Part part() const
-    {
-        return part_with(juce::Component::getCurrentlyFocusedComponent()).value_or(part_);
-    }
-
     // The part that `focused` is in; none for a menu or another window, which takes the
     // focus for a while.
     [[nodiscard]] std::optional<Part> part_with(const juce::Component* focused) const
@@ -1238,16 +1031,16 @@ private:
         if (focused == nullptr || !isParentOf(focused)) {
             return std::nullopt;
         }
-        return within(grid_) || within(timeline_) ? Part::grid
+        return timeline_.on_clips()  ? Part::clips
+               : timeline_.on_takes() ? Part::takes
+               : within(grid_) || within(timeline_) ? Part::grid
                : within(chain_)      ? Part::chain
                : within(modulation_) || within(cv_) ? Part::modulation
                                      : Part::other;
     }
 
-    Part part_ = Part::grid;
+    Part part_ = Part::grid; // clicked last
     std::optional<double> over_switch_since_; // clips are dragged there, in ms
-    bool on_clips_ = false; // the clips of the Timeline had the focus last
-    bool on_takes_ = false; // or a take row
     // Where the keys were last in each area (next_area()).
     std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
@@ -1265,7 +1058,6 @@ private:
     PerformModel& perform_model_;
     TimelineModel& timeline_model_;
     TimelineEditor& timeline_editor_;
-    TakesModel& takes_;
     Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
@@ -1287,6 +1079,7 @@ private:
     RecordPanel record_panel_;
     FindPanel find_;
     MediaLinkActions media_;
+    EditCommands edits_;
 };
 
 // The commands of the File menu (PRJ-1, PRJ-11).
@@ -1802,19 +1595,13 @@ public:
     static void on_timeline(juce::CommandID id, MainView& view)
     {
         switch (id) {
-        case arm_command: view.switch_armed(); break;
-        case quantize_command: view.quantize(); break;
         case to_start_command: view.go_to_start(); break;
         case to_end_command: view.go_to_end(); break;
         case loop_command: view.switch_loop(); break;
-        case loop_selection_command: view.loop_selection(); break;
         case back_command: view.back_to_timeline(); break;
         case release_command: view.release_all(); break;
         case lanes_command: view.timeline().switch_lanes(); break;
         case takes_command: view.timeline().switch_takes(); break;
-        case next_take_command: view.use_next_take(true); break;
-        case previous_take_command: view.use_next_take(false); break;
-        case delete_unused_takes_command: view.delete_unused_takes(); break;
         default: break;
         }
     }
@@ -1851,13 +1638,10 @@ public:
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
     {
         const auto command = juce::ModifierKeys::commandModifier;
+        // A clip or a Scene of the Grid is out of sight in the Timeline: no key is to launch it.
         using Kind = GridModel::Selection::Kind;
-        auto kind = session_ ? session_->grid().selection().kind : Kind::none;
-        // A clip or a Scene of the Grid is out of sight in the Timeline: no key is to change it.
+        const auto kind = session_ ? session_->grid().selection().kind : Kind::none;
         const bool unseen = choices_.timeline && kind != Kind::track && kind != Kind::main;
-        if (unseen) {
-            kind = Kind::none;
-        }
         switch (id) {
         case new_command:
             info.setInfo("New", "Starts a new Project", "File", 0);
@@ -2083,8 +1867,7 @@ public:
             info.setInfo("Loop Range to Selection",
                          "Sets the loop range to the time or the clips selected", "Edit", 0);
             info.addDefaultKeypress('l', command | juce::ModifierKeys::altModifier);
-            info.setActive(choices_.timeline && main_view() != nullptr
-                           && main_view()->selected_range().has_value());
+            info.setActive(can(Edit::loop_range));
             break;
         case back_command:
             info.setInfo("Back to Timeline",
@@ -2122,14 +1905,14 @@ public:
             } else {
                 info.addDefaultKeypress(juce::KeyPress::upKey, command);
             }
-            info.setActive(main_view() != nullptr && main_view()->can_use_next_take());
+            info.setActive(can(next ? Edit::next_take : Edit::previous_take));
             break;
         }
         case delete_unused_takes_command:
             info.setInfo("Delete Unused Takes",
                          "Deletes the takes of the selected tracks of which nothing is used",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr && main_view()->can_delete_unused_takes());
+            info.setActive(can(Edit::remove_unused_takes));
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
@@ -2165,16 +1948,12 @@ public:
                          "Duplicates the selected clip, tracks, Scene, devices or CV module",
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
-            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                           || (main_view() != nullptr
-                               && (main_view()->in_detail() || main_view()->on_clips())));
+            info.setActive(can(Edit::duplicate));
             break;
         case cut_command:
             info.setInfo("Cut", "Takes the selected clips away, for Paste", "Edit", 0);
             info.addDefaultKeypress('x', command);
-            info.setActive(typing_in() != nullptr
-                           || (main_view() != nullptr
-                               && (main_view()->clips_selected() || main_view()->slot_selected())));
+            info.setActive(typing_in() != nullptr || can(Edit::cut));
             break;
         case split_command:
             info.setInfo("Split",
@@ -2182,28 +1961,28 @@ public:
                          "time selection at its ends",
                          "Edit", 0);
             info.addDefaultKeypress('k', command);
-            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            info.setActive(can(Edit::split));
             break;
         case crossfade_command:
             info.setInfo("Crossfade",
                          "Gives the selected audio clips that touch a crossfade, or a clip and "
                          "the next; takes it away if they have one",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            info.setActive(can(Edit::crossfade));
             break;
         case reverse_command:
             info.setInfo("Reverse",
                          "Plays the selected audio clips of the Timeline backwards, or forwards "
                          "again",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            info.setActive(can(Edit::reverse));
             break;
         case dismiss_gaps_command:
             info.setInfo("Dismiss Dropout Marks",
                          "Takes the marks from the selected clips that say where the audio device "
                          "lost some of a recording",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr && main_view()->has_dropout_marks());
+            info.setActive(can(Edit::dismiss_dropout_marks));
             break;
         case consolidate_command:
             info.setInfo("Consolidate",
@@ -2211,14 +1990,14 @@ public:
                          "track, or of what is in a time selection",
                          "Edit", 0);
             info.addDefaultKeypress('m', command);
-            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            info.setActive(can(Edit::consolidate));
             break;
         case take_tempo_command:
             info.setInfo("Take the Tempo from This Clip",
                          "Writes tempo changes over the length of the selected audio clip of the "
                          "Timeline, so that it plays at its own speed",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            info.setActive(can(Edit::take_tempo));
             break;
         case crop_command:
             info.setInfo("Crop",
@@ -2226,7 +2005,7 @@ public:
                          "selected in it",
                          "Edit", 0);
             info.addDefaultKeypress('x', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(main_view() != nullptr && main_view()->can_crop());
+            info.setActive(can(Edit::crop));
             break;
         case insert_time_command:
             info.setInfo("Insert Time",
@@ -2234,13 +2013,13 @@ public:
                          "Timeline",
                          "Edit", 0);
             info.addDefaultKeypress('i', command);
-            info.setActive(main_view() != nullptr && main_view()->time_selected());
+            info.setActive(can(Edit::insert_time));
             break;
         case remove_time_command:
             info.setInfo("Remove Time",
                          "Takes the time selected out of all tracks of the Timeline", "Edit", 0);
             info.addDefaultKeypress('i', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(main_view() != nullptr && main_view()->time_selected());
+            info.setActive(can(Edit::remove_time));
             break;
         case automation_follows_command:
             info.setInfo("Automation Follows Clips",
@@ -2252,11 +2031,10 @@ public:
         case copy_command:
             info.setInfo("Copy", "Copies the selected clips, tracks, devices or CV module", "Edit", 0);
             info.addDefaultKeypress('c', command);
-            info.setActive(typing_in() != nullptr
-                           || (main_view() != nullptr && main_view()->can_copy()));
+            info.setActive(typing_in() != nullptr || can(Edit::copy));
             break;
         case paste_command: {
-            const std::string what = main_view() != nullptr ? main_view()->pastes() : "";
+            const std::string what = main_view() != nullptr ? main_view()->edits().pastes() : "";
             info.setInfo("Paste" + juce::String(what.empty() ? "" : " " + what),
                          "Pastes what was copied last", "Edit", 0);
             info.addDefaultKeypress('v', command);
@@ -2268,12 +2046,7 @@ public:
                          "Deletes the selected clip, tracks, Scene, devices or CV module", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
-            info.setActive(main_view() != nullptr && main_view()->in_detail()
-                               ? main_view()->can_copy()
-                               : kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                                     || (main_view() != nullptr
-                                         && (main_view()->clips_selected()
-                                             || main_view()->take_selected())));
+            info.setActive(can(Edit::remove));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
@@ -2296,6 +2069,9 @@ public:
         // Nothing is played or edited while an export runs (EXP-12); not even from its window.
         if (export_ && export_->running()) {
             return true;
+        }
+        if (const auto edit = edit_of(info.commandID)) {
+            return perform_edit(*edit, info);
         }
         // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
@@ -2412,62 +2188,12 @@ public:
             session_->edit_lock().set(!session_->edit_lock().on());
             commands_.commandStatusChanged();
             return true;
-        case cut_command:
-            if (juce::TextEditor* const editor = typing_in()) {
-                editor->cutToClipboard();
-            } else if (main_view() != nullptr) {
-                main_view()->cut_clips();
-                commands_.commandStatusChanged();
-            }
-            return true;
         case automation_follows_command: {
             AppPreferences changed = preferences_;
             changed.automation_follows_clips = !changed.automation_follows_clips;
             change_preferences(changed);
             return true;
         }
-        case crop_command:
-        case insert_time_command:
-        case remove_time_command:
-            if (main_view() != nullptr) {
-                info.commandID == crop_command          ? main_view()->crop()
-                : info.commandID == insert_time_command ? main_view()->insert_time()
-                                                        : main_view()->remove_time();
-            }
-            return true;
-        case split_command:
-            if (main_view() != nullptr) {
-                main_view()->split_clips();
-            }
-            return true;
-        case crossfade_command:
-            if (main_view() != nullptr) {
-                main_view()->crossfade_clips();
-            }
-            return true;
-        case reverse_command:
-            if (main_view() != nullptr) {
-                main_view()->reverse_clips();
-            }
-            return true;
-        case dismiss_gaps_command:
-            if (main_view() != nullptr) {
-                main_view()->dismiss_dropout_marks();
-            }
-            return true;
-        case consolidate_command:
-            if (main_view() != nullptr) {
-                main_view()->consolidate();
-            }
-            return true;
-        case take_tempo_command:
-            if (main_view() != nullptr) {
-                main_view()->take_tempo();
-            }
-            return true;
-        case copy_command:
-        case paste_command:
-            return copy_or_paste(info.commandID == copy_command);
         case all_back_command:
             if (session_ != nullptr) {
                 session_->grid().all_back_to_timeline();
@@ -2486,19 +2212,13 @@ public:
                 session_->recorder().set_punches(!session_->recorder().settings().punches);
             }
             return true;
-        case arm_command:
-        case quantize_command:
         case to_start_command:
         case to_end_command:
         case loop_command:
-        case loop_selection_command:
         case back_command:
         case release_command:
         case lanes_command:
         case takes_command:
-        case next_take_command:
-        case previous_take_command:
-        case delete_unused_takes_command:
             if (MainView* const view = main_view()) {
                 on_timeline(info.commandID, *view);
             }
@@ -2527,8 +2247,6 @@ public:
         case launch_command:
         case record_scene_command:
         case record_below_command:
-        case duplicate_command:
-        case delete_command:
         case group_command:
         case ungroup_command:
             return perform_on_grid(info);
@@ -2884,31 +2602,61 @@ private:
         return dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent());
     }
 
-    // Copy and Paste (PRJ-42), or the text field's own while one is typed in.
-    bool copy_or_paste(bool copy)
+    // The commands for what is selected, which EditCommands knows.
+    static std::optional<Edit> edit_of(juce::CommandID id)
     {
-        if (juce::TextEditor* const editor = typing_in()) {
-            if (copy) {
-                editor->copyToClipboard();
-            } else {
-                editor->pasteFromClipboard();
-            }
+        switch (id) {
+        case copy_command: return Edit::copy;
+        case cut_command: return Edit::cut;
+        case paste_command: return Edit::paste;
+        case duplicate_command: return Edit::duplicate;
+        case delete_command: return Edit::remove;
+        case split_command: return Edit::split;
+        case crossfade_command: return Edit::crossfade;
+        case reverse_command: return Edit::reverse;
+        case dismiss_gaps_command: return Edit::dismiss_dropout_marks;
+        case consolidate_command: return Edit::consolidate;
+        case take_tempo_command: return Edit::take_tempo;
+        case crop_command: return Edit::crop;
+        case insert_time_command: return Edit::insert_time;
+        case remove_time_command: return Edit::remove_time;
+        case quantize_command: return Edit::quantize;
+        case next_take_command: return Edit::next_take;
+        case previous_take_command: return Edit::previous_take;
+        case delete_unused_takes_command: return Edit::remove_unused_takes;
+        case arm_command: return Edit::arm;
+        case loop_selection_command: return Edit::loop_range;
+        default: return std::nullopt;
+        }
+    }
+    [[nodiscard]] bool can(Edit edit) const
+    {
+        return main_view() != nullptr && main_view()->edits().can(edit);
+    }
+
+    // Copy, Cut and Paste are the text field's own while one is typed in.
+    bool perform_edit(Edit edit, const InvocationInfo& info)
+    {
+        const bool of_text = edit == Edit::copy || edit == Edit::cut || edit == Edit::paste;
+        if (juce::TextEditor* const editor = of_text ? typing_in() : nullptr) {
+            edit == Edit::copy  ? editor->copyToClipboard()
+            : edit == Edit::cut ? editor->cutToClipboard()
+                                : editor->pasteFromClipboard();
             return true;
         }
         if (main_view() == nullptr) {
             return false;
         }
-        if (copy) {
-            main_view()->copy();
-        } else {
-            main_view()->paste();
+        if (!main_view()->edits().perform(edit)) {
+            return perform_on_grid(info);
         }
-        commands_.commandStatusChanged();
+        if (of_text) {
+            commands_.commandStatusChanged();
+        }
         return true;
     }
 
-    // Delete, Duplicate, Group, Ungroup and Launch act on the Grid's selection, but for the first
-    // two while the Chain or the CV tab was clicked last. From the keyboard
+    // Delete, Duplicate, Group, Ungroup and Launch on the Grid's selection. From the keyboard
     // they apply only while the Grid has the focus, so Delete pressed with a
     // slider or the transport focused never removes a track.
     bool perform_on_grid(const InvocationInfo& info)
@@ -2916,23 +2664,6 @@ private:
         GridView* grid = window_ != nullptr ? window_->grid() : nullptr;
         if (grid == nullptr) {
             return false;
-        }
-        if (info.commandID == duplicate_command && (main_view()->in_detail() || main_view()->on_clips())) {
-            main_view()->duplicate_in_detail();
-            return true;
-        }
-        if (info.commandID == delete_command && main_view()->in_detail()) {
-            main_view()->delete_in_detail();
-            return true;
-        }
-        if (info.commandID == delete_command && main_view()->on_takes()) {
-            main_view()->delete_takes();
-            return true;
-        }
-        // Never the track under them, when no clip is selected.
-        if (info.commandID == delete_command && main_view()->on_clips()) {
-            main_view()->delete_clips();
-            return true;
         }
         if (info.commandID == launch_command && !info.isKeyDown
             && info.invocationMethod == InvocationInfo::fromKeyPress) {
