@@ -2,6 +2,7 @@
 
 #include "app_window.hpp"
 
+#include "../support/text_file.hpp"
 #include "host/plugin_paths.hpp"
 
 #include <evenflow/app/plugin_settings.hpp>
@@ -347,7 +348,7 @@ AppWindow::~AppWindow()
         note_lost_keys();
         // It may have quit, but not crashed after the last step.
         if (!app_->running() && app_->exit_code() != 0) {
-            FAIL_CHECK("the app crashed: " << app_->log_tail());
+            FAIL_CHECK("the app crashed: " << last_words());
         }
         CHECK(log_is_clean());
         // Whatever a test sees can be used with the keys alone, and says what it is
@@ -369,6 +370,21 @@ bool AppWindow::log_is_clean() const
         UNSCOPED_INFO(log.substr(found, 400));
     }
     return found == std::string::npos;
+}
+
+std::string AppWindow::last_words(std::size_t of_log) const
+{
+    std::string said = app_->log_tail(of_log);
+    if (app_->running()) {
+        return said;
+    }
+    said += "\n(the app has gone, with exit code " + std::to_string(app_->exit_code().value_or(-1))
+            + ")";
+    std::error_code none;
+    for (const fs::directory_entry& report : fs::directory_iterator(settings_ / "reports", none)) {
+        said += "\n" + read_text(report.path());
+    }
+    return said;
 }
 
 void AppWindow::start()
@@ -422,7 +438,7 @@ void AppWindow::start()
         patience);
     if (!shown || !app_->running()) {
         // Room for a sanitizer's whole report.
-        FAIL("the app did not show its window: " << app_->log_tail(40'000));
+        FAIL("the app did not show its window: " << last_words(40'000));
     }
 }
 
@@ -561,9 +577,7 @@ Part AppWindow::part(const Path& path) const
 void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
 {
     if (!support::wait_until(condition, patience)) {
-        FAIL("waited in vain: " << what << (app_->running() ? "" : " (the app has gone)")
-                                << "\nThe app's log ends:\n"
-                                << app_->log_tail());
+        FAIL("waited in vain: " << what << "\nThe app's log ends:\n" << last_words());
     }
 }
 
@@ -608,7 +622,7 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
     if (!reached) {
         FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"'
                          << "\nThe app's log ends:\n"
-                         << app_->log_tail() << '\n'
+                         << last_words() << '\n'
                          << words({path.front()}) << " holds:\n"
                          << look().text({path.front()}));
     }
