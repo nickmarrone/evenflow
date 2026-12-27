@@ -112,7 +112,7 @@ TEST_CASE("Nothing is counted in unless a track is armed, Record waits and it st
     }
     SECTION("without a track that is armed")
     {
-        bench.engine.arm(vox, false);
+        bench.engine.recorder().arm(vox, false);
         bench.record().toggle();
         REQUIRE(bench.engine.transport().play());
         bench.run(256);
@@ -247,7 +247,7 @@ TEST_CASE("With Punch only what lies inside the loop range is recorded, to the s
     CHECK(bench.record().records(vox));
     bench.run(bar_frames);
     CHECK(bench.record().state() == State::waits); // it is on, and past the range
-    CHECK(bench.engine.records());
+    CHECK(bench.engine.recorder().state().on);
     const RecordModel::Result result = bench.stop();
     CHECK(result.written);
     CHECK(bench.record().state() == State::off);

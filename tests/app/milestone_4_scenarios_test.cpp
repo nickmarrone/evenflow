@@ -49,7 +49,7 @@ TrackId add_keys(Bench& bench, const std::string& name)
         bench.project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});
     });
     bench.run(256);
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     return keys;
 }
 
@@ -193,7 +193,7 @@ TEST_CASE("Acceptance scenario 48: loops are made on stage, and Lock holds back 
     const TrackId voice = bench.armed("Voice", "Mic");
     const TrackId second_voice = bench.armed("Second", "Mic");
     const TrackId unarmed = bench.armed("Unarmed", "Line");
-    bench.engine.arm(unarmed, false);
+    bench.engine.recorder().arm(unarmed, false);
     ClipId loop{};
     ClipId other{};
     (void)bench.session->editor().edit("Clips", [&] {
@@ -235,7 +235,7 @@ TEST_CASE("Acceptance scenario 48: loops are made on stage, and Lock holds back 
     CHECK_FALSE(notes.adds(keys, 0));
     CHECK(held == 1);
     (void)bench.session->inputs().click(unarmed, false);
-    CHECK_FALSE(bench.engine.is_armed(unarmed));
+    CHECK_FALSE(bench.engine.recorder().is_armed(unarmed));
     CHECK(held == 2);
     CHECK(notes_there() == 3);
     bench.run_until([&] { return !slots.busy(); });
@@ -316,7 +316,7 @@ TEST_CASE("Acceptance scenario 59: a Project with all of this is saved, moved an
     there.open(bench.folder.path() / "Moved");
     const Track& track = there.project().track(voice);
     CHECK(track.audio_input.hardware == "Mic");
-    CHECK_FALSE(bare.can_arm(voice));
+    CHECK_FALSE(bare.recorder().can_arm(voice));
     CHECK(track.takes.size() == bench.project().track(voice).takes.size());
     for (const auto& row : track.takes) {
         for (const TimelineClip& take : row) {

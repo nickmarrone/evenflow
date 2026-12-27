@@ -113,7 +113,7 @@ Result recorded_inputs(const Options& options, JobProgress& progress)
     });
     engine.transport().set_tempo(session.project().tempo());
     for (const engine::TrackId track : armed) {
-        engine.arm(track, true);
+        engine.recorder().arm(track, true);
     }
     const PacedDevice device(engine, count);
     // As the window does while it is open.

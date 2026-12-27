@@ -122,7 +122,7 @@ TEST_CASE("A monitor on Auto lets a MIDI Track be heard while it is selected or 
     rig.listen(rig.one, InputMonitor::automatic);
     rig.listen(rig.two, InputMonitor::automatic);
     rig.engine.set_selected_track(rig.one);
-    rig.engine.arm(rig.two, true);
+    rig.engine.recorder().arm(rig.two, true);
     const auto notes = [&rig] {
         const std::uint64_t now = rig.device.frames_run();
         rig.device.clear_midi_events();
@@ -133,11 +133,11 @@ TEST_CASE("A monitor on Auto lets a MIDI Track be heard while it is selected or 
     CHECK(notes() == std::pair{std::size_t{2}, std::size_t{2}});
     rig.engine.set_selected_track(std::nullopt);
     CHECK(notes() == std::pair{std::size_t{0}, std::size_t{2}});
-    rig.engine.disarm_all();
+    rig.engine.recorder().disarm_all();
     CHECK(notes() == std::pair{std::size_t{0}, std::size_t{0}});
     rig.engine.set_selected_track(rig.two);
     CHECK(notes() == std::pair{std::size_t{0}, std::size_t{2}});
-    rig.engine.arm(rig.two, true);
+    rig.engine.recorder().arm(rig.two, true);
     rig.listen(rig.two, InputMonitor::off);
     CHECK(notes() == std::pair{std::size_t{0}, std::size_t{0}});
 }

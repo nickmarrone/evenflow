@@ -47,7 +47,7 @@ struct Loop {
             project().add_midi_note(clip, {.pitch = 36, .start = 0, .length = beat / 4});
         });
         bench.run(256);
-        bench.engine.arm(keys, true);
+        bench.engine.recorder().arm(keys, true);
     }
     Project& project() { return bench.project(); }
     SlotNotes& notes() { return bench.session->slot_notes(); }
@@ -247,7 +247,7 @@ TEST_CASE("Nothing is added while the clip does not play, nor once the track is 
     loop.bench.run(3 * second);
     CHECK(loop.notes().adds(loop.keys, 0));
     CHECK_FALSE(loop.notes().busy());
-    loop.bench.engine.arm(loop.keys, false);
+    loop.bench.engine.recorder().arm(loop.keys, false);
     loop.bench.run(256);
     CHECK_FALSE(loop.notes().adds(loop.keys, 0));
     CHECK(loop.there().size() == 1);

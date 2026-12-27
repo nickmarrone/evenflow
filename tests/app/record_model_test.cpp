@@ -174,7 +174,7 @@ TEST_CASE("A recording that is not kept up with ends and says so", "[app][REC-9]
     rig.record().toggle();
     REQUIRE(rig.engine.launch_scene(scene));
     rig.run();
-    for (int n = 0; n < 400 && !rig.engine.recording_overran(); ++n) {
+    for (int n = 0; n < 400 && !rig.engine.recorder().state().overran; ++n) {
         REQUIRE(rig.engine.launch_scene(scene));
         (void)rig.renderer.render(480); // without a poll
     }
@@ -198,7 +198,7 @@ TEST_CASE("A control moved while it records is taken over, and is no edit", "[ap
     rig.record().toggle();
     REQUIRE(rig.engine.transport().play());
     rig.run();
-    REQUIRE(rig.engine.recording_now());
+    REQUIRE(rig.engine.recorder().state().now);
     const std::size_t steps = rig.session.history().position();
     (void)mixer.set_volume_db(column, -20.0);
     CHECK(rig.session.history().position() == steps);

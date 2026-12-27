@@ -4,7 +4,7 @@
 // Recording a performance in the Grid into the Timeline (REC-1 to REC-9).
 //
 // The audio thread says what each track does, on which tick, through a queue
-// (Engine::take_recorded()). Recording, on the UI thread, keeps that and writes it into a
+// (Recorder::take_event()). Recording, on the UI thread, keeps that and writes it into a
 // Project: at the end as one edit, and before that into the copy that is saved for recovery.
 
 #include <evenflow/engine/destination_kinds.hpp>

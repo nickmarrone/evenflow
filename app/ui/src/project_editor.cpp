@@ -269,7 +269,7 @@ void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
     }
     // Moved while a performance is recorded, it is that, and no edit (REC-4).
     const engine::PluginParameterDestination moved{made.device, parameter};
-    if (engine_.recording_now() && project_.has(moved)) {
+    if (engine_.recorder().state().now && project_.has(moved)) {
         if (engine_.held(moved) == nullptr) {
             hand.own.erase(parameter);
         }

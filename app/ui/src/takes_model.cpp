@@ -421,14 +421,14 @@ void TakesModel::switch_listening(TrackId track, std::size_t row)
 
 bool TakesModel::listening() const
 {
-    return !engine_.records_main()
+    return !engine_.recorder().records_main()
            && std::ranges::any_of(
                listens_, [this](const auto& one) { return one.second < rows(one.first); });
 }
 
 void TakesModel::hear(engine::Project& project) const
 {
-    if (engine_.records_main()) {
+    if (engine_.recorder().records_main()) {
         return; // it would be in the recording (TRK-33)
     }
     for (const auto& [track, row] : listens_) {

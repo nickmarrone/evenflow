@@ -145,7 +145,7 @@ TEST_CASE("Going live leaves no gap, and going back waits until nothing plays",
     Rig rig(tone(192'000), InputMonitor::automatic);
     rig.launch();
     (void)rig.run(9600);
-    rig.engine.arm(rig.live, true);
+    rig.engine.recorder().arm(rig.live, true);
     const auto same = [](const RenderedChannels& out) {
         double furthest = 0.0;
         for (std::size_t n = 0; n < out[0].size(); ++n) {
@@ -157,7 +157,7 @@ TEST_CASE("Going live leaves no gap, and going back waits until nothing plays",
     // The clip is what it was, sample for sample beside that of the other track.
     CHECK(same(rig.run(9600)) < 1e-6);
 
-    rig.engine.arm(rig.live, false);
+    rig.engine.recorder().arm(rig.live, false);
     CHECK(same(rig.run(9600)) < 1e-6);
     CHECK_FALSE(rig.engine.poll_plugins()); // it still plays
     rig.engine.transport().stop();

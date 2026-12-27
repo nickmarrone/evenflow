@@ -45,13 +45,13 @@ struct Slots {
     {
         const auto sound = recorder->begin(bench.folder.path() / "slot.wav", 1);
         REQUIRE(sound);
-        const std::vector<Engine::IntoSlot> into{{.track = track,
+        const std::vector<Recorder::IntoSlot> into{{.track = track,
                                                   .clip = bench.project().reserve_clip_id(),
                                                   .length = length,
                                                   .recorder = recorder,
                                                   .sound = sound,
                                                   .round_trip = round_trip}};
-        const auto begun = bench.engine.record_into_slots(into);
+        const auto begun = bench.engine.recorder().record_into_slots(into);
         REQUIRE(begun.size() == 1);
         return begun.front();
     }
@@ -343,7 +343,7 @@ TEST_CASE("Record Scene begins in all armed tracks on one sample, as one undo st
         keys = bench.project().add_midi_track("Keys");
     });
     bench.run(256);
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     SlotRecorder& slots = bench.session->slots();
     CHECK(slots.can_record_scene(2));
     REQUIRE(slots.press_scene(2).empty());
@@ -432,7 +432,7 @@ TEST_CASE("Notes recorded into a Slot are heard in its next pass, and are its cl
         bench.project().set_track_midi_output(keys, MidiOutputTarget{.port = "Out", .channel = 1});
     });
     bench.run(256);
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     SlotRecorder& slots = bench.session->slots();
     slots.set_bars(1);
     REQUIRE(slots.press(keys, 0).empty());

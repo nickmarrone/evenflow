@@ -236,7 +236,7 @@ TEST_CASE("A monitor on Auto lets a track's input be heard while it is armed and
         rig.engine.update(rig.project);
     };
     expect(0.0f); // not armed
-    rig.engine.arm(track, true);
+    rig.engine.recorder().arm(track, true);
     expect(0.5f);
     REQUIRE(rig.engine.launch_clip(track, clip));
     // Its clip sounds, and it is not recorded. The clip's first sample is a step of its own.
@@ -249,7 +249,7 @@ TEST_CASE("A monitor on Auto lets a track's input be heard while it is armed and
     expect(0.0f);
     monitor(InputMonitor::automatic); // the edit leaves it armed
     expect(0.5f);
-    rig.engine.disarm_all();
+    rig.engine.recorder().disarm_all();
     expect(0.0f);
     monitor(InputMonitor::on);
     expect(0.5f);
@@ -268,35 +268,35 @@ TEST_CASE("What can be recorded can be armed, several at once", "[engine][TRK-32
     const TrackId group = rig.project.add_group("Group");
     const TrackId echo = rig.project.add_return("Echo");
     const std::string document = project_document(rig.project);
-    CHECK_FALSE(rig.engine.can_arm(keys)); // the engine has not been told of it
+    CHECK_FALSE(rig.engine.recorder().can_arm(keys)); // the engine has not been told of it
     rig.engine.update(rig.project);
 
     for (const TrackId track : {mic, taker, keys}) {
-        CHECK(rig.engine.can_arm(track));
-        rig.engine.arm(track, true);
+        CHECK(rig.engine.recorder().can_arm(track));
+        rig.engine.recorder().arm(track, true);
     }
-    CHECK(rig.engine.armed_tracks() == std::vector{mic, taker, keys});
+    CHECK(rig.engine.recorder().armed_tracks() == std::vector{mic, taker, keys});
     for (const TrackId track : {empty, missing, group, echo, main_track, TrackId{999}}) {
-        CHECK_FALSE(rig.engine.can_arm(track));
-        CHECK_THROWS_AS(rig.engine.arm(track, true), std::invalid_argument);
-        rig.engine.arm(track, false);
+        CHECK_FALSE(rig.engine.recorder().can_arm(track));
+        CHECK_THROWS_AS(rig.engine.recorder().arm(track, true), std::invalid_argument);
+        rig.engine.recorder().arm(track, false);
     }
-    rig.engine.arm(taker, false);
-    CHECK(rig.engine.armed_tracks() == std::vector{mic, keys});
-    CHECK_FALSE(rig.engine.is_armed(taker));
+    rig.engine.recorder().arm(taker, false);
+    CHECK(rig.engine.recorder().armed_tracks() == std::vector{mic, keys});
+    CHECK_FALSE(rig.engine.recorder().is_armed(taker));
     CHECK(project_document(rig.project) == document);
 
     // One that was armed stays so while its input is missing, though it cannot be recorded.
     set_hardware_inputs(rig.engine, {});
-    CHECK(rig.engine.is_armed(mic));
-    CHECK_FALSE(rig.engine.can_arm(mic));
+    CHECK(rig.engine.recorder().is_armed(mic));
+    CHECK_FALSE(rig.engine.recorder().can_arm(mic));
     set_hardware_inputs(rig.engine, Rig::all());
-    CHECK(rig.engine.can_arm(mic));
+    CHECK(rig.engine.recorder().can_arm(mic));
     // Without an input, or gone, it is not armed any more.
     rig.project.set_track_input(mic, std::nullopt);
     rig.project.remove_track(keys);
     rig.engine.update(rig.project);
-    CHECK(rig.engine.armed_tracks().empty());
+    CHECK(rig.engine.recorder().armed_tracks().empty());
 }
 
 TEST_CASE("What a track takes in is known while the audio thread goes over to an edit",
@@ -316,7 +316,7 @@ TEST_CASE("What a track takes in is known while the audio thread goes over to an
         rig.project.set_track_volume(track, n % 2 == 0 ? -6.0 : 0.0);
         rig.engine.update(rig.project);
         for (int look = 0; look < 50; ++look) {
-            unknown += rig.engine.taken_channels(track) == 2 ? 0 : 1;
+            unknown += rig.engine.recorder().taken_channels(track) == 2 ? 0 : 1;
         }
     }
     ends.store(true);

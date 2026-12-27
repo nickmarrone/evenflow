@@ -95,8 +95,8 @@ RecordModel::~RecordModel()
 
 void RecordModel::use(const engine::RecordSettings& settings) noexcept
 {
-    engine_.set_count_in(settings.count_in);
-    engine_.set_punches(settings.punches);
+    engine_.recorder().set_count_in(settings.count_in);
+    engine_.recorder().set_punches(settings.punches);
 }
 
 void RecordModel::change(const engine::RecordSettings& settings)
@@ -150,7 +150,7 @@ void RecordModel::toggle()
 {
     if (recording_) {
         if (!ending_) {
-            engine_.set_recording(false);
+            engine_.recorder().set_on(false);
             ending_ = 0;
         }
         return;
@@ -166,16 +166,16 @@ void RecordModel::toggle()
     drain(); // what was before is not lost with this
     recording_.emplace();
     recording_->set_sample_rate(engine_.device_rate());
-    recording_->set_notes(engine_.notes_late(output_latency_ ? output_latency_() : 0),
+    recording_->set_notes(engine_.recorder().notes_late(output_latency_ ? output_latency_() : 0),
                           settings().adds_notes);
     for (const engine::RecordedEvent& event : lately_) {
         recording_->take(event, editor_.project());
     }
-    engine_.set_adds_notes(settings().adds_notes);
+    engine_.recorder().set_adds_notes(settings().adds_notes);
     heard_keys_ = recording_->keys_moved();
     not_again_.clear();
     follow_armed(); // first, so that they begin with it
-    engine_.set_recording(true);
+    engine_.recorder().set_on(true);
 }
 
 std::string RecordModel::no_room()
@@ -212,8 +212,8 @@ std::filesystem::path RecordModel::unused_file(const std::string& track) const
 std::optional<RecordModel::NewSound> RecordModel::begin_sound(engine::TrackId track)
 {
     NewSound made{.sample_rate = engine_.device_rate(),
-                  .channels = engine_.taken_channels(track),
-                  .hardware = engine_.taken_hardware(track)};
+                  .channels = engine_.recorder().taken_channels(track),
+                  .hardware = engine_.recorder().taken_hardware(track)};
     if (made.channels == 0 || made.sample_rate == 0) {
         return std::nullopt; // it has nothing to record, or not now
     }
@@ -252,7 +252,7 @@ std::uint64_t RecordModel::behind_disk() const noexcept
 
 void RecordModel::begin_take(engine::TrackId track)
 {
-    if (engine_.taken_channels(track) == 0 || engine_.device_rate() == 0) {
+    if (engine_.recorder().taken_channels(track) == 0 || engine_.device_rate() == 0) {
         return;
     }
     std::optional<NewSound> made = begin_sound(track);
@@ -267,7 +267,8 @@ void RecordModel::begin_take(engine::TrackId track)
               .sound = std::move(made->sound),
               .hardware = std::move(made->hardware),
               .channels = made->channels};
-    const auto begun = engine_.record_sound(track, take.recorder, take.sound, made->round_trip);
+    const auto begun = engine_.recorder().record_sound(track, take.recorder, take.sound,
+                                                          made->round_trip);
     if (!begun) {
         recorder_->end(*take.sound);
         not_again_.insert(track);
@@ -280,7 +281,7 @@ void RecordModel::begin_take(engine::TrackId track)
 
 void RecordModel::follow_armed()
 {
-    const std::vector<engine::TrackId>& armed = engine_.armed_tracks();
+    const std::vector<engine::TrackId>& armed = engine_.recorder().armed_tracks();
     std::erase_if(not_again_, [&](engine::TrackId track) {
         return std::ranges::find(armed, track) == armed.end();
     });
@@ -288,10 +289,10 @@ void RecordModel::follow_armed()
         if (take.over) {
             continue;
         }
-        const bool changed = take.channels != engine_.taken_channels(take.track)
-                             || take.hardware != engine_.taken_hardware(take.track);
+        const bool changed = take.channels != engine_.recorder().taken_channels(take.track)
+                             || take.hardware != engine_.recorder().taken_hardware(take.track);
         if (std::ranges::find(armed, take.track) == armed.end() || changed) {
-            engine_.stop_sound(take.number);
+            engine_.recorder().stop_sound(take.number);
             take.over = true;
             if (changed && recording_->begun()) {
                 not_again_.insert(take.track);
@@ -322,7 +323,7 @@ void RecordModel::follow_armed()
 void RecordModel::drop_takes()
 {
     for (const Take& take : takes_) {
-        engine_.stop_sound(take.number);
+        engine_.recorder().stop_sound(take.number);
         dropped_.push_back(take.sound);
     }
     takes_.clear();
@@ -343,11 +344,11 @@ void RecordModel::remove_dropped()
 void RecordModel::drain()
 {
     constexpr std::uint64_t remembered = 60; // seconds
-    while (auto event = engine_.take_recorded()) {
+    while (auto event = engine_.recorder().take_event()) {
         if (event->kind == engine::RecordedEvent::Kind::midi && event->from_port) {
             // All who hear it take off how late notes are; one that is placed as heard is less
             // late than that (REC-13).
-            if (const auto late = engine_.heard_late(event->track)) {
+            if (const auto late = engine_.recorder().heard_late(event->track)) {
                 event->frame += notes_late() - std::min(notes_late(), *late);
             }
         }
@@ -393,13 +394,13 @@ bool RecordModel::waits_for_clip(const engine::RecordedEvent& event) const
 
 bool RecordModel::records(engine::TrackId track) const
 {
-    return state() == State::records && engine_.records_sound(track);
+    return state() == State::records && engine_.recorder().records_sound(track);
 }
 
 std::size_t RecordModel::recorded_tracks() const
 {
     return static_cast<std::size_t>(std::ranges::count_if(
-        engine_.armed_tracks(), [this](engine::TrackId track) { return records(track); }));
+        engine_.recorder().armed_tracks(), [this](engine::TrackId track) { return records(track); }));
 }
 
 void RecordModel::hear(const engine::RecordedEvent& event)
@@ -511,7 +512,8 @@ std::vector<RecordModel::Growing> RecordModel::growing() const
         add(closing.recording, closing.takes, closing.until, closing.adds);
     }
     if (recording_ && recording_->begun()) {
-        add(*recording_, takes_, engine_.recorded_until(), engine_.adds_notes());
+        const auto now = engine_.recorder().state();
+        add(*recording_, takes_, now.until, now.adds_notes);
     }
     // Of the passes of a loop range, those are seen that no later one covers.
     for (std::size_t n = all.size(); n-- > 0;) {
@@ -529,8 +531,8 @@ std::vector<RecordModel::Growing> RecordModel::growing() const
 std::optional<double> RecordModel::room_for_armed() const
 {
     std::size_t channels = 0;
-    for (const engine::TrackId track : engine_.armed_tracks()) {
-        channels += engine_.taken_channels(track);
+    for (const engine::TrackId track : engine_.recorder().armed_tracks()) {
+        channels += engine_.recorder().taken_channels(track);
     }
     const std::uint32_t rate = engine_.device_rate();
     if (channels == 0 || rate == 0) {
@@ -583,20 +585,20 @@ void RecordModel::poll()
     }
     // Before what is told: that comes after it, and has the clips as they are now.
     if (recording_->begun() && !ending_) {
-        recording_->follow(editor_.project(), engine_.recorded_until());
+        recording_->follow(editor_.project(), engine_.recorder().state().until);
     }
     for (Take& take : takes_) {
         take.ended = take.sound->ended();
     }
-    const bool overran = engine_.recording_overran();
-    (void)engine_.end_recording_without_device();
+    const bool overran = engine_.recorder().state().overran;
+    (void)engine_.recorder().end_without_device();
     drain();
     if (recording_->ended()) {
         close(recording_->lost_device() ? "Recording ended: the audio device went away, or was "
                                           "opened anew."
                                         : "");
     } else if (overran) {
-        recording_->end(engine_.recorded_until());
+        recording_->end(engine_.recorder().state().until);
         close("Recording ended: too much happened at once.");
     } else if (ending_ && held_.empty() && ++*ending_ > most_polls) {
         finish();
@@ -609,7 +611,7 @@ void RecordModel::poll()
 
 bool RecordModel::adds_heard_notes() const
 {
-    return (recording_ && recording_->begun() && engine_.adds_notes())
+    return (recording_ && recording_->begun() && engine_.recorder().state().adds_notes)
            || std::ranges::any_of(closing_, &Closing::adds);
 }
 
@@ -618,9 +620,9 @@ void RecordModel::add_notes(engine::Project& heard) const
     for (const Closing& closing : closing_) {
         closing.recording.add_notes_to(heard, closing.until);
     }
-    if (recording_ && recording_->begun() && engine_.adds_notes()) {
+    if (recording_ && recording_->begun() && engine_.recorder().state().adds_notes) {
         // What is played now is heard again after the end of the range.
-        const engine::Tick now = engine_.recorded_until();
+        const engine::Tick now = engine_.recorder().state().until;
         const engine::Tick end = heard.loop_range().end;
         recording_->add_notes_to(heard, heard.loops() ? std::max(now, end) : now);
     }
@@ -629,7 +631,7 @@ void RecordModel::add_notes(engine::Project& heard) const
 void RecordModel::hear_added_notes()
 {
     using namespace std::chrono_literals;
-    if (!recording_->begun() || !engine_.adds_notes() || !editor_.project().loops()
+    if (!recording_->begun() || !engine_.recorder().state().adds_notes || !editor_.project().loops()
         || recording_->keys_moved() == heard_keys_) {
         return;
     }
@@ -642,17 +644,17 @@ void RecordModel::finish()
     using namespace std::chrono_literals;
     constexpr auto rest = 5ms;
     if (recording_) {
-        engine_.set_recording(false);
+        engine_.recorder().set_on(false);
         drain();
         // The engine is to say where the sounds end.
         for (int n = 0; n < 40 && !takes_.empty() && recording_->begun() && !recording_->ended();
              ++n) {
             std::this_thread::sleep_for(rest);
-            (void)engine_.end_recording_without_device();
+            (void)engine_.recorder().end_without_device();
             drain();
         }
         if (recording_->begun()) {
-            recording_->end(engine_.recorded_until());
+            recording_->end(engine_.recorder().state().until);
             close("");
         } else { // it only waited
             drop_takes();
@@ -667,7 +669,7 @@ void RecordModel::finish()
                 sum += take.sound->frames() + take.sound->written();
             }
         }
-        return sum + engine_.told_until();
+        return sum + engine_.recorder().state().told_until;
     };
     const auto begun = std::chrono::steady_clock::now();
     auto moved = begun;
@@ -690,7 +692,7 @@ void RecordModel::finish()
 void RecordModel::close(std::string why)
 {
     for (const Take& take : takes_) {
-        engine_.stop_sound(take.number); // one that has not begun
+        engine_.recorder().stop_sound(take.number); // one that has not begun
         if (why.empty() && take.sound->cut_short()) {
             why = "There was no memory left to record all of the sound.";
         }
@@ -702,16 +704,17 @@ void RecordModel::close(std::string why)
         }
         return useless;
     });
-    const bool any_midi = std::ranges::any_of(engine_.armed_tracks(), [&](engine::TrackId id) {
+    const bool any_midi = std::ranges::any_of(
+        engine_.recorder().armed_tracks(), [&](engine::TrackId id) {
         const auto& tracks = editor_.project().tracks();
         const auto track = std::ranges::find(tracks, id, &engine::Track::id);
         return track != tracks.end() && track->kind == engine::TrackKind::midi;
     });
     closing_.push_back({.recording = std::move(*recording_),
                         .takes = std::exchange(takes_, {}),
-                        .until = engine_.recorded_until(),
+                        .until = engine_.recorder().state().until,
                         .notes = any_midi,
-                        .adds = engine_.adds_notes(),
+                        .adds = engine_.recorder().state().adds_notes,
                         .why = std::move(why)});
     recording_.reset();
     ending_.reset();
@@ -723,7 +726,7 @@ void RecordModel::write_closed(bool patient)
     while (!closing_.empty()) {
         const Closing& next = closing_.front();
         if (patient && !next.recording.lost_device()
-            && next.notes && engine_.told_until() < next.recording.notes_until()) {
+            && next.notes && engine_.recorder().state().told_until < next.recording.notes_until()) {
             return;
         }
         for (Take& take : closing_.front().takes) {
@@ -886,7 +889,7 @@ std::vector<engine::ListedRecording> RecordModel::files() const
         list(closing.recording, closing.takes, closing.until, all);
     }
     if (recording_ && recording_->begun()) {
-        list(*recording_, takes_, engine_.recorded_until(), all);
+        list(*recording_, takes_, engine_.recorder().state().until, all);
     }
     return all;
 }
@@ -907,7 +910,7 @@ std::optional<engine::Project> RecordModel::project_so_far() const
         add(closing.recording, closing.takes, closing.until);
     }
     if (goes_on) {
-        add(*recording_, takes_, engine_.recorded_until());
+        add(*recording_, takes_, engine_.recorder().state().until);
     }
     return copy;
 }

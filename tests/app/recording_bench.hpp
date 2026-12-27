@@ -199,7 +199,7 @@ public:
             project().set_track_pan(track, -1.0);
         });
         run(1);
-        engine.arm(track, true);
+        engine.recorder().arm(track, true);
         return track;
     }
     void start()

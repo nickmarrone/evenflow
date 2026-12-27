@@ -882,7 +882,7 @@ std::string GridModel::why_tracks_stay(const std::vector<engine::TrackId>& track
 {
     const std::size_t outermost = project_.outermost(tracks).size();
     for (const engine::Track& track : project_.tracks()) {
-        if (!engine_.records_sound(track.id)
+        if (!engine_.recorder().records_sound(track.id)
             && (slots_ == nullptr || !slots_->in_track(track.id))) {
             continue;
         }

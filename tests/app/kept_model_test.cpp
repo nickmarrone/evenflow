@@ -97,7 +97,7 @@ TrackId armed_keys(Bench& bench)
         bench.project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});
     });
     bench.run(256);
-    bench.engine.arm(keys, true);
+    bench.engine.recorder().arm(keys, true);
     bench.run(256);
     return keys;
 }
@@ -286,11 +286,11 @@ TEST_CASE("A memory reaches back as far as it is set, and goes with the arming",
     {
         bench.by_hand = phrase(second / 2);
         bench.run(second);
-        bench.engine.arm(voice, false);
+        bench.engine.recorder().arm(voice, false);
         bench.run(256);
         CHECK_FALSE(model.remembers());
         CHECK(keep(bench) == "Arm a track first: what comes in on it is remembered.");
-        bench.engine.arm(voice, true);
+        bench.engine.recorder().arm(voice, true);
         bench.run(second);
         CHECK(keep(bench) == "Nothing came in on the armed tracks.");
         CHECK(clips_in_slots(bench, voice) == 0);

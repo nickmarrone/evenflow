@@ -214,7 +214,7 @@ TEST_CASE("An Outboard that nobody hears or that is not in time changes nothing"
     CHECK(rig.clock() == drum.front());
     if (how == 2) {
         // Recorded, though it is not heard, it is in time again.
-        rig.engine.arm(rig.voice, true);
+        rig.engine.recorder().arm(rig.voice, true);
         CHECK(rig.engine.leaves_early(rig.engine.connections().outboards.front()));
         CHECK(rig.engine.compensated_latency() == trip);
     }
@@ -265,8 +265,8 @@ TEST_CASE("What is recorded of an Outboard is where it is heard in the mix",
     Outboard outboard = modular();
     outboard.in_time = in_time;
     Rig rig({outboard});
-    rig.engine.arm(rig.voice, true);
-    const auto begun = rig.engine.remember_sound(
+    rig.engine.recorder().arm(rig.voice, true);
+    const auto begun = rig.engine.recorder().remember_sound(
         rig.voice, std::make_shared<SoundMemory>(1, 48'000, 1.0), trip);
     REQUIRE(begun);
     CHECK(begun->late == trip); // what the mix waits, or the way there and back

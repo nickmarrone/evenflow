@@ -62,7 +62,7 @@ struct Keys {
             bench.project().set_track_midi_output(keys, MidiOutputTarget{.port = "Out", .channel = 1});
         });
         bench.run(256);
-        bench.engine.arm(keys, true);
+        bench.engine.recorder().arm(keys, true);
     }
     // At 120 BPM, in beats since the start as they are played, round after round.
     void note(double from, double to, std::uint8_t pitch)
@@ -183,7 +183,7 @@ TEST_CASE("Five passes make five takes, of which parts are chosen",
 
     // The join is heard without a click.
     (void)bench.session->editor().edit("Mute", [&] { project.set_track_mute(bench.song, true); });
-    bench.engine.arm(track, false);
+    bench.engine.recorder().arm(track, false);
     project.set_loops(false);
     bench.session->editor().hand_over();
     REQUIRE(bench.engine.transport().locate(4 * beat));
@@ -218,15 +218,15 @@ TEST_CASE("A pass that comes from before the range has what is there too, and wh
     CAPTURE(armed_first);
     Bench bench;
     const TrackId track = bench.armed("Voice", "Mic");
-    bench.engine.arm(track, armed_first);
+    bench.engine.recorder().arm(track, armed_first);
     loop(bench, 2 * beat, 4 * beat);
     bench.record().toggle();
     REQUIRE(bench.engine.transport().play());
     bench.run(second / 2);
     REQUIRE(bench.record().state() == State::records);
-    bench.engine.arm(track, !armed_first);
+    bench.engine.recorder().arm(track, !armed_first);
     bench.run(second);
-    bench.engine.arm(track, true);
+    bench.engine.recorder().arm(track, true);
     bench.run(second); // 2.5 seconds, or 5 beats
     const Tick now = bench.engine.transport().state().tick;
     CHECK((now < 4 * beat) == armed_first);

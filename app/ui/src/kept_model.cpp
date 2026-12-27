@@ -42,7 +42,7 @@ KeptModel::~KeptModel()
 {
     record_.remove_hearer(this);
     for (const Remembered& each : sounds_) {
-        engine_.stop_sound(each.take);
+        engine_.recorder().stop_sound(each.take);
     }
 }
 
@@ -61,14 +61,14 @@ void KeptModel::set_minutes(int minutes)
 
 bool KeptModel::remembers() const
 {
-    return minutes_ > 0 && !engine_.armed_tracks().empty();
+    return minutes_ > 0 && !engine_.recorder().armed_tracks().empty();
 }
 
 std::size_t KeptModel::bytes(int minutes) const
 {
     std::uint32_t channels = 0;
-    for (const engine::TrackId track : engine_.armed_tracks()) {
-        channels += engine_.taken_channels(track);
+    for (const engine::TrackId track : engine_.recorder().armed_tracks()) {
+        channels += engine_.recorder().taken_channels(track);
     }
     return engine::SoundMemory::bytes(channels > 0 ? channels : 2, rate() > 0 ? rate() : 48'000,
                                       60.0 * minutes);
@@ -83,7 +83,7 @@ void KeptModel::hear(const RecordedEvent& event)
     }
     if (event.kept) {
         song_.push_back(event);
-    } else if (event.kind == Kind::midi && engine_.is_armed(event.track)) {
+    } else if (event.kind == Kind::midi && engine_.recorder().is_armed(event.track)) {
         notes_.push_back(event);
         if (event.from_port) { // as what it was played to was heard
             notes_.back().frame = less(event.frame, record_.notes_late());
@@ -96,7 +96,7 @@ void KeptModel::forget(engine::TrackId track)
 {
     std::erase_if(sounds_, [&](const Remembered& each) {
         if (each.track == track) {
-            engine_.stop_sound(each.take);
+            engine_.recorder().stop_sound(each.take);
         }
         return each.track == track;
     });
@@ -106,7 +106,7 @@ void KeptModel::forget(engine::TrackId track)
 
 void KeptModel::follow_armed()
 {
-    const std::vector<engine::TrackId>& armed = engine_.armed_tracks();
+    const std::vector<engine::TrackId>& armed = engine_.recorder().armed_tracks();
     std::vector<engine::TrackId> gone;
     for (const auto& [track, since] : since_) {
         if (minutes_ == 0 || std::ranges::find(armed, track) == armed.end()) {
@@ -115,8 +115,8 @@ void KeptModel::follow_armed()
     }
     for (const Remembered& each : sounds_) {
         if (each.memory->ended() || each.memory->sample_rate() != rate()
-            || each.memory->channels() != engine_.taken_channels(each.track)
-            || each.hardware != engine_.taken_hardware(each.track)) {
+            || each.memory->channels() != engine_.recorder().taken_channels(each.track)
+            || each.hardware != engine_.recorder().taken_hardware(each.track)) {
             gone.push_back(each.track);
         }
     }
@@ -130,13 +130,14 @@ void KeptModel::follow_armed()
         if (since_.contains(track)) {
             continue;
         }
-        if (const std::uint32_t channels = engine_.taken_channels(track); channels > 0) {
+        if (const std::uint32_t channels = engine_.recorder().taken_channels(track); channels > 0) {
             Remembered made{.track = track,
-                            .hardware = engine_.taken_hardware(track),
+                            .hardware = engine_.recorder().taken_hardware(track),
                             .memory = std::make_shared<engine::SoundMemory>(channels, rate(),
                                                                             60.0 * minutes_)};
             const auto begun =
-                engine_.remember_sound(track, made.memory, record_.round_trip(made.hardware));
+                engine_.recorder().remember_sound(track, made.memory,
+                                                  record_.round_trip(made.hardware));
             if (!begun) {
                 continue;
             }
@@ -144,14 +145,15 @@ void KeptModel::follow_armed()
             made.late = begun->late;
             sounds_.push_back(std::move(made));
         }
-        since_.emplace(track, engine_.told_until());
+        since_.emplace(track, engine_.recorder().state().told_until);
     }
 }
 
 void KeptModel::trim()
 {
     const std::uint64_t oldest =
-        less(engine_.told_until(), std::uint64_t{60} * static_cast<unsigned>(minutes_) * rate());
+        less(engine_.recorder().state().told_until,
+             std::uint64_t{60} * static_cast<unsigned>(minutes_) * rate());
     while (!notes_.empty() && notes_.front().frame < oldest) {
         notes_.pop_front();
     }
@@ -470,7 +472,7 @@ void KeptModel::keep()
         late = std::max(late, each.late);
     }
     // Of what is played now nothing has come in yet.
-    const std::uint64_t now = less(engine_.told_until(), late);
+    const std::uint64_t now = less(engine_.recorder().state().told_until, late);
     Lately found = lately(now);
     Job job;
     keep_stood(job, found);
