@@ -6,6 +6,7 @@
 // (`ctest --preset debug -L vcv`), through pw-jack. See vcv_harness.hpp.
 
 #include "vcv_rig.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
@@ -22,6 +23,7 @@ namespace {
 namespace engine = evenflow::engine;
 using namespace evenflow::test::vcv;
 using std::chrono::seconds;
+using evenflow::test::set_cv_outputs;
 
 constexpr const char* loopback_patch = "dc_loopback.json";
 constexpr std::uint32_t loopback_channels = 8;
@@ -35,7 +37,7 @@ public:
           pitch_(project_.add_device(track_, engine::CvLevelDevice{.output = "Pitch"})),
           mod_(project_.add_device(track_, engine::CvLevelDevice{.output = "Mod"}))
     {
-        engine_.set_cv_outputs({{"Pitch", 2}, {"Mod", 3}});
+        set_cv_outputs(engine_, {{"Pitch", 2}, {"Mod", 3}});
         engine_.update(project_);
     }
 

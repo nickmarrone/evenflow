@@ -6,6 +6,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -43,6 +44,8 @@ using evenflow::engine::TrackId;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -74,7 +77,7 @@ struct Rig {
     explicit Rig(const std::filesystem::path& folder = "cv-output-test")
         : project(folder, 1), track(project.add_audio_track("Audio"))
     {
-        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
+        set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
     }
     ~Rig() { device.stop(); }
 
@@ -209,7 +212,7 @@ TEST_CASE("The span of a CV output scales the level", "[engine][CV-2]")
 
     // A new span recompiles the Project that was handed over; "Mod" is no
     // longer marked, so channel 3 is not CV and carries nothing.
-    rig.engine.set_cv_outputs({{"Pitch", 2, 5.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 5.0}});
     rig.run(128);
     CHECK(count_not_equal(rig.tap, 2, 192, 256, 0.5f) == 0);
     CHECK(count_not_equal(rig.tap, 3, 192, 256, 0.0f) == 0);
@@ -268,18 +271,18 @@ TEST_CASE("The engine refuses CV outputs it cannot honour", "[engine][CV-1][CV-2
 {
     Engine engine;
     // Main goes to the first two outputs (TRK-13): never CV.
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"Left", 0, 10.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"Right", 1, 10.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 0.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, -1.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, not_a_number}}), std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0}, {"A", 3, 10.0}}),
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"Left", 0, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"Right", 1, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 0.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, -1.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, not_a_number}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 10.0}, {"A", 3, 10.0}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0}, {"B", 2, 10.0}}),
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 10.0}, {"B", 2, 10.0}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"", 2, 10.0}}), std::invalid_argument);
-    CHECK_NOTHROW(engine.set_cv_outputs({{"A", 2, 10.0}, {"B", 3, 1.0}}));
-    CHECK_NOTHROW(engine.set_cv_outputs({}));
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"", 2, 10.0}}), std::invalid_argument);
+    CHECK_NOTHROW(set_cv_outputs(engine, {{"A", 2, 10.0}, {"B", 3, 1.0}}));
+    CHECK_NOTHROW(set_cv_outputs(engine, {}));
 }
 
 TEST_CASE("The first outputs can be CV once Main goes elsewhere", "[engine][CV-1][TRK-13]")
@@ -288,8 +291,8 @@ TEST_CASE("The first outputs can be CV once Main goes elsewhere", "[engine][CV-1
     (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.5});
     rig.engine.update(rig.project);
     // Main takes the CV output's channel and gives it its own, in one go.
-    rig.engine.set_outputs({2, 3}, {{"Pitch", 0, 10.0}});
-    CHECK(rig.engine.main_outputs() == evenflow::engine::MainOutputs{2, 3});
+    set_outputs(rig.engine, {2, 3}, {{"Pitch", 0, 10.0}});
+    CHECK(rig.engine.connections().main == evenflow::engine::MainOutputs{2, 3});
     rig.run(128);
     CHECK(count_not_equal(rig.tap, 0, 0, 128, 0.25f) == 0);
     for (const std::size_t c : {1u, 2u, 3u}) {
@@ -297,10 +300,10 @@ TEST_CASE("The first outputs can be CV once Main goes elsewhere", "[engine][CV-1
     }
 
     // Neither may take the other's channel, and nothing changes when asked to.
-    CHECK_THROWS_AS(rig.engine.set_outputs({0, 1}, {{"Pitch", 0, 10.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_cv_outputs({{"Pitch", 3, 10.0}}), std::invalid_argument);
-    CHECK_THROWS_AS(rig.engine.set_outputs({4, 5}, {{"Pitch", 4, 10.0}}), std::invalid_argument);
-    CHECK(rig.engine.main_outputs() == evenflow::engine::MainOutputs{2, 3});
+    CHECK_THROWS_AS(set_outputs(rig.engine, {0, 1}, {{"Pitch", 0, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(rig.engine, {{"Pitch", 3, 10.0}}), std::invalid_argument);
+    CHECK_THROWS_AS(set_outputs(rig.engine, {4, 5}, {{"Pitch", 4, 10.0}}), std::invalid_argument);
+    CHECK(rig.engine.connections().main == evenflow::engine::MainOutputs{2, 3});
 }
 
 TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]")
@@ -310,7 +313,7 @@ TEST_CASE("After the engine stops, CV outputs read 0 V at once", "[engine][CV-7]
     Project project("cv-output-test", 1);
     const TrackId track = project.add_audio_track("Audio");
     (void)project.add_device(track, CvLevelDevice{.output = "Pitch", .level_volts = 5.0});
-    engine.set_cv_outputs({{"Pitch", 2, 10.0}});
+    set_cv_outputs(engine, {{"Pitch", 2, 10.0}});
     engine.update(project);
 
     std::vector<std::vector<float>> storage(4, std::vector<float>(block_frames, -7.0f));
@@ -386,7 +389,7 @@ TEST_CASE("A calibrated output writes the corrected sample values", "[engine][CV
     Rig rig;
     // "Pitch" really produces 0.2 V + 0.9 times what it is asked for; "Mod"
     // is not calibrated.
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}, {"Mod", 3, 1.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}, {"Mod", 3, 1.0}});
     (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.0});
     (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Mod", .level_volts = 0.5});
     rig.engine.update(rig.project);
@@ -399,7 +402,7 @@ TEST_CASE("A calibrated output writes the corrected sample values", "[engine][CV
     CHECK(count_not_equal(rig.tap, 3, 0, 300, 0.5f) == 0);
 
     // Another calibration moves the sample for the same request.
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {-0.5, 1.25}, std::nullopt}, {"Mod", 3, 1.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0, {-0.5, 1.25}, std::nullopt}, {"Mod", 3, 1.0}});
     rig.run(300);
     const float shifted = static_cast<float>((2.0 + 0.5) / 1.25 / 10.0);
     CHECK(count_not_equal(rig.tap, 2, 448, 600, shifted) == 0);
@@ -410,7 +413,7 @@ TEST_CASE("Calibration that pushes the output past its span clips", "[engine][CV
     Rig rig;
     // Asking for 9.5 V from an output that gives only 0.8 of what it is asked
     // needs 11.875 V.
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.0, 0.8}, std::nullopt}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0, {0.0, 0.8}, std::nullopt}});
     (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 9.5});
     rig.engine.update(rig.project);
     rig.run(256);
@@ -421,7 +424,7 @@ TEST_CASE("Calibration that pushes the output past its span clips", "[engine][CV
 TEST_CASE("A test level is held raw, whatever the Project asks", "[engine][CV-3]")
 {
     Rig rig;
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}});
     (void)rig.project.add_device(rig.track, CvLevelDevice{.output = "Pitch", .level_volts = 2.0});
     rig.engine.update(rig.project);
 
@@ -445,10 +448,10 @@ TEST_CASE("A test level is held raw, whatever the Project asks", "[engine][CV-3]
 TEST_CASE("A calibration without a positive gain is refused", "[engine][CV-3]")
 {
     Engine engine;
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {0.0, 0.0}, std::nullopt}}),
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 10.0, {0.0, 0.0}, std::nullopt}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {0.0, -1.0}, std::nullopt}}),
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 10.0, {0.0, -1.0}, std::nullopt}}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_cv_outputs({{"A", 2, 10.0, {not_a_number, 1.0}, std::nullopt}}),
+    CHECK_THROWS_AS(set_cv_outputs(engine, {{"A", 2, 10.0, {not_a_number, 1.0}, std::nullopt}}),
                     std::invalid_argument);
 }

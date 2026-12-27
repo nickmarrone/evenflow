@@ -82,7 +82,8 @@ private:
 
     // The Outboards with the round trip as the device has it now, which other JACK clients
     // can change (LAT-10).
-    void set_inputs(const AudioSettings& settings);
+    [[nodiscard]] std::vector<engine::HardwareInput>
+    timed_inputs(const AudioSettings& settings) const;
     void follow_round_trip();
     void timerCallback() override { follow_round_trip(); }
 

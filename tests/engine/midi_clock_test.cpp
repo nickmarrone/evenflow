@@ -5,6 +5,7 @@
 // which frames.
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -43,6 +44,7 @@ using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::engine::TransportBlock;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 
 namespace evenflow::engine {
 // For the messages of a failed check.
@@ -90,7 +92,7 @@ struct Rig {
     }
     ~Rig() { device.stop(); }
 
-    void sync(bool on) { engine.set_midi_outputs({{"Synced", on}, {"Plain"}}); }
+    void sync(bool on) { set_midi_outputs(engine, {{"Synced", on}, {"Plain"}}); }
     void play() { REQUIRE(engine.transport().play()); }
     void stop() { REQUIRE(engine.transport().stop()); }
     void run(std::size_t frames) { device.step(frames); }
@@ -296,7 +298,7 @@ TEST_CASE("As the engine stops, so does what follows its clock", "[engine][SYNC-
     Engine engine;
     TempFolder folder;
     const Project project{folder.path(), 1};
-    engine.set_midi_outputs({{"Synced", true}});
+    set_midi_outputs(engine, {{"Synced", true}});
     engine.prepare(AudioFormat{.sample_rate = 48000.0,
                                .max_block_frames = 64,
                                .input_channels = 0,

@@ -17,6 +17,7 @@
 #include "common/plugin_spec.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../support/device.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -37,6 +38,7 @@ namespace tp = evenflow::test_plugins;
 using evenflow::test::found_plugin;
 using evenflow::test::problems_of;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -79,7 +81,7 @@ struct Song {
     Song()
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}});
+        set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}});
         engine.plugins().set_hosting(
             PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                           .plugins = {found_plugin(tp::Kind::recorder_instrument),

@@ -5,6 +5,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -33,6 +34,7 @@ using evenflow::app::ProjectSession;
 using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -137,7 +139,7 @@ void use_everything(Project& project, const std::filesystem::path& file)
 RenderedChannels play(const Project& project)
 {
     Engine engine;
-    engine.set_cv_outputs({{"CV", 2, 10.0}});
+    set_cv_outputs(engine, {{"CV", 2, 10.0}});
     engine.update(project);
     OfflineRenderer renderer(engine, {.sample_rate = 48'000.0,
                                       .max_block_frames = 256,

@@ -5,6 +5,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -38,6 +39,9 @@ using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -62,14 +66,14 @@ struct Rig {
                                                      .velocity = 100});
         }
         (void)project.add_device(one, ClockDevice{.output = "Pulse", .pulses_per_quarter = 1});
-        engine.set_cv_outputs({{"Pulse", pulse_channel, 10.0}});
+        set_cv_outputs(engine, {{"Pulse", pulse_channel, 10.0}});
         offsets(0.0, 0.0);
     }
     ~Rig() { device.stop(); }
 
     void offsets(double first, double second)
     {
-        engine.set_midi_outputs({{"One", true, first}, {"Two", false, second}});
+        set_midi_outputs(engine, {{"One", true, first}, {"Two", false, second}});
     }
     void launch()
     {
@@ -201,7 +205,7 @@ TEST_CASE("An input port's offset delays the notes that come in", "[engine][SYNC
                                          std::pair{-10.0, std::size_t{0}});
     CAPTURE(offset);
     Rig rig;
-    rig.engine.set_midi_inputs({{.name = "Keys", .offset_ms = offset}, {.name = "Pads"}});
+    set_midi_inputs(rig.engine, {{.name = "Keys", .offset_ms = offset}, {.name = "Pads"}});
     rig.project.set_track_midi_input(
         rig.one, MidiInputSource{.port = "Keys", .channel = {}, .monitor = InputMonitor::on});
     rig.project.set_track_midi_input(
@@ -221,8 +225,8 @@ TEST_CASE("The engine refuses an offset beyond 100 ms", "[engine][SYNC-3]")
 {
     Engine engine;
     for (const double offset : {100.1, -100.1, std::numeric_limits<double>::quiet_NaN()}) {
-        CHECK_THROWS_AS(engine.set_midi_outputs({{"One", false, offset}}), std::invalid_argument);
-        CHECK_THROWS_AS(engine.set_midi_inputs({{"One", true, offset}}), std::invalid_argument);
+        CHECK_THROWS_AS(set_midi_outputs(engine, {{"One", false, offset}}), std::invalid_argument);
+        CHECK_THROWS_AS(set_midi_inputs(engine, {{"One", true, offset}}), std::invalid_argument);
     }
-    CHECK_NOTHROW(engine.set_midi_outputs({{"One", false, -100.0}}));
+    CHECK_NOTHROW(set_midi_outputs(engine, {{"One", false, -100.0}}));
 }

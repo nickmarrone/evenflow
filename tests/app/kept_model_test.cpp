@@ -3,6 +3,7 @@
 // Keep what was played (REC-38, REC-39).
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/kept_model.hpp>
 
@@ -17,6 +18,8 @@
 #include <vector>
 
 using namespace evenflow::test;
+
+using evenflow::test::set_midi_inputs;
 
 namespace {
 
@@ -87,7 +90,7 @@ void stand(Bench& bench, std::size_t frames)
 
 TrackId armed_keys(Bench& bench)
 {
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
     TrackId keys{};
     (void)bench.session->editor().edit("Keys", [&] {
         keys = bench.project().add_midi_track("Keys");

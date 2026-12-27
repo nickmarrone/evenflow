@@ -4,6 +4,7 @@
 
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -25,6 +26,7 @@
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -51,7 +53,7 @@ struct Song {
         for (const std::size_t scene : filled) {
             add_clip(scene, beat);
         }
-        engine.set_midi_outputs({{"Synth"}});
+        set_midi_outputs(engine, {{"Synth"}});
     }
     ~Song() { device.stop(); }
     Song(const Song&) = delete;

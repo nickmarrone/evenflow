@@ -3,6 +3,7 @@
 // The export window without a window (UI-136, EXP-1, EXP-8, EXP-12, EXP-15, EXP-16, PRJ-44).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/export_model.hpp>
 
@@ -24,6 +25,8 @@ using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -232,8 +235,8 @@ TEST_CASE("With hardware in it an export is offered in real time, and plays it o
         rig.session.project().add_device(rig.audio, gear);
     });
     CHECK(rig.model.from_hardware() == std::vector<std::string>{"Break: 1/2"});
-    rig.engine.set_outputs({}, {}, {{.name = "To gear", .left = 2, .right = 3}});
-    rig.engine.set_hardware_inputs(
+    set_outputs(rig.engine, {}, {}, {{.name = "To gear", .left = 2, .right = 3}});
+    set_hardware_inputs(rig.engine,
         {{.name = "From gear", .left = 2, .right = 3, .trip_frames = 480}});
     const auto says = [&](const std::string& words) {
         return std::ranges::any_of(rig.model.warnings(), [&](const std::string& each) {

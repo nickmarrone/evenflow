@@ -3,6 +3,7 @@
 // What a strip says holds a track back that is played live (LAT-8).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/held_back_text.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -14,6 +15,7 @@
 using namespace evenflow::engine;
 using evenflow::app::held_back_in_all;
 using evenflow::app::held_back_text;
+using evenflow::test::set_hardware_inputs;
 
 TEST_CASE("A strip says what holds a live track back", "[app][LAT-8]")
 {
@@ -29,7 +31,7 @@ TEST_CASE("A strip says what holds a live track back", "[app][LAT-8]")
                     .max_block_frames = 64,
                     .input_channels = 1,
                     .output_channels = 2});
-    engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}}});
+    set_hardware_inputs(engine, {{.name = "Mic", .left = 0, .right = {}}});
     engine.update(project);
     CHECK(held_back_text(engine, project, live).empty());
 

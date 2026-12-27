@@ -8,6 +8,7 @@
 
 #include "../engine/midi_bytes.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 #include "../support/samples.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
@@ -52,6 +53,8 @@ using evenflow::test::midi_file_bytes;
 using evenflow::test::problems_of;
 using evenflow::test::recorder_effect;
 using evenflow::test::silent;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -156,8 +159,8 @@ struct Rig {
         }
         project.set_launch_quantization(LaunchQuantization::none());
         (void)project.set_instrument(track, recorder(format));
-        engine.set_midi_outputs({{"Synth"}});
-        engine.set_midi_inputs({{.name = "Keys"}});
+        set_midi_outputs(engine, {{"Synth"}});
+        set_midi_inputs(engine, {{.name = "Keys"}});
         engine.plugins().set_hosting(hosting());
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
         engine.prepare(AudioFormat{.sample_rate = static_cast<double>(sample_rate),

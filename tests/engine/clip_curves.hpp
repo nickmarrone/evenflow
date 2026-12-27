@@ -7,6 +7,7 @@
 
 #include "output_tap.hpp"
 #include "timeline_rig.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/automation.hpp>
 
@@ -94,7 +95,7 @@ struct Levels {
                        .output_channels = 4,
                        .midi_output_ports = 1})
     {
-        engine.set_cv_outputs({{"One", 2, span}, {"Two", 3, span}});
+        evenflow::test::set_cv_outputs(engine, {{"One", 2, span}, {"Two", 3, span}});
     }
     ~Levels() { device.stop(); }
 

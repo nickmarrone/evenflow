@@ -23,6 +23,7 @@
 
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../support/device.hpp"
 #include "../support/mappings.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -49,6 +50,8 @@ using Catch::Approx;
 namespace tp = evenflow::test_plugins;
 using namespace std::chrono_literals;
 using evenflow::test::mappings_of;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_outputs;
 namespace engine = evenflow::engine;
 
 
@@ -91,8 +94,8 @@ struct Rig {
 
     Rig()
     {
-        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
-        engine.set_midi_outputs({{"Synth"}, {"Drums"}});
+        set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Mod", 3, 1.0}});
+        set_midi_outputs(engine, {{"Synth"}, {"Drums"}});
         PluginScanResult result;
         result.report.plugins = {found_plugin(Kind::recorder_instrument), found_plugin(Kind::crash),
                                  found_plugin(Kind::recorder_effect)};

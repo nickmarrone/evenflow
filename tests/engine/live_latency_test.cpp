@@ -4,6 +4,7 @@
 // before its Devices instead, and stay in time.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -28,6 +29,11 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test;
+
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -63,7 +69,7 @@ struct Rig {
                                         .unit = TrackDelay::Unit::samples});
         project.set_hardware_input(live, "Mic");
         project.set_input_monitor(live, monitor);
-        engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}}});
+        set_hardware_inputs(engine, {{.name = "Mic", .left = 0, .right = {}}});
         engine.update(project);
     }
     RenderedChannels run(std::size_t frames, float level = 0.0f)
@@ -195,9 +201,9 @@ TEST_CASE("Notes played live leave at once, and those of a clip on the same trac
                                                               .length = ticks_per_quarter_note / 4,
                                                               .velocity = 100});
     Engine engine;
-    engine.set_cv_outputs({{"Gate", 2, 10.0}});
-    engine.set_midi_outputs({{"Port", false, 0.0}});
-    engine.set_midi_inputs({{.name = "Keys"}});
+    set_cv_outputs(engine, {{"Gate", 2, 10.0}});
+    set_midi_outputs(engine, {{"Port", false, 0.0}});
+    set_midi_inputs(engine, {{.name = "Keys"}});
     Tap tap{engine};
     LoopbackDevice device{tap, AudioFormat{.sample_rate = 48'000.0,
                                            .max_block_frames = 64,

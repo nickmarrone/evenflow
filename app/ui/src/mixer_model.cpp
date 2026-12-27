@@ -51,7 +51,7 @@ MixerModel::OutputView MixerModel::output_of(const engine::Track& track) const
     if (track.group) {
         view.group = project_.track(*track.group).name;
     }
-    for (const engine::HardwareOutput& output : engine_.hardware_outputs()) {
+    for (const engine::HardwareOutput& output : engine_.connections().hardware_outputs) {
         view.hardware.push_back(output.name);
     }
     view.found = track.audio_output.kind != engine::AudioOutput::Kind::hardware
@@ -149,7 +149,7 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                                .waits = held_back_text(engine_, project_, column.id),
                                .waits_in_all = held_back_in_all(engine_, column.id),
                                .as_heard = column.placed_as_heard};
-        for (const engine::HardwareInput& each : engine_.hardware_inputs()) {
+        for (const engine::HardwareInput& each : engine_.connections().hardware_inputs) {
             view.input->hardware.push_back(each.name);
             view.input->found = view.input->found || each.name == input.hardware;
         }

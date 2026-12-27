@@ -4,6 +4,7 @@
 // UI-141, IO-8), what grows while it is recorded (UI-144), and the room on the disk (UI-146).
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/input_model.hpp>
 #include <evenflow/app/status_model.hpp>
@@ -18,6 +19,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
 
 using namespace evenflow::test;
 using Arm = InputModel::Arm;
@@ -126,7 +129,7 @@ TEST_CASE("The level of an input stands beside the track's while it is armed or 
 TEST_CASE("A MIDI Track shows the notes that come in", "[app][UI-141]")
 {
     Bench bench;
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
     TrackId keys{};
     (void)bench.session->editor().edit("Keys", [&] {
         keys = bench.project().add_midi_track("Keys");
@@ -150,7 +153,7 @@ TEST_CASE("What is recorded can be seen as it grows", "[app][UI-144]")
     Bench bench;
     bench.clicks(beat, 10);
     const TrackId voice = bench.armed("Voice", "Mic");
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
     TrackId keys{};
     (void)bench.session->editor().edit("Keys", [&] {
         keys = bench.project().add_midi_track("Keys");

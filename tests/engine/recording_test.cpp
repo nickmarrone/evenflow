@@ -4,6 +4,7 @@
 // played back, and compared with what was heard.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/automation_edit.hpp>
@@ -27,6 +28,7 @@
 using namespace evenflow::test::timeline;
 using evenflow::test::copy_to_timeline;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -106,7 +108,7 @@ std::vector<Event> replayed(const Project& project, std::uint32_t block, std::in
                                    .input_channels = 0,
                                    .output_channels = 2,
                                    .midi_output_ports = 1});
-    engine.set_midi_outputs({{"Synth"}});
+    set_midi_outputs(engine, {{"Synth"}});
     engine.transport().set_tempo(project.tempo());
     engine.update(project);
     device.start();

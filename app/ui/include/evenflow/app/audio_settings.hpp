@@ -137,13 +137,13 @@ public:
     [[nodiscard]] engine::CvInputPasses cv_passes(std::size_t channel) const noexcept;
     // In channel order.
     [[nodiscard]] const std::vector<CvMark>& cv_marks() const noexcept { return cv_marks_; }
-    // The marks by name, as the engine takes them (Engine::set_cv_outputs()), or for the
-    // inputs (Engine::set_hardware_inputs()).
+    // The marks by name, as the engine takes them (DeviceConnections::cv_outputs), or for the
+    // inputs (DeviceConnections::hardware_inputs).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
     [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
     // The selectable names with their channels, as the engine takes the outputs
-    // a track may go to (TRK-20, Engine::set_outputs()), and the inputs it may take
-    // (TRK-31, Engine::set_hardware_inputs()).
+    // a track may go to (TRK-20, DeviceConnections::hardware_outputs), and the inputs it may take
+    // (TRK-31, DeviceConnections::hardware_inputs).
     [[nodiscard]] std::vector<engine::HardwareOutput> hardware_channels() const;
 
     // Grows with default names ("<prefix> N", the first free), or shrinks,
@@ -277,9 +277,9 @@ struct AudioSettings {
     // LatencyCorrection::max_ms, or not a number.
     bool set_latency_correction(double rate, std::uint32_t frames, double ms);
     // The CV outputs by name with their spans, this device's calibrations and pitch tables,
-    // as the engine takes them (Engine::set_cv_outputs()).
+    // as the engine takes them (DeviceConnections::cv_outputs).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
-    // The Hardware CV ins, likewise (Engine::set_hardware_inputs()), and the clock among them.
+    // The Hardware CV ins, likewise (DeviceConnections::hardware_inputs), and the clock among them.
     [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
     [[nodiscard]] std::optional<engine::CvClockSource> clock_source() const;
     // The Outboards with what they take at `sample_rate`. `round_trip` tells in frames how late

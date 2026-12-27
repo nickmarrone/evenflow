@@ -704,8 +704,8 @@ std::optional<std::string> AudioSettings::problem() const
             }
         }
     }
-    if (midi_inputs.size() > engine::Engine::max_midi_inputs) {
-        return "more than " + std::to_string(engine::Engine::max_midi_inputs)
+    if (midi_inputs.size() > engine::DeviceConnections::max_midi_inputs) {
+        return "more than " + std::to_string(engine::DeviceConnections::max_midi_inputs)
                + " MIDI input ports";
     }
     // Main's outputs carry audio (TRK-13).

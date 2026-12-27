@@ -4,6 +4,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hardware_cv_out.hpp>
@@ -26,6 +27,7 @@ using namespace evenflow::engine;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 using Catch::Matchers::WithinAbs;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -36,7 +38,7 @@ constexpr Tick beat = ticks_per_quarter_note;
 struct Rig {
     explicit Rig(double span = 10.0)
     {
-        engine.set_cv_outputs({{"Pitch", 2, span}, {"Other", 3, span}});
+        set_cv_outputs(engine, {{"Pitch", 2, span}, {"Other", 3, span}});
         out = project.add_module(HardwareCvOut{.output = "Pitch"});
         span_volts = span;
         device.start();
@@ -152,7 +154,7 @@ TEST_CASE("It adds to what else goes there, stops where the output does, and is 
     CHECK(opened.modulators() == rig.project.modulators());
 
     // With no output of that name nothing leaves, and nothing else is moved.
-    rig.engine.set_cv_outputs({{"Pitch", 3, 5.0}, {"Another", 2, 5.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 3, 5.0}, {"Another", 2, 5.0}});
     rig.engine.update(rig.project);
     (void)rig.run(4'800);
     CHECK(rig.run(1)[0] == 0.0);

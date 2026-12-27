@@ -4,6 +4,7 @@
 // The engine between a loopback and an open Project, for the tests that record what comes in.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -53,7 +54,7 @@ public:
                    std::uint64_t correction = 0, const std::function<void(Bench&)>& setup = {})
         : correction_(correction)
     {
-        engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}},
+        evenflow::test::set_hardware_inputs(engine, {{.name = "Mic", .left = 0, .right = {}},
                                     {.name = "Line", .left = 1, .right = {}},
                                     {.name = "Both", .left = 2, .right = 3}});
         session = std::make_unique<ProjectSession>(engine, folder.path() / "song");

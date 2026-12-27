@@ -9,6 +9,7 @@
 #include "device_helpers.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -34,6 +35,7 @@ using namespace evenflow::engine;
 using Catch::Approx;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -86,7 +88,7 @@ struct Rig {
     {
         project.set_launch_quantization(LaunchQuantization::none());
         project.set_lfo_rate(lfo, rate_hz);
-        engine.set_cv_outputs({{"Pitch 1", pitch_1, span},
+        set_cv_outputs(engine, {{"Pitch 1", pitch_1, span},
                                {"Pitch 2", pitch_2, span},
                                {"Gate", gate_1, span},
                                {"Level", level_channel, span}});
@@ -359,7 +361,7 @@ struct FourVoices {
         project.set_lfo_rate(lfo, 5.0);
         project.set_per_voice(lfo, true);
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
     }
     ~FourVoices() { loopback.stop(); }
 

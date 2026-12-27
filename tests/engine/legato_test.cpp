@@ -5,6 +5,7 @@
 #include "stretch_rig.hpp"
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/loopback_device.hpp>
@@ -26,6 +27,7 @@
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -61,7 +63,7 @@ struct Song {
     explicit Song()
     {
         project.set_launch_quantization(LaunchQuantization::none());
-        engine.set_midi_outputs({{"Synth"}});
+        set_midi_outputs(engine, {{"Synth"}});
     }
     ~Song() { device.stop(); }
     Song(const Song&) = delete;

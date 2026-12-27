@@ -4,6 +4,7 @@
 // audio, the metronome, clocks and launches, wherever playing starts and blocks end.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -32,6 +33,9 @@ using namespace evenflow::test::timeline;
 using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -178,7 +182,7 @@ TEST_CASE("Notes and MIDI clocks fall on the sample that the changing tempo give
     CAPTURE(block, from);
     Song song;
     Engine engine;
-    engine.set_midi_outputs({{.name = "Synth", .sync = true}});
+    set_midi_outputs(engine, {{.name = "Synth", .sync = true}});
     engine.update(song.project);
     LoopbackDevice device(engine, {.sample_rate = static_cast<double>(rate),
                                    .max_block_frames = block,
@@ -278,7 +282,7 @@ TEST_CASE("A launch waits for the bar that the song has there", "[engine][TMP-8]
     song.project.add_midi_note(clip, {.pitch = 100, .start = 0, .length = quarter, .velocity = 90});
     song.project.set_track_midi_output(grid, MidiOutputTarget{.port = "Synth", .channel = 2});
     Engine engine;
-    engine.set_midi_outputs({{.name = "Synth"}});
+    set_midi_outputs(engine, {{.name = "Synth"}});
     engine.update(song.project);
     LoopbackDevice device(engine, {.sample_rate = static_cast<double>(rate),
                                    .max_block_frames = 512,
@@ -481,7 +485,7 @@ TEST_CASE("What follows the tempo sounds the same wherever the blocks end",
 
     const auto render = [&](std::uint32_t block) {
         Engine engine;
-        engine.set_outputs({}, {{"Clock", 2, 10.0}}, {{"Steady", 3, 4}});
+        set_outputs(engine, {}, {{"Clock", 2, 10.0}}, {{"Steady", 3, 4}});
         engine.update(song.project);
         OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
                                           .max_block_frames = block,
@@ -551,7 +555,7 @@ TEST_CASE("Repeating the loop range starts again at the tempo and the bar of its
     song.project.set_loop_range({.start = 5 * bar, .end = 7 * bar});
     song.project.set_loops(true);
     Engine engine;
-    engine.set_midi_outputs({{.name = "Synth"}});
+    set_midi_outputs(engine, {{.name = "Synth"}});
     engine.update(song.project);
     LoopbackDevice device(engine, {.sample_rate = static_cast<double>(rate),
                                    .max_block_frames = block,
@@ -592,7 +596,7 @@ TEST_CASE("Under a clock that is followed the tempo changes rest, the time signa
     Song song;
     song.project.set_signature_changes({{}, {.tick = bar, .signature = seven_eight}});
     Engine engine;
-    engine.set_midi_inputs({{.name = "In", .sync = true}});
+    set_midi_inputs(engine, {{.name = "In", .sync = true}});
     engine.update(song.project);
     LoopbackDevice device(engine, {.sample_rate = static_cast<double>(rate),
                                    .max_block_frames = 512,

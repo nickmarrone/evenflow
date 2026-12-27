@@ -5,6 +5,7 @@
 
 #include "../engine/output_tap.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 #include "../support/patch_of_modules.hpp"
 
 #include <evenflow/app/project_session.hpp>
@@ -38,6 +39,7 @@ using evenflow::test::patch_notes;
 using evenflow::test::patch_of_modules;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -51,7 +53,7 @@ constexpr std::size_t beat_frames = 24'000;
 std::array<std::vector<double>, 4> played(const Project& project, std::size_t frames)
 {
     Engine engine;
-    engine.set_cv_outputs({{"Pitch", 2, span}, {"Held", 3, span}, {"A", 4, span}, {"B", 5, span}});
+    set_cv_outputs(engine, {{"Pitch", 2, span}, {"Held", 3, span}, {"A", 4, span}, {"B", 5, span}});
     Tap tap{engine};
     LoopbackDevice device{tap, {.sample_rate = rate,
                                 .max_block_frames = block,

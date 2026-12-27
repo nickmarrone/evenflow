@@ -5,7 +5,7 @@
 // and no edit of one is heard as a click. How the Project holds them is in
 // return_test.cpp.
 
-#include "../../engine/src/render_graph.hpp"
+#include "../../engine/src/graph_builder.hpp"
 #include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
@@ -332,10 +332,10 @@ TEST_CASE("A Send at -inf that nothing modulates adds nothing to the render grap
     const TrackId first = project.add_return("First");
     const TrackId second = project.add_return("Second");
     const auto sends = [&] {
-        RenderGraph graph(project, [](const auto& clip) { return evenflow::engine::SelectedAudio{.audio = clip.audio}; });
-        CHECK(graph.has_sends_of(project));
+        const auto graph = evenflow::engine::build_graph({.project = project, .device = {}});
+        CHECK(graph->has_sends_of(project));
         std::vector<TrackId> found;
-        for (const SendNode& send : graph.find(track)->sends) {
+        for (const SendNode& send : graph->find(track)->sends) {
             found.push_back(send.to);
         }
         return found;

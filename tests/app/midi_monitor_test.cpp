@@ -4,6 +4,7 @@
 // notes come in on the loopback device and leave on the track's MIDI output.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -18,6 +19,8 @@
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -31,8 +34,8 @@ struct Rig {
                                      .midi_output_ports = 1,
                                      .midi_input_ports = 1})
     {
-        engine.set_midi_outputs({{"Synth"}});
-        engine.set_midi_inputs({{.name = "Keys"}});
+        set_midi_outputs(engine, {{"Synth"}});
+        set_midi_inputs(engine, {{.name = "Keys"}});
         track = session.grid().add_midi_track();
         session.grid().clear_selection();
         session.project().set_track_midi_output(session.project().tracks().at(track).id,

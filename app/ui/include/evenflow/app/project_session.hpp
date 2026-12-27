@@ -72,10 +72,10 @@ public:
     [[nodiscard]] std::vector<Found> find(std::string_view text) const
     {
         return find_in(*project_, text,
-                       {.outboards = engine_.outboards(),
-                        .inputs = engine_.hardware_inputs(),
-                        .outputs = engine_.hardware_outputs(),
-                        .cv_outputs = engine_.cv_outputs()});
+                       {.outboards = engine_.connections().outboards,
+                        .inputs = engine_.connections().hardware_inputs,
+                        .outputs = engine_.connections().hardware_outputs,
+                        .cv_outputs = engine_.connections().cv_outputs});
     }
     [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
     [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }

@@ -363,15 +363,16 @@ ChainModel::HardwareView ChainModel::hardware_of(const engine::Device& device) c
         view.settings = settings_of(engine::audio_input_of(*gates));
     }
     if (const engine::Outboard* const outboard =
-            engine::outboard_of(device, engine_.outboards(), engine_.cv_outputs(),
-                                engine_.hardware_outputs())) {
+            engine::outboard_of(device, engine_.connections().outboards, engine_.connections().cv_outputs,
+                                engine_.connections().hardware_outputs)) {
         view.outboard = outboard->name;
     }
     view.measures = measured_ && measured_->second == view.id;
     view.midi_ports = std::move(there.midi_ports);
-    const auto input = std::ranges::find(engine_.hardware_inputs(), view.input.value_or(""),
+    const auto input = std::ranges::find(engine_.connections().hardware_inputs,
+                                         view.input.value_or(""),
                                          &engine::HardwareInput::name);
-    if (input != engine_.hardware_inputs().end() && engine_.device_rate() > 0) {
+    if (input != engine_.connections().hardware_inputs.end() && engine_.device_rate() > 0) {
         view.trip_ms = 1000.0 * static_cast<double>(input->trip_frames)
                        / static_cast<double>(engine_.device_rate());
     }
@@ -816,8 +817,8 @@ std::string ChainModel::choose_hardware_instrument(const Target& target)
             return {}; // already there
         }
         auto device = engine::EffectDevice::of(engine::EffectKind::hardware_instrument);
-        if (!engine_.midi_outputs().empty()) {
-            device.cables.midi_port = engine_.midi_outputs().front().name;
+        if (!engine_.connections().midi_outputs.empty()) {
+            device.cables.midi_port = engine_.connections().midi_outputs.front().name;
         }
         (void)add_to_chain(target, std::move(device));
         return {};
@@ -878,7 +879,7 @@ std::string ChainModel::set_hardware_output(const Target& target, engine::Device
                                             const std::optional<std::string>& output)
 {
     if (output) {
-        const std::vector<engine::HardwareOutput>& outputs = engine_.hardware_outputs();
+        const std::vector<engine::HardwareOutput>& outputs = engine_.connections().hardware_outputs;
         const auto found = std::ranges::find(outputs, *output, &engine::HardwareOutput::name);
         if (found == outputs.end()) {
             return quoted(*output) + " is not there.";
@@ -953,9 +954,10 @@ std::optional<std::string> ChainModel::poll_measured()
     const engine::Track* const track = find(target);
     const engine::Device* const found = track != nullptr ? track->device(device) : nullptr;
     const HardwareView cables = found != nullptr ? hardware_of(*found) : HardwareView{};
-    const auto input = std::ranges::find(engine_.hardware_inputs(), cables.input.value_or(""),
+    const auto input = std::ranges::find(engine_.connections().hardware_inputs,
+                                         cables.input.value_or(""),
                                          &engine::HardwareInput::name);
-    if (input == engine_.hardware_inputs().end() || engine_.device_rate() == 0) {
+    if (input == engine_.connections().hardware_inputs.end() || engine_.device_rate() == 0) {
         return device_gone;
     }
     const std::size_t which = cables.sends_sound ? engine::HardwareEffectSetting::time

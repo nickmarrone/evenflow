@@ -4,6 +4,7 @@
 // heard, which is as late as the device's outputs and what plugins hold back.
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -13,6 +14,9 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 using namespace evenflow::test;
 
@@ -30,8 +34,8 @@ struct Notes {
                    double offset_ms = 0.0)
         : bench(buffer, latency)
     {
-        bench.engine.set_midi_inputs({{.name = "Keyboard", .offset_ms = offset_ms}});
-        bench.engine.set_midi_outputs({{.name = "Out"}});
+        set_midi_inputs(bench.engine, {{.name = "Keyboard", .offset_ms = offset_ms}});
+        set_midi_outputs(bench.engine, {{.name = "Out"}});
         (void)bench.session->editor().edit("Keys", [&] {
             keys = project().add_midi_track("Keys");
             project().set_track_midi_input(keys, MidiInputSource{.port = "Keyboard"});

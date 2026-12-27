@@ -19,6 +19,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include "common/plugin_spec.hpp"
+#include "../support/device.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -38,6 +39,8 @@ using evenflow::test::found_plugin;
 using evenflow::test::same_bits;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -73,11 +76,11 @@ struct Session {
                                                    .plugins = {found_plugin(tp::Kind::latent_effect)},
                                                    .wait = 10s,
                                                    .loading = PluginLoading::blocking});
-        engine.set_cv_outputs({{"Pitch", pitch_channel, 10.0},
+        set_cv_outputs(engine, {{"Pitch", pitch_channel, 10.0},
                                {"Gate", gate_channel, 10.0},
                                {"Clock", clock_channel, 10.0},
                                {"Level", level_channel, 10.0}});
-        engine.set_midi_outputs({{"Synth", true}});
+        set_midi_outputs(engine, {{"Synth", true}});
         (void)project.add_device(voice, PitchGateDevice{});
         set_pitch_gate_output(project, voice, &PitchGateVoiceOutputs::pitch, "Pitch");
         set_pitch_gate_output(project, voice, &PitchGateVoiceOutputs::gate, "Gate");

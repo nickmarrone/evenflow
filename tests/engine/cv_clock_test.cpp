@@ -3,6 +3,7 @@
 // The transport follows a clock of the modular, and its reset and run (SYNC-17, SYNC-18).
 
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -26,6 +27,8 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_inputs;
 
 namespace {
 
@@ -41,7 +44,7 @@ struct Rig {
             project.set_loop_range({.start = 8 * beat, .end = 16 * beat});
             project.set_loops(true);
         }
-        engine.set_hardware_inputs({},
+        set_hardware_inputs(engine, {},
                                    {{.name = "Clock", .channel = 0},
                                     {.name = "Reset", .channel = 1},
                                     {.name = "Run", .channel = 2},
@@ -366,21 +369,21 @@ TEST_CASE("A clock of the modular needs an input that is there, and comes before
 {
     Engine engine;
     const std::vector<CvInput> inputs{{.name = "Clock", .channel = 0}};
-    engine.set_hardware_inputs({}, inputs, CvClockSource{.clock = "Another"});
+    set_hardware_inputs(engine, {}, inputs, CvClockSource{.clock = "Another"});
     CHECK_FALSE(engine.follows_clock());
-    engine.set_hardware_inputs({}, inputs, CvClockSource{.clock = "Clock"});
+    set_hardware_inputs(engine, {}, inputs, CvClockSource{.clock = "Clock"});
     CHECK(engine.follows_clock());
-    CHECK_THROWS_AS(engine.set_hardware_inputs({}, inputs, CvClockSource{.clock = "Clock",
+    CHECK_THROWS_AS(set_hardware_inputs(engine, {}, inputs, CvClockSource{.clock = "Clock",
                                                                          .pulses = 3}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(engine.set_hardware_inputs({}, inputs, CvClockSource{.clock = "Clock",
+    CHECK_THROWS_AS(set_hardware_inputs(engine, {}, inputs, CvClockSource{.clock = "Clock",
                                                                          .offset_ms = 1.0e6}),
                     std::invalid_argument);
 
     // The song is as much behind the pulses as the offset says, or ahead of them.
     const double offset = GENERATE(-10.0, 10.0);
     Rig rig({.clock = "Clock", .offset_ms = offset});
-    rig.engine.set_midi_inputs({{.name = "Port", .sync = true}});
+    set_midi_inputs(rig.engine, {{.name = "Port", .sync = true}});
     Clock clock{.rig = rig, .at = 1000.0};
     clock.send_beats(8);
     clock.run();

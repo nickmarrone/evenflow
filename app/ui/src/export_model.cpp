@@ -244,7 +244,7 @@ std::vector<std::string> ExportModel::from_hardware() const
     const engine::Project& project = session_.project();
     std::vector<std::string> names;
     for (const engine::TrackId track : engine::tracks_from_hardware(
-             project, engine_.hardware_inputs(), engine_.outboards())) {
+             project, engine_.connections().hardware_inputs, engine_.connections().outboards)) {
         names.push_back(track == engine::main_track ? std::string("Main")
                                                     : project.track(track).name);
     }
@@ -448,7 +448,7 @@ std::string ExportModel::start()
         .sample_rate = sample_rate(),
         .block_frames = engine_.device_block_frames(),
         .render_threads = engine_.render_threads(),
-        .hardware = engine_.hardware_outputs(),
+        .hardware = engine_.connections().hardware_outputs,
         .hosting = engine_.plugins().hosting()};
     if (choices_.tail && !choices_.as_loop) {
         settings.tail = in_real_time() ? choices_.live_tail_seconds : choices_.tail_seconds;

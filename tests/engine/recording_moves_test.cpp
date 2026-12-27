@@ -4,6 +4,7 @@
 // (REC-4, REC-5), and acceptance scenario 32.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/automation_edit.hpp>
@@ -26,6 +27,7 @@
 
 using namespace evenflow::test::timeline;
 using evenflow::test::copy_to_timeline;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -274,7 +276,7 @@ TEST_CASE("Acceptance scenario 32: a performance becomes a song",
                                    .input_channels = 0,
                                    .output_channels = 2,
                                    .midi_output_ports = 1});
-    engine.set_midi_outputs({{"Synth"}});
+    set_midi_outputs(engine, {{"Synth"}});
     engine.transport().set_tempo(after.tempo());
     engine.update(after);
     device.start();

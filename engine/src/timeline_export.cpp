@@ -251,7 +251,8 @@ TimelineExport::TimelineExport(Project project, ExportSettings settings)
         std::vector<TrackId> closed;
         for (const Track& track : project_.tracks()) {
             if (track.kind == TrackKind::audio && !track.audio_input.hardware.empty()
-                && !hears_outboard(track, live_->setup.hardware_inputs, live_->setup.outboards)) {
+                && !hears_outboard(track, live_->setup.connections.hardware_inputs,
+                                   live_->setup.connections.outboards)) {
                 closed.push_back(track.id);
             }
         }
@@ -354,7 +355,7 @@ TimelineExport::State TimelineExport::render()
             output.right = channels++;
         }
     }
-    engine->set_outputs({.left = 0, .right = 1}, {}, settings_.hardware);
+    engine->connect({.main = {.left = 0, .right = 1}, .hardware_outputs = settings_.hardware});
     std::vector<Engine::TrackOutput> tracks;
     for (std::size_t n = 0; n < files.outputs.size(); ++n) {
         if (const std::optional<TrackId> track = settings_.files[n].track) {

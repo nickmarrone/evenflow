@@ -21,6 +21,7 @@
 #include "common/plugin_spec.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../support/device.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -40,6 +41,7 @@ using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -117,7 +119,7 @@ void check_every_destination(const Project& project, TrackId track, ClipId clip,
 {
     constexpr std::size_t frames = 10'000;
     Engine engine;
-    engine.set_cv_outputs({{"Mod", mod_channel, span}});
+    set_cv_outputs(engine, {{"Mod", mod_channel, span}});
     engine.plugins().set_hosting(hosting());
     Tap tap{engine};
     LoopbackDevice device{tap, format};

@@ -7,6 +7,7 @@
 #include "paced_device.hpp"
 #include "paced_playback.hpp"
 #include "projects.hpp"
+#include "../tests/support/device.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/record_model.hpp>
@@ -30,6 +31,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+using evenflow::test::set_hardware_inputs;
 
 namespace evenflow::benchmark {
 
@@ -88,7 +91,7 @@ Result recorded_inputs(const Options& options, JobProgress& progress)
     for (std::uint32_t n = 0; n < count; ++n) {
         inputs.push_back({.name = "In " + std::to_string(n + 1), .left = n, .right = {}});
     }
-    engine.set_hardware_inputs(inputs);
+    set_hardware_inputs(engine, inputs);
     // As the app has them: what is recorded is then played from the disk, and is not read whole
     // when the recording ends.
     app::ProjectSession session(

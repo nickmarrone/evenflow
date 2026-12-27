@@ -230,6 +230,9 @@ private:
     void drag_points(Point from, Point to, const std::string& held,
                      const std::function<void()>& meanwhile = {});
     [[nodiscard]] bool log_is_clean() const;
+    // The end of the app's log and, once the app has gone, how it went: its exit code (128 and
+    // the signal, if one ended it) and the report it wrote if it crashed.
+    [[nodiscard]] std::string last_words(std::size_t of_log = 1'500) const;
     // Keeps what in it cannot be used with the keys, or has no name.
     void note_gaps(const Look& seen) const;
     void note_lost_keys() const;

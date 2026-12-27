@@ -6,6 +6,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "playback_support.hpp"
 #include "plugin_state_support.hpp"
 
@@ -49,6 +50,7 @@ using evenflow::test::TempFolder;
 using evenflow::test::test_clip;
 using evenflow::test::plugin_state::gain_of;
 using evenflow::test::plugin_state::write_state_file;
+using evenflow::test::set_outputs;
 using namespace std::chrono_literals;
 
 namespace {
@@ -492,7 +494,7 @@ TEST_CASE("A plugin's three outputs feed three tracks, and two tracks play it on
     const bool late = GENERATE(false, true);
     CAPTURE(late);
     Session session(4);
-    session.engine.set_outputs({}, {}, {{"Out 3/4", 2, 3}});
+    set_outputs(session.engine, {}, {}, {{"Out 3/4", 2, 3}});
     Project& project = session.project;
     const TrackId drums = session.midi("Drums", {note(36, quarter / 4, quarter / 2)});
     const DeviceId device =

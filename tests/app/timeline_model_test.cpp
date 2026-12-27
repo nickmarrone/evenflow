@@ -2,6 +2,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/timeline_model.hpp>
 
@@ -24,6 +25,7 @@ using evenflow::test::copy_to_timeline;
 using evenflow::test::set_timeline_length;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -232,7 +234,7 @@ TEST_CASE("A track that plays CV shows its voltages", "[app][UI-121]")
 {
     Rig rig;
     const std::vector<CvOutput> outputs{{"Pitch out", 2, 5.0}, {"Gate out", 3, 10.0}};
-    rig.engine.set_cv_outputs(outputs);
+    set_cv_outputs(rig.engine, outputs);
     const std::size_t row = *rig.grid.track_position(rig.notes);
     CHECK(rig.timeline.voltages(row, outputs).empty());
     PitchGateDevice device;

@@ -4,6 +4,7 @@
 // what is missing of them, and Measure (HWD-1, HWD-2, HWD-8, HWD-10, HWD-11).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/hardware_cables.hpp>
@@ -26,6 +27,10 @@ using namespace evenflow::app;
 namespace engine = evenflow::engine;
 using Catch::Matchers::WithinAbs;
 using evenflow::test::TempFolder;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outboards;
+using evenflow::test::set_outputs;
 using Setting = engine::HardwareInstrumentSetting;
 
 namespace {
@@ -71,15 +76,15 @@ struct Rig {
         if (there) {
             outputs.push_back({.name = "To gear", .left = 3, .right = {}});
         }
-        plays.set_outputs({}, {{"Gate", 2, 10.0}}, std::move(outputs));
-        plays.set_midi_outputs(
+        set_outputs(plays, {}, {{"Gate", 2, 10.0}}, std::move(outputs));
+        set_midi_outputs(plays,
             {{.name = there ? "Synth" : "Another", .sync = false, .offset_ms = 0.0}});
         std::vector<engine::HardwareInput> inputs{
             {.name = "Voice", .left = 1, .right = {}, .trip_frames = 128}};
         if (there) {
             inputs.push_back({.name = "Synth in", .left = 3, .right = {}, .trip_frames = 128});
         }
-        plays.set_hardware_inputs(std::move(inputs));
+        set_hardware_inputs(plays, std::move(inputs));
     }
     [[nodiscard]] ChainModel::Target target() const { return chain.view().target; }
     [[nodiscard]] ChainModel::HardwareView hardware() const { return chain.view().hardware.value(); }
@@ -184,7 +189,7 @@ TEST_CASE("Measure sets Time to what the gear takes, as one step",
     CHECK(time() == 0.0);
 
     // In an Outboard it is that one's time that counts.
-    rig.plays.set_outboards({{.name = "Rack", .midi_outputs = {"Synth"}, .trip_frames = 300}});
+    set_outboards(rig.plays, {{.name = "Rack", .midi_outputs = {"Synth"}, .trip_frames = 300}});
     CHECK(rig.hardware().outboard == "Rack");
     CHECK(rig.chain.measure_time(rig.target(), id).find("Rack") != std::string::npos);
 }

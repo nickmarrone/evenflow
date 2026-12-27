@@ -3,6 +3,7 @@
 // Kill tests (TEST-20): this program again, that records and is killed at a random moment. What
 // it leaves is opened and compared with what was played (REC-34). EVENFLOW_KILLS says how often.
 
+#include "../support/device.hpp"
 #include "../support/processes.hpp"
 #include "recording_bench.hpp"
 
@@ -23,6 +24,8 @@
 #include <random>
 #include <string>
 #include <vector>
+
+using evenflow::test::set_midi_inputs;
 
 using namespace evenflow::test;
 namespace fs = std::filesystem;
@@ -59,7 +62,7 @@ TEST_CASE("Records until it is killed", "[.][records-until-killed]")
     }
     write_file(bench.folder.path() / "ramp.wav", float_wav_file(48'000, {ramp}));
     TrackId keys{};
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
     (void)bench.session->editor().edit("Set up", [&] {
         TimelineClip clip = bench.project().read_audio_clip(bench.folder.path() / "ramp.wav", false,
                                                             MediaStorage::copy);

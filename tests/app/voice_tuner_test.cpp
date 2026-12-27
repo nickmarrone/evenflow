@@ -6,6 +6,7 @@
 
 #include "../engine/device_helpers.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/tuner_model.hpp>
 #include <evenflow/app/voice_tuner.hpp>
@@ -41,6 +42,7 @@ using evenflow::engine::PitchGateVoiceOutputs;
 using evenflow::engine::PitchTable;
 using evenflow::engine::Project;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 using Step = VoiceTuner::Step;
 using Trouble = VoiceTuner::Trouble;
 
@@ -139,7 +141,7 @@ struct Rig {
             outputs.emplace_back(output_name("Gate", v), channel + 1, 10.0);
             voices.push_back({.pitch = output_name("Pitch", v), .gate = output_name("Gate", v)});
         }
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
         (void)project.add_device(track, PitchGateDevice{});
         set_pitch_gate(project, track, &PitchGateDevice::voices, voices);
         engine.update(project);
@@ -340,7 +342,7 @@ TEST_CASE("Each thing that can be wrong with an oscillator is told at its note",
 TEST_CASE("A voltage beyond the span is told, and its note can be skipped", "[app][TUN-12]")
 {
     Rig rig;
-    rig.engine.set_cv_outputs({{"Pitch 1", 2, 5.0}, {"Gate 1", 3, 10.0}});
+    set_cv_outputs(rig.engine, {{"Pitch 1", 2, 5.0}, {"Gate 1", 3, 10.0}});
     // It plays C2 at -2 V, but needs more than 5 V for the third octave above middle C.
     rig.gear.voices[0].octaves = [](double tens) {
         const double volts = tens / 2.0; // the gear takes full scale for 10 V
@@ -426,7 +428,7 @@ TEST_CASE("The tuner stops with the device, and with Stop all sound", "[app][TUN
         rig.engine.stop_all_sound();
         rig.device.step(1'024);
     }
-    SECTION("the outputs change") { rig.engine.set_cv_outputs({}); }
+    SECTION("the outputs change") { set_cv_outputs(rig.engine, {}); }
     CHECK(tuner.poll());
     CHECK(tuner.step() == Step::stopped);
     CHECK(tuner.voices().empty());

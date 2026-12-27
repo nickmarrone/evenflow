@@ -4,6 +4,7 @@
 // they are about: docs/spec/m4/coverage.md says where.
 
 #include "recording_bench.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
@@ -22,6 +23,9 @@
 #include <thread>
 #include <vector>
 
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_inputs;
+
 using namespace evenflow::test;
 
 namespace {
@@ -38,7 +42,7 @@ EffectDevice gear_with(const std::string& output, const std::string& input)
 
 TrackId add_keys(Bench& bench, const std::string& name)
 {
-    bench.engine.set_midi_inputs({{.name = "Keyboard"}});
+    set_midi_inputs(bench.engine, {{.name = "Keyboard"}});
     TrackId keys{};
     (void)bench.session->editor().edit("Keys", [&] {
         keys = bench.project().add_midi_track(name);
@@ -62,7 +66,7 @@ TEST_CASE("Acceptance scenario 44: a click is recorded on its tick beside a late
              : LoopbackDevice::Latency{.input = 1'000, .output = 3'900, .hidden = 700};
     Bench bench(buffer, latency, told ? 0 : 700, [](Bench& of) {
         // Gear that takes 2000 samples, on a track of its own: all others wait for it.
-        of.engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}},
+        set_hardware_inputs(of.engine, {{.name = "Mic", .left = 0, .right = {}},
                                        {.name = "Line", .left = 1, .right = {}, .trip_frames = 2'000}});
         const TrackId other = of.project().add_audio_track("Gear");
         of.project().add_device(other, gear_with("Nowhere", "Line"));

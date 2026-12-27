@@ -4,6 +4,7 @@
 
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hardware_cv_out.hpp>
@@ -28,6 +29,7 @@ using namespace evenflow::engine;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 using Catch::Matchers::WithinAbs;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -43,7 +45,7 @@ struct Rig {
                        .input_channels = 4,
                        .output_channels = 4})
     {
-        engine.set_cv_outputs({{"Wave", 2, 10.0}, {"Gate", 3, 10.0}});
+        set_cv_outputs(engine, {{"Wave", 2, 10.0}, {"Gate", 3, 10.0}});
         project.set_lfo_rate(lfo, 7.0);
         cable = project.add_offset(lfo, ModulatorSettingDestination{wave, HardwareCvOut::signal},
                                    -0.5);

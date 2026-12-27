@@ -7,6 +7,7 @@
 #include "device_helpers.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -39,6 +40,7 @@ using evenflow::engine::TrackId;
 using evenflow::engine::VoiceAllocation;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
 
 namespace {
 
@@ -85,7 +87,7 @@ struct Rig {
             outputs.push_back({"Velocity " + number, channel + 2, 10.0});
         }
         (void)project.add_device(track, pitch_gate);
-        engine.set_cv_outputs(outputs);
+        set_cv_outputs(engine, outputs);
     }
     ~Rig() { device.stop(); }
 

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../support/device.hpp"
+
 #include <evenflow/app/status_text.hpp>
 #include <evenflow/engine/engine.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+
+using evenflow::test::set_midi_outputs;
 
 using namespace evenflow::app;
 using namespace std::chrono_literals;
@@ -28,9 +32,9 @@ TEST_CASE("The status bar says whether clock is sent", "[app][UI-57][SYNC-1]")
 {
     evenflow::engine::Engine engine;
     CHECK_FALSE(engine.sends_clock());
-    engine.set_midi_outputs({{.name = "Synth"}, {.name = "Drums", .sync = true}});
+    set_midi_outputs(engine, {{.name = "Synth"}, {.name = "Drums", .sync = true}});
     CHECK(engine.sends_clock());
-    engine.set_midi_outputs({{.name = "Synth"}});
+    set_midi_outputs(engine, {{.name = "Synth"}});
     CHECK_FALSE(engine.sends_clock());
 
     CHECK(clock_sent_text(false, true) == "off");

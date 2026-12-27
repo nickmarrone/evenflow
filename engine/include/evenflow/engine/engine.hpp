@@ -5,12 +5,9 @@
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/clearing.hpp>
-#include <evenflow/engine/cv.hpp>
-#include <evenflow/engine/cv_clock.hpp>
-#include <evenflow/engine/outboard.hpp>
+#include <evenflow/engine/device_connections.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/held_back.hpp>
-#include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/input_meters.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
@@ -18,7 +15,6 @@
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
-#include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/oscillator_link.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
@@ -301,66 +297,14 @@ public:
     // the time signature, where they have changed. Allocates.
     void update(const Project& project);
 
-    // The CV outputs: the output channels the user marked as CV, each with its
-    // name and span (CV-1, CV-2). They are device settings, not the Project's
-    // (PRJ-5): the Project's CV level devices name the output they send to
-    // (CV-3), and the Project last handed over by update() is compiled again
-    // for them. A CV output carries only CV: audio never reaches it (CV-1), and
-    // an output nothing sends to sits at 0 V. Throws std::invalid_argument,
-    // changing nothing, for one of Main's channels, a span that is not a
-    // positive finite number of volts, an empty name, or a name or channel used
-    // twice.
-    void set_cv_outputs(std::vector<CvOutput> outputs);
-    [[nodiscard]] const std::vector<CvOutput>& cv_outputs() const noexcept { return cv_outputs_; }
-
-    // The two outputs Main goes to (TRK-13): the first two until set_outputs() says
-    // otherwise.
-    [[nodiscard]] MainOutputs main_outputs() const noexcept
-    {
-        return main_outputs_.load(std::memory_order_relaxed);
-    }
-
-    // Both at once, so that each can take channels the other leaves, and the
-    // hardware outputs that tracks may go to (TRK-20): the Project last handed over
-    // by update() is compiled again for them. A hardware output may share Main's
-    // channels, which then carry both (TRK-21). set_cv_outputs() keeps the others
-    // given here. Throws as it does, changing nothing, if Main's two are the same
-    // channel or one is a CV output, and for a hardware output without a name, of a
-    // CV output's channel, or of the same channel twice, and for a name or a channel
-    // two of them use.
-    void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs,
-                     std::vector<HardwareOutput> hardware = {});
-    [[nodiscard]] const std::vector<HardwareOutput>& hardware_outputs() const noexcept
-    {
-        return hardware_outputs_;
-    }
-    // The hardware inputs that Audio Tracks may take in (TRK-31): the Project last handed
-    // over by update() is compiled again for them. A track whose input is not among them
-    // hears nothing of it (TRK-32). Throws std::invalid_argument, changing nothing, for one
-    // without a name, and for a name or a channel two of them use.
-    // With them the Hardware CV ins (CV-36), which are for the modules of the Project that name
-    // them. They have channels of their own; their spans and calibrations are as with
-    // set_cv_outputs().
-    // The transport follows `clock`, whatever the MIDI ports say, if the input it names is there
-    // (SYNC-17). Throws likewise if its pulses are not among the choices or its offset is beyond
-    // max_midi_offset_ms.
-    void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {},
-                             std::optional<CvClockSource> clock = {});
-    [[nodiscard]] const std::vector<CvInput>& cv_inputs() const noexcept { return cv_inputs_; }
-    [[nodiscard]] const std::vector<MidiOutputPort>& midi_outputs() const noexcept
-    {
-        return midi_outputs_;
-    }
-    [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
-    {
-        return hardware_inputs_;
-    }
-    // The gear that is cabled to the device (LAT-9). The Project last handed over by update() is
-    // compiled again for them. Throws std::invalid_argument, changing nothing, as
-    // check_outboards() does.
-    static constexpr double max_trip_seconds = 2.0;
-    void set_outboards(std::vector<Outboard> outboards);
-    [[nodiscard]] const std::vector<Outboard>& outboards() const noexcept { return outboards_; }
+    // What the audio and MIDI devices have. The Project last handed over by update() is compiled
+    // again for it, unless nothing is another than before. A CV output carries only CV: audio
+    // never reaches it (CV-1), and one that nothing sends to sits at 0 V. A track whose input,
+    // output or port is not there hears, or sends, nothing (TRK-10, TRK-12, TRK-32). Throws
+    // std::invalid_argument, changing nothing, as check_connections() does.
+    void connect(DeviceConnections connections);
+    [[nodiscard]] const DeviceConnections& connections() const noexcept { return connections_; }
+    static constexpr double max_trip_seconds = 2.0; // of an Outboard
     // Whether what goes to it leaves early: it is in time, and a track takes in one of its
     // inputs that is heard, or records it (LAT-11).
     [[nodiscard]] bool leaves_early(const Outboard& outboard) const;
@@ -423,13 +367,7 @@ public:
     // the metronome, the MIDI inputs and a clock to follow. Empty format: it has no device.
     struct DeviceSetup {
         AudioFormat format{.sample_rate = 0.0};
-        MainOutputs main{};
-        std::vector<CvOutput> cv_outputs{};
-        std::vector<HardwareOutput> hardware_outputs{};
-        std::vector<HardwareInput> hardware_inputs{};
-        std::vector<CvInput> cv_inputs{};
-        std::vector<MidiOutputPort> midi_outputs{};
-        std::vector<Outboard> outboards{};
+        DeviceConnections connections{};
         std::size_t render_threads = 0;
     };
     [[nodiscard]] DeviceSetup device_setup() const;
@@ -478,35 +416,10 @@ public:
     // for a name that is not a CV output or a voltage that is not finite.
     void hold_cv_test_level(const std::string& name, std::optional<double> volts);
 
-    // The MIDI output ports of the device, in the order of
-    // AudioBlock::midi_outputs: each one's name, which a MIDI Track's output
-    // names (TRK-12), and its Sync switch: a port that has it on sends clock
-    // while the transport plays (SYNC-1, see midi_clock.hpp); and its timing offset
-    // (SYNC-3). They are device
-    // settings, not the Project's (PRJ-5), and the Project last handed over by
-    // update() is compiled again for them. A
-    // track whose port is not among them sends nothing. Throws
-    // std::invalid_argument, changing nothing, for an empty name, a name used
-    // twice or an offset beyond max_midi_offset_ms.
-    void set_midi_outputs(std::vector<MidiOutputPort> ports);
-    // Whether any of them sends clock while the transport plays.
+    // Whether any MIDI output port sends clock while the transport plays (SYNC-1).
     [[nodiscard]] bool sends_clock() const noexcept;
 
-    // The MIDI input ports of the device, in the order of
-    // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
-    // name (TRK-10), its Track switch (SYNC-4): no track hears the notes of
-    // a port that has it off; its timing offset (SYNC-3); and its Sync switch,
-    // which makes it the clock source: the tempo is then its clock's
-    // (SYNC-10), smoothed (SYNC-11, see clock_tempo.hpp), and the Project's until
-    // enough clocks have come. They are device settings like the outputs, and
-    // the Project last handed over by update() is compiled again for them. A
-    // track whose port is not among them hears nothing. Throws
-    // std::invalid_argument, changing nothing, for an empty name, a name used
-    // twice, an offset beyond max_midi_offset_ms, more than one clock source or
-    // more than max_midi_inputs ports.
-    static constexpr std::size_t max_midi_inputs = 64;
-    void set_midi_inputs(std::vector<MidiInputPort> ports);
-    // Whether one of them, or the modular, is the clock source: Transport::state() then has the
+    // Whether a MIDI input port, or the modular, is the clock source: Transport::state() then has the
     // tempo being played, and the Project's has no effect. UI thread.
     [[nodiscard]] bool follows_clock() const noexcept;
 
@@ -1177,16 +1090,11 @@ private:
     std::optional<Project> compiled_project_;
     // What the clips that are played from the disk begin with stays in memory (DSK-2).
     std::vector<std::shared_ptr<const HeldStart>> held_starts_;
-    std::vector<CvOutput> cv_outputs_;
-    std::vector<HardwareOutput> hardware_outputs_;
-    std::vector<HardwareInput> hardware_inputs_;
-    std::vector<CvInput> cv_inputs_;
-    std::vector<Outboard> outboards_;
+    DeviceConnections connections_; // the UI thread's: see main_outputs_
     // Those of the graph compiled last, and its output of the metronome.
     std::vector<Outboard> outboards_early_;
     std::int32_t click_output_ = -1;
     std::size_t main_takes_ = 0; // RenderGraph::main_takes()
-    std::optional<CvClockSource> cv_clock_;
     // With the inputs it names, if it can be followed; and how many there have been.
     std::optional<CvClockInputs> cv_clock_inputs_;
     std::uint64_t cv_clocks_ = 0;
@@ -1210,8 +1118,6 @@ private:
     std::vector<const float*> heard_inputs_; // while that runs
     bool played_ = false;                    // the transport, in the block before
     bool silenced_ = false;                  // Stop all sound came in this block
-    std::vector<MidiOutputPort> midi_outputs_;
-    std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
     // Each track's stretchers for each pitch setting its clips in Smooth

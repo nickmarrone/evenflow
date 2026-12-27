@@ -64,12 +64,17 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     // Settings that break a rule are not opened either, so the engine keeps
     // the outputs it has.
     if (!settings.problem()) {
-        engine_.set_outputs(settings.main_outputs(), settings.cv_outputs(),
-                             settings.hardware_outputs());
-        set_inputs(settings);
+        engine_.connect({.main = settings.main_outputs(),
+                         .cv_outputs = settings.cv_outputs(),
+                         .hardware_outputs = settings.hardware_outputs(),
+                         .hardware_inputs = timed_inputs(settings),
+                         .cv_inputs = settings.cv_inputs(),
+                         .clock = settings.clock_source(),
+                         .midi_outputs =
+                             engine_midi_outputs(settings.midi_outputs, midi_port_settings_),
+                         .midi_inputs = engine_midi_inputs(settings.midi_inputs, midi_port_settings_),
+                         .outboards = engine_.connections().outboards}); // see follow_round_trip()
         engine_.metronome().set_output(settings.metronome_channel());
-        engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
-        engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
         // Before the device starts or restarts, so prepare() starts them.
         engine_.set_render_threads(settings.render_threads);
     }
@@ -135,7 +140,8 @@ void AudioController::apply(const AudioSettings& chosen)
     }
 }
 
-void AudioController::set_inputs(const AudioSettings& settings)
+std::vector<engine::HardwareInput>
+AudioController::timed_inputs(const AudioSettings& settings) const
 {
     std::vector<engine::HardwareInput> inputs = settings.hardware_inputs();
     for (engine::HardwareInput& each : inputs) {
@@ -143,21 +149,23 @@ void AudioController::set_inputs(const AudioSettings& settings)
             each.right ? round_trip_frames({each.left, *each.right})
                        : round_trip_frames({each.left}));
     }
-    engine_.set_hardware_inputs(std::move(inputs), settings.cv_inputs(), settings.clock_source());
+    return inputs;
 }
 
 void AudioController::follow_round_trip()
 {
     if (!settings_.problem()) {
-        set_inputs(settings_); // nothing happens unless it is another
-    }
-    const auto trip = session_.round_trip();
-    if (trip && !settings_.problem()) {
-        engine_.set_outboards(
-            settings_.outboards_at(trip->sample_rate, [this](std::size_t input) -> std::int64_t {
-                const auto of_it = session_.round_trip(input);
-                return of_it ? of_it->total_frames() : 0;
-            }));
+        // Nothing happens unless it is another, and a test level stays held.
+        engine::DeviceConnections now = engine_.connections();
+        now.hardware_inputs = timed_inputs(settings_);
+        if (const auto trip = session_.round_trip()) {
+            now.outboards = settings_.outboards_at(
+                trip->sample_rate, [this](std::size_t input) -> std::int64_t {
+                    const auto of_it = session_.round_trip(input);
+                    return of_it ? of_it->total_frames() : 0;
+                });
+        }
+        engine_.connect(std::move(now));
     }
     if (!isTimerRunning()) {
         startTimer(500);

@@ -5,6 +5,7 @@
 
 #include "cv_patches.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hardware_cv_in.hpp>
@@ -29,6 +30,9 @@
 using namespace evenflow::engine;
 using namespace evenflow::test;
 using Catch::Matchers::WithinAbs;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_hardware_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -169,8 +173,8 @@ TEST_CASE("Through a loopback a voltage comes back within a thousandth of the sp
     (void)project.add_offset(ModuleOutput(in, HardwareCvIn::signal), arrives, 5.0 / 20.0);
 
     Engine engine;
-    engine.set_cv_outputs({{"Out", 2, 10.0}, {"Back", 3, 10.0}});
-    engine.set_hardware_inputs({}, {{.name = "In", .channel = 2}});
+    set_cv_outputs(engine, {{"Out", 2, 10.0}, {"Back", 3, 10.0}});
+    set_hardware_inputs(engine, {}, {{.name = "In", .channel = 2}});
     LoopbackDevice device(engine, {.sample_rate = 48'000.0,
                                    .max_block_frames = 64,
                                    .input_channels = 4,
@@ -180,18 +184,18 @@ TEST_CASE("Through a loopback a voltage comes back within a thousandth of the sp
     CHECK_THAT(engine.modulated(arrives).value(), WithinAbs(sent, 0.001 * 10.0));
 
     // With another span for what it reads the voltage is another.
-    engine.set_hardware_inputs({}, {{.name = "In", .channel = 2, .span_volts = 5.0}});
+    set_hardware_inputs(engine, {}, {{.name = "In", .channel = 2, .span_volts = 5.0}});
     device.step(4800);
     CHECK_THAT(engine.modulated(arrives).value(), WithinAbs(0.5 * sent, 0.001 * 10.0));
 
     // Missing, it is at 0 V, and is found again by its name (CV-39).
-    engine.set_hardware_inputs({}, {{.name = "Another", .channel = 2}});
+    set_hardware_inputs(engine, {}, {{.name = "Another", .channel = 2}});
     device.step(4800);
     CHECK(engine.modulated(arrives).value() == 0.0);
-    engine.set_hardware_inputs({}, {{.name = "Another", .channel = 2}, {"In", 1}});
+    set_hardware_inputs(engine, {}, {{.name = "Another", .channel = 2}, {"In", 1}});
     device.step(4800);
     CHECK(engine.modulated(arrives).value() == 0.0);
-    engine.set_hardware_inputs({}, {{.name = "In", .channel = 2}});
+    set_hardware_inputs(engine, {}, {{.name = "In", .channel = 2}});
     device.step(4800);
     CHECK_THAT(engine.modulated(arrives).value(), WithinAbs(sent, 0.001 * 10.0));
     device.stop();
@@ -231,8 +235,8 @@ TEST_CASE("Pitch and gate of a modular play a track", "[engine][cv][CV-37][TOOL-
     };
     Engine engine;
     Modular modular(engine);
-    engine.set_midi_outputs({{"Out"}});
-    engine.set_hardware_inputs({}, {{.name = "Pitch", .channel = 2}, {.name = "Gate", .channel = 3}});
+    set_midi_outputs(engine, {{"Out"}});
+    set_hardware_inputs(engine, {}, {{.name = "Pitch", .channel = 2}, {.name = "Gate", .channel = 3}});
     LoopbackDevice device(modular, {.sample_rate = 48'000.0,
                                     .max_block_frames = 64,
                                     .input_channels = 4,
@@ -255,9 +259,9 @@ TEST_CASE("Hardware CV ins are checked, and what a Project keeps of one is its n
 {
     Engine engine;
     const auto refused = [&engine](std::vector<HardwareInput> inputs, std::vector<CvInput> cv) {
-        CHECK_THROWS_AS(engine.set_hardware_inputs(std::move(inputs), std::move(cv)),
+        CHECK_THROWS_AS(set_hardware_inputs(engine, std::move(inputs), std::move(cv)),
                         std::invalid_argument);
-        CHECK(engine.cv_inputs().empty());
+        CHECK(engine.connections().cv_inputs.empty());
     };
     refused({}, {{.name = ""}});
     refused({}, {{.name = "A"}, {.name = "B"}}); // both on the first channel

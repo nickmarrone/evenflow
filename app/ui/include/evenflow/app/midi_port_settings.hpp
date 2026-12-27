@@ -65,12 +65,12 @@ private:
 };
 
 // The device's MIDI input ports as the engine takes them
-// (Engine::set_midi_inputs()): each name with its Track and Sync switches and
+// (DeviceConnections::midi_inputs): each name with its Track and Sync switches and
 // offset.
 [[nodiscard]] std::vector<engine::MidiInputPort> engine_midi_inputs(
     const std::vector<std::string>& names, const MidiPortSettings& settings);
 
-// The same for its output ports (Engine::set_midi_outputs()): each name with its
+// The same for its output ports (DeviceConnections::midi_outputs): each name with its
 // Sync switch and offset.
 [[nodiscard]] std::vector<engine::MidiOutputPort> engine_midi_outputs(
     const std::vector<std::string>& names, const MidiPortSettings& settings);

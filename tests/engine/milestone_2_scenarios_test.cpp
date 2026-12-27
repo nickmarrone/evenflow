@@ -4,6 +4,7 @@
 // Those with plugins are in tests/plugins/milestone_2_scenarios_test.cpp.
 
 #include "../support/arrange.hpp"
+#include "../support/device.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -36,6 +37,9 @@ using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_outputs;
+using evenflow::test::set_outputs;
 
 namespace {
 
@@ -129,7 +133,7 @@ TEST_CASE("Three tracks send to a reverb, which sends to a delay, which sends ba
     // sends back.
     const auto play = [&](bool loop, const std::vector<Samples>& returned) {
         Mix mix(block, 6);
-        mix.engine.set_outputs({}, {}, {{"Reverb", 2, 3}, {"Delay", 4, 5}});
+        set_outputs(mix.engine, {}, {}, {{"Reverb", 2, 3}, {"Delay", 4, 5}});
         std::vector<TrackId> tracks;
         for (const char* const name : {"One", "Two", "Three"}) {
             tracks.push_back(mix.track(name, {impulse, impulse}));
@@ -253,7 +257,7 @@ TEST_CASE("A follower on the drums drives a voltage, in time with their sound",
 
     Mix mix(256, 3);
     constexpr double span = 10.0;
-    mix.engine.set_cv_outputs({{"Level", 2, span}});
+    set_cv_outputs(mix.engine, {{"Level", 2, span}});
     const TrackId kit = mix.track("Drums", {drums, drums});
     const TrackId rack = mix.project.add_audio_track("Rack");
     const DeviceId level = mix.project.add_device(rack, CvLevelDevice{.output = "Level"});
@@ -323,7 +327,7 @@ TEST_CASE("Four Scenes play by themselves for ten minutes, and the same again",
                         .length = static_cast<Tick>(2 + scene) * 4 * beat});
         }
         Engine engine;
-        engine.set_midi_outputs({{"Synth"}});
+        set_midi_outputs(engine, {{"Synth"}});
         engine.update(project);
         LoopbackDevice device(engine, {.sample_rate = 48000.0,
                                        .max_block_frames = 1'000,
@@ -394,8 +398,8 @@ TEST_CASE("Scenes at 90 BPM in 3/4 and 120 BPM in 4/4 change everything on the s
     (void)project.add_offset(lfo, CvLevelDestination{level}, 0.1);
 
     Engine engine;
-    engine.set_cv_outputs({{"Clock", 2, 10.0}, {"Beat", 3, 10.0}});
-    engine.set_midi_outputs({{.name = "Synth", .sync = true}});
+    set_cv_outputs(engine, {{"Clock", 2, 10.0}, {"Beat", 3, 10.0}});
+    set_midi_outputs(engine, {{.name = "Synth", .sync = true}});
     engine.update(project);
     Tap tap(engine);
     LoopbackDevice device(tap, {.sample_rate = 48'000.0,

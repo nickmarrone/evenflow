@@ -7,6 +7,7 @@
 
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -108,7 +109,7 @@ struct Notes {
     {
         project.set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 1});
         project.set_tempo(tempo);
-        engine.set_midi_outputs({{"Synth"}});
+        evenflow::test::set_midi_outputs(engine, {{"Synth"}});
         engine.transport().set_tempo(tempo);
     }
     ~Notes() { device.stop(); }

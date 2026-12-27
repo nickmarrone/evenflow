@@ -3,9 +3,11 @@
 
 // A Project of milestone 1 and how it is played, for PRJ-40. make.cpp here saved it with
 // milestone 1's own engine and wrote down what that played; milestone_1_project_test.cpp
-// opens it and compares. So this may only use what both versions have.
+// opens it and compares. So this may only use what both versions have, but for the CV outputs,
+// which that engine took by Engine::set_cv_outputs().
 
 #include "../../engine/wav_writer.hpp"
+#include "../../support/device.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -43,7 +45,7 @@ inline constexpr std::size_t channels = 5;    // Main, then Pitch, Gate and Cloc
 inline std::vector<double> play(const engine::Project& project)
 {
     engine::Engine engine;
-    engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Clock", 4, 10.0}});
+    set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Clock", 4, 10.0}});
     engine.update(project);
     // The engine of milestone 1 left the tempo to its callers, and this one gave none: what it
     // played is at the Transport's own, not at the Project's.

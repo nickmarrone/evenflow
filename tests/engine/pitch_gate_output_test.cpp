@@ -12,6 +12,7 @@
 #include "device_helpers.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -56,6 +57,9 @@ using evenflow::engine::Tick;
 using evenflow::engine::TrackId;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
+using evenflow::test::set_cv_outputs;
+using evenflow::test::set_midi_inputs;
+using evenflow::test::set_midi_outputs;
 
 namespace {
 
@@ -96,8 +100,8 @@ struct Rig {
         set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::pitch, "Pitch");
         set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::gate, "Gate");
         set_pitch_gate_output(project, track, &PitchGateVoiceOutputs::velocity, "Vel");
-        engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Vel", 4, 10.0}});
-        engine.set_midi_outputs({{"Synth"}});
+        set_cv_outputs(engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Vel", 4, 10.0}});
+        set_midi_outputs(engine, {{"Synth"}});
     }
     ~Rig() { device.stop(); }
 
@@ -274,7 +278,7 @@ TEST_CASE("The gate level is 1 to 10 V, through the span", "[engine][CV-13][CV-2
     const double volts = GENERATE(1.0, 5.0, 10.0);
     CAPTURE(volts);
     Rig rig;
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
     set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, volts);
     rig.clip({note(60, 0, 500)});
     rig.launch();
@@ -287,7 +291,7 @@ TEST_CASE("The gate level is 1 to 10 V, through the span", "[engine][CV-13][CV-2
 TEST_CASE("A clipped output goes on showing it for a while, through an edit", "[engine][CV-4][RT-2]")
 {
     Rig rig;
-    rig.engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
+    set_cv_outputs(rig.engine, {{"Pitch", 2, 10.0}, {"Gate", 3, 5.0}, {"Vel", 4, 10.0}});
     set_pitch_gate(rig.project, rig.track, &PitchGateDevice::gate_volts, 10.0);
     rig.clip({note(60, 0, 500)});
     rig.launch();
@@ -468,7 +472,7 @@ TEST_CASE("The voltages go through the output's calibration and span", "[engine]
     Rig rig;
     // "Pitch" really gives 0.2 V + 0.9 times what it is asked for; "Gate" is
     // an output of 1 V span.
-    rig.engine.set_cv_outputs(
+    set_cv_outputs(rig.engine,
         {{"Pitch", 2, 10.0, {0.2, 0.9}, std::nullopt}, {"Gate", 3, 1.0}, {"Vel", 4, 10.0}});
     rig.clip({note(72, 0, 1000, 127), note(48, 2000, 3000, 1)});
     rig.launch();
@@ -510,7 +514,7 @@ TEST_CASE("A pitch output calibrated with a meter is within 5 mV across its rang
     CAPTURE(span, offset, gain);
     Rig rig;
     const auto set_output = [&](evenflow::engine::CvCalibration calibration) {
-        rig.engine.set_cv_outputs({{"Pitch", 2, span, calibration}});
+        set_cv_outputs(rig.engine, {{"Pitch", 2, span, calibration}});
     };
     // Read to the millivolt, once the output has settled.
     const auto meter = [&] {
@@ -686,7 +690,7 @@ namespace {
 struct LiveRig : Rig {
     LiveRig()
     {
-        engine.set_midi_inputs({{.name = "Keys"}});
+        set_midi_inputs(engine, {{.name = "Keys"}});
         project.set_track_midi_input(track, MidiInputSource{.monitor = InputMonitor::on});
     }
     void at(std::uint64_t frame, const MidiMessage& message)
@@ -806,7 +810,7 @@ TEST_CASE("A glide through a pitch table is in tune with the oscillator all the 
         Rig rig;
         CvOutput output{"Pitch", 2, 10.0, calibration};
         output.pitch_tables = {table_for_it("Other", 1), table_for_it("Osc", 3)};
-        rig.engine.set_cv_outputs({output});
+        set_cv_outputs(rig.engine, {output});
         rig.clip({note(60, 0, frames)});
         set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 24.0);
         set_pitch_gate(rig.project, rig.track, &PitchGateDevice::transpose, 5);
@@ -844,7 +848,7 @@ TEST_CASE("Without its pitch table a voice plays at 1 V per octave", "[engine][T
     Rig rig;
     CvOutput output{"Pitch", 2, 10.0};
     output.pitch_tables = {{.name = "Osc", .points = {{0.0, 0.5}, {1.0, 0.5}}}};
-    rig.engine.set_cv_outputs({output});
+    set_cv_outputs(rig.engine, {output});
     const std::string table = GENERATE("Osc", "Elsewhere");
     CAPTURE(table);
     use_table(rig, table);
@@ -854,7 +858,7 @@ TEST_CASE("Without its pitch table a voice plays at 1 V per octave", "[engine][T
     CHECK(rig.all(pitch_channel, 0, 1'000, sample(table == "Osc" ? 1.5 : 1.0)));
 
     output.pitch_tables = {{.name = "One", .points = {{0.0, 0.0}}}};
-    CHECK_THROWS_AS(rig.engine.set_cv_outputs({output}), std::invalid_argument);
+    CHECK_THROWS_AS(set_cv_outputs(rig.engine, {output}), std::invalid_argument);
 }
 
 TEST_CASE("The pedal holds a gate until both the key and the pedal are up", "[engine][MID-42]")

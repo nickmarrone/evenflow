@@ -2,7 +2,7 @@
 #pragma once
 
 // The render graph: what the audio thread plays, compiled from the Project on
-// the UI thread and handed over whole (ADR 0007, RT-2). Its structure (the
+// the UI thread (graph_builder.hpp) and handed over whole (ADR 0007, RT-2). Its structure (the
 // tracks and their clips) never changes once compiled; the audio thread keeps
 // what each part of it is doing in it too.
 //
@@ -101,8 +101,8 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "chain.hpp"
+#include "clip_player.hpp"
 #include "device_input.hpp"
-#include "latency_plan.hpp"
 #include "mix_routes.hpp"
 #include "pace.hpp"
 #include "hardware_notes.hpp"
@@ -633,25 +633,6 @@ struct TrackNode {
     void begin_anew_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 };
 
-// Gives the audio a clip plays: the clip's own, or a copy converted to the
-// device's sample rate (AUD-5), or backwards (TED-10). Needs a clip that is not offline.
-struct SelectedAudio {
-    std::shared_ptr<const AudioData> audio;
-    // What it plays the other way round, if that was played: only to compare with.
-    const AudioData* turned = nullptr;
-};
-using AudioSelector = std::function<SelectedAudio(const AudioClip&)>;
-
-// Gives the stretchers of a track that holds a clip in Smooth (AUD-30),
-// the same for the track and pitch setting (AUD-43) in every graph; or null, and the clip plays with
-// Tape.
-using StretcherSelector =
-    std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
-
-// Gives the instance that plays a plugin in a chain, or null if it cannot play,
-// or says it is still loading (PluginHost::resolve()).
-using PluginResolver = std::function<ResolvedPlugin(const PluginDevice&)>;
-
 // What a Scene launch does to one track: launches the clip at index `clip`
 // in the track's list, or stops the track.
 struct SceneEntry {
@@ -785,37 +766,6 @@ struct HardwareNode {
 
 class RenderGraph {
 public:
-    // Compiles the Project's tracks and clips; each clip plays the audio
-    // `select` returns for its own, each CV level device sends to the CV
-    // output of `cv_outputs` it names (a device naming none is not sent), and
-    // each MIDI Track sends to the MIDI output port of `midi_ports` that its
-    // output names, and hears the ones of `midi_inputs` its input asks for, a
-    // port's position in its list being its index (TRK-10, TRK-12). The ports'
-    // offsets are in frames at `sample_rate`.
-    // Each track's plugins play the instances `resolve` gives (none: every
-    // plugin is missing), and an Audio Track's clips in Smooth play
-    // through the stretchers `stretchers` gives for the track (none: they play
-    // with Tape). A track whose output is a hardware output goes to the one of
-    // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
-    // those of `by_hand` though nothing drives them. A hardware input is likewise one of
-    // `hardware_inputs`, or silent (TRK-32), and a Hardware CV in one of `cv_inputs`, or at 0 V
-    // (CV-39). What goes to the outputs and ports of `outboards` leaves early (LAT-10), the
-    // metronome's click too if `click_output` is one of them.
-    // UI thread; allocates.
-    RenderGraph(const Project& project, const AudioSelector& select,
-                std::span<const CvOutput> cv_outputs = {},
-                std::span<const MidiOutputPort> midi_ports = {},
-                std::span<const MidiInputPort> midi_inputs = {}, double sample_rate = 0.0,
-                const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {},
-                std::span<const HardwareOutput> hardware = {},
-                std::span<const ModulationDestination> by_hand = {},
-                std::span<const HardwareInput> hardware_inputs = {},
-                std::span<const std::shared_ptr<SlotRecording>> recordings = {},
-                std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {},
-                std::span<const Outboard> outboards = {},
-                std::int32_t click_output = -1,
-                std::span<const Outboard> all_outboards = {});
-
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
     {
@@ -1316,12 +1266,15 @@ public:
         EVENFLOW_REALTIME;
 
 private:
+    friend class GraphBuilder;
+    // Empty nodes, for the builder to fill (graph_builder.hpp).
+    RenderGraph(std::size_t tracks, std::size_t cv_lines, std::size_t hardware,
+                double sample_rate);
+
     // Adds a voice's pitch to `volts` where a per-voice Source moves it (VOX-3): by the value
     // of the note it plays, among `voices`, which are its track's.
     void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, const PitchTable& table, double* volts,
                          std::size_t count) noexcept EVENFLOW_REALTIME;
-    // A Stack's node, with its Layers' strips and empty chains for their devices.
-    [[nodiscard]] StackNode stack_node(const StackDevice& device, double sample_rate);
     // Its effect of Evenflow's own with that id, in any chain; null if none.
     [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
 
@@ -1329,35 +1282,8 @@ private:
     // out to the modulation (CV-17).
     void render_voices(std::size_t first, std::size_t frames,
                        double seconds_per_frame) noexcept EVENFLOW_REALTIME;
-    // Finds the tracks that notes go to and come from (TRK-26), and in which order the
-    // tracks play theirs.
-    void route_notes(const Project& project);
-    // Finds the Sends that close a loop of Returns (SEND-6), and the sidechains that close
-    // one (SIDE-5).
-    void find_loops();
-    // Whether what goes into the Return `from` goes on into `to`, by the Sends that
-    // close no loop.
-    [[nodiscard]] bool leads_to(TrackId from, TrackId to) const;
-    // Works out the latency to compensate, gives every path its delay, and tells
-    // the modulation how late the audio is at each Destination (MOD-14).
-    void compensate_latency();
-    [[nodiscard]] LatencyRouting latency_routing() const;
-    void leave_early(std::span<const Outboard> outboards,
-                     std::span<const MidiOutputPort> midi_ports, std::int32_t click_output);
-    // Of the one that the track goes to; 0 if it is not ahead.
-    [[nodiscard]] std::size_t hardware_ahead(const TrackNode& track) const noexcept;
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
-    // Tells the modulation where each Destination is used.
-    void set_uses();
-    // Sets TrackNode::takes_tracks.
-    void note_taken_tracks();
-    // Puts the tracks that the `followers`, each with the track it is on if any, move
-    // after those they listen to, and gives them their wait points (FOL-7).
-    void wire_followers(
-        std::span<const std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>>
-            followers);
-
     // Sized once at compile time: TrackNode holds atomics, so it never moves.
     std::vector<TrackNode> tracks_;
     std::vector<TrackNode*> note_order_; // each after the one whose notes it takes
@@ -1422,13 +1348,6 @@ private:
     // The same of one.
     void press_gate(const GateLink& link, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
-    void add_note_value(const NoteValueSource& value);
-    [[nodiscard]] std::vector<ModulationAmount> add_hardware_cv_outs(const Project& project);
-    // Finds the tracks whose notes come late, and makes the Destinations that CV is patched to.
-    void link_late_notes(const Project& project);
-    // The same for Layers and modules, and then where their notes go.
-    void link_heard_notes(const Project& project);
-    void link_layers(HeardNotes& notes);
     std::vector<std::unique_ptr<HeardNotes>> heard_notes_;
     void play_heard(HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
                     std::uint8_t pitch, std::uint8_t velocity, double tune) noexcept
@@ -1449,7 +1368,6 @@ private:
     Dealing dealing_;
     std::size_t run_from_ = 0; // the first of the frames that run_modulation() is for
     void deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME;
-    void add_launches(const LaunchSource& launches);
     // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
     struct LaneLink {
         TrackNode* track = nullptr;
@@ -1468,7 +1386,6 @@ private:
         std::vector<ClipPart> parts;
     };
     std::vector<ClipLink> clip_links_;
-    void link_clips(const Project& project);
     // Tells each whether it counts in the `frames` from `first` on. The tracks' clips have
     // begun the block.
     void let_lanes_count(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;

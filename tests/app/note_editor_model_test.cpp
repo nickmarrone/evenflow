@@ -5,6 +5,7 @@
 // added while a clip plays is heard on its next pass.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/device.hpp"
 
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/pitch_names.hpp>
@@ -38,6 +39,7 @@ struct StringMaker<evenflow::engine::MidiNote> {
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::set_midi_outputs;
 using Kind = NoteEditorModel::GridLine::Kind;
 
 namespace {
@@ -77,7 +79,7 @@ struct Rig {
         REQUIRE(session.grid().create_midi_clip(track_index, 0).empty());
         track = session.project().tracks().at(track_index).id;
         session.project().set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 3});
-        engine.set_midi_outputs({{"Synth"}});
+        set_midi_outputs(engine, {{"Synth"}});
         engine.update(session.project());
         session.save_as(elsewhere.path() / "Baseline");
         REQUIRE_FALSE(session.has_unsaved_changes());

@@ -16,7 +16,7 @@ namespace evenflow::engine {
 
 // Sends what is patched to it out of the audio device, volt for volt, as far as the output goes
 // (CV-4). It adds to what else goes there (CV-20). The Project names the output; what that is,
-// is a setting of the computer (Engine::set_cv_outputs()).
+// is a setting of the computer (DeviceConnections::cv_outputs).
 struct HardwareCvOut {
     static constexpr ModuleWords words{"hardware_cv_out", "Hardware CV Out", "CVO", 'O'};
     static constexpr double max_volts = 10.0;
