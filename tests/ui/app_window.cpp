@@ -538,9 +538,9 @@ void AppWindow::note_lost_keys() const
         had_keys_ = had_keys_ || std::ranges::any_of(seen.parts(), &Part::focused);
         return std::ranges::any_of(seen.parts(), &Part::keys_nowhere);
     };
-    // For a moment that is so whenever a window or a menu closes.
-    if (!nowhere() || !had_keys_
-        || support::wait_until([&] { return !nowhere(); }, std::chrono::milliseconds(700))) {
+    // For a moment that is so whenever a window or a menu closes, for longer under a sanitizer.
+    constexpr auto moment = EVENFLOW_SANITIZED != 0 ? 5'000ms : 700ms;
+    if (!nowhere() || !had_keys_ || support::wait_until([&] { return !nowhere(); }, moment)) {
         return;
     }
     gaps_.insert("nothing has the keys after the step on " + last_step_);
