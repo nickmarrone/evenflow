@@ -3098,7 +3098,7 @@ private:
         mapping.id = ControllerMappingId{ids.take(value)};
         mapping.port = text(value, "port");
         const std::string control = text(value, "control");
-        const auto* const kind =
+        const auto kind =
             std::ranges::find(control_kind_words, control, &ControlKindWord::word);
         if (kind == control_kind_words.end()) {
             invalid(member(value, "control"), "there is no such kind of control");
