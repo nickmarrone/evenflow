@@ -11,6 +11,7 @@
 #include <evenflow/engine/input_meters.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
+#include <evenflow/engine/cue_output.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
@@ -322,6 +323,14 @@ public:
     // by update() (TR-5).
     [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
     [[nodiscard]] const Metronome& metronome() const noexcept { return metronome_; }
+    // The volume and the mix of the headphones (CUE-3), from any thread.
+    [[nodiscard]] CueOutput& cue_output() noexcept { return cue_output_; }
+    [[nodiscard]] const CueOutput& cue_output() const noexcept { return cue_output_; }
+
+    // Whether the headphones hear the track, Group or Return (CUE-2), after its effects and
+    // before its strip. It is no part of the Project, and ends with the track. UI thread.
+    void set_cued(TrackId track, bool cued);
+    [[nodiscard]] bool is_cued(TrackId track) const noexcept;
 
     // ---- UI thread ----------------------------------------------------------
 
@@ -911,6 +920,8 @@ private:
 
     Transport transport_;
     Metronome metronome_;
+    CueOutput cue_output_;
+    std::vector<TrackId> cued_; // UI thread
     PerformanceMonitor performance_;
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
@@ -931,6 +942,8 @@ private:
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
+    static constexpr MainOutputs no_outputs{.left = 0, .right = 0};
+    std::atomic<MainOutputs> cue_outputs_{no_outputs};
     static_assert(std::atomic<MainOutputs>::is_always_lock_free);
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
@@ -1104,6 +1117,8 @@ private:
     std::size_t device_block_frames_ = 1;
     std::size_t ramp_frames_ = 1;
     std::vector<double> click_; // the metronome, mono
+    std::vector<double> cue_left_;
+    std::vector<double> cue_right_;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;

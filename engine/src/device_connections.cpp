@@ -100,7 +100,18 @@ void check_connections(const DeviceConnections& connections, std::int64_t most_t
     if (connections.main.left == connections.main.right) {
         throw std::invalid_argument("Engine::connect: Main needs two different outputs");
     }
+    if (const auto& cue = connections.cue) {
+        if (cue->left == cue->right) {
+            throw std::invalid_argument("Engine::connect: the cue output needs two outputs");
+        }
+        if (connections.main.contains(cue->left) || connections.main.contains(cue->right)) {
+            throw std::invalid_argument("Engine::connect: the cue output is one of Main's");
+        }
+    }
     for (const CvOutput& output : connections.cv_outputs) {
+        if (connections.cue && connections.cue->contains(output.channel)) {
+            throw std::invalid_argument("Engine::connect: a CV output is one of the cue output's");
+        }
         if (connections.main.contains(output.channel)) {
             throw std::invalid_argument("Engine::connect: a CV output is one of Main's");
         }

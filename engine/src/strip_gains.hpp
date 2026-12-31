@@ -8,12 +8,14 @@
 // The gains are only worked out here. The sum that the track goes into multiplies by
 // them (add_inputs()), and so do its Sends.
 
+#include <evenflow/engine/crossfader.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace evenflow::engine {
@@ -30,6 +32,8 @@ public:
     struct Hearing {
         bool let = false;            // solo lets it be, and it is not leaving
         std::size_t ramp_frames = 0; // how long a change takes
+        CrossfadeSide side = CrossfadeSide::none; // XFD-1
+        CrossfadeCurve curve = CrossfadeCurve::even_power;
     };
 
     // The gains at one frame: for each side, and the part of them that mute and solo
@@ -46,6 +50,8 @@ public:
     void follow(const DestinationValues& values, DestinationValues::Index volume,
                 DestinationValues::Index pan, DestinationValues::Index mute,
                 Pan pan_kind = Pan::law) noexcept;
+    // The crossfader's position in the strip's time, for one that is on a side of it.
+    void cross_with(DestinationValues::Index position) noexcept { position_ = position; }
     void reserve_block(std::size_t frames);
 
     // Audio thread, in each block once the DestinationValues have run: works out the
@@ -90,6 +96,10 @@ public:
     void take_over_from(const StripGains& previous) noexcept EVENFLOW_REALTIME
     {
         audible_ = previous.audible_;
+        cross_ = previous.cross_;
+        if (!position_) {
+            cross_.leave();
+        }
     }
 
 private:
@@ -103,6 +113,34 @@ private:
     {
         return pan_kind_ == Pan::balance ? balance_gains(pan) : pan_gains(pan);
     }
+
+    // What the crossfader does (XFD-2): nothing to a strip on neither side.
+    struct Cross {
+        GainRamp on_a; // 1 while on that side
+        GainRamp on_b;
+        CrossfadeCurve curve = CrossfadeCurve::even_power;
+        CrossfadeCurve former = CrossfadeCurve::even_power;
+        GainRamp turned; // from the former curve to this one
+        GainRamp left;   // to 1 from where it was, once there is no position to follow
+        double last = 1.0;
+        bool begun = false;
+
+        void aim(const Hearing& hearing, bool has_position) noexcept EVENFLOW_REALTIME;
+        void leave() noexcept EVENFLOW_REALTIME;
+        void advance(std::size_t frames) noexcept EVENFLOW_REALTIME;
+        [[nodiscard]] bool moves() const noexcept EVENFLOW_REALTIME
+        {
+            return !(on_a.settled() && on_b.settled() && turned.settled() && left.settled());
+        }
+        // Whether it leaves everything as it is.
+        [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME
+        {
+            return !moves() && on_a.value() == 0.0 && on_b.value() == 0.0 && left.value() == 1.0;
+        }
+        [[nodiscard]] double next(double position) noexcept EVENFLOW_REALTIME;
+    };
+    std::optional<DestinationValues::Index> position_;
+    Cross cross_;
 
     // 1 while the track is heard, 0 while it is not.
     GainRamp audible_;

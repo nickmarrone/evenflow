@@ -49,6 +49,7 @@ void ValueSlider::mouseDown(const juce::MouseEvent& event)
                              }
                          });
         }
+        add_own_items(menu);
         add_control_items(menu);
         if (menu.getNumItems() > 0) {
             menu.showMenuAsync(
@@ -112,7 +113,7 @@ void ValueSlider::follow(double value)
         }
         // JUCE counts the drag from the value at the press.
         const auto way = static_cast<float>(
-            full_drag_pixels
+            getMouseDragSensitivity()
             * (valueToProportionOfLength(value) - valueToProportionOfLength(getValue())));
         drag_.shift(isVertical() ? juce::Point<float>(0.0F, -way) : juce::Point<float>(way, 0.0F));
     }

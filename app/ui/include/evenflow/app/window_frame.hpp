@@ -50,7 +50,7 @@ struct FrameChoices {
     bool patch_view = false;
     bool all_cables = false; // those of every Source, not only of the selected one
     int cable_opacity = 60;  // in percent
-    std::set<std::string> hidden_rows{"delays"}; // of the strips
+    std::set<std::string> hidden_rows{"crossfader", "delays"}; // of the strips
     // That of the layout.
     [[nodiscard]] std::optional<int>& own_lower_height()
     {

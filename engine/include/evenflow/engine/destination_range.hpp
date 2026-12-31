@@ -55,6 +55,12 @@ struct DestinationRange {
         return {.min = MixerStrip::min_pan, .max = MixerStrip::max_pan};
     }
 
+    // The crossfader, from -1 at A to +1 at B.
+    [[nodiscard]] static constexpr DestinationRange crossfader() noexcept
+    {
+        return {.min = Crossfader::at_a, .max = Crossfader::at_b};
+    }
+
     // A mute: 0, or 1 while muted. What follows it fades, so it need not.
     [[nodiscard]] static constexpr DestinationRange mute() noexcept
     {

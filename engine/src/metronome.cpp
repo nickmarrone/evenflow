@@ -24,7 +24,7 @@ void Metronome::set_volume(double volume) noexcept
 
 void Metronome::set_output(std::int32_t channel) noexcept
 {
-    output_.store(std::max(channel, main_output), std::memory_order_relaxed);
+    output_.store(channel < cue_output ? main_output : channel, std::memory_order_relaxed);
 }
 
 void Metronome::prepare(std::uint32_t sample_rate) noexcept

@@ -65,6 +65,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     // the outputs it has.
     if (!settings.problem()) {
         engine_.connect({.main = settings.main_outputs(),
+                         .cue = settings.cue_outputs(),
                          .cv_outputs = settings.cv_outputs(),
                          .hardware_outputs = settings.hardware_outputs(),
                          .hardware_inputs = timed_inputs(settings),
@@ -133,8 +134,12 @@ void AudioController::apply(const AudioSettings& chosen)
     const auto outcome = session_.reconfigure(settings);
     note(outcome);
     if (outcome.open && !outcome.reverted) {
+        const bool cue_is_new = settings.cue_outputs() && !settings_.cue_outputs();
         settings_ = settings;
         apply_engine_settings(settings_);
+        if (cue_is_new && on_cue_output) {
+            on_cue_output();
+        }
         follow_round_trip();
         save_settings();
     } else {

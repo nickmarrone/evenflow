@@ -556,8 +556,22 @@ void Project::set_main_volume(double volume_db)
     main_.mixer.volume_db = checked_volume(volume_db);
 }
 
+void Project::set_crossfader(double position)
+{
+    if (std::isnan(position)) {
+        throw std::invalid_argument("Project: the crossfader is at a number from -1 to +1");
+    }
+    crossfader_.position = std::clamp(position, Crossfader::at_a, Crossfader::at_b);
+}
+
+void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
+{
+    find_track(tracks_, track).mixer.side = side;
+}
+
 void Project::take_mixer_from(const Project& other) noexcept
 {
+    crossfader_ = other.crossfader_;
     // The settings of effects move as a strip does, and the gains of sidechains.
     const auto take_effects = [](std::vector<Device>& devices,
                                  const std::vector<Device>& others) noexcept {
@@ -2788,7 +2802,8 @@ Project::track_of(const ModulationDestination& destination) const noexcept
     }
     return std::visit(
         [&]<class To>(const To& to) -> std::optional<TrackId> {
-            if constexpr (std::is_same_v<To, MainVolumeDestination>) {
+            if constexpr (std::is_same_v<To, MainVolumeDestination>
+                          || std::is_same_v<To, CrossfaderDestination>) {
                 return main_track;
             } else if constexpr (requires { to.track; }) {
                 return to.track;
@@ -5902,6 +5917,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.scenes_ = scenes_;
     shot.tempo_map_ = tempo_map_;
     shot.loop_range_ = loop_range_;
+    shot.crossfader_ = crossfader_;
     shot.launch_quantization_ = launch_quantization_;
     shot.cv_limit_ = cv_limit_;
     shot.next_actions_ = next_actions_;
@@ -6026,6 +6042,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     scenes_ = snapshot.scenes_;
     tempo_map_ = snapshot.tempo_map_;
     loop_range_ = snapshot.loop_range_;
+    crossfader_ = snapshot.crossfader_;
     launch_quantization_ = snapshot.launch_quantization_;
     cv_limit_ = snapshot.cv_limit_;
     next_actions_ = snapshot.next_actions_;
@@ -6043,7 +6060,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
 bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
-        || a.loop_range_ != b.loop_range_
+        || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_

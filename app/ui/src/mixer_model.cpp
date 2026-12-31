@@ -128,6 +128,9 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .mute = column.mixer.mute,
                    .solo = column.mixer.solo,
                    .solo_safe = std::nullopt,
+                   .side = column.mixer.side,
+                   .cued = engine_.is_cued(column.id),
+                   .only_voltages = column.pitch_gate() != nullptr && !column.has_sound(),
                    .volume_modulation = control_modulation(
                        project_, engine_, engine::TrackVolumeDestination{column.id}),
                    .pan_modulation = control_modulation(project_, engine_,
@@ -351,6 +354,72 @@ void MixerModel::toggle_solo_safe(std::size_t track)
         [&] { project_.set_solo_safe(target, safe); }, {}, Delivery::mixer());
 }
 
+ControlModulation MixerModel::crossfader_modulation() const
+{
+    return control_modulation(project_, engine_, engine::CrossfaderDestination{});
+}
+
+void MixerModel::set_crossfader(double position, Gesture gesture)
+{
+    if (take_over(project_, engine_, engine::CrossfaderDestination{}, position)) {
+        return;
+    }
+    editor_.edit(
+        played("Move Crossfader"), [&] { project_.set_crossfader(position); }, gesture,
+        Delivery::mixer());
+}
+
+void MixerModel::set_crossfade_curve(engine::CrossfadeCurve curve)
+{
+    if (curve != project_.crossfader().curve) {
+        editor_.edit(
+            played("Change Crossfader Curve"), [&] { project_.set_crossfade_curve(curve); }, {},
+            Delivery::mixer());
+    }
+}
+
+void MixerModel::toggle_side(std::size_t track, engine::CrossfadeSide side)
+{
+    const engine::TrackId target = id(track);
+    const engine::CrossfadeSide to = project_.track(target).mixer.side == side
+                                         ? engine::CrossfadeSide::none
+                                         : side;
+    editor_.edit(
+        played("Change Crossfader Side"), [&] { project_.set_crossfade_side(target, to); }, {},
+        Delivery::mixer());
+}
+
+bool MixerModel::can_cue() const
+{
+    return engine_.connections().cue.has_value();
+}
+
+void MixerModel::toggle_cue(std::size_t track)
+{
+    const engine::TrackId target = id(track);
+    engine_.set_cued(target, !engine_.is_cued(target));
+}
+
+double MixerModel::cue_volume_db() const
+{
+    return engine_.cue_output().volume_db();
+}
+
+void MixerModel::set_cue_volume_db(double volume_db)
+{
+    engine_.cue_output().set_volume_db(volume_db);
+}
+
+double MixerModel::cue_mix() const
+{
+    return engine_.cue_output().mix();
+}
+
+void MixerModel::set_cue_mix(double mix)
+{
+    engine_.cue_output().set_mix(mix);
+}
+
 ControlModulation MixerModel::main_volume_modulation() const
 {
     return control_modulation(project_, engine_, engine::MainVolumeDestination{});
@@ -435,6 +504,11 @@ ControlSpec MixerModel::volume_control()
 ControlSpec MixerModel::pan_control()
 {
     return {.min = -100.0, .max = 100.0, .default_value = 0.0, .unit = "%", .decimals = 0};
+}
+
+ControlSpec MixerModel::crossfader_control()
+{
+    return pan_control();
 }
 
 ControlSpec MixerModel::mute_control()

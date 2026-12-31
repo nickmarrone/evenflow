@@ -208,6 +208,10 @@ struct MacroDestination {
 struct MainVolumeDestination {
     friend bool operator==(const MainVolumeDestination&, const MainVolumeDestination&) = default;
 };
+// Main's crossfader (XFD-1), from -1 at A to +1 at B.
+struct CrossfaderDestination {
+    friend bool operator==(const CrossfaderDestination&, const CrossfaderDestination&) = default;
+};
 // What takes notes (TOOL-51): a MIDI Track, a Layer that is on one, or a module.
 using NotesInput = std::variant<TrackId, LayerId, ModulatorId>;
 // What it takes as CV, in volts, patched straight in. On a track the notes that these make are
@@ -225,7 +229,7 @@ using ModulationDestination =
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
                  ModulatorSettingDestination, LayerSettingDestination,
                  LayerSelectorDestination, MacroDestination, MainVolumeDestination,
-                 NotesJackDestination>;
+                 NotesJackDestination, CrossfaderDestination>;
 
 // What sends notes: a MIDI Track, or a module.
 using NotesSource = std::variant<TrackId, ModulatorId>;

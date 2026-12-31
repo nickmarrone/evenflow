@@ -72,6 +72,7 @@ struct EveryKind {
         MacroDestination{macro},
         MainVolumeDestination{},
         NotesJackDestination{.to = midi, .jack = NotesJack::gate},
+        CrossfaderDestination{},
     };
 
     EveryKind()
@@ -89,7 +90,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 15,
+    static_assert(std::variant_size_v<ModulationDestination> == 16,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -136,7 +137,8 @@ TEST_CASE("Every kind of Destination does what each must",
             INFO(destination_key(destination));
             CHECK(every.project.has(destination));
             // There is one Main, always.
-            if (std::holds_alternative<MainVolumeDestination>(destination)) {
+            if (std::holds_alternative<MainVolumeDestination>(destination)
+                || std::holds_alternative<CrossfaderDestination>(destination)) {
                 CHECK_FALSE(copied_destination(destination, {.tracks = tracks}));
                 continue;
             }

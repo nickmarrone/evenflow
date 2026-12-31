@@ -24,6 +24,8 @@ class Metronome {
 public:
     // output() value for "mixed into Main", wherever Main goes (TRK-13).
     static constexpr std::int32_t main_output = -1;
+    // And for the cue output (CUE-3); into Main while there is none.
+    static constexpr std::int32_t cue_output = -2;
 
     // Click levels at full volume: the downbeat's, and the other beats'.
     static constexpr double accent_level = 1.0;
@@ -52,9 +54,9 @@ public:
     void set_volume(double volume) noexcept;
     [[nodiscard]] double volume() const noexcept { return volume_.load(std::memory_order_relaxed); }
 
-    // Where the click goes: main_output, or a single output channel counted
-    // from 0 (a channel the device lacks is silent). Anything below
-    // main_output means main_output.
+    // Where the click goes: main_output, cue_output, or a single output channel
+    // counted from 0 (a channel the device lacks is silent). Anything else means
+    // main_output.
     void set_output(std::int32_t channel) noexcept;
     [[nodiscard]] std::int32_t output() const noexcept
     {

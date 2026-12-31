@@ -79,6 +79,9 @@ public:
         bool mute = false;
         bool solo = false;
         std::optional<bool> solo_safe; // a Return's only (MIX-13)
+        engine::CrossfadeSide side = engine::CrossfadeSide::none; // XFD-1
+        bool cued = false;                                         // CUE-2
+        bool only_voltages = false; // it has no sound to cue or fade
         // What modulation does to the volume, the pan and the mute (MOD-6, MIX-6).
         ControlModulation volume_modulation = {};
         ControlModulation pan_modulation = {};
@@ -111,6 +114,28 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
     // What modulation does to it (MIX-14); as strip(), at the view's refresh rate.
     [[nodiscard]] ControlModulation main_volume_modulation() const;
+
+    // Main's crossfader, from -1 at A to +1 at B (XFD-1), and its curve (XFD-2).
+    [[nodiscard]] const engine::Crossfader& crossfader() const noexcept
+    {
+        return project_.crossfader();
+    }
+    [[nodiscard]] ControlModulation crossfader_modulation() const;
+    void set_crossfader(double position, Gesture gesture = {});
+    void set_crossfade_curve(engine::CrossfadeCurve curve);
+    // Puts the track on a side of it, or off that if it is there already.
+    void toggle_side(std::size_t track, engine::CrossfadeSide side);
+    // As a pan's, in percent, with the sides' names.
+    [[nodiscard]] static ControlSpec crossfader_control();
+
+    // Whether there is a cue output (CUE-1), and what the headphones hear (CUE-2, CUE-3). None
+    // of this is an edit of the Project.
+    [[nodiscard]] bool can_cue() const;
+    void toggle_cue(std::size_t track);
+    [[nodiscard]] double cue_volume_db() const;
+    void set_cue_volume_db(double volume_db);
+    [[nodiscard]] double cue_mix() const; // from 0, what is cued, to 1, Main
+    void set_cue_mix(double mix);
 
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Each of
     // these takes the control over while a Range mapping sets it (MOD-24), which is no

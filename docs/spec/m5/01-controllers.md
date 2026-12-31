@@ -29,7 +29,7 @@ Knobs, faders, pads and pedals that work Evenflow. It adds to [ports and their s
 
 - **CUE-1** The user may choose a *cue output*, a pair of hardware outputs, in the audio settings ([Q10](open-points.md#q10)). It cannot be Main's. Without one, nothing of this is offered.
 - **CUE-2** Each track, Group and Return has a *Cue* switch. While it is on, the track is heard on the cue output, after its effects and before its volume and mute. It changes nothing that Main puts out, and is not saved.
-- **CUE-3** The cue output has a volume and a *Mix*, from only what is cued to only Main. The metronome can go to it instead of Main, and so does the browser's preview ([BRW-8](07-browser.md)).
+- **CUE-3** The cue output has a volume and a *Mix*, from only what is cued to only Main, in a straight line *(proposed)*. The metronome can go to it instead of Main, whatever the *Mix* *(proposed)*, and so does the browser's preview ([BRW-8](07-browser.md)).
 - **CUE-4** What is cued is in time with Main within one sample where both outputs belong to one device.
 - **XFD-1** Main has a *crossfader*, from A to B, a Destination, in the middle at first. Each track, Group and Return is on *A*, *B* or neither (default).
 - **XFD-2** Its curve is *Even power* (default; in the middle both sides are 3 dB down), *Straight* (6 dB down), or *Cut* (both full until the last 5 % of the way) *(proposed)*. With no track on A or B it costs nothing and the sound is the same bit for bit.

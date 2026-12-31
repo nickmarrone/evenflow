@@ -598,8 +598,34 @@ engine::MainOutputs AudioSettings::main_outputs() const
     return is_pair ? main_output : engine::MainOutputs{};
 }
 
+std::vector<StereoPair> AudioSettings::cue_output_choices() const
+{
+    const engine::MainOutputs main = main_outputs();
+    std::vector<StereoPair> choices = main_output_choices();
+    std::erase_if(choices, [&](const StereoPair& pair) {
+        return pair.right >= outputs.count() || main.contains(static_cast<std::uint32_t>(pair.left))
+               || main.contains(static_cast<std::uint32_t>(pair.right));
+    });
+    return choices;
+}
+
+std::optional<engine::MainOutputs> AudioSettings::cue_outputs() const
+{
+    if (!cue_output) {
+        return std::nullopt;
+    }
+    const std::vector<StereoPair> choices = cue_output_choices();
+    const bool is_choice = std::ranges::any_of(choices, [this](const StereoPair& pair) {
+        return pair.left == cue_output->left && pair.right == cue_output->right;
+    });
+    return is_choice ? cue_output : std::nullopt;
+}
+
 std::int32_t AudioSettings::metronome_channel() const
 {
+    if (metronome_to_cue && cue_outputs()) {
+        return engine::Metronome::cue_output;
+    }
     if (!metronome_output || *metronome_output >= outputs.count()
         || outputs.is_cv(*metronome_output)) {
         return engine::Metronome::main_output;
@@ -736,6 +762,13 @@ std::string to_text(const AudioSettings& settings)
     write_layout(out, "output", settings.outputs);
     out << "main_output\t" << settings.main_output.left << '\t' << settings.main_output.right
         << '\n';
+    if (settings.cue_output) {
+        out << "cue_output\t" << settings.cue_output->left << '\t' << settings.cue_output->right
+            << '\n';
+    }
+    if (settings.metronome_to_cue) {
+        out << "metronome_to_cue\n";
+    }
     if (settings.metronome_output) {
         out << "metronome_output\t" << *settings.metronome_output << '\n';
     }
@@ -842,6 +875,16 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             }
             settings.main_output = {static_cast<std::uint32_t>(number),
                                     static_cast<std::uint32_t>(right)};
+        } else if (key == "cue_output") {
+            std::uint64_t right = 0;
+            if (fields.size() != 3 || !parse_channel(fields[1], number)
+                || !parse_channel(fields[2], right) || number == right) {
+                return fail("the cue output is not two channel numbers");
+            }
+            settings.cue_output = {static_cast<std::uint32_t>(number),
+                                   static_cast<std::uint32_t>(right)};
+        } else if (key == "metronome_to_cue" && fields.size() == 1) {
+            settings.metronome_to_cue = true;
         } else if (key == "metronome_output") {
             if (fields.size() != 2 || !parse_channel(fields[1], number)) {
                 return fail("the metronome's output is not a channel number");

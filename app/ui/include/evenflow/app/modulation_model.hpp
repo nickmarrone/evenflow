@@ -522,6 +522,7 @@ public:
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
     std::string click_main_volume(); // MIX-14
+    std::string click_crossfader();  // XFD-1
     // A control that a hand has taken over from its Range mapping goes back to it (MOD-25),
     // or all of them do, if there are any.
     void release(const engine::ModulationDestination& destination);

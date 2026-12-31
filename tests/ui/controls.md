@@ -144,6 +144,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Cue and crossfader`, the panel at the right | Cue and the crossfader are hidden, and stay in Perform |
 | `+ Track`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
@@ -202,10 +203,19 @@ says "None:" and why.
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: <loop>)`) | A track goes into an Audio Track, and what would close a loop says so |
 | A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Hide delays`, `Delays` | A strip's delay is set in ms or samples, and hidden |
+| `<track> cue` (`Cue`), `<track> side A` (`A`), `<track> side B` (`B`); `Hide crossfader`, `Cue and crossfader` | A track is cued and faded with the crossfader, without the mouse; Cue and the crossfader are hidden, and stay in Perform |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | A Macro on a strip (`<track> Macro <name>`), `Map <track> Macro <name>` (`Map Macro`); `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map <track> volume`, `Map <track> pan` (`Map pan`), `Map <track> mute` | An LFO is mapped to the mixer, and the mappings are set |
+
+## Cue and crossfader (`crossfade_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Crossfader`, `Cue volume`, `Cue Mix` | A track is cued and faded with the crossfader, without the mouse |
+| `Even power`, `Straight`, `Cut` in the menu of the crossfader | Cue and the crossfader are hidden, and stay in Perform |
+| `Map crossfader` | Main's volume and crossfader are mapped, and show what moves them |
 
 ## Back to Timeline (`back_button`)
 
@@ -628,7 +638,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
+| Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `To the cue output`), `Cue output` (`None`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads (`Default (<number>)`), MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
 | `In <number> level` | The audio settings show what comes in, and an Outboard is made there |

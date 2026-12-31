@@ -22,6 +22,8 @@ namespace evenflow::engine {
 struct DeviceConnections {
     // The two outputs that Main goes to (TRK-13).
     MainOutputs main{};
+    // The two that the headphones are on, if any: none of Main's, and no CV output (CUE-1).
+    std::optional<MainOutputs> cue{};
     // The outputs that are marked as CV (CV-1). They carry nothing else.
     std::vector<CvOutput> cv_outputs{};
     // Those that tracks may go to (TRK-20). One may share Main's channels, which then carry
@@ -45,7 +47,7 @@ struct DeviceConnections {
 };
 
 // Throws std::invalid_argument if they cannot be: if Main's two are the same channel or a CV
-// output has one of them; for a name that is empty or used twice among those of a kind, and a
+// output has one of them, and the same for the cue output, which shares none with Main; for a name that is empty or used twice among those of a kind, and a
 // channel that two hardware or CV inputs or outputs use; for a span that is not a positive finite
 // number of volts, a calibration, test level or pitch table that is none; for an offset beyond
 // max_midi_offset_ms, more than one clock source among the MIDI inputs or more than

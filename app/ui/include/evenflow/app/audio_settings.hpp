@@ -213,6 +213,11 @@ struct AudioSettings {
     // Main. It goes there while that is an audio output: see
     // metronome_channel().
     std::optional<std::size_t> metronome_output;
+    // Or the headphones (CUE-3), before that, while there is a cue output.
+    bool metronome_to_cue = false;
+    // The outputs the user chose for the headphones (CUE-1), if any. They are used while they
+    // are among cue_output_choices(): see cue_outputs().
+    std::optional<engine::MainOutputs> cue_output;
     // The clock of the modular that the transport follows (SYNC-17, SYNC-18), by input channels.
     // What is no Hardware CV in (any more) is as though it were not chosen.
     struct CvClock {
@@ -251,6 +256,9 @@ struct AudioSettings {
     // Where Main goes: the outputs chosen, or the first two once the chosen
     // pair is gone.
     [[nodiscard]] engine::MainOutputs main_outputs() const;
+    // Where the headphones can be (CUE-1): what Main could go to, and does not.
+    [[nodiscard]] std::vector<StereoPair> cue_output_choices() const;
+    [[nodiscard]] std::optional<engine::MainOutputs> cue_outputs() const;
     // Where the metronome goes, as Metronome::set_output() takes it: the
     // output chosen, or Main once that is gone or CV.
     [[nodiscard]] std::int32_t metronome_channel() const;

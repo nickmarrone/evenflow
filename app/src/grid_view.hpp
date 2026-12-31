@@ -4,6 +4,7 @@
 #include "carrying.hpp"
 #include "back_button.hpp"
 #include "grid_overview.hpp"
+#include "crossfade_panel.hpp"
 #include "next_panel.hpp"
 #include "part_keys.hpp"
 #include "shared_scroll.hpp"
@@ -97,6 +98,11 @@ public:
 
     // Where *Still sounding* in Perform looks (UI-105).
     void list_sounding(PerformModel& model) { next_.list_sounding(model); }
+
+    // The crossfader and the cue output's controls, under what comes next (UI-160). The
+    // models must outlive the view.
+    void add_crossfader(MixerModel& mixer, ModulationModel& modulation);
+    void show_crossfader(bool shown);
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -324,6 +330,7 @@ private:
     std::unique_ptr<Body> body_;
     std::unique_ptr<Scenes> scenes_view_;
     NextPanel next_;
+    std::unique_ptr<CrossfadePanel> crossfader_;
     juce::TextButton grid_shown_{"Grid"};
     juce::TextButton timeline_shown_{"Timeline"};
     BackButton all_back_{"All back to Timeline"};

@@ -1182,6 +1182,9 @@ void GridView::show_layout(WindowLayout wanted)
     scroll_y_ = layout::row_y(top, sizes_.slot_height) - layout::gap;
     finish_rename(false);
     next_.show_large(large());
+    if (crossfader_ != nullptr) {
+        crossfader_->show_large(large());
+    }
     update_layout();
     repaint();
 }
@@ -1232,8 +1235,13 @@ void GridView::update_layout()
                            plan_.pinned_width - plan_.pinned_column - more_width,
                            layout::scrollbar_width);
     const int next_y = head_bottom + 6 + (more ? returns_bar_height : 0);
-    next_.setBounds(plan_.pinned_x, next_y, plan_.pinned_width,
-                    std::max(0, getHeight() - next_y - 2));
+    int next_bottom = getHeight() - 2;
+    if (crossfader_ != nullptr && crossfader_->isVisible()) {
+        const int high = crossfader_->wanted_height();
+        crossfader_->setBounds(plan_.pinned_x, next_bottom - high, plan_.pinned_width, high);
+        next_bottom -= high + 4;
+    }
+    next_.setBounds(plan_.pinned_x, next_y, plan_.pinned_width, std::max(0, next_bottom - next_y));
 
     const int content_w = columns_.content_width();
     const int content_h = layout::content_height(scenes_.size(), sizes_.slot_height);
@@ -1290,6 +1298,24 @@ void GridView::apply_scroll()
     }
     show_overview();
     repaint();
+}
+
+void GridView::add_crossfader(MixerModel& mixer, ModulationModel& modulation)
+{
+    crossfader_ = std::make_unique<CrossfadePanel>(mixer, modulation);
+    crossfader_->setTitle("Cue and crossfader");
+    crossfader_->on_message = [this](const std::string& message) { show_message(message); };
+    crossfader_->show_large(large());
+    addAndMakeVisible(*crossfader_);
+    update_layout();
+}
+
+void GridView::show_crossfader(bool shown)
+{
+    if (crossfader_ != nullptr && crossfader_->isVisible() != shown) {
+        crossfader_->setVisible(shown);
+        update_layout();
+    }
 }
 
 void GridView::show_timeline(bool shown)
@@ -1711,6 +1737,12 @@ void GridView::repaint_changed()
     if (ticks_ % (refreshes_per_second / slow_refreshes) == 0) {
         show_overview();
         next_.show_state();
+        if (crossfader_ != nullptr && crossfader_->isVisible()) {
+            crossfader_->show_state();
+            if (crossfader_->getHeight() != crossfader_->wanted_height()) {
+                update_layout(); // a cue output came or went
+            }
+        }
     }
 }
 
