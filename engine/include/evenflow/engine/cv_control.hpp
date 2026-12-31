@@ -125,6 +125,11 @@ public:
     {
         return holds_ || moves_count_ != 0;
     }
+    // Where a hand that holds it is taking it.
+    [[nodiscard]] double held_at() const noexcept EVENFLOW_REALTIME
+    {
+        return moves_count_ != 0 ? moves_[moves_count_ - 1].to : hand_to_;
+    }
     // Whether anything but a hand sets its Base Value now.
     [[nodiscard]] bool layered() const noexcept EVENFLOW_REALTIME
     {

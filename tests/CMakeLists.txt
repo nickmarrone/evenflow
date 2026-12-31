@@ -304,6 +304,7 @@ add_executable(evenflow_tests
     engine/controller_curve_test.cpp
     engine/controller_mapping_test.cpp
     engine/controller_playback_test.cpp
+    engine/pick_up_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp

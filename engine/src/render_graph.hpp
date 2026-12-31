@@ -776,7 +776,29 @@ struct ControllerNode {
     double value = 0.0;
     std::uint64_t number = 0;
     bool layered = false; // something else drove the parameter then
-    bool told = true;     // the UI thread knows
+    ControlReader reader{};
+    PickUp pick_up{};
+    std::optional<double> waits_at{}; // where the control stands, in the units of `value`
+    // What the UI thread knows.
+    bool told = true;
+    bool wait_told = true;
+
+    // What it has gone through, for the same control in the next graph.
+    void take_over_from(const ControllerNode& old) noexcept EVENFLOW_REALTIME
+    {
+        value = old.value;
+        number = old.number;
+        layered = old.layered;
+        told = old.told;
+        if (mapping.control == old.mapping.control && mapping.port == old.mapping.port) {
+            reader = old.reader;
+            if (from == old.from && to == old.to) {
+                pick_up = old.pick_up;
+                waits_at = old.waits_at;
+                wait_told = old.wait_told;
+            }
+        }
+    }
 };
 
 class RenderGraph {
@@ -1044,6 +1066,11 @@ public:
                       std::size_t after) noexcept EVENFLOW_REALTIME
     {
         destinations_.take_over_at(destination, travel, after);
+    }
+    [[nodiscard]] std::optional<double> stands_at(const ModulationDestination& destination)
+        const noexcept EVENFLOW_REALTIME
+    {
+        return destinations_.stands_at(destination);
     }
     [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
         EVENFLOW_REALTIME

@@ -3029,6 +3029,12 @@ ControllerMapping Project::checked(ControllerMapping mapping) const
     if (const auto refused = refusal(mapping.port, mapping.control)) {
         throw std::invalid_argument("Project: " + *refused);
     }
+    if (mapping.steps && mapping.control.kind != ControlKind::control_change) {
+        throw std::invalid_argument("Project: only a control change of 7 bits sends steps");
+    }
+    if (!(mapping.step > 0.0 && mapping.step <= 1.0)) {
+        throw std::invalid_argument("Project: a step is more than 0 and at most the whole travel");
+    }
     for (double* const end : {&mapping.minimum, &mapping.maximum}) {
         *end = kept_range_end(mapping.destination, *end);
         if (const auto refused = range_end_refusal(*this, mapping.destination, *end)) {

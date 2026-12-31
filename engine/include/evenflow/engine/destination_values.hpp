@@ -320,6 +320,10 @@ public:
     // The same at a travel, so many frames into the next run (MAP-10).
     void take_over_at(const ModulationDestination& destination, double travel,
                       std::size_t after) noexcept EVENFLOW_REALTIME;
+    // The travel of its Base Value now, where a hand is taking it included. None before the
+    // first block, or if a hand cannot move it.
+    [[nodiscard]] std::optional<double> stands_at(const ModulationDestination& destination)
+        const noexcept EVENFLOW_REALTIME;
     // Whether anything but a hand sets it now.
     [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
         EVENFLOW_REALTIME;

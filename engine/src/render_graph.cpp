@@ -2268,10 +2268,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         for (const ControllerNode& old : previous.controllers_) {
             if (old.mapping.id == node.mapping.id
                 && old.mapping.destination == node.mapping.destination) {
-                node.value = old.value;
-                node.number = old.number;
-                node.layered = old.layered;
-                node.told = old.told;
+                node.take_over_from(old);
             }
         }
     }

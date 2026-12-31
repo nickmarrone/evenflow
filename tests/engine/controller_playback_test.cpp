@@ -14,6 +14,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -54,6 +55,17 @@ struct Rig {
         device.step(4 * block_frames);
     }
 
+    // Changes its mapping.
+    template <typename Change>
+    void change(const Change& change)
+    {
+        ControllerMapping changed = project.controller_mappings()[0];
+        change(changed);
+        project.set_controller_mapping(changed);
+        engine.update(project);
+        device.step(4 * block_frames);
+    }
+
     TempFolder folder;
     Project project{folder.path()};
     TrackId track = project.add_midi_track("Pad");
@@ -62,7 +74,8 @@ struct Rig {
                                                                   .control = {.number = knob},
                                                                   .destination = volume,
                                                                   .minimum = -60.0,
-                                                                  .maximum = 0.0});
+                                                                  .maximum = 0.0,
+                                                                  .pick_up = PickUpMode::jump});
     Engine engine;
     LoopbackDevice device;
 };
@@ -176,4 +189,106 @@ TEST_CASE("What a knob does is recorded into a lane", "[engine][MAP-5][REC-1]")
         }
     }
     CHECK(recorded == std::vector{0.0});
+}
+
+TEST_CASE("A knob waits until it passes the value, and says where it stands",
+          "[engine][MAP-6][MAP-8]")
+{
+    Rig rig;
+    rig.change([](ControllerMapping& mapping) { mapping.pick_up = PickUpMode::wait; });
+    rig.turn(0); // the volume is at 0 dB, the other end
+    CHECK(rig.engine.take_control_moves().empty());
+    CHECK(rig.engine.waiting_controls()
+          == std::vector{WaitingControl{rig.mapping, rig.volume, -60.0}});
+    CHECK(rig.device.midi_events(0).empty()); // it is mapped all the same
+    rig.turn(100);
+    CHECK(rig.engine.take_control_moves().empty());
+    REQUIRE(rig.engine.waiting_controls().size() == 1);
+    CHECK(rig.engine.waiting_controls()[0].at > -60.0);
+    rig.turn(127);
+    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, 0.0}});
+    CHECK(rig.engine.waiting_controls().empty());
+    // It has it, and keeps it over an edit.
+    rig.project.rename_track(rig.track, "Strings");
+    rig.engine.update(rig.project);
+    rig.turn(60);
+    const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+    REQUIRE(moves.size() == 1);
+    CHECK(moves[0].value < -1.0);
+
+    // Until something else moves the volume.
+    rig.project.set_track_volume(rig.track, -50.0);
+    rig.engine.update_mixer(rig.project);
+    CHECK(rig.engine.take_control_moves().empty()); // the knob lets go
+    rig.device.step(9'600);
+    rig.turn(61);
+    CHECK(rig.engine.take_control_moves().empty());
+    CHECK(rig.engine.waiting_controls().size() == 1);
+}
+
+TEST_CASE("A lane that runs is picked up without a jump", "[engine][MAP-6]")
+{
+    Rig rig;
+    rig.change([](ControllerMapping& mapping) { mapping.pick_up = PickUpMode::wait; });
+    rig.project.set_automation(rig.volume, {{.tick = Tick{0}, .value = -20.0}});
+    rig.engine.update(rig.project);
+    rig.engine.transport().play();
+    rig.device.step(4 * block_frames);
+    double before = -20.0;
+    for (int at = 0; at < 128; ++at) {
+        rig.turn(static_cast<std::uint8_t>(at));
+        (void)rig.engine.take_control_moves();
+        if (const HeldControl* const held = rig.engine.held(rig.volume)) {
+            CHECK(std::abs(held->value - before) < 3.0);
+            before = held->value;
+        }
+    }
+    CHECK(before == 0.0);
+}
+
+TEST_CASE("A knob without ends moves the value on by steps", "[engine][MAP-7]")
+{
+    Rig rig;
+    const ModulationDestination pan = TrackPanDestination{rig.track};
+    rig.change([&pan](ControllerMapping& mapping) {
+        mapping.destination = pan;
+        mapping.minimum = -1.0;
+        mapping.maximum = 1.0;
+        mapping.steps = StepCoding::twos_complement;
+        mapping.step = 0.05;
+    });
+    const auto moved = [&rig] {
+        const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+        return moves.empty() ? 99.0 : moves[0].value;
+    };
+    rig.turn(1);
+    CHECK(moved() == Catch::Approx(0.1)); // a twentieth of the way from left to right
+    rig.turn(127);
+    rig.turn(126);
+    CHECK(moved() == Catch::Approx(-0.2));
+    for (int n = 0; n < 30; ++n) {
+        rig.turn(1);
+    }
+    CHECK(moved() == 1.0);
+}
+
+TEST_CASE("A control of 14 bits moves in small steps", "[engine][MAP-2][TEST-26]")
+{
+    Rig rig;
+    rig.change([](ControllerMapping& mapping) {
+        mapping.control = {.kind = ControlKind::fine_control_change, .number = 1};
+    });
+    rig.turn(127, 1);
+    rig.turn(127, 33);
+    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, 0.0}});
+    rig.turn(126, 33);
+    const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+    REQUIRE(moves.size() == 1);
+    CHECK(moves[0].value < 0.0);
+    CHECK(moves[0].value > -0.1);
+    // The upper half alone, once the lower one has not come.
+    rig.turn(0, 1);
+    rig.device.step(480);
+    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, -60.0}});
+    CHECK(rig.device.midi_events(0).empty());
 }

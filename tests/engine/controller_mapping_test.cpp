@@ -9,6 +9,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <limits>
@@ -146,4 +147,51 @@ TEST_CASE("Mappings are saved with the Project", "[engine][MAP-4][PRJ-3]")
     const Project opened = read_project_document(project_document(m.project), folder.path());
     CHECK(opened.controller_mappings() == m.project.controller_mappings());
     CHECK(opened.controller_mappings().size() == 2);
+}
+
+TEST_CASE("The two halves of 14 bits are one position", "[engine][MAP-2]")
+{
+    const ControlMessages control{.kind = ControlKind::fine_control_change, .number = 7};
+    const auto change = [](std::uint8_t number, std::uint8_t to) {
+        return MidiMessage::control_change(0, number, to);
+    };
+    ControlReader reader;
+    CHECK_FALSE(reader.hear(control, change(8, 1)).mine);
+    CHECK(reader.hear(control, change(7, 127)).position == 1.0); // it may never send the other
+    CHECK(reader.hear(control, change(39, 0)).position == Catch::Approx(127 * 128 / 16383.0));
+    // From now on the upper half waits for the lower.
+    const ControlReader::Heard upper = reader.hear(control, change(7, 64));
+    CHECK(upper.mine);
+    CHECK_FALSE(upper.position);
+    CHECK_FALSE(reader.wait(0.001));
+    CHECK(reader.hear(control, change(39, 1)).position == Catch::Approx(8193 / 16383.0));
+    CHECK_FALSE(reader.wait(1.0));
+    (void)reader.hear(control, change(7, 0));
+    CHECK(reader.wait(0.006) == 0.0);
+}
+
+TEST_CASE("How a control picks up and what its steps are is kept", "[engine][MAP-6][MAP-7]")
+{
+    Mapped m;
+    CHECK(m.project.controller_mappings()[0].pick_up == PickUpMode::wait);
+    ControllerMapping mapping = m.project.controller_mappings()[0];
+    mapping.pick_up = PickUpMode::scale;
+    mapping.steps = StepCoding::sign_and_size;
+    mapping.step = 0.02;
+    m.project.set_controller_mapping(mapping);
+    ControllerMapping fine = Mapped::volume(m.track);
+    fine.control = {.kind = ControlKind::fine_control_change, .number = 31};
+    m.project.add_controller_mapping(fine);
+    const TempFolder folder;
+    CHECK(read_project_document(project_document(m.project), folder.path()).controller_mappings()
+          == m.project.controller_mappings());
+
+    ControllerMapping bad = mapping;
+    bad.step = 0.0;
+    CHECK_THROWS_AS(m.project.set_controller_mapping(bad), std::invalid_argument);
+    bad = mapping;
+    bad.control = {.kind = ControlKind::pitch_bend};
+    CHECK_THROWS_AS(m.project.set_controller_mapping(bad), std::invalid_argument);
+    fine.control.number = 32;
+    CHECK_THROWS_AS(m.project.add_controller_mapping(fine), std::invalid_argument);
 }

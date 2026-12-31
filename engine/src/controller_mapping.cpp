@@ -39,8 +39,54 @@ std::optional<double> ControlMessages::position(const MidiMessage& message) cons
             return 1.0;
         }
         break;
+    case ControlKind::fine_control_change:
+        break;
     }
     return std::nullopt;
+}
+
+ControlReader::Heard ControlReader::hear(const ControlMessages& control,
+                                         const MidiMessage& message) noexcept EVENFLOW_REALTIME
+{
+    if (control.kind != ControlKind::fine_control_change) {
+        const std::optional<double> position = control.position(message);
+        return {.mine = position.has_value(), .position = position};
+    }
+    if (!message.is_channel_message() || !message.is_control_change()
+        || (control.channel && message.channel() + 1 != *control.channel)) {
+        return {};
+    }
+    if (message.data1 == control.number) {
+        upper_ = message.data2;
+        if (fine_) {
+            waits_ = true; // or it would be up to a 128th too low until the other half comes
+            waited_ = 0.0;
+            return {.mine = true};
+        }
+        return {.mine = true, .position = message.data2 / 127.0};
+    }
+    if (message.data1 != control.number + 32) {
+        return {};
+    }
+    fine_ = true;
+    waits_ = false;
+    if (!upper_) {
+        return {.mine = true};
+    }
+    return {.mine = true, .position = (*upper_ * 128 + message.data2) / 16383.0};
+}
+
+std::optional<double> ControlReader::wait(double seconds) noexcept EVENFLOW_REALTIME
+{
+    if (!waits_) {
+        return std::nullopt;
+    }
+    waited_ += seconds;
+    if (waited_ < longest_wait) {
+        return std::nullopt;
+    }
+    waits_ = false;
+    return *upper_ * 128 / 16383.0;
 }
 
 std::optional<std::string> refusal(const std::string& port, const ControlMessages& control)
@@ -51,7 +97,11 @@ std::optional<std::string> refusal(const std::string& port, const ControlMessage
     const bool numbered = control.kind == ControlKind::control_change
                           || control.kind == ControlKind::note
                           || control.kind == ControlKind::program_change;
-    if (control.number > (numbered ? 127 : 0)) {
+    if (control.kind == ControlKind::fine_control_change && control.number > 31) {
+        return "a control of 14 bits has a number from 0 to 31";
+    }
+    if (control.kind != ControlKind::fine_control_change
+        && control.number > (numbered ? 127 : 0)) {
         return "a control's number is from 0 to 127, and 0 for a bend or a pressure";
     }
     if (control.channel && (*control.channel < 1 || *control.channel > 16)) {

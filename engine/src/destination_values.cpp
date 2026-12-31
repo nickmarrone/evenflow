@@ -1890,6 +1890,23 @@ void DestinationValues::take_over_at(const ModulationDestination& id, double tra
     }
 }
 
+std::optional<double> DestinationValues::stands_at(const ModulationDestination& id) const noexcept
+    EVENFLOW_REALTIME
+{
+    for (const Destination& each : destinations_) {
+        if (each.id == id && each.control != nullptr) {
+            if (each.control->held()) {
+                return each.control->held_at();
+            }
+            if (frames_ == 0) {
+                return std::nullopt;
+            }
+            return graph_->at(each.node, CvControl::base_value, frames_ - 1);
+        }
+    }
+    return std::nullopt;
+}
+
 bool DestinationValues::layered(const ModulationDestination& id) const noexcept EVENFLOW_REALTIME
 {
     for (const Destination& each : destinations_) {

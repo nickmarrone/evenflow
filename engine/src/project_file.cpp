@@ -717,13 +717,30 @@ struct ControlKindWord {
     ControlKind kind;
     std::string_view word;
 };
-constexpr std::array<ControlKindWord, 5> control_kind_words{{
+constexpr std::array<ControlKindWord, 6> control_kind_words{{
     {ControlKind::control_change, "control change"},
     {ControlKind::note, "note"},
     {ControlKind::pitch_bend, "pitch bend"},
     {ControlKind::channel_pressure, "channel pressure"},
     {ControlKind::program_change, "program change"},
+    {ControlKind::fine_control_change, "control change of 14 bits"},
 }};
+constexpr std::array<std::pair<PickUpMode, std::string_view>, 3> pick_up_words{{
+    {PickUpMode::wait, "wait"},
+    {PickUpMode::jump, "jump"},
+    {PickUpMode::scale, "scale"},
+}};
+constexpr std::array<std::pair<StepCoding, std::string_view>, 3> step_coding_words{{
+    {StepCoding::twos_complement, "two's complement"},
+    {StepCoding::sign_and_size, "sign and size"},
+    {StepCoding::around_64, "around 64"},
+}};
+template <typename Words, typename Of>
+std::string word_of(const Words& words, Of what)
+{
+    const auto found = std::ranges::find(words, what, &Words::value_type::first);
+    return std::string(found->second);
+}
 
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
@@ -3126,6 +3143,24 @@ private:
         mapping.minimum = end("minimum");
         mapping.maximum = end("maximum");
         mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        const auto one_of = [&value](const auto& words, const char* key) {
+            const std::string word = text(value, key);
+            const auto found = std::ranges::find_if(
+                words, [&word](const auto& each) { return each.second == word; });
+            if (found == words.end()) {
+                invalid(member(value, key), "there is no such mode of a control");
+            }
+            return found->first;
+        };
+        if (value.find("pick_up") != nullptr) {
+            mapping.pick_up = one_of(pick_up_words, "pick_up");
+        }
+        if (value.find("steps") != nullptr) {
+            mapping.steps = one_of(step_coding_words, "steps");
+        }
+        if (value.find("step") != nullptr) {
+            mapping.step = number(value, "step");
+        }
         try {
             return project.checked(std::move(mapping));
         } catch (const std::logic_error& refused) {
@@ -3576,6 +3611,11 @@ std::string project_document(const Project& project)
             if (mapping.passes_on) {
                 entry.add("passes_on", Value::boolean(true));
             }
+            entry.add("pick_up", Value::string(word_of(pick_up_words, mapping.pick_up)));
+            if (mapping.steps) {
+                entry.add("steps", Value::string(word_of(step_coding_words, *mapping.steps)));
+            }
+            entry.add("step", Value::number(mapping.step));
         }
     }
     // The cables that carry notes (TOOL-49), one to a line.

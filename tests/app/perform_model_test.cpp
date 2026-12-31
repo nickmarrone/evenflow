@@ -256,12 +256,14 @@ TEST_CASE("What a knob turns is the control's own value, and a turn is one undo 
                                               .control = {.number = 21},
                                               .destination = volume,
                                               .minimum = -60.0,
-                                              .maximum = 0.0});
+                                              .maximum = 0.0,
+                                              .pick_up = engine::PickUpMode::jump});
         rig.project().add_controller_mapping({.port = "Desk",
                                               .control = {.number = 22},
                                               .destination = feedback,
                                               .minimum = 0.0,
-                                              .maximum = 50.0});
+                                              .maximum = 50.0,
+                                              .pick_up = engine::PickUpMode::jump});
     });
     engine::LoopbackDevice device(rig.engine, engine::AudioFormat{.sample_rate = 48'000.0,
                                                                   .max_block_frames = 64,
