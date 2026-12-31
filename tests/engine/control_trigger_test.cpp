@@ -12,6 +12,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -146,10 +147,13 @@ TEST_CASE("Play and Stop come on the frame of the button", "[engine][MAP-10]")
         CHECK(frames(apart) == Catch::Approx(after).margin(1.0));
         // And stops as much later, after the one buffer that every message takes.
         late.let_go(36);
-        const Tick before = late.engine.transport().state().tick;
+        // It began so many frames into a block, and ends as many into another: whole blocks,
+        // counted from the start, where only one position is rounded to a tick.
+        const double blocks =
+            std::round((frames(late.engine.transport().state().tick) + after) / block_frames);
         late.press(36, after);
-        const Tick played = late.engine.transport().state().tick - before;
-        CHECK(frames(played) == Catch::Approx(block_frames + after).margin(1.0));
+        CHECK(frames(late.engine.transport().state().tick)
+              == Catch::Approx((blocks + 1.0) * block_frames).margin(1.0));
         CHECK_FALSE(late.plays());
     }
 }
