@@ -18,6 +18,7 @@
 
 #include <execinfo.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -339,6 +340,10 @@ void write_report(Writer& out, int signal, const siginfo_t* info, void* context)
 void on_crash(int signal, siginfo_t* info, void* context) noexcept
 {
     const int saved = errno;
+    // A thread that is being cancelled would end at the first call below that can wait, and
+    // the app with it, without a report. In glibc this only sets a flag of the thread's.
+    int cancelled = 0;
+    (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancelled);
     int none = 0;
     const int thread = own_thread();
     if (!crashed_thread.compare_exchange_strong(none, thread)) {
