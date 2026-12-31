@@ -939,13 +939,13 @@ private:
 };
 
 
-// The compressor's graph (CMP-7): its gain curve and threshold, the current
-// input, a meter of the current reduction, and the last seconds of reduction.
-class CompressorGraphCard final : public Card {
+// The graph of the compressor, the limiter or the gate (CMP-7, LIM-3): how loud it lets through
+// what comes in, and its threshold or ceiling, the current input, a meter of the current reduction, and the last seconds of reduction.
+class DynamicsGraphCard final : public Card {
 public:
-    CompressorGraphCard(ChainView& owner, const ChainModel::Target& target,
-                        engine::DeviceId device)
-        : Card(owner, target), device_(device)
+    DynamicsGraphCard(ChainView& owner, const ChainModel::Target& target,
+                        engine::DeviceId device, engine::EffectKind kind)
+        : Card(owner, target), device_(device), kind_(kind)
     {
     }
 
@@ -959,12 +959,21 @@ public:
         const auto setting = [&](std::size_t index) {
             return index < found->settings.size() ? found->settings[index].value : 0.0;
         };
-        threshold_ = setting(engine::CompressorSetting::threshold);
-        ratio_ = setting(engine::CompressorSetting::ratio);
-        limit_ = setting(engine::CompressorSetting::limit) >= 0.5;
-        knee_ = setting(engine::CompressorSetting::knee);
-        if (found->compressor) {
-            readings_ = *found->compressor;
+        if (kind_ == engine::EffectKind::limiter) {
+            threshold_ = setting(engine::LimiterSetting::ceiling);
+        } else if (kind_ == engine::EffectKind::gate) {
+            threshold_ = setting(engine::GateSetting::threshold);
+            range_ = setting(engine::GateSetting::range);
+            turned_over_ = setting(engine::GateSetting::turn_over) >= 0.5;
+        } else {
+            threshold_ = setting(engine::CompressorSetting::threshold);
+            ratio_ = setting(engine::CompressorSetting::limit) >= 0.5
+                         ? std::numeric_limits<double>::infinity()
+                         : setting(engine::CompressorSetting::ratio);
+            knee_ = setting(engine::CompressorSetting::knee);
+        }
+        if (found->dynamics) {
+            readings_ = *found->dynamics;
         }
         repaint();
     }
@@ -983,8 +992,6 @@ public:
         g.fillRect(history);
 
         // The static curve over -60..0 dB in and out.
-        const double effective_ratio =
-            limit_ ? std::numeric_limits<double>::infinity() : ratio_;
         const auto x_of = [&plot](double db) {
             return static_cast<float>(plot.getX()
                                       + std::clamp((db + 60.0) / 60.0, 0.0, 1.0)
@@ -1005,9 +1012,7 @@ public:
         juce::Path curve;
         for (int step = 0; step <= 60; ++step) {
             const double input = -60.0 + static_cast<double>(step);
-            const double output =
-                input + engine::compressor_gain_reduction_db(input, threshold_,
-                                                             effective_ratio, knee_);
+            const double output = output_of(input);
             const float x = x_of(input);
             const float y = y_of(output);
             if (step == 0) {
@@ -1025,9 +1030,7 @@ public:
         // The current input level, on the curve.
         if (std::isfinite(readings_.input_db)) {
             const double input = std::clamp(readings_.input_db, -60.0, 0.0);
-            const double output =
-                input + engine::compressor_gain_reduction_db(input, threshold_,
-                                                             effective_ratio, knee_);
+            const double output = output_of(input);
             g.setColour(parts::to_juce(look::warning));
             g.fillEllipse(x_of(input) - 3.0f, y_of(output) - 3.0f, 6.0f, 6.0f);
             g.drawVerticalLine(static_cast<int>(x_of(input)), static_cast<float>(plot.getY()),
@@ -1100,12 +1103,27 @@ public:
     }
 
 private:
+    // How loud a steady level comes out, both in decibels, before any make-up gain.
+    [[nodiscard]] double output_of(double input) const
+    {
+        switch (kind_) {
+        case engine::EffectKind::limiter: return std::min(input, threshold_);
+        case engine::EffectKind::gate:
+            return (input >= threshold_) != turned_over_ ? input : input + range_;
+        default:
+            return input
+                   + engine::compressor_gain_reduction_db(input, threshold_, ratio_, knee_);
+        }
+    }
+
     engine::DeviceId device_;
+    engine::EffectKind kind_;
     double threshold_ = -20.0;
     double ratio_ = 4.0;
-    bool limit_ = false;
     double knee_ = 6.0;
-    ChainModel::CompressorReadingsView readings_;
+    double range_ = 0.0;
+    bool turned_over_ = false;
+    ChainModel::DynamicsReadings readings_;
 };
 
 // The picture of the EQ, the filter, the delay or the reverb (FX-8).
@@ -2078,8 +2096,8 @@ public:
             bands_ = std::make_unique<BandButtons>();
             bands_->on_choose = [this](std::size_t band) { choose_band(band); };
             addAndMakeVisible(*bands_);
-        } else if (own_ && kind_ == engine::EffectKind::compressor) {
-            picture_ = std::make_unique<CompressorGraphCard>(owner, target, device);
+        } else if (own_ && ChainModel::shows_dynamics(kind_)) {
+            picture_ = std::make_unique<DynamicsGraphCard>(owner, target, device, kind_);
         } else if (own_ && has_effect_picture(kind_)) {
             picture_ = std::make_unique<EffectPictureCard>(owner, target, device);
         }
@@ -2100,9 +2118,11 @@ public:
             further_.setTitle(title + " outputs");
         }
         if (picture_) {
-            picture_->setTitle(kind_ == engine::EffectKind::compressor      ? "Compressor graph"
-                               : kind_ == engine::EffectKind::parametric_eq ? "Parametric EQ graph"
-                                                                            : "Picture");
+            const bool graph = ChainModel::shows_dynamics(kind_)
+                               || kind_ == engine::EffectKind::parametric_eq;
+            picture_->setTitle(graph ? juce::String(std::string(engine::effect_type(kind_).name))
+                                           + " graph"
+                                     : juce::String("Picture"));
         }
     }
 
@@ -2119,7 +2139,7 @@ public:
         content.buttons = cables_ ? 200 : own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
         content.least = 34 + name_width() + head_width() + 40;
         if (picture_) {
-            content.picture = bands_ ? 380 : kind_ == engine::EffectKind::compressor ? 290 : 280;
+            content.picture = bands_ ? 380 : ChainModel::shows_dynamics(kind_) ? 290 : 280;
             content.picture_always = bands_ != nullptr;
         }
         if (sidechain_) {

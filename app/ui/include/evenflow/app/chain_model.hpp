@@ -215,11 +215,17 @@ public:
 
     // How many readings the panel keeps: about 4.8 s at the chain view's 5 Hz
     // refresh (CMP-7).
-    static constexpr std::size_t compressor_history_length = 24;
+    static constexpr std::size_t dynamics_history_length = 24;
 
-    // What the compressor's panel shows (CMP-7): the readings polled from the
+    // Those that turn the sound down and show by how much.
+    [[nodiscard]] static bool shows_dynamics(engine::EffectKind kind) noexcept
+    {
+        return kind == engine::EffectKind::compressor || kind == engine::EffectKind::limiter
+               || kind == engine::EffectKind::gate;
+    }
+    // What the panel of one shows (CMP-7, LIM-3): the readings polled from the
     // engine, and the last seconds of reduction (oldest first).
-    struct CompressorReadingsView {
+    struct DynamicsReadings {
         double input_db = -std::numeric_limits<double>::infinity();
         double reduction_db = 0.0;
         std::vector<double> history = {};
@@ -317,8 +323,8 @@ public:
         std::vector<EffectSettingView> settings = {};
         OutputsView outputs = {}; // a plugin's
         SidechainView sidechain = {};
-        // For a compressor: its last readings and their history.
-        std::optional<CompressorReadingsView> compressor = std::nullopt;
+        // For the compressor, the limiter and the gate: its last readings and their history.
+        std::optional<DynamicsReadings> dynamics = std::nullopt;
         // For a parametric EQ: its picture.
         std::optional<ParametricEqPictureView> parametric_eq = std::nullopt;
         // A Stack (STK-1): `status` is its name, and these are its Layers.
@@ -814,7 +820,7 @@ private:
     // The further outputs of a plugin that no track takes.
     [[nodiscard]] std::vector<engine::PluginOutput> untaken_outputs(engine::DeviceId device) const;
     [[nodiscard]] EffectView view_of(const engine::EffectDevice& effect) const;
-    [[nodiscard]] CompressorReadingsView poll_compressor(const engine::EffectDevice& effect) const;
+    [[nodiscard]] DynamicsReadings poll_dynamics(const engine::EffectDevice& effect) const;
     [[nodiscard]] ParametricEqPictureView
     picture_of_parametric_eq(const engine::EffectDevice& effect) const;
 
@@ -873,7 +879,7 @@ private:
 
     struct ReadingHistory {
         engine::DeviceId id{};
-        std::array<double, compressor_history_length> values{};
+        std::array<double, dynamics_history_length> values{};
         std::size_t next = 0;
     };
     mutable std::vector<ReadingHistory> reading_histories_;

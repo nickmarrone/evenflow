@@ -680,6 +680,56 @@ TEST_CASE("The compressor is set from its card",
     app.wait_gone({"Chain", "component:Compressor graph"});
 }
 
+TEST_CASE("The limiter and the gate are set from their cards, and show what they take off",
+          "[ui][LIM-1][LIM-2][LIM-3][GAT-1][GAT-2][GAT-3][sound]")
+{
+    AppWindow app{{.sound = true}};
+    widen(app);
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    launch(app, {"Grid", "slot:Audio 1, 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](int number, const std::string& control) {
+        return Path{"Chain", "component:Effect " + std::to_string(number) + " settings", control};
+    };
+    const auto turns_down = [&](const std::string& graph) {
+        app.wait_until({"Chain", "component:" + graph, "meter:Reduction"}, "shows reduction",
+                       [](const Part& part) { return part.value != "0.0 dB"; });
+    };
+
+    app.click({"Chain", "+ Device"});
+    app.pick({"Limiter"});
+    app.set(of(1, "slider:Ceiling"), "-20");
+    app.wait_value(of(1, "slider:Ceiling"), "-20.0 dB");
+    app.set(of(1, "slider:Gain"), "12");
+    app.set(of(1, "slider:Release"), "50");
+    app.click(of(1, "toggle:Auto Release"));
+    app.click(of(1, "toggle:Between Samples"));
+    app.choose(of(1, "choice:Look Ahead"), "5 ms");
+    app.wait_value(of(1, "choice:Look Ahead"), "5 ms");
+    app.set(of(1, "slider:Link"), "50");
+    app.wait_value(of(1, "slider:Link"), "50%");
+    turns_down("Limiter graph");
+    app.keep_picture("limiter");
+    app.click(power_of("Effect 1"));
+
+    app.click({"Chain", "+ Device"});
+    app.pick({"Gate"});
+    app.set(of(2, "slider:Hysteresis"), "6");
+    app.set(of(2, "slider:Range"), "-12");
+    app.wait_value(of(2, "slider:Range"), "-12.0 dB");
+    app.set(of(2, "slider:Attack"), "1");
+    app.set(of(2, "slider:Hold"), "20");
+    app.set(of(2, "slider:Release"), "50");
+    app.choose(of(2, "choice:Look Ahead"), "1 ms");
+    app.set(of(2, "slider:Mix"), "90");
+    app.set(of(2, "slider:Threshold"), "-60");
+    app.click(of(2, "toggle:Turn Over")); // then a loud sound shuts it
+    turns_down("Gate graph");
+    app.keep_picture("gate");
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][sound]")
 {

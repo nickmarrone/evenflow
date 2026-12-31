@@ -449,6 +449,7 @@ says "None:" and why.
 | An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
 | The Compressor's settings (`Threshold`, `Ratio`, `Ratio inf:1`, `Knee`, `Attack`, `Release`, `Auto Release`, `Detect`, `Make-up`, `Auto Make-up`, `Look Ahead`, `Mix`) and its graph (`Compressor graph`) | The compressor is set from its card |
+| The Limiter: `Gain`, `Ceiling`, `Release`, `Auto Release`, `Between Samples`, `Look Ahead`, `Link`, and its graph (`Limiter graph`); the Gate: `Threshold`, `Hysteresis`, `Range`, `Attack`, `Hold`, `Release`, `Look Ahead`, `Turn Over`, `Mix`, and its graph (`Gate graph`) | The limiter and the gate are set from their cards, and show what they take off |
 | The Reverb: `Pre-delay`, `Size`, `Decay`, `Early`, `Density`, `Damping Low`, `Damping Low Freq`, `Damping High`, `Damping High Freq`, `Low Cut`, `High Cut`, `Width`, `Freeze`, and `Mix` | The reverb is set from its card |
 | `Map <setting>` (`Map here`) on such a setting | A setting of Evenflow's own effect is mapped in the chain |
 | `Looking for plugins...` | A scan that takes long shows how far it is |

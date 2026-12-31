@@ -209,8 +209,8 @@ ChainModel::CvOutputView ChainModel::output_among(const DevicePorts& available,
     return output;
 }
 
-ChainModel::CompressorReadingsView
-ChainModel::poll_compressor(const engine::EffectDevice& effect) const
+ChainModel::DynamicsReadings
+ChainModel::poll_dynamics(const engine::EffectDevice& effect) const
 {
     double input_db = -std::numeric_limits<double>::infinity();
     double reduction_db = 0.0;
@@ -224,11 +224,11 @@ ChainModel::poll_compressor(const engine::EffectDevice& effect) const
             ? *found
             : reading_histories_.emplace_back(ReadingHistory{.id = effect.id});
     history.values[history.next] = reduction_db;
-    history.next = (history.next + 1) % compressor_history_length;
-    CompressorReadingsView view{.input_db = input_db, .reduction_db = reduction_db};
-    view.history.resize(compressor_history_length);
-    for (std::size_t n = 0; n < compressor_history_length; ++n) {
-        view.history[n] = history.values[(history.next + n) % compressor_history_length];
+    history.next = (history.next + 1) % dynamics_history_length;
+    DynamicsReadings view{.input_db = input_db, .reduction_db = reduction_db};
+    view.history.resize(dynamics_history_length);
+    for (std::size_t n = 0; n < dynamics_history_length; ++n) {
+        view.history[n] = history.values[(history.next + n) % dynamics_history_length];
     }
     return view;
 }
@@ -304,8 +304,8 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
             view.status.text += " (" + view.hardware->missing + ")";
         }
     }
-    if (effect.effect == engine::EffectKind::compressor) {
-        view.compressor = poll_compressor(effect);
+    if (shows_dynamics(effect.effect)) {
+        view.dynamics = poll_dynamics(effect);
     }
     if (effect.effect == engine::EffectKind::parametric_eq) {
         view.parametric_eq = picture_of_parametric_eq(effect);
