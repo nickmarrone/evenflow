@@ -251,6 +251,42 @@ The user approved all the drawings on 2026-12-22 (#358), after the patch cables 
 - A muted track's **M** is filled; the **M** of a track that is silent because another is soloed is dashed. A Return that is solo safe has a line under its **S**.
 - *Tempo* says so when it follows a MIDI clock, and when that clock is lost.
 
+## Playing, and the rest of the toolbox (#572)
+
+For [milestone 5](../spec/m5/10-window.md). Not approved yet. `playing.figcraft` holds them.
+
+| Picture | Shows |
+| --- | --- |
+| [1](playing-1-browser-1440x800.png) | The browser with sounds, one of which plays, and *Tempo sync* with two others |
+| [2](playing-2-smallest-1280x720.png) | The smallest window with the browser open on presets |
+| [3](playing-3-map-controllers-1440x800.png), [4](playing-4-while-mapping-1440x800.png) | *Map controllers* is on: the list of mappings, and the Chain meanwhile |
+| [5](playing-5-cue-and-crossfader-1920x1080.png) | *Cue* and the crossfader, the places in the Grid, and a frozen track |
+| [6](playing-6-perform-1440x800.png) | The same in Perform |
+| [7](playing-7-note-tools-1440x800.png) | The tools of the note editor, and notes that are off, have a chance or repeat |
+| [8](playing-8-groove-and-expression-1440x800.png) | A groove, with outlines where the notes are heard, the bends of single notes, and their Pressure |
+| [9](playing-9-midi-effects-1440x800.png) | The six MIDI effects, four open and two folded |
+| [10](playing-10-seven-effects-1920x1080.png) | The seven effects |
+| [11](playing-11-frozen-and-places-1440x800.png) | The Timeline with places and with tracks that are frozen or being frozen; the Devices of a frozen track |
+| [12](playing-12-settings.png) | MIDI ports with *Remote* and MPE, the cue output, tunings, *Tempo sync*, *Bounce*, and recording a voltage |
+| [13](playing-13-menus-and-find.png) | The menus, *Find*, and the voltages of each note |
+| [14](playing-14-every-state.png), [15](playing-15-every-state-in-grey.png) | Every state, and the same in grey |
+
+What they propose, where the spec leaves it open:
+
+- The browser shares the left panel with CV, as a tab. A magnifying glass in the folded panel opens it. *Sounds and files* is called *Sounds* on its button.
+- *Map controllers* is a button with two faders and two pads, left of *Lock*. While it is on, everything that can be mapped has a frame; what is mapped has a thicker one and the name of its knob, and a Slot the number of its pad.
+- A knob that waits to be picked up is a thin yellow line through the control, with an arrow the way it has to be turned.
+- *Cue* and *A | B* are one row in each strip, under Mute and Solo. The crossfader, the cue's volume and its *Mix* are over the Returns and Main. A *Hide* at the left puts all of it away. CV tracks have none of it.
+- In the Grid the places are flags after *Go to*, under the next change. In Perform the countdown gets smaller to make room for them.
+- *Tempo sync* is a button between the tempo and the signature that says *Off*, *Alone* or how many others there are.
+- The settings of a MIDI clip are five tabs at its left: *Clip*, *Scale*, *Groove*, *Tools* and *Make*. The rows of the scale are lighter.
+- A note that is off is a dashed outline with a stroke, one with a chance has a die, one that repeats is cut into its repeats.
+- On a small keyboard, a ring is a note that comes in and a disc one that goes out.
+- A folded MIDI effect has a light for notes in place of a level.
+- What is frozen has a snowflake: its clips, its Devices and its row, there with *Frozen* in words. In the strips *Frozen* stands beside the meter. Its Devices show their values without controls.
+
+*Freeze* is already the name of a setting of Delay and Reverb, and of a button in Perform. Picture 11 has both meanings on one screen.
+
 ## Where the window differs
 
 The drawings stay as the user approved them. Building them showed that some things are better, or have to be, otherwise:
@@ -274,7 +310,7 @@ IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [S
 
 ## Drawing and measuring
 
-The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/timeline.py`, `draw/recording.py` and `draw/cv.py` what milestones 3 and 4 add, `draw/projects.py` has the invented Projects.
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/timeline.py`, `draw/recording.py`, `draw/cv.py` and `draw/playing.py` what milestones 3 to 5 add, `draw/projects.py` has the invented Projects.
 
 ```sh
 python3 docs/design/draw/build.py --check   # only measures

@@ -7,6 +7,7 @@ from parts import button, chip, cv_large, cv_row, field, fold_button, num, overv
 from projects import Track
 import devices
 import perform
+import playing
 import recording
 import timeline as song_view
 
@@ -21,7 +22,7 @@ class Plan:
     def __init__(self, w, h, perform, project, left=None, lower=None, patch=False):
         self.w, self.h, self.perform = w, h, perform
         self.left_open = left if left is not None else w >= 1600
-        self.left = 244 if self.left_open else 76 if perform else 64 if patch else 40
+        self.left = left if type(left) is int else 244 if self.left_open else 76 if perform else 64 if patch else 40
         self.scene_w = 146 if perform else 124
         self.col = (116 if w < 2200 else 128) if perform else (86 if w < 2200 else 100)
         self.rcol = 94 if perform else self.col
@@ -32,6 +33,10 @@ class Plan:
         self.rows = [] if perform else ['Pan'] + ['Send ' + r.name[0] for r in project.returns] + ['Input', 'Taken at', 'Output', 'Delay', 'Macro 1', 'Macro 2']
         small = 130 if perform else 112
         pref, least = (134, 92) if perform else (344, 252)
+        live = getattr(project, 'live', None)
+        if live and live.cue:  # Cue and the sides of the crossfader, a row of the strips
+            small += 34 if perform else 26
+        self.cue_row = 26 if live and live.cue and not perform else 0
         body = h - TOP - STATUS - 28 - self.head - self.wait - 4 * GAP
         want = (8 if perform else 10) * self.pitch
         if w >= 2200 and not perform:
@@ -40,7 +45,7 @@ class Plan:
         fit = int((body - pref - want - 130) // 26)
         self.compact = perform or fit < min(4, len(self.rows))
         self.rows_seen = 0 if self.compact else min(fit, len(self.rows))
-        self.strip = small if self.compact else 130 + 26 * self.rows_seen
+        self.strip = small if self.compact else 130 + self.cue_row + 26 * self.rows_seen
         everything = lower == 'all'  # the lower area fills the window
         self.lower = lower if lower and not everything else max(least, min(pref, body - self.strip - want))
         # whole Scenes only; what is left over goes to the lower area
@@ -103,6 +108,8 @@ def draw(name, w, h, project, perform=False, left=None, first=0, later=False, ta
         p.y_grid += p.pitch
     c = Canvas(name, w, h)
     c.map, c.patch, c.held, p.still = mapping, view and view(c), held, still
+    live = getattr(project, 'live', None)  # what milestone 5 adds (playing.py)
+    c.controls = live.controls if live else None
     if problems:
         project = copy.copy(project)
         project.problems = problems
@@ -161,9 +168,12 @@ def transport(c, p, pr, later):
         c.text(x + t + 6, 32, 'BPM', 13, fill='muted')
         c.target(x, 8, t + 6, 36, 'Tempo')
         x += t + 44
+        live = getattr(pr, 'live', None)
+        if live:
+            x = playing.sync_button(c, x - 6, live)
         # from the right: what says how the window is used
         r = p.w - 8
-        tight = rec and p.w < 1400  # only the signs, while Record needs the room
+        tight = (rec or live) and p.w < 1400  # only the signs, while Record needs the room
         lw, pw = (32, 32) if tight else (62, 96)
         r -= lw
         c.box(r, 10, lw, 32, 'field', r=3, stroke='edge', name='Lock', edge=True)
@@ -172,6 +182,9 @@ def transport(c, p, pr, later):
         if not tight:
             c.text(r + 29, 26, 'Lock', 14)
         c.target(r, 10, lw, 32, 'Lock')
+        if live:
+            r -= 6 + 34
+            playing.map_button(c, r, live)
         r -= 6 + pw
         on = bool(c.patch)
         c.box(r, 10, pw, 32, 'ink' if on else 'field', r=3, stroke=None if on else 'edge', name='Patch view', edge=True)
@@ -212,6 +225,9 @@ def left_panel(c, p, pr, later):
     top, H = TOP, p.h - TOP - STATUS
     with c.area('Left panel', 0, top, p.left, H, 'ground', clip=True):
         c.box(p.left - 1, top, 1, H, 'line', name='Line')
+        live = getattr(pr, 'live', None)
+        if live and live.browser and p.left_open:
+            return playing.browser(c, p, top, H, live)
         if not p.left_open:
             return rail(c, p, pr, top, H)
         c.box(0, top, p.left - 1, 34, 'bar', name='Tabs ground')
@@ -260,6 +276,9 @@ def rail(c, p, pr, top, H):
     big = p.perform
     fold_button(c, 6, top + 6, False, w - 12)
     y = top + 42
+    if getattr(pr, 'live', None):
+        playing.browser_button(c, 6, top + 38, w - 12)
+        y += 34
     cvh = len(pr.cv) * (40 if big else 27)
     end = top + H - cvh - 30
     x = 6
@@ -365,7 +384,7 @@ def grid(c, p, pr, first, later):
                 if p.title and p.title[1] == f'Scene {i + 1}':
                     c.box(p.gx + 1, p.y_grid + i * p.pitch + 1, p.scene_w - 2, p.slot_h - 2, None, stroke='ink', sw=2, name='Selected')
         if p.rows:
-            names(c, p)
+            names(c, p, getattr(pr, 'live', None))
         elif not p.perform:
             button(c, p.gx + 6, p.y_mix + p.strip - 28, p.scene_w - 12, 24, 'Show all rows')
         x = p.tx
@@ -393,10 +412,13 @@ def grid(c, p, pr, first, later):
     right(c, p, pr, timeline)
 
 
-def names(c, p):
+def names(c, p, live=None):
     """What the strips' rows are, once at the left. Each can be hidden."""
     y = p.y_mix + p.strip - 4 - len(p.rows) * 26
     c.text(p.gx + 10, p.y_mix + 14, 'Volume', 13, fill='muted')
+    if live and live.cue:
+        c.text(p.gx + 10, y - 13, 'Cue, A or B', 13, fill='muted')
+        button(c, p.gx + p.scene_w - 44, y - 25, 38, 24, 'Hide', name='Hide Cue and the crossfader')
     done = False
     for k, r in enumerate(p.rows):
         cy = y + k * 26 + 13
@@ -464,6 +486,9 @@ def right(c, p, pr, timeline=False):
     big = p.perform
     x0, W = p.rx, p.right
     main = Track('Main', 'Neutral', -1 if not pr.empty else 0, kind='Main', mute=pr.empty)
+    live = getattr(pr, 'live', None)
+    if live and live.cue:
+        main.cue = (False, None)
     cols = pr.returns[:p.returns_seen] + [main]
     n = len(cols)
     cw = min((W - 2 * (n - 1)) / n, p.rcol + 40)
@@ -484,6 +509,9 @@ def right(c, p, pr, timeline=False):
         c.text(X0 + ww, y + 14, f'{more} more', 13, fill='muted', align='right')
         top += 26
     bottom = p.y_grid + p.grid - 2
+    live = getattr(pr, 'live', None)
+    if live and live.cue:
+        bottom = playing.cue_and_crossfader(c, x0, bottom, W, live, big)
     with c.area('Next', x0, top, W, bottom - top, 'bar', clip=True, r=4):
         H = bottom - top
         x = x0 + 12
@@ -493,7 +521,13 @@ def right(c, p, pr, timeline=False):
                 perform.still_sounding(c, x0, top, W, H, pr, p.still)
                 pr = copy.copy(pr)
                 pr.next = None
-            if pr.next:
+            if pr.next and live and live.places:  # smaller, to make room for the places
+                left, tr, now, then, bar = pr.next
+                c.text(x, top + 50, left, 48, 700, name='Countdown')
+                c.text(x, top + 86, tr, 20, 600)
+                c.text(x, top + 108, f'then {then}, at bar {bar}', 16)
+                playing.places_list(c, x, top + 126, W - 24, bottom - 64, live.places)
+            elif pr.next:
                 left, tr, now, then, bar = pr.next
                 c.text(x, top + 60, left, 76, 700, name='Countdown')
                 c.text(x, top + 116, tr, 22, 600)
@@ -513,7 +547,9 @@ def right(c, p, pr, timeline=False):
         else:
             c.text(x, top + 18, 'Nothing waits', 13, fill='muted')
         by = bottom - 34
-        if pr.launch and not timeline and by - (top + 36) >= 28 + 5 * 27:
+        if live and live.places:
+            playing.places_list(c, x, top + 40, W - 24, by - 6, live.places)
+        elif pr.launch and not timeline and by - (top + 36) >= 28 + 5 * 27:
             nm, col, rows = pr.launch
             yy = top + 36
             c.box(x0, yy, W, 1, 'line', name='Line')
