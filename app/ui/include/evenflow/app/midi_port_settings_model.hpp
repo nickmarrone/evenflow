@@ -58,6 +58,8 @@ public:
     // Turning it on for an input turns it off for the others, and is refused for
     // a port that has it on in the other direction (SYNC-5).
     std::string set_sync(std::size_t row, bool on);
+    // Of an input only (MAP-1).
+    std::string set_remote(std::size_t row, bool on);
     // The offset in milliseconds, rounded to the nearest 0.1 ms; refused
     // outside -100 to +100 ms.
     std::string set_offset_ms(std::size_t row, double milliseconds);

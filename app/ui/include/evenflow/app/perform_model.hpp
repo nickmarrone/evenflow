@@ -8,6 +8,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,6 +69,11 @@ public:
     // it is everywhere (MOD-24). Returns why not, or nothing.
     std::string set(const engine::ModulationDestination& destination, double value,
                     Gesture gesture = {});
+    // Gives the parameters that controllers have moved their new Base Values (MAP-5). What is
+    // turned without a pause is one undo step. Call it regularly, before ProjectEditor::poll().
+    void follow_controllers(std::chrono::steady_clock::time_point now
+                            = std::chrono::steady_clock::now());
+    static constexpr std::chrono::milliseconds turn_pause{1000};
     // Maps the picked Source to it (MOD-10).
     std::string map(const engine::ModulationDestination& destination);
 
@@ -136,6 +142,9 @@ private:
     ModulationModel& modulation_;
     ParameterSource parameters_;
     std::vector<Ringing> ringing_;
+    // The turn of a controller that goes on, and when it last moved something.
+    Gesture turn_;
+    std::chrono::steady_clock::time_point turned_{};
 };
 
 } // namespace evenflow::app

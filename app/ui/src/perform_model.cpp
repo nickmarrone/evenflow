@@ -275,6 +275,24 @@ std::string PerformModel::set(const engine::ModulationDestination& destination, 
         destination);
 }
 
+void PerformModel::follow_controllers(std::chrono::steady_clock::time_point now)
+{
+    // With this call the controllers let go of what they moved before it, so that has to have
+    // reached the engine.
+    if (session_.editor().holds_something()) {
+        return;
+    }
+    for (const engine::ControlMove& move : engine_.take_control_moves()) {
+        if (!turn_ || now - turned_ > turn_pause) {
+            turn_ = Gesture::start();
+        }
+        turned_ = now;
+        // What refuses it stays where it was, and is let go of too.
+        (void)set(move.destination, modulation_.control_value(move.destination, move.value),
+                  turn_);
+    }
+}
+
 std::string PerformModel::map(const engine::ModulationDestination& destination)
 {
     return modulation_.click(destination);

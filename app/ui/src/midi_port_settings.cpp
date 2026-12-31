@@ -36,7 +36,8 @@ bool MidiPortSettings::set_choice(PortDirection direction, std::string_view port
 {
     if (port.empty() || port.find_first_of("\r\n") != std::string_view::npos
         || choice.offset_tenths_ms < -max_midi_offset_tenths_ms
-        || choice.offset_tenths_ms > max_midi_offset_tenths_ms) {
+        || choice.offset_tenths_ms > max_midi_offset_tenths_ms
+        || (choice.remote && direction == PortDirection::output)) {
         return false;
     }
     if (choice.sync) {
@@ -77,7 +78,8 @@ std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::str
     std::vector<engine::MidiInputPort> ports;
     for (const std::string& name : names) {
         const MidiPortChoice choice = settings.choice(PortDirection::input, name);
-        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0, choice.sync});
+        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0, choice.sync,
+                         choice.remote});
     }
     return ports;
 }
@@ -105,7 +107,8 @@ std::string to_text(const MidiPortSettings& settings)
     for (const auto& entry : settings.entries()) {
         out << "port\t" << (entry.direction == PortDirection::input ? "in" : "out") << '\t'
             << (entry.choice.track ? "on" : "off") << '\t' << (entry.choice.sync ? "on" : "off")
-            << '\t' << entry.choice.offset_tenths_ms << '\t' << escape(entry.port) << '\n';
+            << '\t' << entry.choice.offset_tenths_ms << '\t' << escape(entry.port)
+            << (entry.choice.remote ? "\tremote" : "") << '\n';
     }
     return out.str();
 }
@@ -129,7 +132,8 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
         }
         int offset = 0;
         const auto is_switch = [](std::string_view s) { return s == "on" || s == "off"; };
-        if (fields.size() != 6 || (fields[1] != "in" && fields[1] != "out")
+        const bool remote = fields.size() == 7 && fields[6] == "remote";
+        if ((fields.size() != 6 && !remote) || (fields[1] != "in" && fields[1] != "out")
             || !is_switch(fields[2]) || !is_switch(fields[3]) || !whole_int(fields[4], offset)
             || fields[5].empty()) {
             return fail("a port line needs in or out, Track and Sync as on or off, an offset "
@@ -152,8 +156,9 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
                                                     : entry.port == port);
         });
         if (!settings.set_choice(direction, port,
-                                 {fields[2] == "on", fields[3] == "on" && !taken, offset})) {
-            return fail("a port line has an offset outside -100 ms to +100 ms or a bad name");
+                                 {fields[2] == "on", fields[3] == "on" && !taken, offset, remote})) {
+            return fail("a port line has an offset outside -100 ms to +100 ms, a bad name, or "
+                        "Remote for an output");
         }
     }
     return settings;

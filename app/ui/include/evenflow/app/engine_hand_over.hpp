@@ -33,6 +33,8 @@ public:
     // Called regularly: hands over what was held back, when it is due. Never
     // throws: after a failed hand-over, the next edit tries again.
     void poll() noexcept;
+    // Whether something waits for poll().
+    [[nodiscard]] bool holds_back() const noexcept { return held_back_; }
 
 private:
     using Time = std::chrono::steady_clock::time_point;

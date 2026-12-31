@@ -210,3 +210,25 @@ TEST_CASE("The engine gets the device's outputs with their Sync switches and off
     CHECK(ports[0].offset_ms == 0.0);
     CHECK(ports[1].offset_ms == -100.0);
 }
+
+TEST_CASE("Remote is kept for an input, and the engine is told of it", "[app][midi][MAP-1][SYNC-4]")
+{
+    MidiPortSettings settings;
+    CHECK_FALSE(settings.choice(PortDirection::input, "Desk").remote);
+    REQUIRE(settings.set_choice(PortDirection::input, "Desk", {.track = true, .remote = true}));
+    CHECK_FALSE(settings.set_choice(PortDirection::output, "Desk", {.remote = true}));
+
+    const auto read = midi_port_settings_from_text(to_text(settings));
+    REQUIRE(read);
+    CHECK(*read == settings);
+    CHECK(read->choice(PortDirection::input, "Desk").remote);
+    const auto ports = evenflow::app::engine_midi_inputs({"Desk", "Keys"}, settings);
+    CHECK(ports[0].remote);
+    CHECK_FALSE(ports[1].remote);
+
+    // One from before there was the switch.
+    const auto old = midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\nport\tin\toff\toff\t20\tDesk\n");
+    REQUIRE(old);
+    CHECK(old->choice(PortDirection::input, "Desk") == MidiPortChoice{false, false, 20});
+}

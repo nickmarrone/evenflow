@@ -203,6 +203,9 @@ public:
     // When that has changed: hands it over, at most once every `interval`.
     void hear_anew(std::chrono::milliseconds interval) { hand_over_.soon(interval); }
 
+    // Whether the engine is still to be given something.
+    [[nodiscard]] bool holds_something() const noexcept { return hand_over_.holds_back(); }
+
     // Call regularly: hands over what a drag held back, when it is due, and gives the
     // Project the tempo and the time signature of a Scene that has started (GRID-46), which
     // is no step.
