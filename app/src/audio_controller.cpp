@@ -73,6 +73,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
                          .midi_outputs =
                              engine_midi_outputs(settings.midi_outputs, midi_port_settings_),
                          .midi_inputs = engine_midi_inputs(settings.midi_inputs, midi_port_settings_),
+                         .triggers = triggers_,
                          .outboards = engine_.connections().outboards}); // see follow_round_trip()
         engine_.metronome().set_output(settings.metronome_channel());
         // Before the device starts or restarts, so prepare() starts them.
@@ -83,6 +84,12 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
 void AudioController::set_midi_port_settings(const MidiPortSettings& settings)
 {
     midi_port_settings_ = settings;
+    apply_engine_settings(settings_);
+}
+
+void AudioController::set_control_triggers(std::vector<engine::ControlTrigger> triggers)
+{
+    triggers_ = std::move(triggers);
     apply_engine_settings(settings_);
 }
 

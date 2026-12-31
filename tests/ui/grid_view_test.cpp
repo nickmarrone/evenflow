@@ -830,3 +830,23 @@ TEST_CASE("The Grid scrolls", "[ui][GRID-1][UI-50]")
     app.drag_at({"Grid", "scroll bar:Scenes"}, {5, 10}, {5, 400});
     app.wait_gone({"Grid", "scene:1"});
 }
+
+TEST_CASE("The next and the previous Scene are selected from the keys and the menu",
+          "[ui][MAP-9][UI-64]")
+{
+    AppWindow app;
+    const auto selected = [&app](int scene) {
+        app.wait_until({"Grid", "scene:" + std::to_string(scene)}, "is selected",
+                       [](const Part& part) { return part.selected; });
+    };
+    app.click({"Grid", "scene:2"});
+    selected(2);
+    app.press("ctrl+page down");
+    selected(3);
+    app.pick_from_menu({"Edit", "Previous Scene"});
+    selected(2);
+    app.pick_from_menu({"Edit", "Next Scene"});
+    selected(3);
+    app.press("ctrl+page up");
+    selected(2);
+}

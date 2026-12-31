@@ -776,7 +776,36 @@ struct ControllerNode {
     double value = 0.0;
     std::uint64_t number = 0;
     bool layered = false; // something else drove the parameter then
-    bool told = true;     // the UI thread knows
+    ControlReader reader{};
+    PickUp pick_up{};
+    std::optional<double> waits_at{}; // where the control stands, in the units of `value`
+    // What the UI thread knows.
+    bool told = true;
+    bool wait_told = true;
+
+    // What it has gone through, for the same control in the next graph.
+    void take_over_from(const ControllerNode& old) noexcept EVENFLOW_REALTIME
+    {
+        value = old.value;
+        number = old.number;
+        layered = old.layered;
+        told = old.told;
+        if (mapping.control == old.mapping.control && mapping.port == old.mapping.port) {
+            reader = old.reader;
+            if (from == old.from && to == old.to) {
+                pick_up = old.pick_up;
+                waits_at = old.waits_at;
+                wait_told = old.wait_told;
+            }
+        }
+    }
+};
+
+// A button that triggers a command, on a port that is there and has Remote on.
+struct TriggerNode {
+    ControlTrigger trigger{};
+    std::size_t port = 0;
+    bool down = false;
 };
 
 class RenderGraph {
@@ -1045,10 +1074,19 @@ public:
     {
         destinations_.take_over_at(destination, travel, after);
     }
+    [[nodiscard]] std::optional<double> stands_at(const ModulationDestination& destination)
+        const noexcept EVENFLOW_REALTIME
+    {
+        return destinations_.stands_at(destination);
+    }
     [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
         EVENFLOW_REALTIME
     {
         return destinations_.layered(destination);
+    }
+    [[nodiscard]] std::span<TriggerNode> triggers() noexcept EVENFLOW_REALTIME
+    {
+        return triggers_;
     }
     [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
     {
@@ -1345,6 +1383,7 @@ private:
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
+    std::vector<TriggerNode> triggers_;
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

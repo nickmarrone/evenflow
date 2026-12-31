@@ -416,6 +416,9 @@ public:
     [[nodiscard]] std::vector<std::size_t> selected_tracks() const;
     [[nodiscard]] bool is_track_selected(std::size_t track) const;
     void select_scene(std::size_t scene);
+    // The Scene below the one that is selected, or that the selected Slot is in; or above it.
+    // The first, or the last, if there is none. It stays at the ends.
+    void select_next_scene(bool back = false);
     // Selects the Slot, and its clip if it holds one.
     void select_slot(std::size_t track, std::size_t scene);
     // Selects Main (MIX-7), which none of the edits below change.

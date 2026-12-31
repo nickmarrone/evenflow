@@ -60,6 +60,8 @@
 #include <evenflow/app/plugin_editors_model.hpp>
 #include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
+#include <evenflow/app/command_mappings.hpp>
+#include <evenflow/app/commands.hpp>
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_models.hpp>
@@ -1083,75 +1085,6 @@ private:
 };
 
 // The commands of the File menu (PRJ-1, PRJ-11).
-enum CommandId : juce::CommandID {
-    open_command = 0x2001,
-    save_command,
-    save_as_command,
-    export_command,
-    collect_command,
-    remove_unused_command,
-    play_stop_command,
-    record_command,
-    punch_command,
-    arm_command,
-    quantize_command,
-    to_start_command,
-    to_end_command,
-    loop_command,
-    loop_selection_command,
-    back_command,
-    release_command,
-    lanes_command,
-    takes_command,
-    next_take_command,
-    previous_take_command,
-    delete_unused_takes_command,
-    record_scene_command,
-    keep_command,
-    record_below_command,
-    launch_command,
-    stop_all_command,
-    all_back_command,
-    stop_all_sound_command,
-    cancel_launches_command,
-    nudge_back_command,
-    nudge_forward_command,
-    duplicate_command,
-    cut_command,
-    copy_command,
-    paste_command,
-    split_command,
-    crossfade_command,
-    reverse_command,
-    dismiss_gaps_command,
-    consolidate_command,
-    take_tempo_command,
-    crop_command,
-    insert_time_command,
-    remove_time_command,
-    automation_follows_command,
-    delete_command,
-    group_command,
-    ungroup_command,
-    settings_command,
-    undo_command,
-    redo_command,
-    history_command,
-    plugin_windows_command,
-    fill_command,
-    scope_command,
-    perform_command,
-    build_command,
-    patch_view_command,
-    lock_command,
-    new_command,
-    report_command,
-    find_command,
-    timeline_command,
-    show_all_command,
-    zoom_in_command,
-    zoom_out_command,
-};
 
 // The menu bar: File, with New, Open, Save, Save As, Export and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
@@ -1189,6 +1122,8 @@ public:
             menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, nudge_back_command);
             menu.addCommandItem(&commands_, nudge_forward_command);
+            menu.addCommandItem(&commands_, next_scene_command);
+            menu.addCommandItem(&commands_, previous_scene_command);
             menu.addCommandItem(&commands_, cut_command);
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
@@ -1502,6 +1437,7 @@ public:
                     // An edit allocates, and is whole or not at all: the next turn tries again.
                 }
             }
+            follow_presses();
             session_->editor().poll();
             session_->poll_recordings();
             if (const auto result = session_->recorder().take_result()) {
@@ -1618,28 +1554,9 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command, remove_unused_command,
-                           play_stop_command, record_command, arm_command, punch_command,
-                           quantize_command, to_start_command, to_end_command,
-                           loop_command, loop_selection_command, back_command, release_command,
-                           lanes_command, takes_command, next_take_command,
-                           previous_take_command, delete_unused_takes_command,
-                           record_scene_command, record_below_command, keep_command,
-                           launch_command, stop_all_command, all_back_command, stop_all_sound_command,
-                           cancel_launches_command,
-                           nudge_back_command, nudge_forward_command,
-                           cut_command, copy_command, paste_command, duplicate_command,
-                           split_command, crossfade_command, reverse_command,
-                           dismiss_gaps_command,
-                           consolidate_command, take_tempo_command, crop_command, insert_time_command,
-                           remove_time_command, automation_follows_command, delete_command,
-                           group_command, ungroup_command,
-                           settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command, scope_command,
-                           perform_command, build_command,
-                           patch_view_command, lock_command,
-                           report_command, find_command, timeline_command,
-                           show_all_command, zoom_in_command, zoom_out_command});
+        for (const Command& command : all_commands()) {
+            commands.add(command.id);
+        }
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -1933,6 +1850,16 @@ public:
                          "Drops every launch and stop that has not happened yet", "Edit", 0);
             info.addDefaultKeypress('.', command | juce::ModifierKeys::shiftModifier);
             info.setActive(session_ != nullptr);
+            break;
+        case next_scene_command:
+            info.setInfo("Next Scene", "Selects the Scene below", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageDownKey, command);
+            info.setActive(session_ != nullptr && !choices_.timeline);
+            break;
+        case previous_scene_command:
+            info.setInfo("Previous Scene", "Selects the Scene above", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageUpKey, command);
+            info.setActive(session_ != nullptr && !choices_.timeline);
             break;
         case nudge_back_command:
             info.setInfo("Nudge Clip Back",
@@ -2240,6 +2167,12 @@ public:
                 session_->grid().stop_all_sound();
             }
             return true;
+        case next_scene_command:
+        case previous_scene_command:
+            if (session_ != nullptr) {
+                session_->grid().select_next_scene(info.commandID == previous_scene_command);
+            }
+            return true;
         case cancel_launches_command:
             if (session_ != nullptr) {
                 session_->grid().cancel_launches();
@@ -2431,6 +2364,40 @@ private:
         midi_ports_->set_ports(audio_.settings().midi_inputs, audio_.settings().midi_outputs);
     }
 
+    // Does what the buttons of controllers ask for (MAP-9).
+    void follow_presses()
+    {
+        const auto presses = engine_.take_control_presses();
+        const auto is_on = [this](CommandId id) {
+            juce::ApplicationCommandInfo info(id);
+            getCommandInfo(id, info);
+            return (info.flags & juce::ApplicationCommandInfo::isTicked) != 0;
+        };
+        for (const CommandMappings::Run& run : command_mappings_.runs(presses, is_on)) {
+            GridView* const grid = window_ != nullptr ? window_->grid() : nullptr;
+            if (run.command != launch_command) {
+                (void)commands_.invokeDirectly(run.command, false);
+            } else if (grid != nullptr && !run.down) {
+                grid->release_launch();
+            } else if (grid != nullptr && !(export_ && export_->running())) {
+                grid->press_launch_selected();
+            }
+        }
+    }
+
+    void load_command_mappings_file()
+    {
+        std::string trouble;
+        const auto file = command_mappings_file(path_of(settings_folder()));
+        command_mappings_ =
+            load_command_mappings(file, &trouble).value_or(CommandMappings{});
+        if (!trouble.empty()) {
+            status_.report(controllers_problem,
+                           "The mappings of controllers could not be read: " + trouble);
+        }
+        audio_.set_control_triggers(command_mappings_.triggers());
+    }
+
     // Reads what the user chose for each MIDI port (SYNC-3, SYNC-4) and hands
     // the audio the choices it uses, now and whenever the page changes them.
     void load_midi_ports()
@@ -2445,6 +2412,7 @@ private:
             .load_trouble = std::move(trouble),
             .changed = [this] { audio_.set_midi_port_settings(midi_ports_->settings()); }});
         audio_.set_midi_port_settings(midi_ports_->settings());
+        load_command_mappings_file();
     }
 
     // The history list (PRJ-32), in a window of its own, made on first use. A
@@ -3076,6 +3044,7 @@ private:
     static constexpr int upkeep_milliseconds = 100;
     static constexpr int edits_milliseconds = 30;
     static constexpr engine::Problem preferences_problem{engine::ProblemKind::preferences, 0, 0};
+    static constexpr engine::Problem controllers_problem{engine::ProblemKind::preferences, 1, 0};
 
     // Before everything that shows, which uses it.
     AppLookAndFeel look_;
@@ -3099,6 +3068,7 @@ private:
     std::unique_ptr<PluginManager> plugins_;
     std::unique_ptr<PluginSettingsModel> plugin_settings_;
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
+    CommandMappings command_mappings_;
     std::unique_ptr<ProjectModels> models_;
     // Polls the plugin scan and does the engine's and the status's upkeep.
     PollTimer upkeep_timer_;

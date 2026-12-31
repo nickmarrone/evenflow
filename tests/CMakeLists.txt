@@ -25,6 +25,7 @@ add_executable(evenflow_tests
     app/presets_model_test.cpp
     app/macro_model_test.cpp
     app/perform_model_test.cpp
+    app/command_mappings_test.cpp
     app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
@@ -304,6 +305,8 @@ add_executable(evenflow_tests
     engine/controller_curve_test.cpp
     engine/controller_mapping_test.cpp
     engine/controller_playback_test.cpp
+    engine/pick_up_test.cpp
+    engine/control_trigger_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
@@ -439,6 +442,14 @@ if(EVENFLOW_WITH_JACK)
     target_compile_definitions(evenflow_tests PRIVATE
         EVENFLOW_TEST_OSCILLATOR="$<TARGET_FILE:evenflow_test_oscillator>")
     add_dependencies(evenflow_tests evenflow_test_oscillator)
+
+    # A MIDI controller, for the tests of the window (TEST-26).
+    add_executable(evenflow_test_controller test_controller/main.cpp)
+    evenflow_target_defaults(evenflow_test_controller)
+    target_link_libraries(evenflow_test_controller PRIVATE PkgConfig::JACK)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_TEST_CONTROLLER="$<TARGET_FILE:evenflow_test_controller>")
+    add_dependencies(evenflow_tests evenflow_test_controller)
 
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE

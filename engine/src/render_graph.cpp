@@ -2264,14 +2264,18 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     click_delay_.take_over_from(previous.click_delay_);
     set_bases(); // it goes on from where they are now
     destinations_.take_over_from(previous.destinations_);
+    for (TriggerNode& node : triggers_) {
+        for (const TriggerNode& old : previous.triggers_) {
+            if (old.trigger == node.trigger) {
+                node.down = old.down;
+            }
+        }
+    }
     for (ControllerNode& node : controllers_) {
         for (const ControllerNode& old : previous.controllers_) {
             if (old.mapping.id == node.mapping.id
                 && old.mapping.destination == node.mapping.destination) {
-                node.value = old.value;
-                node.number = old.number;
-                node.layered = old.layered;
-                node.told = old.told;
+                node.take_over_from(old);
             }
         }
     }

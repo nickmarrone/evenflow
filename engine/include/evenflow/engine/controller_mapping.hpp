@@ -5,6 +5,7 @@
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/pick_up.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstdint>
@@ -20,6 +21,9 @@ enum class ControlKind : std::uint8_t {
     pitch_bend,
     channel_pressure,
     program_change,
+    // One of 14 bits: `number`, from 0 to 31, has the upper 7, and the one 32 above it the
+    // lower.
+    fine_control_change,
 };
 
 // Which messages are the control's.
@@ -32,15 +36,63 @@ struct ControlMessages {
 
     // Where the message puts the control, from 0 to 1; none if it is not the control's. A
     // note is at its velocity while it is held, and at 0 once let go; a program change is at 1.
+    // One of 14 bits takes two messages: ControlReader has them.
     [[nodiscard]] std::optional<double> position(const MidiMessage& message) const noexcept
         EVENFLOW_REALTIME;
 
     friend bool operator==(const ControlMessages&, const ControlMessages&) = default;
 };
 
+// Follows one control through its messages.
+class ControlReader {
+public:
+    struct Heard {
+        bool mine = false;                // the message is the control's
+        std::optional<double> position{}; // where it is, from 0 to 1, once that is known
+    };
+    [[nodiscard]] Heard hear(const ControlMessages& control, const MidiMessage& message) noexcept
+        EVENFLOW_REALTIME;
+    // So much time goes by. Where it is, if the lower half of 14 bits did not come after the
+    // upper one.
+    [[nodiscard]] std::optional<double> wait(double seconds) noexcept EVENFLOW_REALTIME;
+    static constexpr double longest_wait = 0.005;
+
+private:
+    std::optional<std::uint8_t> upper_;
+    bool fine_ = false; // it does send the lower half
+    bool waits_ = false;
+    double waited_ = 0.0;
+};
+
 // Why a control of a port of this name cannot be mapped; none where it can.
 [[nodiscard]] std::optional<std::string> refusal(const std::string& port,
                                                  const ControlMessages& control);
+
+// A button, pad or pedal that triggers a command (MAP-9). It is none of the Project's: it
+// counts in every one (MAP-4).
+struct ControlTrigger {
+    std::uint32_t id = 0; // the caller's own, by which its presses are told
+    std::string port;
+    ControlMessages control{};
+    // What the engine does by itself, on the frame of the press; the rest is only told.
+    enum class Does : std::uint8_t { nothing, play_or_stop, stop_all_sound };
+    Does does = Does::nothing;
+    // A switch is on for as long as the button is down, rather than changed over by a press.
+    bool follows = false;
+
+    // Whether the message presses it, or lets it go; none if it is not the control's. From
+    // half way on it is pressed, and a note with any velocity.
+    [[nodiscard]] std::optional<bool> pressed(const MidiMessage& message) const noexcept
+        EVENFLOW_REALTIME;
+
+    friend bool operator==(const ControlTrigger&, const ControlTrigger&) = default;
+};
+struct ControlPress {
+    std::uint32_t trigger = 0;
+    bool down = true;
+
+    friend bool operator==(const ControlPress&, const ControlPress&) = default;
+};
 
 enum class ControllerMappingId : std::uint64_t {};
 
@@ -56,6 +108,13 @@ struct ControllerMapping {
     double maximum = 0.0;
     // The message goes to the tracks as well (MAP-2).
     bool passes_on = false;
+    // What it does while it does not stand where the parameter is (MAP-6). A note, a program
+    // change and a knob without ends stand nowhere.
+    PickUpMode pick_up = PickUpMode::wait;
+    // Of a knob without ends: what its values mean, and how much of the parameter's travel a
+    // step is (MAP-7). At least one place of a list.
+    std::optional<StepCoding> steps{};
+    double step = 0.01;
 
     friend bool operator==(const ControllerMapping&, const ControllerMapping&) = default;
 };

@@ -21,6 +21,7 @@ add_library(evenflow_engine
     src/consolidate.cpp
     src/controller_curve.cpp
     src/controller_mapping.cpp
+    src/pick_up.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
     src/recording_list.cpp

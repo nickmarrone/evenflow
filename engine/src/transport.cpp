@@ -122,6 +122,13 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     while (const auto command = commands_.try_pop()) {
         apply(*command, clock);
     }
+    if (const auto frame = std::exchange(plays_at_, std::nullopt); frame && !runs()) {
+        if (clock != nullptr || count_in_bars_ > 0) {
+            start_playing(clock);
+        } else {
+            start_within(*frame, next_tick_);
+        }
+    }
     if (std::exchange(jumps_now_, false) && jump_to_ == ready) {
         jump(); // or it is another one by now
     }

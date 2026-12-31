@@ -4,6 +4,7 @@
 // All that the audio and MIDI devices have, as the user set it up (IO, PRJ-5): it belongs to the
 // computer and not to the Project, whose tracks and Devices name what they use of it.
 
+#include <evenflow/engine/controller_mapping.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/cv_clock.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -35,6 +36,8 @@ struct DeviceConnections {
     std::vector<MidiOutputPort> midi_outputs{};
     static constexpr std::size_t max_midi_inputs = 64;
     std::vector<MidiInputPort> midi_inputs{};
+    // What triggers commands, on the MIDI inputs that are there and have Remote on (MAP-9).
+    std::vector<ControlTrigger> triggers{};
     // The gear that is cabled to the device (LAT-9).
     std::vector<Outboard> outboards{};
 

@@ -1440,6 +1440,23 @@ void GridModel::select_scene(std::size_t scene)
     select(Target::scene);
 }
 
+void GridModel::select_next_scene(bool back)
+{
+    if (scene_count() == 0) {
+        return;
+    }
+    const std::size_t last = scene_count() - 1;
+    const Selection now = selection();
+    using Kind = Selection::Kind;
+    if (now.kind != Kind::scene && now.kind != Kind::clip && now.kind != Kind::empty_slot) {
+        select_scene(back ? last : 0);
+    } else if (back) {
+        select_scene(now.scene > 0 ? now.scene - 1 : 0);
+    } else {
+        select_scene(std::min(now.scene + 1, last));
+    }
+}
+
 void GridModel::select_slot(std::size_t track, std::size_t scene)
 {
     selected_track_ = track_id(track);

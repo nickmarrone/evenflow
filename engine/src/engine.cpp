@@ -320,10 +320,19 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (current != nullptr) {
         current->set_waits_for_disk(waits_for_disk_);
     }
-    const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
+    const Presses presses = hear_triggers(block);
+    const bool silences =
+        silence_requested_.exchange(false, std::memory_order_acq_rel) || presses.silences;
     if (silences) {
         transport_.stop_at_once();
         silenced_ = true;
+    }
+    if (presses.plays) {
+        transport_.play_at(*presses.plays);
+    }
+    const bool plays = transport_.playing();
+    if (presses.stops && !plays) {
+        transport_.stop_at_once(); // a count-in, or a wait for the clock
     }
     if (jump_is_ready()) {
         transport_.jump_now();
@@ -341,6 +350,18 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
     played_ = transport.playing();
+    std::optional<Tick> stops_at = stop_at_;
+    if (presses.stops && transport.playing()) {
+        // On the first tick from there on, less than a millisecond later.
+        const TickPosition pressed = transport.rate().advance(transport.start(), *presses.stops);
+        const Tick tick = std::max(transport.first_tick(),
+                                   pressed.tick + (pressed.fraction > 0 ? 1 : 0));
+        if (tick >= transport.end_tick()) {
+            transport_.stop_at_once(); // with the next block
+        } else if (!stops_at || tick < *stops_at) {
+            stops_at = tick;
+        }
+    }
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -424,10 +445,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             scenes_->follow(transport, scenes);
             continue; // a range is longer than a few samples
         }
-        if (stop_at_ && transport.playing() && transport.contains(*stop_at_)
-            && (!turn || turn->tick >= *stop_at_) && (!change || *change >= *stop_at_)) {
-            const bool sounds = transport.sample_offset(*stop_at_) > 0;
-            transport = transport_.end_before(transport, *stop_at_);
+        if (stops_at && transport.playing() && transport.contains(*stops_at)
+            && (!turn || turn->tick >= *stops_at) && (!change || *change >= *stops_at)) {
+            const bool sounds = transport.sample_offset(*stops_at) > 0;
+            transport = transport_.end_before(transport, *stops_at);
             if (sounds) {
                 render();
             }
@@ -760,7 +781,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         live_midi_->set_delay(port, current != nullptr ? current->midi_input_delay(port) : 0);
     }
     live_midi_->begin_block(block.midi_inputs, block.frames);
-    apply_controllers(transport);
+    apply_controllers(transport, block.frames);
     const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
     for (std::size_t port = 0; port < ports; ++port) {
         midi_clocks_[port].process(transport, current != nullptr && current->sends_clock(port),
@@ -2170,51 +2191,191 @@ void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     }
 }
 
-void Engine::apply_controllers(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames) noexcept
+    EVENFLOW_REALTIME
 {
     RenderGraph* const current = graphs_.playing();
-    if (current == nullptr || current->controllers().empty()) {
+    if (current == nullptr || (current->controllers().empty() && current->triggers().empty())) {
         return;
     }
     const std::span<ControllerNode> nodes = current->controllers();
+    const std::span<const TriggerNode> triggers = current->triggers();
+    for (ControllerNode& node : nodes) {
+        if (const auto late = node.reader.wait(frames * seconds_per_frame_)) {
+            turn(*current, node, *late, 0, 0, block);
+        }
+    }
     live_midi_->take_out([&](const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME {
-        bool mapped = false;
+        bool mapped = std::ranges::any_of(
+            triggers, [&event](const TriggerNode& node) noexcept EVENFLOW_REALTIME {
+                return node.port == event.port && node.trigger.pressed(event.message);
+            });
         bool passes_on = false;
         for (ControllerNode& node : nodes) {
             if (node.port != event.port) {
                 continue;
             }
-            const std::optional<double> at = node.mapping.control.position(event.message);
-            if (!at) {
-                continue;
+            const ControlReader::Heard heard =
+                node.reader.hear(node.mapping.control, event.message);
+            mapped = mapped || heard.mine;
+            passes_on = passes_on || (heard.mine && node.mapping.passes_on);
+            if (heard.position) {
+                const int steps =
+                    node.mapping.steps ? steps_of(*node.mapping.steps, event.message.data2) : 0;
+                turn(*current, node, *heard.position, steps, event.frame, block);
             }
-            mapped = true;
-            passes_on = passes_on || node.mapping.passes_on;
-            const double travel = node.from + *at * (node.to - node.from);
-            // Its ends exactly as they were set.
-            node.value = *at == 0.0   ? node.mapping.minimum
-                         : *at == 1.0 ? node.mapping.maximum
-                                      : node.range.setting_at(travel);
-            node.number = ++controller_number_;
-            node.layered = current->layered(node.mapping.destination);
-            node.told = false;
-            recorder_.tell_hand({.destination = node.mapping.destination, .value = node.value},
-                                true, block);
-            // In the graphs that fade out too.
-            graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                graph.take_over_at(node.mapping.destination, travel, event.frame);
-            });
         }
         return mapped && !passes_on;
     });
     for (ControllerNode& node : nodes) {
-        if (!node.told) { // what finds no room is told in the next block
-            node.told = controller_moves_.try_push(
+        if (!node.told || !node.wait_told) { // what finds no room is told in the next block
+            const bool told = controller_moves_.try_push(
                 {.move = {.destination = node.mapping.destination, .value = node.value},
-                 .number = node.number,
-                 .layered = node.layered});
+                 .number = node.told ? 0 : node.number,
+                 .layered = node.layered,
+                 .mapping = node.mapping.id,
+                 .waits_at = node.waits_at});
+            node.told = node.told || told;
+            node.wait_told = node.wait_told || told;
         }
     }
+}
+
+void Engine::turn(RenderGraph& current, ControllerNode& node, double position, int steps,
+                  std::size_t frame, const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    const ControllerMapping& mapping = node.mapping;
+    const double way = node.to - node.from;
+    const auto setting = [&](double travel) noexcept EVENFLOW_REALTIME {
+        // Its ends exactly as they were set.
+        return travel == node.from ? mapping.minimum
+               : travel == node.to ? mapping.maximum
+                                   : node.range.setting_at(travel);
+    };
+    const std::optional<double> stands = current.stands_at(mapping.destination);
+    double travel = node.from + position * way;
+    if (position == 1.0) {
+        travel = node.to;
+    }
+    if (mapping.steps) {
+        if (!stands || steps == 0) {
+            return;
+        }
+        double size = mapping.step;
+        if (node.range.steps > 1) {
+            size = std::max(size, 1.0 / static_cast<double>(node.range.steps - 1));
+        }
+        // From outside what it covers it comes in without a jump, and goes no further out.
+        travel = std::clamp(*stands + (way < 0.0 ? -size : size) * steps,
+                            std::min({node.from, node.to, *stands}),
+                            std::max({node.from, node.to, *stands}));
+    } else if (mapping.control.kind != ControlKind::note
+               && mapping.control.kind != ControlKind::program_change && stands && way != 0.0) {
+        // Where it put the parameter itself, give or take what the document rounds.
+        const double put = node.from + node.pick_up.put() * way;
+        constexpr double rounding = 1e-4;
+        const bool same = node.range.steps > 1
+                              ? node.range.value_at(put) == node.range.value_at(*stands)
+                              : std::abs(put - *stands) < rounding;
+        const double value = same ? node.pick_up.put() : (*stands - node.from) / way;
+        const std::optional<double> to = node.pick_up.move(mapping.pick_up, position, value);
+        const bool waited = node.waits_at.has_value();
+        node.waits_at.reset();
+        if (node.pick_up.waits_at()) {
+            node.waits_at = setting(travel);
+        }
+        node.wait_told = node.wait_told && !waited && !node.waits_at;
+        if (!to) {
+            return;
+        }
+        travel = *to == 1.0 ? node.to : node.from + *to * way;
+    }
+    node.value = setting(travel);
+    node.number = ++controller_number_;
+    node.layered = current.layered(mapping.destination);
+    node.told = false;
+    recorder_.tell_hand({.destination = mapping.destination, .value = node.value}, true, block);
+    // In the graphs that fade out too.
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.take_over_at(mapping.destination, travel, frame);
+    });
+}
+
+Engine::Presses Engine::hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    Presses heard;
+    RenderGraph* const current = graphs_.playing();
+    if (current == nullptr) {
+        return heard;
+    }
+    bool runs = transport_.runs();
+    for (TriggerNode& node : current->triggers()) {
+        if (node.port >= block.midi_inputs.size()) {
+            continue;
+        }
+        const ControlTrigger& trigger = node.trigger;
+        const auto act = [&](bool down, std::uint32_t frame) noexcept EVENFLOW_REALTIME {
+            (void)presses_.try_push({.trigger = trigger.id, .down = down});
+            if (trigger.does == ControlTrigger::Does::stop_all_sound && down) {
+                heard.silences = true;
+            }
+            const bool plays = trigger.follows ? down : !runs;
+            if (trigger.does == ControlTrigger::Does::play_or_stop && (down || trigger.follows)
+                && plays != runs) {
+                runs = plays;
+                // Of two in one block the last counts.
+                const std::optional<std::uint32_t> other = plays ? heard.stops : heard.plays;
+                heard.plays.reset();
+                heard.stops.reset();
+                if (!other) {
+                    (plays ? heard.plays : heard.stops) = frame;
+                }
+            }
+        };
+        for (const MidiEvent& event : block.midi_inputs[node.port]->events()) {
+            const std::optional<bool> down =
+                event.frame < block.frames ? trigger.pressed(event.message) : std::nullopt;
+            if (!down) {
+                continue;
+            }
+            if (trigger.control.kind == ControlKind::program_change) {
+                act(true, event.frame); // it is never let go
+                if (!trigger.follows) {
+                    act(false, event.frame);
+                }
+            } else if (*down != std::exchange(node.down, *down)) {
+                act(*down, event.frame);
+            }
+        }
+    }
+    return heard;
+}
+
+std::vector<ControlPress> Engine::take_control_presses()
+{
+    std::vector<ControlPress> pressed;
+    while (const auto next = presses_.try_pop()) {
+        pressed.push_back(*next);
+    }
+    return pressed;
+}
+
+std::vector<WaitingControl> Engine::waiting_controls() const
+{
+    std::vector<WaitingControl> waiting;
+    for (const WaitingControl& each : waiting_) {
+        const bool there =
+            compiled_project_
+            && std::ranges::any_of(compiled_project_->controller_mappings(),
+                                   [&each](const ControllerMapping& mapping) {
+                                       return mapping.id == each.mapping
+                                              && mapping.destination == each.destination;
+                                   });
+        if (there) {
+            waiting.push_back(each);
+        }
+    }
+    return waiting;
 }
 
 std::vector<ControlMove> Engine::take_control_moves()
@@ -2228,6 +2389,17 @@ std::vector<ControlMove> Engine::take_control_moves()
     send_hands();
     std::vector<ControllerMove> latest;
     while (const auto next = controller_moves_.try_pop()) {
+        std::erase_if(waiting_, [&next](const WaitingControl& each) {
+            return each.mapping == next->mapping;
+        });
+        if (next->waits_at) {
+            waiting_.push_back({.mapping = next->mapping,
+                                .destination = next->move.destination,
+                                .at = *next->waits_at});
+        }
+        if (next->number == 0) {
+            continue;
+        }
         const auto same = std::ranges::find_if(latest, [&next](const ControllerMove& each) {
             return each.move.destination == next->move.destination;
         });
