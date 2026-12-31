@@ -13,6 +13,8 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -287,6 +289,16 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
     app.wait_for({"menu:", "menu item:Show Plugin Windows"});
     CHECK_FALSE(app.part({"menu:", "menu item:Show Plugin Windows"}).enabled);
     app.press("escape");
+}
+
+TEST_CASE("The app under test asks the computer for no real-time priority", "[ui][TEST-7][sound]")
+{
+    // The module that does so crashed the app now and then (tests/support/private_pipewire.cpp).
+    AppWindow app{{.sound = true}};
+    std::ifstream loaded("/proc/" + std::to_string(app.process().pid()) + "/maps");
+    const std::string libraries{std::istreambuf_iterator<char>(loaded), {}};
+    CHECK(libraries.find("libpipewire-module-client-node") != std::string::npos);
+    CHECK(libraries.find("libpipewire-module-rt") == std::string::npos);
 }
 
 TEST_CASE("Space plays and stops whatever was clicked last", "[ui][UI-20][TR-2][sound]")

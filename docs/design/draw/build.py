@@ -19,6 +19,7 @@ import devices  # noqa: E402
 import kit  # noqa: E402
 import patch  # noqa: E402
 import perform  # noqa: E402
+import playing  # noqa: E402
 import projects  # noqa: E402
 import recording  # noqa: E402
 import sheets  # noqa: E402
@@ -87,6 +88,8 @@ def pictures():
     out += [recording.tuner(), recording.settings(), recording.files(), recording.every_state()]
     cv.pictures(add, small)
     out += [cv.every_strip(), cv.every_state()]
+    playing.pictures(add, small)
+    out += [playing.settings(), playing.menus(), playing.every_state()]
     return out
 
 

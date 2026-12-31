@@ -88,6 +88,7 @@ class Canvas:
         self.map = None  # (tag, kind) of the Source that waits for a Destination
         self.patch = None  # Patch view: a patch.Patch while it is on
         self.scroll_end = None  # where a list that scrolls is cut: what is below is no fault
+        self.controls = None  # while controllers are mapped: name -> what moves it
         self.held = ()  # the controls taken over by hand
         self.cells = {}  # on the sheet of states: group -> [(state, box)]
 

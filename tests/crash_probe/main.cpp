@@ -77,6 +77,15 @@ void wait_a_little()
     }
 }
 
+// As a thread of a library that is being stopped: it ends at the next call that can wait.
+[[gnu::noinline]] void cancelled_part()
+{
+    ++threads_up;
+    (void)pthread_cancel(pthread_self());
+    write_nowhere();
+    asm volatile("");
+}
+
 } // namespace crash_probe
 
 int main(int count, char** arguments)
@@ -97,7 +106,9 @@ int main(int count, char** arguments)
         worker_part();
     });
     int expected = 2;
-    if (how == "deaf") {
+    if (how == "cancelled") {
+        std::thread(cancelled_part).join();
+    } else if (how == "deaf") {
         std::thread(deaf_part).detach();
         ++expected;
     }

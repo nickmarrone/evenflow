@@ -286,6 +286,10 @@ def head(c, S, y, t, song, pr):
             play_sign(c, x0 + 12, cy, 9, 'ink', name='Plays in the Grid')
             c.text(x0 + 26, cy, grid[0], 15 if big else 13, 400, width=nw - 28)
             c.target(x0 + 4, y + half, nw, half, 'Its clip in the Grid')
+        elif getattr(t, 'frozen', None):
+            import playing
+            playing.frozen_words(c, x0 + 8, cy - 9, t.frozen)
+            c.target(x0 + 4, y + half, nw, half, t.name + ' is frozen')
         elif not big:
             on = t.name in song.lanes
             if on:
@@ -384,6 +388,9 @@ def above(c, S, song):
     c.box(S.tx, y, w, S.ruler_h - 2, 'panel', name='Ruler')
     n = math.ceil((S.first - 1) / S.every) * S.every + 1
     while S.X(n) < S.x1 - 20:
+        if any(abs(q[0] - n) < .1 for q in getattr(song, 'places', ())):  # its flag stands there
+            n += S.every
+            continue
         strong = (n - 1) % (S.every * 2) == 0
         c.box(S.X(n), y, 1, S.ruler_h - 2, 'edge', name='Bar line')
         c.text(S.X(n) + 5, y + 11, str(n), 15 if S.big else 13, 600 if strong else 400)
@@ -431,6 +438,9 @@ def view(c, p, pr, song):
             for i, q in enumerate(song.clips.get(t.name, [])):
                 X = S.X(q.at)
                 clip(c, X + .5, y + 2, q.bars * S.px - 1.5, S.rh - 4, q, t.colour, S.px, S.big, plays=q is song.playing(t.name), grid=grid, selected=song.selected == (t.name, i))
+                if (getattr(t, 'frozen', None) or '').startswith('Frozen') and q.bars * S.px > 60:
+                    from parts import flake
+                    flake(c, X + q.bars * S.px - 17, y + 6, 'ink on light' if q is song.playing(t.name) else 'ink')
             if song.selection and song.selection[0] == t.name:
                 c.box(S.X(a), y, (b - a) * S.px, S.rh, None, stroke='ink', sw=1.5, name='Time selection line')
             if t.kind == 'Group':
