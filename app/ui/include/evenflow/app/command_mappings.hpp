@@ -43,6 +43,8 @@ public:
     // Returns why not, or nothing.
     std::string add(CommandMapping mapping);
     void remove(std::uint32_t id);
+    // Returns why not, or nothing.
+    std::string set(std::uint32_t id, CommandMapping mapping);
 
     // For the engine, which does by itself what has to be on time.
     [[nodiscard]] std::vector<engine::ControlTrigger> triggers() const;

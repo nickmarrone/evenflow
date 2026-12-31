@@ -389,6 +389,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     apply_commands(transport);
     apply_pads(block, transport);
+    if (hears_controls_.load(std::memory_order_relaxed)) {
+        report_controls(block);
+    }
     if (silences) {
         begin_silence();
     }
@@ -2528,6 +2531,30 @@ std::vector<ControlPress> Engine::take_control_presses()
         pressed.push_back(*next);
     }
     return pressed;
+}
+
+void Engine::report_controls(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t port = 0; port < block.midi_inputs.size(); ++port) {
+        for (const MidiEvent& event : block.midi_inputs[port]->events()) {
+            // With no room left there is enough to tell the control by.
+            (void)heard_controls_.try_push(
+                {.port = static_cast<std::uint32_t>(port), .message = event.message});
+        }
+    }
+}
+
+std::vector<Engine::HeardControl> Engine::take_heard_controls()
+{
+    std::vector<HeardControl> heard;
+    const std::vector<MidiInputPort>& ports = connections().midi_inputs;
+    while (const auto next = heard_controls_.try_pop()) {
+        if (hears_controls_.load(std::memory_order_relaxed) && next->port < ports.size()
+            && ports[next->port].remote) {
+            heard.push_back({.port = ports[next->port].name, .message = next->message});
+        }
+    }
+    return heard;
 }
 
 std::vector<WaitingControl> Engine::waiting_controls() const

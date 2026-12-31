@@ -27,6 +27,7 @@ add_executable(evenflow_tests
     app/perform_model_test.cpp
     app/command_mappings_test.cpp
     app/controller_answers_test.cpp
+    app/controller_map_model_test.cpp
     app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp

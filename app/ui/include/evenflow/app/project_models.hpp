@@ -6,6 +6,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/consolidator.hpp>
+#include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -40,6 +41,7 @@ struct OpenProjectModels {
     InputModel& inputs;
     Clipboard clipboard;
     ModulationModel modulation;
+    ControllerMapModel controllers;
     LanesModel lanes;
     ClipCurvesModel curves;
     PerformModel perform;

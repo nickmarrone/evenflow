@@ -72,6 +72,19 @@ void CommandMappings::remove(std::uint32_t id)
     std::erase_if(entries_, [id](const Entry& each) { return each.id == id; });
 }
 
+std::string CommandMappings::set(std::uint32_t id, CommandMapping mapping)
+{
+    if (auto refused = refusal(mapping)) {
+        return *refused;
+    }
+    const auto found = std::ranges::find(entries_, id, &Entry::id);
+    if (found == entries_.end()) {
+        return "That mapping is gone.";
+    }
+    found->mapping = std::move(mapping);
+    return {};
+}
+
 std::vector<engine::ControlTrigger> CommandMappings::triggers() const
 {
     std::vector<engine::ControlTrigger> all;

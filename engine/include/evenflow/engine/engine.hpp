@@ -132,7 +132,8 @@ struct TrackPlayback {
     std::optional<Tick> back_left;
 };
 
-// A message for a MIDI output, on its way to the audio thread (Engine::answer()).
+// A message of a MIDI port, on its way to the audio thread (Engine::answer()) or from it
+// (Engine::take_heard_controls()).
 struct PortMessage {
     std::uint32_t port = 0;
     MidiMessage message{};
@@ -674,6 +675,14 @@ public:
     [[nodiscard]] std::vector<ControlPress> take_control_presses();
     // What pads did since the last call that is the UI's to do. UI thread, regularly.
     [[nodiscard]] std::vector<PadPress> take_pad_presses();
+    // What comes in on the ports with Remote on, mapped or not, for as long as it is asked for:
+    // a control is found by moving it (MAP-3). UI thread, regularly while it is on.
+    struct HeardControl {
+        std::string port;
+        MidiMessage message{};
+    };
+    void hear_controls(bool on) noexcept { hears_controls_.store(on, std::memory_order_relaxed); }
+    [[nodiscard]] std::vector<HeardControl> take_heard_controls();
     // Where the parameter of a mapping is between the mapping's ends, from 0 to 1, and what its
     // control last said that it is; none for what is not known. `moves` until the control has
     // been quiet for a while (MAP-14). None if nothing listens to it. UI thread.
@@ -871,6 +880,7 @@ private:
     template <class Function>
     void for_each_hit(const AudioBlock& block, Function hit) noexcept EVENFLOW_REALTIME;
     // Launches from pads, each on the first tick from its frame on.
+    void report_controls(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void apply_pads(const AudioBlock& block, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
     // Hears the buttons of the whole block, before the transport runs in it.
@@ -964,6 +974,9 @@ private:
     SpscQueue<ControlPress, hand_capacity> presses_; // from the audio thread
     SpscQueue<PadPress, hand_capacity> pad_presses_;  // likewise
     std::atomic<SceneId> selected_scene_{};
+    std::atomic<bool> hears_controls_{false};
+    static constexpr std::size_t heard_capacity = 1024;
+    SpscQueue<PortMessage, heard_capacity> heard_controls_; // from the audio thread
     static constexpr std::size_t answer_capacity = 1024;
     std::uint32_t times_prepared_ = 0;
     SpscQueue<PortMessage, answer_capacity> answers_to_send_; // to the audio thread
