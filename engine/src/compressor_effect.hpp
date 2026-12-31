@@ -10,12 +10,12 @@
 
 #include <evenflow/engine/built_in_effect.hpp>
 
+#include "look_ahead_delay.hpp"
+#include "remembered.hpp"
 #include "sidechain_key.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -37,61 +37,22 @@ public:
     {
         key_.listen_to(left, right, from_source);
     }
-    [[nodiscard]] std::size_t latency() const noexcept override { return latency_frames_; }
+    [[nodiscard]] std::size_t latency() const noexcept override { return delay_.latency(); }
     [[nodiscard]] std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME override
     {
         return reading_;
     }
 
 private:
-    using Frame = std::array<double, 2>;
-
-    // What a costly function gave for what it was last asked. Most settings stay as they
-    // are from frame to frame, and so does what follows from them.
-    class Remembered {
-    public:
-        template <typename Function>
-        [[nodiscard]] double of(double asked, const Function& function) noexcept
-            EVENFLOW_REALTIME
-        {
-            if (!(asked == asked_)) { // never NaN's
-                asked_ = asked;
-                given_ = function(asked);
-            }
-            return given_;
-        }
-
-    private:
-        double asked_ = std::numeric_limits<double>::quiet_NaN();
-        double given_ = 0.0;
-    };
-
-    [[nodiscard]] std::size_t latency_for(double place) const noexcept EVENFLOW_REALTIME;
-    // Goes over to another look-ahead (FX-7), over a fade once it has started.
-    void aim_latency(double place) noexcept EVENFLOW_REALTIME;
-    // The longest delay that is heard: either of the two while it goes over.
-    [[nodiscard]] std::size_t longest_latency() const noexcept EVENFLOW_REALTIME;
-    // Delays one frame of the input by the look-ahead.
-    [[nodiscard]] Frame delayed(const Frame& in) noexcept EVENFLOW_REALTIME;
     void forget_dynamics() noexcept EVENFLOW_REALTIME;
     void forget_sound() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double window_max(double value) noexcept EVENFLOW_REALTIME;
     void aim_switches(Settings settings, std::size_t frame) noexcept EVENFLOW_REALTIME;
 
     double sample_rate_ = 48000.0;
-    std::size_t max_latency_ = 0;
-    std::size_t latency_frames_ = 0;
     std::size_t fade_frames_ = 1;
-    bool started_ = false;
 
-    // The last frames of the input, as many as the longest look-ahead needs, whatever
-    // it is set to: another one then has its sound at once.
-    std::vector<Frame> delay_{};
-    std::size_t write_ = 0;
-    std::size_t quiet_run_ = 0; // how many of the last ones are silent, at most all
-    // While it goes over to `latency_frames_`: from which, and how much is left.
-    std::size_t former_latency_ = 0;
-    std::size_t latency_fade_left_ = 0;
+    LookAheadDelay delay_;
 
     // The running maximum of the reduction over the look-ahead window, as a
     // monotonic deque in fixed rings.
