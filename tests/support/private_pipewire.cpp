@@ -53,6 +53,26 @@ context.objects = [
 ]
 )";
 
+// What its JACK clients load. As PipeWire's own jack.conf, but without the module that asks for
+// real-time priority: that one asks the computer's RealtimeKit, which is none of a test's
+// business, and before PipeWire 1.2.7 it frees what a new thread still reads when the thread
+// is stopped at once, as jack_client_open() does. On a busy machine that crashed about one
+// app in ninety, since the tests of the window overwrite memory that is freed.
+constexpr const char* client_config = R"(context.properties = {
+    support.dbus = false
+}
+context.spa-libs = {
+    support.* = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-metadata }
+]
+jack.properties = {
+}
+)";
+
 std::string config_for(Pace pace)
 {
     static constexpr std::string_view place = "DRIVER_PACE";
@@ -81,7 +101,12 @@ PipeWireDaemon::PipeWireDaemon(Pace pace)
     fs::create_directories(config_home);
     write_file(runtime_.path() / "pipewire.conf", config_for(pace));
 
+    const fs::path clients = runtime_.path() / "clients";
+    fs::create_directories(clients);
+    write_file(clients / "jack.conf", client_config);
+
     environment_ = clean_environment();
+    environment_.push_back("PIPEWIRE_CONFIG_DIR=" + clients.string());
     environment_.push_back("XDG_RUNTIME_DIR=" + runtime_.path().string());
     environment_.push_back("PIPEWIRE_RUNTIME_DIR=" + runtime_.path().string());
     environment_.push_back("PIPEWIRE_REMOTE=" + socket.string());
