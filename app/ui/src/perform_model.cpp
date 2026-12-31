@@ -208,6 +208,10 @@ std::string PerformModel::set(const engine::ModulationDestination& destination, 
                 mixer_.set_main_volume_db(own, gesture);
                 return std::string();
             },
+            [&](const engine::CrossfaderDestination&) {
+                mixer_.set_crossfader(own, gesture);
+                return std::string();
+            },
             [&](const engine::TrackVolumeDestination&) {
                 return on_strip([&](std::size_t track) {
                     return mixer_.set_volume_db(track, own,

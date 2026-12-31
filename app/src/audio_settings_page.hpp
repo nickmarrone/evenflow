@@ -149,6 +149,8 @@ private:
     juce::ComboBox main_output_;
     juce::Label metronome_output_caption_{{}, "Metronome"};
     juce::ComboBox metronome_output_;
+    juce::Label cue_output_caption_{{}, "Cue output"};
+    juce::ComboBox cue_output_;
     juce::Viewport channels_view_;
     std::unique_ptr<ChannelEditor> editor_;
     juce::TextButton apply_{"Apply"};

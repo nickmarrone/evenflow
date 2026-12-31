@@ -205,6 +205,7 @@ public:
         detail_.setTitle("Lower area");
         perform_.setTitle("Perform");
         grid_.list_sounding(perform_model_);
+        grid_.add_crossfader(open.mixer, open.modulation);
         perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");
@@ -232,6 +233,7 @@ public:
         status_.on_settings = show_settings;
         status_.show_audio(audio_.runs_on());
         audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
+        audio.on_cue_output = [this] { mixer_.show_sides(); };
         // Missing media (AUD-50, UI-22): the same actions from the Grid's
         // menus, the clip area and the status bar.
         grid_.add_media_items = [this](juce::PopupMenu& menu) { media_.add_menu_items(menu); };
@@ -239,11 +241,13 @@ public:
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
         mixer_.hide_rows(choices_.hidden_rows);
+        grid_.show_crossfader(mixer_.shows_sides());
         mixer_.on_height_changed = [this] {
             // Also when the number of Sends changes, which is no choice.
             if (const auto& hidden = mixer_.hidden_rows(); hidden != choices_.hidden_rows) {
                 choices_.hidden_rows = hidden;
                 keep_choices_();
+                grid_.show_crossfader(mixer_.shows_sides());
             }
             resized();
         };
@@ -599,7 +603,8 @@ public:
                     go_to(engine::ModulationSource{to.macro});
                 } else if constexpr (requires { to.layer; }) {
                     layer(to.layer);
-                } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>) {
+                } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>
+                                     || std::is_same_v<To, engine::CrossfaderDestination>) {
                     if (choices_.lower_fills) {
                         fill_or_restore(); // its fader is always there otherwise
                     }
@@ -797,6 +802,7 @@ public:
         session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
         audio_.on_status_changed = nullptr;
+        audio_.on_cue_output = nullptr;
     }
 
     // The commands for what is selected.
@@ -1008,8 +1014,9 @@ private:
     {
         const bool perform = choices_.layout == WindowLayout::perform;
         return frame_of(getWidth(), getHeight(), choices_,
-                        {.strips_least = MixerView::min_height,
-                         .strips_whole = perform ? strip_height_in_perform : mixer_.wanted_height(),
+                        {.strips_least = mixer_.least_height(),
+                         .strips_whole = perform ? mixer_.height_in_perform()
+                                                 : mixer_.wanted_height(),
                          .lower_least = perform ? DetailArea::min_height_in_perform
                                                 : DetailArea::min_height,
                          .lower_wanted = perform ? DetailArea::wanted_height_in_perform

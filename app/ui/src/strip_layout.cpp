@@ -47,25 +47,26 @@ std::vector<StripRow> strip_rows(const StripContent& content, const std::set<std
     return rows;
 }
 
-int strip_height_for(std::size_t rows)
+int strip_height_for(std::size_t rows, int sides_height)
 {
-    return strip_least_height + (rows == 0 ? 0 : under_rows + static_cast<int>(rows) * strip_row_height);
+    return strip_least_height + sides_height + (rows == 0 ? 0 : under_rows + static_cast<int>(rows) * strip_row_height);
 }
 
-StripPlan strip_plan(int height, std::size_t rows)
+StripPlan strip_plan(int height, std::size_t rows, int sides_height)
 {
-    const int room = std::max(0, height - strip_least_height - under_rows) / strip_row_height;
+    const int room = std::max(0, height - strip_least_height - sides_height - under_rows) / strip_row_height;
     const int all = static_cast<int>(rows);
     const int least = std::min(all, static_cast<int>(strip_least_rows));
     const int seen = room < least ? 0 : std::min(room, all);
     StripPlan plan;
+    plan.sides_height = sides_height;
     plan.rows_height = seen * strip_row_height;
-    plan.level_height = std::max(level_least, height - strip_buttons_height - plan.rows_height
-                                                  - (seen == 0 ? 0 : under_rows));
+    plan.level_height = std::max(level_least, height - strip_buttons_height - sides_height
+                                                  - plan.rows_height - (seen == 0 ? 0 : under_rows));
     return plan;
 }
 
-StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows, bool arm)
+StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows, bool arm, bool cue)
 {
     StripPlaces places;
     const int across = width - 2 * margin;
@@ -78,7 +79,19 @@ StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows, 
         places.arm = {margin + across - button_height, plan.level_height, button_height,
                       button_height};
     }
-    int y = plan.level_height + strip_buttons_height;
+    if (plan.sides_height > 0) {
+        const int y = plan.sides_y();
+        const int high = plan.sides_height - 2;
+        const int cue_width = cue ? (across - gap) * 9 / 20 : 0;
+        const int sides = cue ? across - gap - cue_width : across;
+        const int x = margin + across - sides;
+        if (cue) {
+            places.cue = {margin, y, cue_width, high};
+        }
+        places.side_a = {x, y, sides / 2, high};
+        places.side_b = {x + sides / 2, y, sides - sides / 2, high};
+    }
+    int y = plan.rows_y();
     for (std::size_t n = 0; n < rows; ++n) {
         places.rows.push_back({margin, y, across, strip_row_height});
         y += strip_row_height;

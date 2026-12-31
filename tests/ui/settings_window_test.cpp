@@ -59,7 +59,7 @@ bool exists(const AppWindow& app, const Path& path)
 
 } // namespace
 
-TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO-6][sound]")
+TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO-6][CUE-1][CUE-3][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "Audio");
@@ -84,6 +84,27 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
     app.choose(in_settings("choice:Metronome"), "Main R");
     app.click(in_settings("button:Apply"));
     app.wait_until("the settings are saved", [&] {
+        const auto saved = app_ui::load_audio_settings(app.settings() / "audio.conf");
+        return saved && saved->main_output.left == 2;
+    });
+    app.choose(in_settings("choice:Main output"), "Main");
+    app.choose(in_settings("choice:Cue output"), "Phones");
+    app.choose(in_settings("choice:Metronome"), "To the cue output");
+    app.click(in_settings("button:Apply"));
+    app.wait_until("the cue output is saved", [&] {
+        const auto saved = app_ui::load_audio_settings(app.settings() / "audio.conf");
+        return saved && saved->cue_output && saved->cue_output->left == 2
+               && saved->metronome_to_cue;
+    });
+    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
+                     / "settings-cue-output.png");
+    // Main takes the pair over.
+    app.choose(in_settings("choice:Main output"), "Phones");
+    app.wait_value(in_settings("choice:Cue output"), "None");
+    app.wait_value(in_settings("choice:Metronome"), "Into Main");
+    app.choose(in_settings("choice:Metronome"), "Main R");
+    app.click(in_settings("button:Apply"));
+    app.wait_until("Main has it", [&] {
         const auto saved = app_ui::load_audio_settings(app.settings() / "audio.conf");
         return saved && saved->main_output.left == 2;
     });

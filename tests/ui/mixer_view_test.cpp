@@ -28,6 +28,16 @@ void offer_cue(const AppWindow& app)
     REQUIRE(evenflow::app::save_audio_settings(app.settings() / "audio.conf", settings));
 }
 
+// The same outputs, the second pair being the cue output.
+void take_cue(const AppWindow& app)
+{
+    evenflow::app::AudioSettings settings;
+    settings.outputs.set_count(4, "Out");
+    REQUIRE(settings.outputs.make_pair(2, 3, "Phones"));
+    settings.cue_output = {2, 3};
+    REQUIRE(evenflow::app::save_audio_settings(app.settings() / "audio.conf", settings));
+}
+
 } // namespace
 
 TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][MIX-2]")
@@ -486,4 +496,95 @@ TEST_CASE("A plugin's further outputs go to tracks of their own, or are chosen a
     app.wait_gone(part);
     app.press("ctrl+z");
     app.wait_gone({"Mixer", "choice:Low input"});
+}
+
+TEST_CASE("A track is cued and faded with the crossfader, without the mouse",
+          "[ui][UI-160][CUE-2][CUE-3][XFD-1]")
+{
+    AppWindow app{{.prepare = take_cue}};
+    heighten(app);
+    show_rows(app, "Cue and crossfader");
+    const Path cue{"Mixer", "button:Audio 1 cue"};
+    const Path side_a{"Mixer", "button:Audio 1 side A"};
+    const Path side_b{"Mixer", "button:Audio 1 side B"};
+    app.wait_for(cue);
+    app.click({"Grid", "track:Audio 1"});
+    app.press("f6");
+    app.tab_to(cue);
+    app.press("return");
+    wait_on(app, cue);
+    app.tab_to(side_a);
+    app.press("return");
+    wait_on(app, side_a);
+    // On one side at a time, and off it by the same button.
+    app.tab_to(side_b);
+    app.press("return");
+    wait_on(app, side_b);
+    wait_off(app, side_a);
+    app.press("return");
+    wait_off(app, side_b);
+    app.press("ctrl+z");
+    wait_on(app, side_b);
+    // What is cued is no edit.
+    CHECK(app.part(cue).on);
+
+    const Path fader{"Cue and crossfader", "slider:Crossfader"};
+    app.wait_value(fader, "0%");
+    app.press("shift+f6"); // to the Grid, which it is beside
+    app.tab_to(fader);
+    app.press("right");
+    app.wait_value(fader, "2%"); // a hundredth of the way
+    app.press("return");
+    app.type("-40");
+    app.press("return");
+    app.wait_value(fader, "-40%");
+    app.press("delete");
+    app.wait_value(fader, "0%");
+    app.set({"Cue and crossfader", "slider:Cue volume"}, "-12");
+    app.wait_value({"Cue and crossfader", "slider:Cue volume"}, "-12.0 dB");
+    app.set({"Cue and crossfader", "slider:Cue Mix"}, "25");
+    app.wait_value({"Cue and crossfader", "slider:Cue Mix"}, "25%");
+    app.set(fader, "-40");
+    app.keep_picture("mixer-cue-and-crossfader");
+}
+
+TEST_CASE("Cue and the crossfader are hidden, and stay in Perform", "[ui][UI-160][UI-75][XFD-2]")
+{
+    AppWindow app;
+    heighten(app);
+    const Path fader{"Cue and crossfader", "slider:Crossfader"};
+    const Path side{"Mixer", "button:Audio 1 side A"};
+    CHECK_FALSE(app.shows(fader));
+    CHECK_FALSE(app.shows(side));
+    show_rows(app, "Cue and crossfader");
+    app.wait_for(fader);
+    app.wait_for(side);
+    // Nothing to cue without a cue output (CUE-1).
+    CHECK_FALSE(app.shows({"Mixer", "button:Audio 1 cue"}));
+    CHECK_FALSE(app.shows({"Cue and crossfader", "slider:Cue volume"}));
+
+    app.right_click(fader);
+    app.pick({"Cut"});
+    app.right_click(fader);
+    app.pick({"Straight"});
+    app.right_click(fader);
+    app.pick({"Even power"});
+    app.pick_from_menu({"Edit", "Undo Change Crossfader Curve"});
+    app.click(side);
+    wait_on(app, side);
+    app.drag(fader, 40, 0);
+    app.wait_until(fader, "has gone to B", [](const Part& part) {
+        return !part.value.empty() && part.value != "0%" && part.value.front() != '-';
+    });
+    app.double_click(fader);
+    app.wait_value(fader, "0%");
+
+    app.click({"Transport", "button:Perform"});
+    app.wait_for(side);
+    app.wait_for(fader);
+    app.keep_picture("perform-crossfader");
+    app.click({"Transport", "button:Build"});
+    app.click({"Mixer", "Hide crossfader"});
+    app.wait_gone(side);
+    app.wait_gone(fader);
 }

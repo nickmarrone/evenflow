@@ -97,6 +97,8 @@ void RenderGraph::set_mixer(const Project& project) noexcept
                 node.mixer.mute.store(track.mixer.mute, std::memory_order_relaxed);
                 node.mixer.solo.store(track.mixer.solo, std::memory_order_relaxed);
                 node.mixer.solo_safe.store(track.mixer.solo_safe, std::memory_order_relaxed);
+                node.mixer.side.store(track.mixer.side, std::memory_order_relaxed);
+                node.mixer.curve.store(project.crossfader().curve, std::memory_order_relaxed);
                 for (SendNode& send : node.sends) {
                     if (send.kind == SendNode::Kind::sidechain) {
                         if (const Sidechain* const side = sidechain_of(project, send)) {
@@ -117,6 +119,7 @@ void RenderGraph::set_mixer(const Project& project) noexcept
         }
     }
     main_.gain.store(db_to_gain(project.main_volume_db()), std::memory_order_relaxed);
+    main_.crossfade.store(project.crossfader().position, std::memory_order_relaxed);
     for (const MacroNode& node : macros_) {
         if (const Macro* const macro = project.macro(node.id)) {
             node.value->store(macro->value, std::memory_order_relaxed);
@@ -132,6 +135,57 @@ void RenderGraph::set_armed(std::span<const TrackId> armed) noexcept
     }
 }
 
+void RenderGraph::set_cued(std::span<const TrackId> cued) noexcept
+{
+    for (TrackNode& node : tracks_) {
+        node.cued.store(std::ranges::find(cued, node.id) != cued.end(),
+                        std::memory_order_relaxed);
+    }
+}
+
+void RenderGraph::add_cued(double* left, double* right, std::size_t frames,
+                           std::size_t fade_frames, std::size_t ramp_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!has_cue_) {
+        return;
+    }
+    for (TrackNode& track : tracks_) {
+        if (track.gone_on && !track.leaving) {
+            continue; // the newer graph has it
+        }
+        TrackNode::Cue& cue = track.cue;
+        const bool cued = track.cued.load(std::memory_order_relaxed) && !track.leaving;
+        cue.gain.set_target(cued ? 1.0 : 0.0, track.leaving ? fade_frames : ramp_frames);
+        const bool heard = !cue.gain.settled() || cue.gain.value() != 0.0;
+        if (!heard && cue.delay.passes_through()) {
+            continue;
+        }
+        if (!track.block.sounds && cue.delay.drained()) {
+            cue.delay.skip(frames);
+            cue.gain.advance(frames);
+            continue;
+        }
+        // Fed while it is not heard as well, so that a cue has no gap at its start.
+        if (track.block.sounds) {
+            std::copy_n(track.block.out_left.begin(), frames, cue_left_.begin());
+            std::copy_n(track.block.out_right.begin(), frames, cue_right_.begin());
+        } else {
+            std::fill_n(cue_left_.begin(), frames, 0.0);
+            std::fill_n(cue_right_.begin(), frames, 0.0);
+        }
+        cue.delay.process({cue_left_.data(), cue_right_.data()}, frames, fade_frames);
+        if (!heard) {
+            continue;
+        }
+        for (std::size_t n = 0; n < frames; ++n) {
+            const double gain = cue.gain.next();
+            left[n] += gain * cue_left_[n];
+            right[n] += gain * cue_right_[n];
+        }
+    }
+}
+
 TakenIn RenderGraph::taken_in(TrackId track) const noexcept
 {
     const TrackNode* const node = find(track);
@@ -142,6 +196,14 @@ TakenIn RenderGraph::taken_in(TrackId track) const noexcept
             .tracks = node->takes_tracks,
             .tracks_late = node->input_latency,
             .main = node->takes_main};
+}
+
+bool RenderGraph::has_sides_of(const Project& project) const noexcept
+{
+    return std::ranges::all_of(project.tracks(), [this](const Track& track) {
+        const TrackNode* const node = find(track.id);
+        return track.mixer.side == CrossfadeSide::none || node == nullptr || node->crossfader;
+    });
 }
 
 bool RenderGraph::has_sends_of(const Project& project) const noexcept
@@ -311,6 +373,7 @@ void TrackNode::forget_sound() noexcept EVENFLOW_REALTIME
     chain.reset();
     delay.clear();
     clip_delay.clear();
+    cue.delay.clear();
     for (SendNode& send : sends) {
         send.clear_delays();
     }
@@ -321,6 +384,7 @@ void RenderGraph::clear_delays() noexcept
     for (TrackNode& track : tracks_) {
         track.delay.clear();
         track.clip_delay.clear();
+        track.cue.delay.clear();
         for (SendNode& send : track.sends) {
             send.clear_delays();
         }
@@ -388,6 +452,8 @@ void RenderGraph::feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME
 void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     watched_.volts.assign(watched_.feed ? frames : 0, 0.0);
+    cue_left_.assign(has_cue_ ? frames : 0, 0.0);
+    cue_right_.assign(has_cue_ ? frames : 0, 0.0);
     main_.chain.reserve_block(frames);
     for (FollowerTap& tap : taps_) {
         tap.left.resize(std::max(frames, tap.left.size()));
@@ -581,6 +647,7 @@ void RenderGraph::set_bases() noexcept EVENFLOW_REALTIME
         track.chain.set_bases(destinations_);
     }
     destinations_.set_base(main_.volume, main_.gain.load(std::memory_order_relaxed));
+    destinations_.set_base(main_.crossfader, main_.crossfade.load(std::memory_order_relaxed));
     main_.chain.set_bases(destinations_);
     for (const MacroNode& macro : macros_) {
         destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
@@ -2183,8 +2250,11 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     // track there, and what was held back still sounds there too.
     old.leaving = !chain.take_over_from(old.chain);
     if (old.leaving) {
+        cue.gain.set_target(0.0, 0); // it comes in while the old one fades out
         return;
     }
+    cue.gain = old.cue.gain;
+    cue.delay.take_over_from(old.cue.delay);
     if (more_before > 0 && delay.delay() < old.delay.delay()) {
         delay.take_over_from(old.delay);
         delay.hold(more_before);

@@ -6,6 +6,7 @@
 // next without a click. The mix itself, summing tracks into Main in 64-bit
 // accumulators (SIG-4), is in the render graph.
 
+#include <evenflow/engine/crossfader.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -33,6 +34,8 @@ struct MixerStrip {
     bool solo = false; // MIX-4
     // A Return's: it is not silenced by another track's solo (MIX-13).
     bool solo_safe = false;
+    // The side of the crossfader that it is on (XFD-1). A Layer is on none.
+    CrossfadeSide side = CrossfadeSide::none;
 
     friend bool operator==(const MixerStrip&, const MixerStrip&) = default;
 };

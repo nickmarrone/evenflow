@@ -52,6 +52,8 @@ std::unique_ptr<RenderGraph> GraphBuilder::build()
     add_cv_lines();
     link_late_notes();
     link_heard_notes();
+    graph_.main_.crossfader =
+        graph_.destinations_.add(CrossfaderDestination{}, DestinationRange::crossfader());
     for (std::size_t n = 0; n < project_.tracks().size(); ++n) {
         add_track(project_.tracks()[n], graph_.tracks_[n]);
         add_slots(project_.tracks()[n], n);
@@ -226,6 +228,10 @@ void GraphBuilder::add_track(const Track& track, TrackNode& node)
     node.pan = graph_.destinations_.add(TrackPanDestination{track.id}, DestinationRange::pan());
     node.mute = graph_.destinations_.add(TrackMuteDestination{track.id}, DestinationRange::mute());
     node.strip.follow(graph_.destinations_, node.volume, node.pan, node.mute);
+    if (track.mixer.side != CrossfadeSide::none) {
+        node.crossfader = crossfader_for(track.id, 0);
+        node.strip.cross_with(*node.crossfader);
+    }
     add_sends(track, node);
     node.kind = track.kind;
     node.input_monitor = track.audio_input.monitor;
@@ -254,6 +260,14 @@ void GraphBuilder::add_track(const Track& track, TrackNode& node)
         graph_.holds_recordings_
         || std::ranges::any_of(node.clips,
                                [](const ClipNode& clip) { return clip.recording != nullptr; });
+}
+
+// The crossfader is read by many tracks, and by each Send of theirs, in the time of each.
+DestinationValues::Index GraphBuilder::crossfader_for(TrackId track, std::uint64_t reading)
+{
+    constexpr std::uint64_t spread = 0x9e37'79b9'7f4a'7c15;
+    const std::uint64_t mixed = (static_cast<std::uint64_t>(track) * spread) ^ (reading + 1);
+    return graph_.destinations_.add_reading(graph_.main_.crossfader, mixed * spread | 1U);
 }
 
 void GraphBuilder::add_sends(const Track& track, TrackNode& node)
@@ -310,6 +324,10 @@ void GraphBuilder::add_sends(const Track& track, TrackNode& node)
                                graph_.destinations_.add_reading(node.mute, reading)};
         const auto [volume, pan, mute] = send.strip_readings;
         send.strip.follow(graph_.destinations_, volume, pan, mute);
+        if (track.mixer.side != CrossfadeSide::none) {
+            send.crossfader = crossfader_for(track.id, reading);
+            send.strip.cross_with(*send.crossfader);
+        }
     };
     node.sends =
         std::vector<SendNode>(sent_to.size() + takers.size() + listeners.size());

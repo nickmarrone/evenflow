@@ -374,6 +374,8 @@ TEST_CASE("Under Lock playing goes on", "[app][UI-111]")
         {"Mute", [](Rig& r) { CHECK(r.mixer().set_mute(0, true).empty()); }},
         {"Solo", [](Rig& r) { r.mixer().toggle_solo(0, false); }},
         {"Main's volume", [](Rig& r) { r.mixer().set_main_volume_db(-3.0); }},
+        {"the crossfader", [](Rig& r) { r.mixer().set_crossfader(0.5); }},
+        {"a side of it", [](Rig& r) { r.mixer().toggle_side(0, engine::CrossfadeSide::a); }},
         {"an effect's setting",
          [](Rig& r) {
              CHECK(r.chain.set_effect_setting(r.target(), r.effect(), 3, 40.0).empty());

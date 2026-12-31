@@ -493,6 +493,9 @@ void add_strip(Value& value, const MixerStrip& strip)
     if (strip.solo_safe) {
         mixer.add("solo_safe", Value::boolean(true));
     }
+    if (strip.side != CrossfadeSide::none) { // XFD-1
+        mixer.add("crossfade", Value::string(strip.side == CrossfadeSide::a ? "a" : "b"));
+    }
 }
 
 void add_zone(Value& value, const char* name, const NoteZone& zone)
@@ -619,6 +622,7 @@ void add_voice(Value& value, DeviceId device, std::size_t voice)
 // What says which one of its kind a Destination is, beside its kind: one of
 // these for each kind.
 void add_fields(Value&, const Project&, const MainVolumeDestination&) {} // there is one
+void add_fields(Value&, const Project&, const CrossfaderDestination&) {}
 void add_fields(Value& value, const Project&, const TrackVolumeDestination& volume)
 {
     value.add("track", id_value(volume.track));
@@ -1857,6 +1861,16 @@ struct ProjectFileAccess {
         }
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
+        if (const Value* const value = main.find("crossfader")) {
+            const double position = number(*value, "position");
+            const auto curve = std::ranges::find(crossfade_curve_words, text(*value, "curve"),
+                                                 &CrossfadeCurveWord::word);
+            if (!(position >= Crossfader::at_a && position <= Crossfader::at_b)
+                || curve == crossfade_curve_words.end()) {
+                invalid(*value, "a crossfader has a position from -1 to 1 and a known curve");
+            }
+            project.crossfader_ = {.position = position, .curve = curve->value};
+        }
         read_devices(main, project.main_, ids);
         read_modulators(main, project.main_.modulators, ids);
 
@@ -2157,7 +2171,7 @@ private:
         track.colour = colour(value, "colour");
 
         track.mixer = read_strip(value, track.kind == TrackKind::return_track,
-                                 "only a Return is solo safe");
+                                 "only a Return is solo safe", true);
 
         read_devices(value, track, ids);
 
@@ -2415,7 +2429,7 @@ private:
 
     // The "mixer" of a track or a Layer.
     static MixerStrip read_strip(const Value& value, bool solo_safe_allowed,
-                                 const char* solo_safe_refusal)
+                                 const char* solo_safe_refusal, bool on_crossfader)
     {
         MixerStrip strip;
         const Value& mixer = member(value, "mixer");
@@ -2431,6 +2445,13 @@ private:
             if (strip.solo_safe && !solo_safe_allowed) {
                 invalid(member(mixer, "solo_safe"), solo_safe_refusal);
             }
+        }
+        if (const Value* const side = mixer.find("crossfade")) {
+            const std::string word = text(mixer, "crossfade");
+            if (!on_crossfader || (word != "a" && word != "b")) {
+                invalid(*side, "a track is on side \"a\" or \"b\" of the crossfader");
+            }
+            strip.side = word == "a" ? CrossfadeSide::a : CrossfadeSide::b;
         }
         return strip;
     }
@@ -2554,7 +2575,7 @@ private:
                 if (value.find("colour") != nullptr) {
                     layer.colour = colour(value, "colour");
                 }
-                layer.strip = read_strip(value, false, "a Layer is not solo safe");
+                layer.strip = read_strip(value, false, "a Layer is not solo safe", false);
                 read_note_zone(value, "keys", NoteZones::lowest_key, *stack, layer.zones.keys);
                 read_note_zone(value, "velocities", NoteZones::lowest_velocity, *stack,
                                layer.zones.velocities);
@@ -2704,6 +2725,11 @@ private:
     // kind: one of these for each kind.
     static MainVolumeDestination read_fields(const Value&, const Project&,
                                              std::type_identity<MainVolumeDestination>)
+    {
+        return {};
+    }
+    static CrossfaderDestination read_fields(const Value&, const Project&,
+                                             std::type_identity<CrossfaderDestination>)
     {
         return {};
     }
@@ -3590,6 +3616,14 @@ std::string project_document(const Project& project)
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));
     main.add("volume_db", decibels_value(project.main_volume_db()));
+    if (const Crossfader& crossfader = project.crossfader(); crossfader != Crossfader{}) {
+        Value& value = main.add("crossfader", Value::object(true));
+        value.add("position", Value::number(crossfader.position));
+        value.add("curve", Value::string(std::string(
+                               std::ranges::find(crossfade_curve_words, crossfader.curve,
+                                                 &CrossfadeCurveWord::value)
+                                   ->word)));
+    }
     add_chain(main, project.main().devices);
     add_modulators(main, project.main().modulators);
     Value& scenes = root.add("scenes", Value::array());

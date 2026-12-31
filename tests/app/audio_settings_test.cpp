@@ -340,6 +340,42 @@ TEST_CASE("The metronome goes to Main or to an audio output of its own", "[app][
     CHECK(settings.metronome_channel() == Metronome::main_output);
 }
 
+TEST_CASE("The headphones go to a pair that Main does not go to", "[app][CUE-1][CUE-3]")
+{
+    AudioSettings settings;
+    CHECK(settings.cue_output_choices().empty());
+    CHECK_FALSE(settings.cue_outputs());
+
+    settings.outputs.set_count(6, "Out");
+    REQUIRE(settings.outputs.make_pair(2, 3, "Speakers"));
+    REQUIRE(settings.outputs.make_pair(4, 5, "Phones"));
+    CHECK(settings.cue_output_choices()
+          == std::vector<StereoPair>{{"Speakers", 2, 3}, {"Phones", 4, 5}});
+    settings.metronome_to_cue = true;
+    CHECK(settings.metronome_channel() == Metronome::main_output);
+    settings.cue_output = {4, 5};
+    CHECK(settings.cue_outputs() == MainOutputs{4, 5});
+    CHECK(settings.metronome_channel() == Metronome::cue_output);
+    CHECK(evenflow::app::audio_settings_from_text(to_text(settings)) == settings);
+
+    // Main takes it over, and it comes back when Main leaves.
+    settings.main_output = {4, 5};
+    CHECK_FALSE(settings.cue_outputs());
+    CHECK(settings.metronome_channel() == Metronome::main_output);
+    CHECK(settings.cue_output_choices()
+          == std::vector<StereoPair>{{"Main", 0, 1}, {"Speakers", 2, 3}});
+    settings.main_output = {0, 1};
+    CHECK(settings.cue_outputs());
+    settings.outputs.set_count(5, "Out");
+    CHECK_FALSE(settings.cue_outputs());
+    CHECK_FALSE(settings.problem());
+
+    for (const char* broken : {"cue_output\t2\n", "cue_output\t2\t2\n", "cue_output\t2\tx\n"}) {
+        CHECK_FALSE(evenflow::app::audio_settings_from_text(
+            std::string("evenflow-audio-settings\t1\noutput\tA\noutput\tB\n") + broken));
+    }
+}
+
 TEST_CASE("Main's and the metronome's outputs persist in the user's settings, not a Project",
           "[app][TRK-13][TR-7][PRJ-5]")
 {

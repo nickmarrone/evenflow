@@ -866,6 +866,7 @@ private:
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;
+    Crossfader crossfader_;
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
     bool next_actions_ = true;
@@ -1278,6 +1279,13 @@ public:
     // Main's volume in dB, 0 dB until set; limited as a track's.
     [[nodiscard]] double main_volume_db() const noexcept { return main_.mixer.volume_db; }
     void set_main_volume(double volume_db);
+
+    // Main's crossfader (XFD-1, XFD-2), clamped; and the side that a track, Group or Return is
+    // on. Throws std::invalid_argument for NaN and std::out_of_range for a track there is not.
+    [[nodiscard]] const Crossfader& crossfader() const noexcept { return crossfader_; }
+    void set_crossfader(double position);
+    void set_crossfade_curve(CrossfadeCurve curve) noexcept { crossfader_.curve = curve; }
+    void set_crossfade_side(TrackId track, CrossfadeSide side);
 
     // Takes every mixer setting from `other`: each track's strip and Sends (for
     // the tracks both have, matched by id) and Main's volume; and the settings of
@@ -2195,6 +2203,7 @@ private:
     std::vector<TrackId> folded_;
     bool loops_ = false;
     RecordSettings record_settings_;
+    Crossfader crossfader_;
     ScopeGroups scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo

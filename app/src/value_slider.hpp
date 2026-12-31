@@ -112,6 +112,8 @@ public:
     double proportionOfLengthToValue(double proportion) override;
 
 private:
+    // What its menu has besides, before what every control has.
+    virtual void add_own_items(juce::PopupMenu&) {}
     [[nodiscard]] bool has_number() const { return getTextBoxPosition() != NoTextBox; }
     void end_typing(bool take);
 

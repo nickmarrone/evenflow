@@ -304,6 +304,9 @@ void GraphBuilder::set_uses()
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
             graph_.destinations_.set_use(strip, {.user = user, .pass = 2});
         }
+        if (track.crossfader) {
+            graph_.destinations_.set_use(*track.crossfader, {.user = user, .pass = 2});
+        }
         track.chain.set_use(graph_.destinations_, {.user = user, .pass = 1});
         for (const SendNode& send : track.sends) {
             // What takes it in reads them as its sound is rendered; one that closes a
@@ -317,11 +320,15 @@ void GraphBuilder::set_uses()
                 for (const DestinationValues::Index reading : send.strip_readings) {
                     graph_.destinations_.set_use(reading, there);
                 }
+                if (send.crossfader) {
+                    graph_.destinations_.set_use(*send.crossfader, there);
+                }
             }
         }
     }
     graph_.main_.chain.set_use(graph_.destinations_, {.user = main_user, .pass = 1});
     graph_.destinations_.set_use(graph_.main_.volume, {.user = main_user, .pass = 2});
+    graph_.destinations_.set_use(graph_.main_.crossfader, {.user = main_user, .pass = 2});
     for (const CvLevelNode& node : graph_.cv_levels_) {
         graph_.destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
     }

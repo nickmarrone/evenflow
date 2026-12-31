@@ -66,6 +66,8 @@ public:
     [[nodiscard]] juce::String runs_on() const;
     // Called when status_line() changes.
     std::function<void()> on_status_changed;
+    // Called when the user has just chosen a cue output, where there was none (CUE-1).
+    std::function<void()> on_cue_output;
 
 private:
     void apply(const AudioSettings& chosen);

@@ -223,6 +223,40 @@ TEST_CASE("A track on a hardware output of its own is in time with Main",
     CHECK(problems_of(session.engine).empty());
 }
 
+TEST_CASE("What is cued is in time with Main", "[engine][CUE-4][LAT-4][test_plugins][TEST-5]")
+{
+    constexpr std::size_t at = 100;
+    constexpr std::size_t frames = 8 * block;
+    const AudioFormat four{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 4};
+    Session session(impulse(at));
+    DeviceConnections device = session.engine.connections();
+    device.cue = MainOutputs{.left = 2, .right = 3};
+    session.engine.connect(std::move(device));
+    std::size_t total = 0;
+    SECTION("nothing is late") {}
+    SECTION("every way is late")
+    {
+        (void)session.make_late(session.in_inner);
+        (void)session.make_late(session.inner, 2);
+        (void)session.make_late(session.outer);
+        (void)session.make_late(session.second, 2);
+        (void)session.make_late(main_track);
+        total = 5;
+    }
+    const TrackId cued = GENERATE_REF(session.direct, session.in_inner, session.inner,
+                                      session.outer, session.sending, session.first,
+                                      session.second);
+    CAPTURE(static_cast<std::uint64_t>(cued));
+    session.engine.update(session.project);
+    session.engine.set_cued(cued, true);
+    const RenderedChannels wet = session.play(frames, four);
+    CHECK(session.engine.compensated_latency() == total * latency);
+    for (std::size_t channel = 0; channel < 4; ++channel) {
+        CAPTURE(channel);
+        CHECK(heard_at(wet[channel]) == std::vector<std::size_t>{at + total * latency});
+    }
+}
+
 TEST_CASE("A plugin that changes its latency while it plays lines up every way again",
           "[engine][LAT-4][LAT-2][SEND-2][GRP-3][test_plugins][TEST-5]")
 {

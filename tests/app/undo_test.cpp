@@ -185,6 +185,11 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
         {"Solo Track", [&] { rig.mixer().toggle_solo(rig.at(audio), false); }},
         {"Unsolo Track", [&] { rig.mixer().toggle_solo(rig.at(audio), false); }},
         {"Change Main Volume", [&] { rig.mixer().set_main_volume_db(-2.0); }},
+        {"Move Crossfader", [&] { rig.mixer().set_crossfader(0.5); }},
+        {"Change Crossfader Curve",
+         [&] { rig.mixer().set_crossfade_curve(engine::CrossfadeCurve::cut); }},
+        {"Change Crossfader Side",
+         [&] { rig.mixer().toggle_side(rig.at(audio), engine::CrossfadeSide::b); }},
         // Clip properties.
         {"Rename Clip", [&] { CHECK(rig.clips.set_name(rig.select_clip(audio, 0), "Big Kick").empty()); }},
         {"Change Clip Gain",

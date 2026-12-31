@@ -119,7 +119,8 @@ TEST_CASE("The tag at a control lists what moves it, and leads to each",
     CHECK(app.part({"Grid", "track:Audio 1"}).selected);
 }
 
-TEST_CASE("Main's volume is mapped, and shows what moves it", "[ui][MIX-14][UI-92]")
+TEST_CASE("Main's volume and crossfader are mapped, and show what moves them",
+          "[ui][MIX-14][UI-92][XFD-1][UI-160]")
 {
     AppWindow app;
     heighten(app);
@@ -128,6 +129,10 @@ TEST_CASE("Main's volume is mapped, and shows what moves it", "[ui][MIX-14][UI-9
     app.click({"component:CV", "button:Map LFO 1"});
     app.click({"Mixer", "Map Main volume"});
     app.wait_for({"Mixer", "Moved by L1"});
+    show_rows(app, "Cue and crossfader");
+    app.click({"component:CV", "button:Map LFO 1"});
+    app.click({"Cue and crossfader", "Map crossfader"});
+    app.wait_for({"Cue and crossfader", "Moved by L1"});
 }
 
 TEST_CASE("The left panel shows the voltage at each CV output", "[ui][UI-59]")

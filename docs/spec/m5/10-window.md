@@ -4,7 +4,7 @@ This adds to [the new look](../look/README.md) and to the windows of [milestone 
 
 - **UI-158** *Map controllers* is a switch in the transport bar. While it is on, everything that can be mapped is tinted and shows what moves it. The list of mappings is a tab of the lower area.
 - **UI-159** A control that waits to be picked up ([MAP-8](01-controllers.md)) shows the hardware's position as a second, thinner mark, which differs in shape and not by colour alone ([UI-61](../look/01-window.md)).
-- **UI-160** *Cue* is beside Mute and Solo in each strip once there is a cue output. The crossfader is at Main, and each strip has *A* and *B*. All of it can be hidden ([UI-75](../look/02-grid-and-mixer.md)).
+- **UI-160** *Cue* is beside Mute and Solo in each strip once there is a cue output. The crossfader is at Main, and each strip has *A* and *B*. All of it can be hidden ([UI-75](../look/02-grid-and-mixer.md)). It is hidden at first, and shows itself when a cue output is chosen *(proposed)*.
 - **UI-161** The Clip tab of a MIDI clip has *Scale*, *Fold*, *Groove* and *Tools*. A note shows if it is off, has a chance, or repeats, by a sign of its own in it. A lane under the notes shows velocity, chance, Pressure or Slide.
 - **UI-162** MIDI effects have cards as other Devices have. The arpeggiator's shows its pattern and where it is, and Chord, Scale and Random show the notes that go in and come out on a small keyboard.
 - **UI-163** The seven effects have the panels that [FX-8](../m2/06-effects.md) asks for: curves of the saturator and the distortion, gain and reduction of the limiter and the gate, the notches of the phaser and the flanger, the voices of the chorus.

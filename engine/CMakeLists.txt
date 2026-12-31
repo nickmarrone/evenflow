@@ -119,6 +119,8 @@ add_library(evenflow_engine
     src/clip_modulation.cpp
     src/modulator.cpp
     src/mixer.cpp
+    src/crossfader.cpp
+    src/cue_output.cpp
     src/metronome.cpp
     src/musical_time.cpp
     src/tempo_map.cpp

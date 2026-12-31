@@ -127,6 +127,8 @@ void Engine::prepare(const AudioFormat& format)
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    cue_left_.assign(capacity, 0.0);
+    cue_right_.assign(capacity, 0.0);
     silence_ = {};
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
@@ -824,6 +826,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     // Read once a block, so one block never splits between outputs.
     const std::int32_t click_channel = metronome_.output();
     const MainOutputs main = main_outputs_.load(std::memory_order_relaxed);
+    const MainOutputs cue = cue_outputs_.load(std::memory_order_relaxed);
+    const bool cues = cue != no_outputs;
     for (std::size_t done = 0; done < block.frames;) {
         const std::size_t count =
             capacity == 0 ? std::size_t{block.frames} - done
@@ -834,6 +838,14 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             for (; late != 0; --late) {
                 post_problem({ProblemKind::sandbox_late, 0, 0});
             }
+            if (cues) {
+                std::fill_n(cue_left_.begin(), count, 0.0);
+                std::fill_n(cue_right_.begin(), count, 0.0);
+                graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                    graph.add_cued(cue_left_.data(), cue_right_.data(), count, fade_frames_,
+                                   ramp_frames_);
+                });
+            }
             graphs_.rendered(count);
             metronome_.render(transport, done, count, click_.data());
             if (current != nullptr) {
@@ -841,7 +853,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             }
             // Main's volume (MIX-7) scales what Main carries, the metronome
             // included when it goes there.
-            const bool clicks = click_channel < 0;
+            const bool clicks = click_channel == Metronome::main_output
+                                || (click_channel == Metronome::cue_output && !cues);
             if (current != nullptr) {
                 current->apply_main_volume(left_.data(), right_.data(),
                                            clicks ? click_.data() : nullptr, count);
@@ -853,6 +866,13 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                     left_[n] += click_[n];
                     right_[n] += click_[n];
                 }
+            }
+            if (cues) {
+                cue_output_.render(cue_left_.data(), cue_right_.data(), left_.data(),
+                                   right_.data(),
+                                   click_channel == Metronome::cue_output ? click_.data()
+                                                                          : nullptr,
+                                   count, ramp_frames_);
             }
             // What modulation waited for Main's sound, and the CV levels, below.
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
@@ -897,6 +917,19 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                     current->add_track(output.track, block.outputs[output.left] + done,
                                        block.outputs[output.right] + done, count,
                                        output.before_strip);
+                }
+            }
+        }
+        // So does what the headphones hear (CUE-1).
+        if (cues && capacity != 0) {
+            for (const auto& [channel, sound] :
+                 {std::pair{cue.left, &cue_left_}, std::pair{cue.right, &cue_right_}}) {
+                if (channel < block.outputs.size()) {
+                    float* const output = block.outputs[channel] + done;
+                    for (std::size_t n = 0; n < count; ++n) {
+                        output[n] = static_cast<float>(static_cast<double>(output[n])
+                                                       + (*sound)[n]);
+                    }
                 }
             }
         }
@@ -999,6 +1032,7 @@ Engine::DeviceSetup Engine::device_setup() const
     DeviceConnections connections = connections_;
     connections.midi_inputs.clear();
     connections.clock.reset();
+    connections.cue.reset();
     return {.format = released_.load(std::memory_order_relaxed) ? AudioFormat{.sample_rate = 0.0}
                                                                 : format_,
             .connections = std::move(connections),
@@ -1026,6 +1060,7 @@ void Engine::connect(DeviceConnections connections)
     // Main first: until the graph compiled here plays, what is written to a CV
     // output covers Main, and Main has left the channels that become CV.
     main_outputs_.store(connections.main, std::memory_order_relaxed);
+    cue_outputs_.store(connections.cue.value_or(no_outputs), std::memory_order_relaxed);
     connections_ = std::move(connections);
     std::optional<CvClockInputs> followed = clock_inputs(connections_);
     if (followed != cv_clock_inputs_) {
@@ -1296,6 +1331,20 @@ bool Engine::poll_plugins()
     live_ = live_now();
     compile(*compiled_project_);
     return true;
+}
+
+void Engine::set_cued(TrackId track, bool cued)
+{
+    std::erase(cued_, track);
+    if (cued) {
+        cued_.push_back(track);
+    }
+    graphs_.for_each_latest([this](RenderGraph& graph) { graph.set_cued(cued_); });
+}
+
+bool Engine::is_cued(TrackId track) const noexcept
+{
+    return std::ranges::find(cued_, track) != cued_.end();
 }
 
 std::size_t Engine::output_latency(TrackId track) const
@@ -1576,6 +1625,10 @@ void Engine::compile(const Project& project)
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     recorder_.follow_project(project, *graph);
+    std::erase_if(cued_, [&project](TrackId id) {
+        return std::ranges::find(project.tracks(), id, &Track::id) == project.tracks().end();
+    });
+    graph->set_cued(cued_);
     for (const HeldControl& control : held_) {
         graph->take_over(control.destination, control.value);
     }
@@ -1683,7 +1736,9 @@ void Engine::update_mixer(const Project& project)
         graph.set_mixer(project);
         if (latest == nullptr) {
             latest = &graph;
-            complete = !compiled_project_ || graph.has_sends_of(*compiled_project_);
+            complete = !compiled_project_
+                       || (graph.has_sends_of(*compiled_project_)
+                           && graph.has_sides_of(*compiled_project_));
         }
     });
     if (!complete) {

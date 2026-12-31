@@ -111,3 +111,37 @@ TEST_CASE("The same parts of a strip stand as a column and as a row", "[app][UI-
     CHECK(narrow.rows.size() < rows.size());
     check_apart(narrow, 260, 28);
 }
+
+TEST_CASE("Cue and the sides of the crossfader stand under Mute and Solo, and do not scroll",
+          "[app][UI-160][UI-75]")
+{
+    constexpr std::size_t rows = 9;
+    // They come before the rows, also where there is room for none of these.
+    const int least = strip_height_for(0, strip_sides_height);
+    CHECK(least == strip_least_height + strip_sides_height);
+    const StripPlan small = strip_plan(least, rows, strip_sides_height);
+    CHECK(small.rows_height == 0);
+    CHECK(small.level_height == strip_plan(strip_least_height, rows).level_height);
+    const int whole_height = strip_height_for(rows, strip_sides_height);
+    const StripPlan all = strip_plan(whole_height, rows, strip_sides_height);
+    CHECK(all.rows_height == static_cast<int>(rows) * strip_row_height);
+
+    for (const bool cue : {false, true}) {
+        const StripPlaces places = strip_as_column(98, all, rows, true, cue);
+        CHECK(places.side_a.y >= places.mute.bottom());
+        CHECK(places.side_a.right() == places.side_b.x);
+        CHECK(places.side_b.right() == places.arm.right());
+        CHECK(places.side_b.bottom() <= places.rows.front().y);
+        CHECK((places.cue.width > 0) == cue);
+        if (cue) {
+            CHECK(places.cue.x == places.mute.x);
+            CHECK(places.cue.right() < places.side_a.x);
+        } else {
+            CHECK(places.side_a.x == places.mute.x);
+        }
+        CHECK(places.side_a.width >= 22);
+        CHECK(places.rows.front().y == all.rows_y());
+    }
+    // Hidden, they take nothing.
+    CHECK(strip_as_column(98, strip_plan(whole_height, rows), rows).side_a.width == 0);
+}

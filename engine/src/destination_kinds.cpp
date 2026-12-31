@@ -100,6 +100,38 @@ struct Entry<MainVolumeDestination> {
 };
 
 template <>
+struct Entry<CrossfaderDestination> {
+    static constexpr std::string_view key = "crossfader";
+
+    static bool exists(const Project&, const CrossfaderDestination&) noexcept { return true; }
+
+    static std::optional<CrossfaderDestination> copied(const CrossfaderDestination&,
+                                                       const DestinationCopies&)
+    {
+        return std::nullopt; // as Main's volume
+    }
+
+    static bool in_decibels(const Project&, const CrossfaderDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const CrossfaderDestination&,
+                                              double end)
+    {
+        return unless(end >= Crossfader::at_a && end <= Crossfader::at_b,
+                      "the crossfader is from -1 to +1");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const CrossfaderDestination&)
+    {
+        return DestinationReach{DestinationRange::crossfader(), project.crossfader().position};
+    }
+};
+
+template <>
 struct Entry<NotesJackDestination> {
     static constexpr std::string_view key = "notes_jack";
 

@@ -115,6 +115,7 @@ struct SendNode {
     DestinationValues::Index level = 0;
     // The volume, pan and mute of the track it comes from, in this Send's time.
     std::array<DestinationValues::Index, 3> strip_readings{};
+    std::optional<DestinationValues::Index> crossfader; // the same, on a side of it (XFD-3)
     StripGains strip;
     // Whether solo lets what it brings through (RenderGraph::follow_solo()).
     bool open = true;

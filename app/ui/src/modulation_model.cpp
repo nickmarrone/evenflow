@@ -47,6 +47,7 @@ const char* gone_text(const engine::ModulationDestination& destination)
 {
     struct Text {
         const char* operator()(const engine::MainVolumeDestination&) const { return could_not; }
+        const char* operator()(const engine::CrossfaderDestination&) const { return could_not; }
         const char* operator()(const engine::TrackVolumeDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackPanDestination&) const { return track_gone; }
         const char* operator()(const engine::NotesJackDestination&) const { return track_gone; }
@@ -364,6 +365,29 @@ struct Shown<engine::TrackVolumeDestination> : AsVolume {
                                const engine::TrackVolumeDestination&)
     {
         return MixerModel::volume_control();
+    }
+};
+
+template <>
+struct Shown<engine::CrossfaderDestination> {
+    static std::string name(const Seen&, const engine::CrossfaderDestination&)
+    {
+        return "Main: Crossfader";
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::CrossfaderDestination&)
+    {
+        return MixerModel::crossfader_control();
+    }
+    static double to_control(const engine::Project&, const engine::CrossfaderDestination&,
+                             double setting)
+    {
+        return MixerModel::control_from_pan(setting);
+    }
+    static double from_control(const engine::Project&, const engine::CrossfaderDestination&,
+                               double value)
+    {
+        return MixerModel::pan_from_control(value);
     }
 };
 
@@ -2150,6 +2174,11 @@ std::string ModulationModel::click_track_volume(engine::TrackId track)
 std::string ModulationModel::click_main_volume()
 {
     return map_to(engine::MainVolumeDestination{}, could_not);
+}
+
+std::string ModulationModel::click_crossfader()
+{
+    return map_to(engine::CrossfaderDestination{}, could_not);
 }
 
 std::string ModulationModel::click_track_pan(engine::TrackId track)

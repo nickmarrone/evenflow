@@ -228,6 +228,7 @@ if(EVENFLOW_WITH_JACK)
         src/juce_audio_backend.cpp
         src/grid_overview.cpp
         src/grid_view.cpp
+        src/crossfade_panel.cpp
         src/next_panel.cpp
         src/slot_painter.cpp
         src/history_window.cpp

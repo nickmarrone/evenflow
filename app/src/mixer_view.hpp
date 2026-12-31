@@ -43,7 +43,9 @@ namespace evenflow::app {
 //     that would close a loop is listed with the loop, and cannot be chosen (TRK-27);
 //   - the delay (TRK-30), with a button that says its unit and switches it;
 //   - the Macros of the first Stack in the track's chain that move something (MAC-6).
-// Each kind of row but the pan is hidden on all strips by "Hide" beside its name, and shown
+// Under Mute and Solo are *Cue*, once there is a cue output, and A and B, the sides of the
+// crossfader (UI-160). They do not scroll, and stay in Perform. A track of voltages has none.
+// These and each kind of row but the pan are hidden on all strips by "Hide" beside the name, and shown
 // again from "Hidden rows" (UI-31). Where there is less room than the rows need they
 // scroll, under the levels; where there is room for few, there are none, and "Show all
 // rows" asks the window for more (UI-76). strip_layout.hpp says where everything stands.
@@ -67,9 +69,6 @@ class MixerView final : public juce::Component,
                         private juce::ScrollBar::Listener,
                         private SharedScroll::Listener {
 public:
-    // The least height of the strips: level, Mute and Solo.
-    static constexpr int min_height = strip_least_height;
-
     MixerView(MixerModel& model, InputModel& inputs, GridModel& grid, ModulationModel& modulation,
               SharedScroll& scroll);
     ~MixerView() override;
@@ -86,10 +85,16 @@ public:
     // The height at which the strips show whole, and what is called when that
     // changes. The window sets it.
     [[nodiscard]] int wanted_height() const;
+    // The least: level, Mute and Solo, Cue and the sides; and the height in Perform.
+    [[nodiscard]] int least_height() const { return strip_height_for(0, sides_height(large())); }
+    [[nodiscard]] int height_in_perform() const { return strip_height_in_perform + sides_height(true); }
     std::function<void()> on_height_changed;
     // The kinds of row that are hidden (FrameChoices::hidden_rows).
     [[nodiscard]] const std::set<std::string>& hidden_rows() const { return hidden_; }
     void hide_rows(const std::set<std::string>& hidden);
+    // Whether Cue and the sides of the crossfader are among those shown; and shows them.
+    [[nodiscard]] bool shows_sides() const { return !hidden_.contains("crossfader"); }
+    void show_sides();
     // Whether the window makes room for all rows, and what is called when the user asks for
     // that or no longer does.
     void show_all_rows(bool all);
@@ -138,6 +143,9 @@ private:
         bool is_return = false;
         bool is_group = false;
         [[nodiscard]] bool can_arm() const { return !is_group && !is_return; }
+        juce::TextButton cue{"Cue"};
+        juce::TextButton side_a{"A"};
+        juce::TextButton side_b{"B"};
         ValueSlider pan;
         // The pan as modulation moves it, and the button that covers it while a
         // modulation Source is picked.
@@ -190,6 +198,9 @@ private:
     void offer_outputs(Strip& strip, std::size_t track);
     void offer_inputs(Strip& strip, std::size_t track);
     void make_routing(Strip& strip, engine::TrackId track);
+    void make_sides(Strip& strip, engine::TrackId track);
+    void show_sides(Strip& strip, const MixerModel::StripView& view) const;
+    [[nodiscard]] int sides_height(bool perform) const;
     void make_delay(Strip& strip, engine::TrackId track);
     void show_delay(Strip& strip, const engine::TrackDelay& delay);
     void offer_hidden();

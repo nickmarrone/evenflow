@@ -121,6 +121,8 @@ private:
     [[nodiscard]] LatencyRouting latency_routing() const;
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
+    [[nodiscard]] DestinationValues::Index crossfader_for(TrackId track, std::uint64_t reading);
+    [[nodiscard]] std::size_t rest_of_way(const LatencyPlan& plan, std::size_t place) const;
     void compensate_latency();
 
     // ---- Modulation (graph_modulation.cpp)

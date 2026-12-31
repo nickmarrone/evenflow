@@ -96,6 +96,15 @@ MixerView::Strip::Strip()
     pan.setTooltip("Pan: negative is left, positive is right (double-click to centre)");
     // The wheel scrolls the strips, and this comes under the pointer as it does.
     pan.setScrollWheelEnabled(false);
+    cue.setTooltip("Sends this track to the cue output too, before its volume and mute. Main "
+                   "stays as it is");
+    side_a.setTooltip("Puts this track on side A of the crossfader, or off it again");
+    side_b.setTooltip("Puts this track on side B of the crossfader, or off it again");
+    side_a.setConnectedEdges(juce::Button::ConnectedOnRight);
+    side_b.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    for (juce::TextButton* const button : {&cue, &side_a, &side_b}) {
+        button->setMouseClickGrabsKeyboardFocus(false);
+    }
     // Space plays and stops the Transport even after a click on these.
     output.setTooltip("Where this track's audio goes");
     output.setMouseClickGrabsKeyboardFocus(false);
@@ -155,7 +164,7 @@ MixerView::MixerView(MixerModel& model, InputModel& inputs, GridModel& grid,
     main_->volume_modulation.map.onClick = [this] { say(modulation_.click_main_volume()); };
     addChildComponent(main_->volume_modulation.tag);
     addChildComponent(main_->volume_modulation.map);
-    for (const char* const kind : {"sends", "inputs", "outputs", "delays", "macros"}) {
+    for (const char* const kind : {"sends", "inputs", "outputs", "delays", "macros", "crossfader"}) {
         hide_.try_emplace(kind);
     }
     for (auto& [kind, button] : hide_) {
@@ -169,6 +178,7 @@ MixerView::MixerView(MixerModel& model, InputModel& inputs, GridModel& grid,
         };
         names_->addChildComponent(button);
     }
+    addChildComponent(hide_.at("crossfader")); // its row does not scroll
     show_hidden_.setTooltip("The rows that are hidden: choose one to show it");
     show_hidden_.setMouseClickGrabsKeyboardFocus(false);
     show_hidden_.onClick = [this] { offer_hidden(); };
@@ -218,7 +228,8 @@ void MixerView::offer_hidden()
     const juce::Component::SafePointer<MixerView> self(this);
     for (const auto& [kind, name] : {std::pair{"sends", "Sends"}, {"inputs", "Inputs"},
                                      {"outputs", "Outputs"}, {"delays", "Delays"},
-                                     {"macros", "Macros"}}) {
+                                     {"macros", "Macros"},
+                                     {"crossfader", "Cue and crossfader"}}) {
         if (hidden_.contains(kind)) {
             menu.addItem(name, [self, which = std::string(kind)] {
                 if (self != nullptr) {
@@ -245,7 +256,19 @@ void MixerView::show_all_rows(bool all)
 int MixerView::wanted_height() const
 {
     // Asked before the strips are told of the layout: what Perform wants is known.
-    return strip_height_for(strip_rows(content_, hidden_).size());
+    return strip_height_for(strip_rows(content_, hidden_).size(), sides_height(false));
+}
+
+int MixerView::sides_height(bool perform) const
+{
+    return !shows_sides() ? 0 : perform ? strip_sides_height_in_perform : strip_sides_height;
+}
+
+void MixerView::show_sides()
+{
+    if (hidden_.erase("crossfader") > 0) {
+        rows_changed();
+    }
 }
 
 std::vector<StripRow> MixerView::rows_now() const
@@ -261,6 +284,7 @@ void MixerView::rows_changed()
         on_height_changed();
     }
     resized(); // also where the window gives it the height it had
+    repaint();
     names_->repaint();
 }
 
@@ -318,6 +342,9 @@ void MixerView::name_controls(Strip& strip, const juce::String& track)
     strip.waits.setTitle(track + " waits");
     strip.delay.setTitle(track + " delay");
     strip.delay_unit.setTitle(track + " delay unit");
+    strip.cue.setTitle(track + " cue");
+    strip.side_a.setTitle(track + " side A");
+    strip.side_b.setTitle(track + " side B");
     strip.pan_modulation.map.setTitle("Map " + track + " pan");
 }
 
@@ -410,6 +437,39 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
     s.pane->rows.addChildComponent(s.output);
 }
 
+void MixerView::make_sides(Strip& s, engine::TrackId track)
+{
+    const auto on_click = [this, track](juce::TextButton& button, const auto& change) {
+        button.onClick = [this, track, change] {
+            if (const auto at = model_.track_position(track)) {
+                change(*at);
+                show_state();
+            }
+        };
+    };
+    using Side = engine::CrossfadeSide;
+    on_click(s.cue, [this](std::size_t at) { model_.toggle_cue(at); });
+    on_click(s.side_a, [this](std::size_t at) { model_.toggle_side(at, Side::a); });
+    on_click(s.side_b, [this](std::size_t at) { model_.toggle_side(at, Side::b); });
+    for (juce::TextButton* const button : {&s.cue, &s.side_a, &s.side_b}) {
+        s.pane->strips->addChildComponent(button);
+    }
+}
+
+void MixerView::show_sides(Strip& strip, const MixerModel::StripView& view) const
+{
+    const bool shown = shows_sides() && !view.only_voltages;
+    strip.cue.setVisible(shown && content_.cue);
+    strip.side_a.setVisible(shown);
+    strip.side_b.setVisible(shown);
+    const auto light = [](juce::TextButton& button, bool on) {
+        button.setToggleState(on, juce::dontSendNotification);
+    };
+    light(strip.cue, view.cued);
+    light(strip.side_a, view.side == engine::CrossfadeSide::a);
+    light(strip.side_b, view.side == engine::CrossfadeSide::b);
+}
+
 void MixerView::make_delay(Strip& s, engine::TrackId track)
 {
     const auto position = [this, track] { return model_.track_position(track); };
@@ -458,6 +518,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     };
     make_routing(s, track);
     make_delay(s, track);
+    make_sides(s, track);
     s.pan_modulation.map.onClick = [this, track] { told(modulation_.click_track_pan(track)); };
     s.add_to(*s.pane->strips);
     s.pane->rows.addAndMakeVisible(s.pan);
@@ -642,6 +703,12 @@ void MixerView::paint(juce::Graphics& g)
     g.setFont(parts::font(look::usual_text));
     g.drawText("Volume", plan_.scenes_x + 10, 2, plan_.scenes_width - 10, number_height,
                juce::Justification::centredLeft);
+    if (strip_plan_.sides_height > 0) {
+        g.drawFittedText(content_.cue ? "Cue, A or B" : "A or B",
+                         {plan_.scenes_x + 10, strip_plan_.sides_y(),
+                          plan_.scenes_width - 12 - hide_width - 6, strip_plan_.sides_height - 2},
+                         juce::Justification::centredLeft, 1, 0.8F);
+    }
 }
 
 juce::Rectangle<int> MixerView::main_frame() const
@@ -666,12 +733,15 @@ void MixerView::layout(Strip& strip, int x, int width)
     using Kind = StripRow::Kind;
     strip.x = x;
     strip.width = width;
-    const StripPlaces places = strip_as_column(width, strip_plan_, rows_.size(), strip.can_arm());
+    const StripPlaces places = strip_as_column(width, strip_plan_, rows_.size(), strip.can_arm(), content_.cue);
     const auto at = [x](const FrameArea& part, int down) {
         return juce::Rectangle<int>(x + part.x, part.y - down, part.width, part.height);
     };
     layout_level(strip, at(places.level, 0));
     strip.place_buttons(at(places.mute, 0), at(places.solo, 0), at(places.arm, 0));
+    strip.cue.setBounds(at(places.cue, 0));
+    strip.side_a.setBounds(at(places.side_a, 0));
+    strip.side_b.setBounds(at(places.side_b, 0));
 
     const auto shown = [this](Kind kind) {
         return std::ranges::find(rows_, kind, &StripRow::kind) != rows_.end();
@@ -689,7 +759,7 @@ void MixerView::layout(Strip& strip, int x, int width)
         macro->value.setVisible(shown(Kind::macro));
     }
     for (std::size_t n = 0; n < rows_.size(); ++n) {
-        auto area = at(places.rows[n], strip_plan_.level_height + strip_buttons_height).reduced(0, 1);
+        auto area = at(places.rows[n], strip_plan_.rows_y()).reduced(0, 1);
         const auto end = [&area](int wide) {
             const auto button = area.removeFromRight(wide);
             area.removeFromRight(4);
@@ -873,8 +943,8 @@ void MixerView::resized()
     // The same as the Grid's, so that each strip stands under its column.
     plan_ = layout::grid_plan(getWidth(), returns, sizes_);
     columns_ = layout::TrackColumns(groups, plan_);
-    strip_plan_ = strip_plan(getHeight(), rows_.size());
-    const int rows_y = strip_plan_.level_height + strip_buttons_height;
+    strip_plan_ = strip_plan(getHeight(), rows_.size(), sides_height(large()));
+    const int rows_y = strip_plan_.rows_y();
     const int all_rows = static_cast<int>(rows_.size()) * strip_row_height;
 
     const int pitch = plan_.pinned_column + layout::track_gap;
@@ -912,6 +982,12 @@ void MixerView::resized()
                               strip_row_height - 2);
             button->setVisible(true);
         }
+    }
+    if (strip_plan_.sides_height > 0) {
+        juce::TextButton& button = hide_.at("crossfader");
+        button.setBounds(plan_.scenes_x + plan_.scenes_width - hide_width - 6, strip_plan_.sides_y(),
+                         hide_width, strip_plan_.sides_height - 2);
+        button.setVisible(!timeline_);
     }
     auto side = juce::Rectangle<int>(plan_.scenes_x, 0, plan_.scenes_width,
                                      strip_plan_.level_height + strip_buttons_height)
@@ -1004,6 +1080,7 @@ void MixerView::show_state()
     bool sends_changed = false;
     bool tagged = false; // or no longer: the control beside it has another width
     StripContent content;
+    content.cue = model_.can_cue();
     std::vector<juce::String> send_names;
     for (std::size_t n = 0; n < strips_.size(); ++n) {
         const auto position = model_.track_position(ids_[n]);
@@ -1020,6 +1097,7 @@ void MixerView::show_state()
         show_output(strip, view.output);
         show_input(strip, view.input);
         show_delay(strip, view.delay);
+        show_sides(strip, view);
         content.input = content.input || view.input;
         content.tap = content.tap || (view.input && view.input->chosen.is_chosen());
         // MOD-6: the mark, and the value moving.

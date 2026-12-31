@@ -113,6 +113,25 @@ LatencyRouting GraphBuilder::latency_routing() const
     return routing;
 }
 
+// How long the sound of the track at `place` takes from its strip to Main's output (CUE-4): what
+// each Group on the way takes, and Main. One that does not go there is as late as Main is.
+std::size_t GraphBuilder::rest_of_way(const LatencyPlan& plan, std::size_t place) const
+{
+    std::size_t takes = 0;
+    const TrackNode* track = &graph_.tracks_[place];
+    for (; track->output.to == WayOut::To::track; track = track->output_track) {
+        const LatencyPlan::Track& next =
+            plan.tracks[static_cast<std::size_t>(track->output_track - graph_.tracks_.data())];
+        takes += next.leaves - std::min(next.leaves, next.starts);
+    }
+    if (track->output.to == WayOut::To::main) {
+        return takes + plan.total - plan.main_starts;
+    }
+    const std::size_t arrives =
+        plan.tracks[static_cast<std::size_t>(track - graph_.tracks_.data())].arrives;
+    return takes + plan.total - std::min(plan.total, arrives);
+}
+
 void GraphBuilder::compensate_latency()
 {
     const LatencyPlan plan = plan_latency(latency_routing());
@@ -138,6 +157,9 @@ void GraphBuilder::compensate_latency()
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
             graph_.destinations_.set_lateness(strip, planned.leaves);
         }
+        if (track.crossfader) {
+            graph_.destinations_.set_lateness(*track.crossfader, planned.leaves);
+        }
         track.strip_lateness = planned.leaves;
         for (std::size_t s = 0; s < track.sends.size(); ++s) {
             SendNode& send = track.sends[s];
@@ -148,6 +170,9 @@ void GraphBuilder::compensate_latency()
             if (send.uses_strip()) {
                 for (const DestinationValues::Index reading : send.strip_readings) {
                     graph_.destinations_.set_lateness(reading, planned.sends[s].arrives);
+                }
+                if (send.crossfader) {
+                    graph_.destinations_.set_lateness(*send.crossfader, planned.sends[s].arrives);
                 }
             }
         }
@@ -177,9 +202,16 @@ void GraphBuilder::compensate_latency()
             }
         }
     }
+    graph_.has_cue_ = device_.cue.has_value();
+    if (graph_.has_cue_) {
+        for (std::size_t n = 0; n < graph_.tracks_.size(); ++n) {
+            graph_.tracks_[n].cue.delay.prepare(rest_of_way(plan, n), room);
+        }
+    }
     graph_.main_.delay.prepare(plan.main_waits);
     graph_.main_.chain.set_lateness(graph_.destinations_, graph_.main_.input_latency);
     graph_.destinations_.set_lateness(graph_.main_.volume, graph_.latency_);
+    graph_.destinations_.set_lateness(graph_.main_.crossfader, graph_.latency_);
     graph_.click_delay_.prepare(graph_.latency_ - graph_.click_ahead_);
     for (const CvLevelNode& node : graph_.cv_levels_) {
         graph_.destinations_.set_lateness(

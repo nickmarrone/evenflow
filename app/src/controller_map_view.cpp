@@ -62,7 +62,9 @@ public:
             const auto take = [this, &editor, set] {
                 const std::size_t place = &editor == &to_ ? 1U : 0U;
                 const auto text = editor.getText();
-                if (std::exchange(typing_[place], false) && text != shown_[place]) {
+                if (text != shown_[place]) {
+                    // Until the model has it, or if it does not take it.
+                    editor.setText(shown_[place], false);
                     done_(set(text.toStdString()));
                 }
             };
@@ -70,10 +72,8 @@ public:
             editor.onFocusLost = take;
             editor.onEscapeKey = [this, &editor] {
                 const std::size_t place = &editor == &to_ ? 1U : 0U;
-                typing_[place] = false;
                 editor.setText(shown_[place], false);
             };
-            editor.onTextChange = [this, &editor] { typing_[&editor == &to_ ? 1U : 0U] = true; };
             addChildComponent(editor);
         };
         field(from_, [this](const std::string& typed) {
@@ -147,7 +147,9 @@ private:
     void follow(juce::TextEditor& editor, std::size_t place, const std::optional<std::string>& text)
     {
         editor.setVisible(text.has_value());
-        if (text && !typing_[place] && editor.getText() != utf8(*text)) {
+        // What is typed stays until it is taken. That it differs says so: the editor itself
+        // tells of a change only a moment later.
+        if (text && editor.getText() == shown_[place] && editor.getText() != utf8(*text)) {
             editor.setText(utf8(*text), false);
         }
         shown_[place] = text ? utf8(*text) : juce::String();
@@ -157,7 +159,6 @@ private:
     ControllerMapModel::Id id_;
     std::function<void(std::string)> done_;
     std::array<juce::String, 2> shown_;
-    std::array<bool, 2> typing_{}; // what is typed stays until it is taken
     std::vector<ControllerMapModel::Mode> modes_;
     bool steps_ = false;
     juce::Label control_;

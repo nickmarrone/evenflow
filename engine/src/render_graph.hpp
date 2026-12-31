@@ -138,6 +138,8 @@ struct MixerSettings {
     std::atomic<bool> mute{false}; // MIX-3
     std::atomic<bool> solo{false}; // MIX-4
     std::atomic<bool> solo_safe{false}; // MIX-13
+    std::atomic<CrossfadeSide> side{CrossfadeSide::none}; // XFD-1
+    std::atomic<CrossfadeCurve> curve{CrossfadeCurve::even_power}; // Main's, for each
     static_assert(std::atomic<double>::is_always_lock_free);
     static_assert(std::atomic<bool>::is_always_lock_free);
 };
@@ -487,6 +489,8 @@ struct TrackNode {
     std::optional<InputChannels> hardware_input;
     // Set by the UI thread at any time (RenderGraph::set_armed()).
     std::atomic<bool> armed{false};
+    // The same, by RenderGraph::set_cued(): whether the headphones hear it (CUE-2).
+    std::atomic<bool> cued{false};
     std::vector<ClipNode> clips; // in its Slots
     TimelineRuns timeline;
     [[nodiscard]] TrackClips all_clips() const noexcept EVENFLOW_REALTIME
@@ -557,6 +561,15 @@ struct TrackNode {
     // Holds the track's sound back until it is as late as all that goes into the
     // same sum (LAT-1).
     DelayLine<2> delay;
+    // What the headphones hear of it (CUE-2): its sound as it goes into the strip, held back for
+    // as long as Main's way takes from there (CUE-4). Used only with a cue output.
+    struct Cue {
+        DelayLine<2> delay;
+        GainRamp gain;
+    };
+    Cue cue;
+    // Where the crossfader is in the strip's time, if it is on a side of it (XFD-1).
+    std::optional<DestinationValues::Index> crossfader;
     // How late what comes out of its strip is.
     std::size_t strip_lateness = 0;
     // The tracks that a follower listening to it moves: they render after it, so that
@@ -592,7 +605,10 @@ struct TrackNode {
     // Audio thread: what its strip goes by, on a way that solo leaves open or not.
     [[nodiscard]] StripGains::Hearing hearing(bool open) const noexcept EVENFLOW_REALTIME
     {
-        return {.let = open && !leaving, .ramp_frames = block.ramp_frames};
+        return {.let = open && !leaving,
+                .ramp_frames = block.ramp_frames,
+                .side = mixer.side.load(std::memory_order_relaxed),
+                .curve = mixer.curve.load(std::memory_order_relaxed)};
     }
     // Audio thread: whether it has a sound to start from in this block: what it
     // takes in, or clips.
@@ -751,6 +767,8 @@ struct MainNode {
     // (RenderGraph::set_mixer()); it is the Base Value of the Destination.
     std::atomic<double> gain{1.0};
     DestinationValues::Index volume = 0; // MIX-14
+    std::atomic<double> crossfade{0.0};  // the same of the crossfader (XFD-1)
+    DestinationValues::Index crossfader = 0;
 };
 
 // A hardware output of the device that tracks go to (TRK-20), and the sum of what
@@ -1010,9 +1028,12 @@ public:
     // The tracks that are armed (TRK-37): no others are. UI thread, any time, as
     // set_mixer().
     void set_armed(std::span<const TrackId> armed) noexcept;
+    // The same for the tracks that the headphones hear (CUE-2).
+    void set_cued(std::span<const TrackId> cued) noexcept;
     // UI thread.
     [[nodiscard]] TakenIn taken_in(TrackId track) const noexcept;
     // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
+    [[nodiscard]] bool has_sides_of(const Project& project) const noexcept; // XFD-1
     [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
     // Audio thread, first of these: finds out which tracks hear what they take in (TRK-34).
     void follow_monitors() noexcept EVENFLOW_REALTIME;
@@ -1047,6 +1068,11 @@ public:
     // loops of Sends their delay: `device_frames`, the longest block of the device,
     // which may be rendered in several (LAT-5). Allocates.
     void reserve_block(std::size_t frames, std::size_t device_frames);
+
+    // Audio thread, once every track of the next `frames` frames has rendered: adds what is
+    // cued, in time with Main (CUE-4). Nothing without a cue output.
+    void add_cued(double* left, double* right, std::size_t frames, std::size_t fade_frames,
+                  std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
 
     // UI thread, while the graph is not played: silences what its delay lines
     // hold.
@@ -1531,6 +1557,9 @@ private:
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;
+    bool has_cue_ = false;          // whether there is a cue output (CUE-1)
+    std::vector<double> cue_left_;  // one track's at a time, in add_cued()
+    std::vector<double> cue_right_;
     std::size_t click_ahead_ = 0; // as with HardwareNode::ahead
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.

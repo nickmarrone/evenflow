@@ -25,13 +25,13 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | GRID-82 | `engine/pad_mapping_test.cpp` |
 | MAP-13 | `app/controller_answers_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `ui/settings_window_test.cpp` |
 | MAP-14 | `app/controller_answers_test.cpp` |
-| CUE-1 | Not built yet: T8 |
-| CUE-2 | Not built yet: T8 |
-| CUE-3 | Not built yet: T8 |
-| CUE-4 | Not built yet: T8 |
-| XFD-1 | Not built yet: T9 |
-| XFD-2 | Not built yet: T9 |
-| XFD-3 | Not built yet: T9 |
+| CUE-1 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp` |
+| CUE-2 | `engine/cue_playback_test.cpp` |
+| CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview comes with BRW-8 |
+| CUE-4 | `plugins/send_latency_test.cpp` |
+| XFD-1 | `engine/crossfader_test.cpp` |
+| XFD-2 | `engine/crossfader_test.cpp` |
+| XFD-3 | `engine/crossfader_test.cpp` |
 
 ## Working on notes, and grooves
 
@@ -195,7 +195,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 |---|---|
 | UI-158 | `ui/controller_map_test.cpp` |
 | UI-159 | `ui/controller_map_test.cpp` |
-| UI-160 | Not built yet: T10 |
+| UI-160 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-161 | Not built yet: T16 |
 | UI-162 | Not built yet: T26 |
 | UI-163 | Not built yet: T22 |

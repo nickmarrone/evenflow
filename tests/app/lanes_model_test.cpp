@@ -277,6 +277,7 @@ TEST_CASE("Every kind of parameter is a word for the computer to remember", "[ap
         NotesJackDestination{TrackId{17}, NotesJack::gate},
         NotesJackDestination{LayerId{18}, NotesJack::pitch},
         NotesJackDestination{ModulatorId{19}, NotesJack::velocity},
+        CrossfaderDestination{},
     };
     REQUIRE(all.back().index() + 1 == std::variant_size_v<ModulationDestination>);
     for (const ModulationDestination& one : all) {

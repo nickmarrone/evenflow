@@ -31,6 +31,8 @@ constexpr int row_height = 26;
 constexpr int gap = 6;
 constexpr int editor_width = 680;
 constexpr int max_channel_count = 16;
+// The item of the metronome's list for the cue output, past those of all channels.
+constexpr int to_cue_id = 1000;
 
 juce::String volts_text(double volts)
 {
@@ -956,6 +958,10 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     metronome_output_.setTooltip("Where the metronome's click goes: into Main, or to an output of "
                                  "its own");
     addAndMakeVisible(metronome_output_);
+    addAndMakeVisible(cue_output_caption_);
+    cue_output_.setTooltip("The two outputs your headphones are on, to hear tracks there before "
+                           "the others do: a stereo pair that Main does not go to");
+    addAndMakeVisible(cue_output_);
 
     editor_ = std::make_unique<ChannelEditor>(
         *this, [this](const juce::String& text) { set_note(text); });
@@ -988,6 +994,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     threads_.setTitle(threads_caption_.getText());
     main_output_.setTitle(main_output_caption_.getText());
     metronome_output_.setTitle(metronome_output_caption_.getText());
+    cue_output_.setTitle(cue_output_caption_.getText());
 
     device_.onChange = [this] {
         const int id = device_.getSelectedId();
@@ -1020,11 +1027,23 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     };
     metronome_output_.onChange = [this] {
         const int id = metronome_output_.getSelectedId();
-        draft_.metronome_output =
-            id <= 1 ? std::nullopt : std::optional(static_cast<std::size_t>(id - 2));
+        draft_.metronome_to_cue = id == to_cue_id;
+        draft_.metronome_output = id <= 1 || id == to_cue_id
+                                      ? std::nullopt
+                                      : std::optional(static_cast<std::size_t>(id - 2));
+    };
+    cue_output_.onChange = [this] {
+        const auto choices = draft_.cue_output_choices();
+        const auto chosen = static_cast<std::size_t>(std::max(cue_output_.getSelectedId() - 2, 0));
+        draft_.cue_output.reset();
+        if (cue_output_.getSelectedId() >= 2 && chosen < choices.size()) {
+            draft_.cue_output = {static_cast<std::uint32_t>(choices[chosen].left),
+                                 static_cast<std::uint32_t>(choices[chosen].right)};
+        }
+        show_outputs(); // the metronome may go there
     };
     show_devices();
-    setSize(720, 658 + 2 * (row_height + gap));
+    setSize(720, 658 + 3 * (row_height + gap));
     startTimerHz(4);
 }
 
@@ -1215,9 +1234,25 @@ void AudioSettingsPage::show_outputs()
         }
         ++id;
     }
+    // An item's id is its place plus two.
+    cue_output_.clear(juce::dontSendNotification);
+    cue_output_.addItem("None", 1);
+    cue_output_.setSelectedId(1, juce::dontSendNotification);
+    const auto cue = draft_.cue_outputs();
+    id = 2;
+    for (const StereoPair& pair : draft_.cue_output_choices()) {
+        cue_output_.addItem(utf8(pair.name), id);
+        if (cue && pair.left == cue->left && pair.right == cue->right) {
+            cue_output_.setSelectedId(id, juce::dontSendNotification);
+        }
+        ++id;
+    }
     // An item's id is its channel plus two.
     metronome_output_.clear(juce::dontSendNotification);
     metronome_output_.addItem("Into Main", 1);
+    if (cue) {
+        metronome_output_.addItem("To the cue output", to_cue_id);
+    }
     for (std::size_t i = 0; i < draft_.outputs.count(); ++i) {
         if (!draft_.outputs.is_cv(i)) {
             metronome_output_.addItem(utf8(draft_.outputs.names()[i]),
@@ -1225,7 +1260,10 @@ void AudioSettingsPage::show_outputs()
         }
     }
     const std::int32_t click = draft_.metronome_channel();
-    metronome_output_.setSelectedId(click < 0 ? 1 : click + 2, juce::dontSendNotification);
+    metronome_output_.setSelectedId(click == engine::Metronome::cue_output ? to_cue_id
+                                    : click < 0                            ? 1
+                                                                           : click + 2,
+                                    juce::dontSendNotification);
 }
 
 // The default, then every lower number (RT-3), and the one in use if a settings
@@ -1320,6 +1358,10 @@ void AudioSettingsPage::resized()
     outputs.removeFromLeft(gap * 2);
     metronome_output_caption_.setBounds(outputs.removeFromLeft(90));
     metronome_output_.setBounds(outputs.removeFromLeft(220));
+    area.removeFromTop(gap);
+    auto cue = area.removeFromTop(row_height);
+    cue_output_caption_.setBounds(cue.removeFromLeft(110));
+    cue_output_.setBounds(cue.removeFromLeft(220));
     area.removeFromTop(gap);
     jack_note_.setBounds(area.removeFromTop(row_height));
     area.removeFromTop(gap);
