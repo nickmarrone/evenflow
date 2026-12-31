@@ -13,6 +13,17 @@ namespace evenflow::app {
 
 enum class PortDirection { input, output };
 
+// What a pad is sent for what its Slot or Scene does (MAP-13), each from 0 to 127.
+struct PadAnswers {
+    std::uint8_t empty = 0;
+    std::uint8_t filled = 5;
+    std::uint8_t waiting = 14;
+    std::uint8_t playing = 21;
+    std::uint8_t recording = 72;
+
+    friend bool operator==(const PadAnswers&, const PadAnswers&) = default;
+};
+
 // What the user chose for one MIDI port (SYNC-3, SYNC-4).
 struct MidiPortChoice {
     bool track = false; // notes
@@ -20,7 +31,9 @@ struct MidiPortChoice {
     // The port's timing offset in tenths of a millisecond, -1000 to +1000
     // (-100 ms to +100 ms in 0.1 ms steps); whole numbers so nothing drifts.
     int offset_tenths_ms = 0;
-    bool remote = false; // controller mappings listen to it (MAP-1): an input only
+    // Controller mappings listen to an input (MAP-1), and answer to an output (MAP-13).
+    bool remote = false;
+    PadAnswers answers{}; // of an output
 
     friend bool operator==(const MidiPortChoice&, const MidiPortChoice&) = default;
 };
@@ -43,9 +56,8 @@ public:
     // The choice for the port: the user's, or the default.
     [[nodiscard]] MidiPortChoice choice(PortDirection direction, std::string_view port) const;
     // Stores the choice. False, changing nothing, if the name is empty or
-    // holds a line break, the offset is out of range, it is an output with Remote on,
-    // or it has Sync on and so
-    // does the port of that name in the other direction: none is both the clock
+    // holds a line break, the offset is out of range, an answer is beyond 127,
+    // or it has Sync on and so does the port of that name in the other direction: none is both the clock
     // source and a clock destination (SYNC-5). There is one clock source at most
     // (SYNC-10), so an input with Sync on turns it off for the other inputs.
     bool set_choice(PortDirection direction, std::string_view port, const MidiPortChoice& choice);

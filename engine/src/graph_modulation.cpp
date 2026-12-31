@@ -133,6 +133,7 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
              .from = travel(mapping.minimum),
              .to = travel(mapping.maximum)});
     }
+    graph_.controller_places_ = std::vector<ControllerPlace>(graph_.controllers_.size());
 }
 
 // Only the Macros that are mapped: the others move nothing and are moved by nothing.

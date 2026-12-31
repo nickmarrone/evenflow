@@ -648,7 +648,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| A port's switches and offset, `Note` | A MIDI port's switches and offset are set |
+| A port's switches and offset, an output's answers (`Empty`, `Filled`, `Waiting`, `Playing`, `Recording`), `Note` | A MIDI port's switches and offset are set |
 
 ## Settings: plugins (`plugin_settings_page`)
 

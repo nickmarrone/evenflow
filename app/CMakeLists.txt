@@ -62,6 +62,7 @@ add_library(evenflow_app_ui
     ui/src/find.cpp
     ui/src/perform_model.cpp
     ui/src/command_mappings.cpp
+    ui/src/controller_answers.cpp
     ui/src/commands.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp

@@ -132,6 +132,12 @@ struct TrackPlayback {
     std::optional<Tick> back_left;
 };
 
+// A message for a MIDI output, on its way to the audio thread (Engine::answer()).
+struct PortMessage {
+    std::uint32_t port = 0;
+    MidiMessage message{};
+};
+
 // The Retrigger control, pressed or let go (Engine::retrigger()).
 struct HandPress {
     ModulatorId modulator{};
@@ -668,11 +674,31 @@ public:
     [[nodiscard]] std::vector<ControlPress> take_control_presses();
     // What pads did since the last call that is the UI's to do. UI thread, regularly.
     [[nodiscard]] std::vector<PadPress> take_pad_presses();
+    // Where the parameter of a mapping is between the mapping's ends, from 0 to 1, and what its
+    // control last said that it is; none for what is not known. `moves` until the control has
+    // been quiet for a while (MAP-14). None if nothing listens to it. UI thread.
+    struct ControlPlace {
+        std::optional<double> stands{};
+        std::optional<double> heard{};
+        bool moves = false;
+    };
+    static constexpr double quiet_seconds = 0.5;
+    [[nodiscard]] std::optional<ControlPlace> control_place(ControllerMappingId mapping) noexcept;
+    // Sends it on this MIDI output with the next block, past all delays (MAP-13). False if there
+    // is no such port, or too much waits already. UI thread.
+    [[nodiscard]] bool answer(std::string_view output, const MidiMessage& message);
+    // How often a device has been started: what was told to another is to be told again.
+    [[nodiscard]] std::uint32_t times_prepared() const noexcept { return times_prepared_; }
+
     // The Scene that is selected, from which blocks of pads may go (GRID-80); until it is
     // told, or if it is gone, the first. Any thread.
     void set_selected_scene(SceneId scene) noexcept
     {
         selected_scene_.store(scene, std::memory_order_relaxed);
+    }
+    [[nodiscard]] SceneId selected_scene() const noexcept
+    {
+        return selected_scene_.load(std::memory_order_relaxed);
     }
     // Those that wait to be picked up, as of the last call of take_control_moves().
     [[nodiscard]] std::vector<WaitingControl> waiting_controls() const;
@@ -938,6 +964,9 @@ private:
     SpscQueue<ControlPress, hand_capacity> presses_; // from the audio thread
     SpscQueue<PadPress, hand_capacity> pad_presses_;  // likewise
     std::atomic<SceneId> selected_scene_{};
+    static constexpr std::size_t answer_capacity = 1024;
+    std::uint32_t times_prepared_ = 0;
+    SpscQueue<PortMessage, answer_capacity> answers_to_send_; // to the audio thread
     std::vector<ControllerMove> moved_; // UI thread: given out by take_control_moves()
     std::vector<WaitingControl> waiting_;
     // UI thread only: the controls held, and the moves the queue had no room for, one for

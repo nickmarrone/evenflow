@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -44,6 +45,12 @@ struct ControlMessages {
 
     friend bool operator==(const ControlMessages&, const ControlMessages&) = default;
 };
+
+// What says that the control is there, from 0 to 1, to the controller itself (MAP-13): on
+// channel 1 if the control is on every one. Of 14 bits there are two; for a program change,
+// which is nowhere, none.
+[[nodiscard]] std::vector<MidiMessage> messages_at(const ControlMessages& control,
+                                                   double position);
 
 // Follows one control through its messages.
 class ControlReader {
@@ -117,6 +124,8 @@ struct ControllerMapping {
     // step is (MAP-7). At least one place of a list.
     std::optional<StepCoding> steps{};
     double step = 0.01;
+    // Its value is sent back to the controller (MAP-13).
+    bool answers = true;
 
     friend bool operator==(const ControllerMapping&, const ControllerMapping&) = default;
 };
@@ -143,9 +152,13 @@ struct PadMapping {
     int down = 1;   // and so many Scenes
     // The messages go to the tracks as well (MAP-2).
     bool passes_on = false;
+    // What the Slots and Scenes do is sent back (MAP-13).
+    bool answers = true;
 
     // How far the numbers of a row are from those of the row before it.
     [[nodiscard]] int row_step() const noexcept EVENFLOW_REALTIME;
+    // What one of the pads sends.
+    [[nodiscard]] ControlMessages control_of(std::size_t pad) const noexcept;
     // What a message does to which pad, counted along the rows; none if it is no pad's.
     struct Hit {
         std::size_t pad = 0;

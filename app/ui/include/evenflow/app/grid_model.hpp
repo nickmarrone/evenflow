@@ -500,6 +500,14 @@ public:
     // the mouse is its record control, or else its stop mark (GRID-80, GRID-40). Where blocks of
     // pads go from is told to the engine too, so this is to be called often.
     void follow_pads();
+    // What a pad shows of its Slot or Scene (MAP-13). A Group's Slot and a Scene are what the
+    // tracks have there, the last of these that one of them has.
+    enum class PadState : std::uint8_t { empty, filled, waiting, playing, recording };
+    [[nodiscard]] PadState pad_state(std::size_t track, std::size_t scene) const;
+    [[nodiscard]] PadState pad_state(std::size_t scene) const;
+    // Of each pad of the mapping, in their order; none for one that has no Slot or Scene.
+    [[nodiscard]] std::vector<std::optional<PadState>>
+    pad_states(const engine::PadMapping& mapping) const;
     // Whether launching the Scene that is selected moves the selection to the next
     // (GRID-43).
     void set_selects_next_scene(bool on) noexcept { selects_next_scene_ = on; }

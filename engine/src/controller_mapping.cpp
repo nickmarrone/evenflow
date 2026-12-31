@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/controller_mapping.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace evenflow::engine {
 
 std::optional<double> ControlMessages::position(const MidiMessage& message) const noexcept
@@ -43,6 +46,31 @@ std::optional<double> ControlMessages::position(const MidiMessage& message) cons
         break;
     }
     return std::nullopt;
+}
+
+std::vector<MidiMessage> messages_at(const ControlMessages& control, double position)
+{
+    const auto channel = static_cast<std::uint8_t>(control.channel.value_or(1) - 1);
+    const double inside = std::clamp(position, 0.0, 1.0);
+    const auto of = [inside](int most) { return static_cast<int>(std::lround(inside * most)); };
+    const auto seven = static_cast<std::uint8_t>(of(127));
+    switch (control.kind) {
+    case ControlKind::control_change:
+        return {MidiMessage::control_change(channel, control.number, seven)};
+    case ControlKind::note: return {MidiMessage::note_on(channel, control.number, seven)};
+    case ControlKind::pitch_bend: return {MidiMessage::pitch_bend(channel, of(16'383))};
+    case ControlKind::channel_pressure: return {MidiMessage::channel_pressure(channel, seven)};
+    case ControlKind::program_change: return {};
+    case ControlKind::fine_control_change: {
+        const int fine = of(16'383);
+        const auto lower = static_cast<std::uint8_t>(control.number + 32);
+        return {MidiMessage::control_change(channel, control.number,
+                                            static_cast<std::uint8_t>(fine / 128)),
+                MidiMessage::control_change(channel, lower,
+                                            static_cast<std::uint8_t>(fine % 128))};
+    }
+    }
+    return {};
 }
 
 ControlReader::Heard ControlReader::hear(const ControlMessages& control,
@@ -123,6 +151,15 @@ std::optional<std::string> refusal(const std::string& port, const ControlMessage
 int PadMapping::row_step() const noexcept EVENFLOW_REALTIME
 {
     return down > 1 ? (last - control.number - (across - 1)) / (down - 1) : 0;
+}
+
+ControlMessages PadMapping::control_of(std::size_t pad) const noexcept
+{
+    ControlMessages one = control;
+    const int place = static_cast<int>(pad);
+    one.number =
+        static_cast<std::uint8_t>(control.number + place / across * row_step() + place % across);
+    return one;
 }
 
 std::optional<PadMapping::Hit> PadMapping::hit(const MidiMessage& message) const noexcept

@@ -211,12 +211,16 @@ TEST_CASE("The engine gets the device's outputs with their Sync switches and off
     CHECK(ports[1].offset_ms == -100.0);
 }
 
-TEST_CASE("Remote is kept for an input, and the engine is told of it", "[app][midi][MAP-1][SYNC-4]")
+TEST_CASE("Remote is kept, the engine is told of an input's, and an output has its answers",
+          "[app][midi][MAP-1][MAP-13][SYNC-4]")
 {
     MidiPortSettings settings;
     CHECK_FALSE(settings.choice(PortDirection::input, "Desk").remote);
     REQUIRE(settings.set_choice(PortDirection::input, "Desk", {.track = true, .remote = true}));
-    CHECK_FALSE(settings.set_choice(PortDirection::output, "Desk", {.remote = true}));
+    REQUIRE(settings.set_choice(PortDirection::output, "Desk",
+                                {.remote = true, .answers = {.filled = 1, .playing = 127}}));
+    REQUIRE(settings.set_choice(PortDirection::output, "Synth", {.answers = {.empty = 3}}));
+    CHECK_FALSE(settings.set_choice(PortDirection::output, "Keys", {.answers = {.empty = 128}}));
 
     const auto read = midi_port_settings_from_text(to_text(settings));
     REQUIRE(read);
@@ -225,6 +229,11 @@ TEST_CASE("Remote is kept for an input, and the engine is told of it", "[app][mi
     const auto ports = evenflow::app::engine_midi_inputs({"Desk", "Keys"}, settings);
     CHECK(ports[0].remote);
     CHECK_FALSE(ports[1].remote);
+
+    for (const char* broken : {"remote\t1,2,3", "remote\t1,2,3,4,128", "remote\t1,2,3,4,5,6", "-", "x\t1,2,3,4,5"}) {
+        CHECK_FALSE(midi_port_settings_from_text(
+            std::string("evenflow-midi-port-settings\t1\nport\tout\toff\toff\t0\tDesk\t") + broken + "\n"));
+    }
 
     // One from before there was the switch.
     const auto old = midi_port_settings_from_text(

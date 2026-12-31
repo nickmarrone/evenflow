@@ -782,6 +782,9 @@ struct ControllerNode {
     // What the UI thread knows.
     bool told = true;
     bool wait_told = true;
+    // Where the control last said that it is, and for how many seconds it has said nothing.
+    std::optional<double> heard{};
+    double quiet = 0.0;
 
     // What it has gone through, for the same control in the next graph.
     void take_over_from(const ControllerNode& old) noexcept EVENFLOW_REALTIME
@@ -792,6 +795,8 @@ struct ControllerNode {
         told = old.told;
         if (mapping.control == old.mapping.control && mapping.port == old.mapping.port) {
             reader = old.reader;
+            heard = old.heard;
+            quiet = old.quiet;
             if (from == old.from && to == old.to) {
                 pick_up = old.pick_up;
                 waits_at = old.waits_at;
@@ -827,6 +832,14 @@ struct PadNode {
         ClipId clip{};
     };
     std::vector<std::optional<Held>> held;
+};
+
+// For the UI thread: where the parameter of a control is between the ends that it has for that,
+// from 0 to 1, and what the control last said; below 0 if that is not known.
+struct ControllerPlace {
+    std::atomic<double> stands{-1.0};
+    std::atomic<double> heard{-1.0};
+    std::atomic<bool> moves{false}; // the control does, or did just now
 };
 
 class RenderGraph {
@@ -1109,6 +1122,11 @@ public:
     [[nodiscard]] std::span<TriggerNode> triggers() noexcept EVENFLOW_REALTIME
     {
         return triggers_;
+    }
+    // One for each of controllers(), in their order.
+    [[nodiscard]] std::span<ControllerPlace> controller_places() noexcept EVENFLOW_REALTIME
+    {
+        return controller_places_;
     }
     [[nodiscard]] std::span<PadNode> pads() noexcept EVENFLOW_REALTIME { return pads_; }
     [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
@@ -1406,6 +1424,7 @@ private:
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
+    std::vector<ControllerPlace> controller_places_;
     std::vector<TriggerNode> triggers_;
     std::vector<PadNode> pads_;
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same

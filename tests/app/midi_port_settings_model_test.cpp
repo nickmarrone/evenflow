@@ -180,15 +180,21 @@ TEST_CASE("One input gives the clock, and a port never both gives and gets it",
     CHECK(model.set_offset_ms(1, 3.0).empty());
 }
 
-TEST_CASE("Remote is switched for an input, and an output has none", "[app][midi][MAP-1]")
+TEST_CASE("Remote is switched, and what pads get is typed", "[app][midi][MAP-1][MAP-13]")
 {
     TempFolder folder;
     auto model = make(folder);
     model.set_ports({"Desk"}, {"Synth"});
     CHECK(model.set_remote(0, true).empty());
-    CHECK_FALSE(model.set_remote(1, true).empty());
+    CHECK(model.set_remote(1, true).empty());
+    CHECK(model.set_answer(1, &evenflow::app::PadAnswers::playing, "99").empty());
+    for (const char* wrong : {"128", "", "-1", "5x"}) {
+        CHECK_THAT(model.set_answer(1, &evenflow::app::PadAnswers::playing, wrong),
+                   ContainsSubstring("0 to 127"));
+    }
     auto again = make(folder);
     again.set_ports({"Desk"}, {"Synth"});
     CHECK(again.rows()[0].choice.remote);
-    CHECK_FALSE(again.rows()[1].choice.remote);
+    CHECK(again.rows()[1].choice.remote);
+    CHECK(again.rows()[1].choice.answers.playing == 99);
 }

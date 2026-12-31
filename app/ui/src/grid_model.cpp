@@ -1942,6 +1942,73 @@ void GridModel::follow_pads()
     }
 }
 
+GridModel::PadState GridModel::pad_state(std::size_t track, std::size_t scene) const
+{
+    if (is_group(track)) {
+        PadState most = PadState::empty;
+        for (std::size_t other = track + 1; other < track_count(); ++other) {
+            const auto around = groups_over(other);
+            if (!is_group(other) && std::ranges::find(around, track) != around.end()) {
+                most = std::max(most, pad_state(other, scene));
+            }
+        }
+        return most;
+    }
+    using Record = SlotView::Record;
+    const SlotView view = slot(track, scene);
+    if (view.record == Record::records || view.record == Record::ends) {
+        return PadState::recording;
+    }
+    if (view.pending || view.record == Record::waits || !view.stop_left.empty()) {
+        return PadState::waiting;
+    }
+    return view.playing ? PadState::playing : view.filled ? PadState::filled : PadState::empty;
+}
+
+GridModel::PadState GridModel::pad_state(std::size_t scene) const
+{
+    PadState most = PadState::empty;
+    for (std::size_t track = 0; track < track_count(); ++track) {
+        if (!is_group(track)
+            && project_.tracks()[track].kind != engine::TrackKind::return_track) {
+            most = std::max(most, pad_state(track, scene));
+        }
+    }
+    return most;
+}
+
+std::vector<std::optional<GridModel::PadState>>
+GridModel::pad_states(const engine::PadMapping& mapping) const
+{
+    const auto across = static_cast<std::size_t>(mapping.across);
+    std::vector<std::optional<PadState>> states(across * static_cast<std::size_t>(mapping.down));
+    const auto& scenes = project_.scenes();
+    const auto& tracks = project_.tracks();
+    const auto from = std::ranges::find(scenes, mapping.scene.value_or(engine_.selected_scene()),
+                                        &engine::Scene::id);
+    const std::size_t row =
+        from != scenes.end() ? static_cast<std::size_t>(from - scenes.begin()) : 0;
+    const std::size_t column =
+        mapping.track ? static_cast<std::size_t>(
+                            std::ranges::find(tracks, *mapping.track, &engine::Track::id)
+                            - tracks.begin())
+                      : 0;
+    for (std::size_t pad = 0; pad < states.size(); ++pad) {
+        const std::size_t scene = row + pad / across;
+        const std::size_t track = column + pad % across;
+        if (scene >= scenes.size()) {
+            break;
+        }
+        if (!mapping.track) {
+            states[pad] = pad_state(scene);
+        } else if (track < tracks.size()
+                   && tracks[track].kind != engine::TrackKind::return_track) {
+            states[pad] = pad_state(track, scene);
+        }
+    }
+    return states;
+}
+
 void GridModel::move_on_from_scene(std::size_t scene)
 {
     const Selection selected = selection();

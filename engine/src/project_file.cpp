@@ -3172,6 +3172,7 @@ private:
         mapping.across = midi_number(value, "across");
         mapping.down = midi_number(value, "down");
         mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        mapping.answers = value.find("answers") == nullptr || boolean(value, "answers");
         try {
             project.check(mapping);
         } catch (const std::logic_error& refused) {
@@ -3198,6 +3199,7 @@ private:
         mapping.minimum = end("minimum");
         mapping.maximum = end("maximum");
         mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        mapping.answers = value.find("answers") == nullptr || boolean(value, "answers");
         const auto one_of = [&value](const auto& words, const char* key) {
             const std::string word = text(value, key);
             const auto found = std::ranges::find_if(
@@ -3664,6 +3666,9 @@ std::string project_document(const Project& project)
             if (mapping.passes_on) {
                 entry.add("passes_on", Value::boolean(true));
             }
+            if (!mapping.answers) {
+                entry.add("answers", Value::boolean(false));
+            }
             entry.add("pick_up", Value::string(word_of(pick_up_words, mapping.pick_up)));
             if (mapping.steps) {
                 entry.add("steps", Value::string(word_of(step_coding_words, *mapping.steps)));
@@ -3690,6 +3695,9 @@ std::string project_document(const Project& project)
             entry.add("down", Value::integer(static_cast<std::uint64_t>(mapping.down)));
             if (mapping.passes_on) {
                 entry.add("passes_on", Value::boolean(true));
+            }
+            if (!mapping.answers) {
+                entry.add("answers", Value::boolean(false));
             }
         }
     }

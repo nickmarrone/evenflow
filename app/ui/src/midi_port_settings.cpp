@@ -5,6 +5,7 @@
 #include "settings_text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <sstream>
 #include <utility>
 
@@ -14,11 +15,34 @@ namespace {
 
 constexpr SettingsFormat file_format{"evenflow-midi-port-settings", 1, "MIDI port settings"};
 
+std::array<int, 5> values_of(const PadAnswers& answers)
+{
+    return {answers.empty, answers.filled, answers.waiting, answers.playing, answers.recording};
+}
+
+std::optional<PadAnswers> answers_from(std::string_view text)
+{
+    std::array<std::uint8_t, 5> values{};
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const std::size_t end = text.find(',');
+        int value = 0;
+        if ((end == std::string_view::npos) != (n + 1 == values.size())
+            || !whole_int(text.substr(0, end), value) || value < 0 || value > 127) {
+            return std::nullopt;
+        }
+        values[n] = static_cast<std::uint8_t>(value);
+        text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+    }
+    return PadAnswers{values[0], values[1], values[2], values[3], values[4]};
+}
+
 } // namespace
 
 MidiPortChoice default_midi_port_choice(PortDirection direction) noexcept
 {
-    return {direction == PortDirection::input, false, 0};
+    MidiPortChoice choice;
+    choice.track = direction == PortDirection::input;
+    return choice;
 }
 
 MidiPortChoice MidiPortSettings::choice(PortDirection direction, std::string_view port) const
@@ -37,7 +61,7 @@ bool MidiPortSettings::set_choice(PortDirection direction, std::string_view port
     if (port.empty() || port.find_first_of("\r\n") != std::string_view::npos
         || choice.offset_tenths_ms < -max_midi_offset_tenths_ms
         || choice.offset_tenths_ms > max_midi_offset_tenths_ms
-        || (choice.remote && direction == PortDirection::output)) {
+        || std::ranges::any_of(values_of(choice.answers), [](int value) { return value > 127; })) {
         return false;
     }
     if (choice.sync) {
@@ -108,7 +132,14 @@ std::string to_text(const MidiPortSettings& settings)
         out << "port\t" << (entry.direction == PortDirection::input ? "in" : "out") << '\t'
             << (entry.choice.track ? "on" : "off") << '\t' << (entry.choice.sync ? "on" : "off")
             << '\t' << entry.choice.offset_tenths_ms << '\t' << escape(entry.port)
-            << (entry.choice.remote ? "\tremote" : "") << '\n';
+            << (entry.choice.remote ? "\tremote" : "");
+        if (entry.choice.answers != PadAnswers{}) {
+            out << (entry.choice.remote ? "\t" : "\t-\t");
+            for (const char* between = ""; const int value : values_of(entry.choice.answers)) {
+                out << std::exchange(between, ",") << value;
+            }
+        }
+        out << '\n';
     }
     return out.str();
 }
@@ -132,8 +163,12 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
         }
         int offset = 0;
         const auto is_switch = [](std::string_view s) { return s == "on" || s == "off"; };
-        const bool remote = fields.size() == 7 && fields[6] == "remote";
-        if ((fields.size() != 6 && !remote) || (fields[1] != "in" && fields[1] != "out")
+        const bool remote = fields.size() > 6 && fields[6] == "remote";
+        const std::optional<PadAnswers> answers =
+            fields.size() == 8 ? answers_from(fields[7]) : PadAnswers{};
+        if (fields.size() < 6 || fields.size() > 8 || !answers
+            || (fields.size() == 7 && !remote)
+            || (fields.size() == 8 && !remote && fields[6] != "-") || (fields[1] != "in" && fields[1] != "out")
             || !is_switch(fields[2]) || !is_switch(fields[3]) || !whole_int(fields[4], offset)
             || fields[5].empty()) {
             return fail("a port line needs in or out, Track and Sync as on or off, an offset "
@@ -156,9 +191,9 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
                                                     : entry.port == port);
         });
         if (!settings.set_choice(direction, port,
-                                 {fields[2] == "on", fields[3] == "on" && !taken, offset, remote})) {
-            return fail("a port line has an offset outside -100 ms to +100 ms, a bad name, or "
-                        "Remote for an output");
+                                 {fields[2] == "on", fields[3] == "on" && !taken, offset, remote,
+                                  *answers})) {
+            return fail("a port line has an offset outside -100 ms to +100 ms or a bad name");
         }
     }
     return settings;

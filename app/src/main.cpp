@@ -62,6 +62,7 @@
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/command_mappings.hpp>
 #include <evenflow/app/commands.hpp>
+#include <evenflow/app/controller_answers.hpp>
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_models.hpp>
@@ -2374,6 +2375,8 @@ private:
             getCommandInfo(id, info);
             return (info.flags & juce::ApplicationCommandInfo::isTicked) != 0;
         };
+        answers_.send(session_->project(), session_->grid(), command_mappings_, is_on,
+                      midi_ports_->settings());
         for (const CommandMappings::Run& run : command_mappings_.runs(presses, is_on)) {
             GridView* const grid = window_ != nullptr ? window_->grid() : nullptr;
             if (run.command != launch_command) {
@@ -3070,6 +3073,7 @@ private:
     std::unique_ptr<PluginSettingsModel> plugin_settings_;
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
     CommandMappings command_mappings_;
+    ControllerAnswers answers_{engine_};
     std::unique_ptr<ProjectModels> models_;
     // Polls the plugin scan and does the engine's and the status's upkeep.
     PollTimer upkeep_timer_;

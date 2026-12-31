@@ -318,7 +318,7 @@ TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui
     app.wait_value(note, "\"Out 3\" is calibrated");
 }
 
-TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][UI-21][sound]")
+TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][MAP-13][UI-21][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "MIDI");
@@ -332,6 +332,12 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     CHECK_FALSE(app.part(in_settings("MIDI In remote")).on);
     app.click(in_settings("MIDI In remote"));
     wait_on(app, in_settings("MIDI In remote"));
+    app.click(in_settings("MIDI Out answers"));
+    wait_on(app, in_settings("MIDI Out answers"));
+    app.enter(in_settings("editor:MIDI Out playing"), "64");
+    app.wait_value(in_settings("editor:MIDI Out playing"), "64");
+    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
+                     / "settings-midi-answers.png");
     app.click(in_settings("MIDI Out sync"));
     wait_on(app, in_settings("MIDI Out sync"));
     app.set(in_settings("slider:MIDI Out offset"), "-12.5");
@@ -341,6 +347,7 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     open_settings(app, "MIDI");
     CHECK_FALSE(app.part(in_settings("MIDI In track")).on);
     CHECK(app.part(in_settings("MIDI In remote")).on);
+    CHECK(app.value(in_settings("editor:MIDI Out playing")) == "64");
     CHECK(app.part(in_settings("MIDI Out track")).on);
     CHECK(app.part(in_settings("MIDI Out sync")).on);
     CHECK(app.value(in_settings("slider:MIDI Out offset")) == "-12.5");

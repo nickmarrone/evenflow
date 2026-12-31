@@ -68,6 +68,7 @@ Engine::~Engine() = default;
 
 void Engine::prepare(const AudioFormat& format)
 {
+    ++times_prepared_;
     const double rate = std::round(format.sample_rate);
     // `!(a && b)` also refuses NaN.
     if (!(rate >= 1.0 && rate <= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))) {
@@ -925,6 +926,11 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             *block.midi_outputs[port], block.frames,
             current != nullptr ? current->midi_output_delay(port) : 0,
             current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
+    }
+    while (const auto answer = answers_to_send_.try_pop()) {
+        if (answer->port < block.midi_outputs.size()) {
+            (void)block.midi_outputs[answer->port]->push(0, answer->message);
+        }
     }
     if (current != nullptr) {
         for (CvLine& line : current->cv_lines()) {
@@ -2233,6 +2239,10 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
             }
             const ControlReader::Heard heard =
                 node.reader.hear(node.mapping.control, event.message);
+            if (heard.mine) {
+                node.quiet = 0.0;
+                node.heard = node.mapping.steps ? std::nullopt : heard.position;
+            }
             mapped = mapped || heard.mine;
             passes_on = passes_on || (heard.mine && node.mapping.passes_on);
             if (heard.position) {
@@ -2255,6 +2265,51 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
             node.wait_told = node.wait_told || told;
         }
     }
+    const std::span<ControllerPlace> places = current->controller_places();
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        ControllerNode& node = nodes[n];
+        const std::optional<double> stands = current->stands_at(node.mapping.destination);
+        const double way = node.to - node.from;
+        places[n].stands.store(stands && way != 0.0
+                                   ? std::clamp((*stands - node.from) / way, 0.0, 1.0)
+                                   : -1.0,
+                               std::memory_order_relaxed);
+        places[n].heard.store(node.heard.value_or(-1.0), std::memory_order_relaxed);
+        places[n].moves.store(node.quiet < quiet_seconds, std::memory_order_relaxed);
+        node.quiet += frames * seconds_per_frame_;
+    }
+}
+
+std::optional<Engine::ControlPlace> Engine::control_place(ControllerMappingId mapping) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    if (graph == nullptr) {
+        return std::nullopt;
+    }
+    const std::span<ControllerNode> nodes = graph->controllers();
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        if (nodes[n].mapping.id == mapping) {
+            const ControllerPlace& place = graph->controller_places()[n];
+            const auto known = [](const std::atomic<double>& value) {
+                const double now = value.load(std::memory_order_relaxed);
+                return now >= 0.0 ? std::optional(now) : std::nullopt;
+            };
+            return ControlPlace{.stands = known(place.stands),
+                                .heard = known(place.heard),
+                                .moves = place.moves.load(std::memory_order_relaxed)};
+        }
+    }
+    return std::nullopt;
+}
+
+bool Engine::answer(std::string_view output, const MidiMessage& message)
+{
+    const auto port =
+        std::ranges::find(connections_.midi_outputs, output, &MidiOutputPort::name);
+    return port != connections_.midi_outputs.end()
+           && answers_to_send_.try_push(
+               {.port = static_cast<std::uint32_t>(port - connections_.midi_outputs.begin()),
+                .message = message});
 }
 
 void Engine::turn(RenderGraph& current, ControllerNode& node, double position, int steps,
