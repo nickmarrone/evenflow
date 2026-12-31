@@ -1,6 +1,6 @@
 # Open points of milestone 5
 
-Each has the choices there are and a recommendation. None is decided yet. The spec is written as recommended, and a [ticket](tickets.md) that hangs on one of them waits for it. What is only marked *(proposed)* in the files is not asked here; it can be changed once it can be used.
+Settled by the user on 2026-12-31, each as recommended. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files is not asked here; it can be changed once it can be used.
 
 ### Q1
 
@@ -10,7 +10,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Project only:* one place to look, but the pedal has to be mapped anew in every Project, or in a template.
 - *Computer only:* set up once, but it cannot point at a certain filter of a certain song.
 
-**Recommended:** both ([MAP-4](01-controllers.md)).
+**Decided:** both ([MAP-4](01-controllers.md)).
 
 ### Q2
 
@@ -20,7 +20,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Jump:* always alive, with a jump in the sound.
 - *Scale:* always alive and without a jump, but the knob's position is not the value's until an end is reached.
 
-**Recommended:** *Wait* as the default, all three for each mapping ([MAP-6](01-controllers.md)).
+**Decided:** *Wait* as the default, all three for each mapping ([MAP-6](01-controllers.md)).
 
 ### Q3
 
@@ -30,7 +30,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Ready-made for some controllers:* works out of the box for those few, and each is a piece of code to keep up. After 1.0 the scripting API is meant for that.
 - *Not at all:* about one ticket less; pads are blind.
 
-**Recommended:** values set by hand ([MAP-13](01-controllers.md)). Which controllers do you have? They decide what is tested first.
+**Decided:** values set by hand ([MAP-13](01-controllers.md)).
 
 ### Q4
 
@@ -39,7 +39,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Live, and written on request:* the notes stay as played, and the amount can be turned while listening. The editor has to show two places for a note.
 - *Written only:* simpler, about one ticket less, but trying another groove means undoing the one before.
 
-**Recommended:** live, and written on request ([GRV-3](02-notes-and-grooves.md)).
+**Decided:** live, and written on request ([GRV-3](02-notes-and-grooves.md)).
 
 ### Q5
 
@@ -48,7 +48,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Project, with exceptions:* a song is in one tuning, and a drum track or a plugin that has its own can be left out of it.
 - *Project only:* less to get wrong, but no way round a plugin that is tuned twice.
 
-**Recommended:** Project, with exceptions ([SCL-3](03-tunings-and-mpe.md)).
+**Decided:** Project, with exceptions ([SCL-3](03-tunings-and-mpe.md)).
 
 ### Q6
 
@@ -57,7 +57,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Yes:* a finger on a pad opens a filter in the rack, voice by voice. It needs four outputs for each voice, so the UltraLite carries two such voices.
 - *No:* only Bend reaches the modular; about half a ticket less.
 
-**Recommended:** yes ([MPE-7](03-tunings-and-mpe.md)). Do you have an MPE controller to try it with? Without one, *Expression for single notes* could go to the end of the milestone.
+**Decided:** yes ([MPE-7](03-tunings-and-mpe.md)).
 
 ### Q7
 
@@ -67,7 +67,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *An implementation of our own:* no dependency, but the protocol would have to be worked out from their source, and every fault is ours.
 - *Left out:* MIDI and CV clocks are there already.
 
-**Recommended:** the library, with an ADR ([SYNC-19](08-sync-places-and-voltages.md)).
+**Decided:** the library, with an ADR ([SYNC-19](08-sync-places-and-voltages.md)).
 
 ### Q8
 
@@ -77,7 +77,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Nothing:* it saves a little more, but each change of a fader means unfreezing.
 - *All after a chosen Device:* freeze a heavy synth and still play its filter. More to show and to explain, about one ticket more.
 
-**Recommended:** volume, pan and Sends ([FRZ-2](06-freeze-and-bounce.md)).
+**Decided:** volume, pan and Sends ([FRZ-2](06-freeze-and-bounce.md)).
 
 ### Q9
 
@@ -87,7 +87,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *In the lower area, as a tab:* takes no width, but hides the Chain that a Device is dragged to.
 - *A window of its own:* good with two screens, in the way with one.
 
-**Recommended:** at the left ([BRW-1](07-browser.md)). It is drawn, and approved, before it is built.
+**Decided:** at the left ([BRW-1](07-browser.md)). It is drawn, and approved, before it is built.
 
 ### Q10
 
@@ -97,7 +97,7 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *Cue only:* one ticket less.
 - *Neither.*
 
-**Recommended:** yes ([CUE-1](01-controllers.md), [XFD-1](01-controllers.md)).
+**Decided:** yes ([CUE-1](01-controllers.md), [XFD-1](01-controllers.md)).
 
 ### Q11
 
@@ -106,4 +106,4 @@ Each has the choices there are and a recommendation. None is decided yet. The sp
 - *One, in stages:* controllers first, then notes and grooves, effects, freezing, the browser, and expression, tunings and sync.
 - *Two:* playing (controllers, cue, places, sync, grooves, notes) now, and the rest as a milestone before 1.0. An earlier end, two acceptances.
 
-**Recommended:** one, in stages.
+**Decided:** one, in stages.

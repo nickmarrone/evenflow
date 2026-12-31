@@ -55,7 +55,7 @@ Detailed in [m4/](m4/README.md).
 
 ## Milestone 5: performance and the rest of the toolbox
 
-Drafted in [m5/](m5/README.md); its [open points](m5/open-points.md) wait for the user.
+Detailed in [m5/](m5/README.md).
 
 - MIDI mapping with takeover modes.
 - Grooves, tunings, MPE, tempo sync over the network (Link, shown as tempo sync).

@@ -1,6 +1,6 @@
 # Tickets for milestone 5
 
-A split into pull requests, in the order to do them. It is a draft like the spec: a ticket that *waits for* an [open point](open-points.md) is not started before the user has settled it. The others can be.
+A split into pull requests, in the order to do them. Each names its issue. The user settled the [open points](open-points.md) on 2026-12-31.
 
 Useful early: after T5 and T7 pads launch Slots and knobs move filters, after T11 songs have places, after T12 notes can be quantized, after T17 there are grooves, after T21 the seven effects, after T25 the MIDI effects. After T28 tracks can be frozen and bounced, and after T32 sounds are found in the browser. The groups T2 to T7, T8 to T10, T12 to T18, T19 to T22, T23 to T26, T27 to T29, T30 to T33, and T11, T34, T35, T37 and T38 can be moved against each other.
 
@@ -13,7 +13,7 @@ Tempo sync gets an ADR (T37), and so does the way the expression of single notes
 - *Issue:* [#572](https://github.com/nickmarrone/evenflow/issues/572)
 - *Requirements:* none of its own
 - *Blocked by:* nothing
-- *Waits for:* [Q3](open-points.md#q3), [Q9](open-points.md#q9), [Q10](open-points.md#q10)
+- *Settled by:* [Q3](open-points.md#q3), [Q9](open-points.md#q9), [Q10](open-points.md#q10)
 
 Drawings in the design's file and with its scripts, as for recording: the browser, *Map controllers* and the list of mappings, *Cue* and the crossfader, the tools and lanes of the note editor, the cards of the MIDI effects and the panels of the seven effects, frozen tracks, places and tempo sync, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
 
@@ -28,7 +28,7 @@ Drawings in the design's file and with its scripts, as for recording: the browse
 - *Issue:* [#573](https://github.com/nickmarrone/evenflow/issues/573)
 - *Requirements:* MAP-1, MAP-2, MAP-4, MAP-5, MAP-10, TEST-26
 - *Blocked by:* nothing
-- *Waits for:* [Q1](open-points.md#q1)
+- *Settled by:* [Q1](open-points.md#q1)
 
 The engine's part and the document: mappings, the *Remote* switch, and what a hand on a control does today, done by a message. With the virtual controller for the tests.
 
@@ -43,7 +43,7 @@ The engine's part and the document: mappings, the *Remote* switch, and what a ha
 - *Issue:* [#574](https://github.com/nickmarrone/evenflow/issues/574)
 - *Requirements:* MAP-6, MAP-7, MAP-8
 - *Blocked by:* T2
-- *Waits for:* [Q2](open-points.md#q2)
+- *Settled by:* [Q2](open-points.md#q2)
 
 All three modes, 14 bits, and the codings of steps.
 
@@ -57,7 +57,7 @@ All three modes, 14 bits, and the codings of steps.
 - *Issue:* [#575](https://github.com/nickmarrone/evenflow/issues/575)
 - *Requirements:* MAP-9
 - *Blocked by:* T2
-- *Waits for:* [Q1](open-points.md#q1)
+- *Settled by:* [Q1](open-points.md#q1)
 
 One table of commands serves the keys and the controllers.
 
@@ -84,7 +84,7 @@ Pads as a Slot's own launch control, blocks of them, and velocity to volume.
 - *Issue:* [#577](https://github.com/nickmarrone/evenflow/issues/577)
 - *Requirements:* MAP-13, MAP-14
 - *Blocked by:* T3, T5
-- *Waits for:* [Q3](open-points.md#q3)
+- *Settled by:* [Q3](open-points.md#q3)
 
 Values sent back, limited in rate, and all of them when a port appears.
 
@@ -110,7 +110,7 @@ The switch, the tint, the list, and where a waiting knob stands.
 - *Issue:* [#579](https://github.com/nickmarrone/evenflow/issues/579)
 - *Requirements:* CUE-1, CUE-2, CUE-3, CUE-4
 - *Blocked by:* nothing
-- *Waits for:* [Q10](open-points.md#q10)
+- *Settled by:* [Q10](open-points.md#q10)
 
 A second mix in the graph, beside Main's.
 
@@ -124,7 +124,7 @@ A second mix in the graph, beside Main's.
 - *Issue:* [#580](https://github.com/nickmarrone/evenflow/issues/580)
 - *Requirements:* XFD-1, XFD-2, XFD-3
 - *Blocked by:* nothing
-- *Waits for:* [Q10](open-points.md#q10)
+- *Settled by:* [Q10](open-points.md#q10)
 
 Beside the strip's volume in the graph, and a Destination.
 
@@ -227,7 +227,7 @@ Drawn as Next Actions are, so the same way of playing gives the same notes.
 - *Issue:* [#588](https://github.com/nickmarrone/evenflow/issues/588)
 - *Requirements:* GRV-1, GRV-2, GRV-3, GRV-4, GRV-5, GRV-6, GRV-7
 - *Blocked by:* T12
-- *Waits for:* [Q4](open-points.md#q4)
+- *Settled by:* [Q4](open-points.md#q4)
 
 Taken from a clip, applied while it plays, written on request.
 
@@ -355,7 +355,7 @@ With the pattern, and the notes in and out.
 - *Issue:* [#598](https://github.com/nickmarrone/evenflow/issues/598)
 - *Requirements:* FRZ-1, FRZ-2, FRZ-3, FRZ-4, FRZ-5, FRZ-6, FRZ-7, FRZ-8, FRZ-9
 - *Blocked by:* nothing
-- *Waits for:* [Q8](open-points.md#q8)
+- *Settled by:* [Q8](open-points.md#q8)
 
 The export's own engine renders it in the background.
 
@@ -421,7 +421,7 @@ The index, the search and tags, without a window.
 - *Issue:* [#603](https://github.com/nickmarrone/evenflow/issues/603)
 - *Requirements:* BRW-1, BRW-6, BRW-7, BRW-10, UI-165
 - *Blocked by:* T1, T30, T31
-- *Waits for:* [Q9](open-points.md#q9)
+- *Settled by:* [Q9](open-points.md#q9)
 
 The panel, dragging out of it, and *Swap*.
 
@@ -447,7 +447,7 @@ On the cue output or Main, in time.
 - *Issue:* [#605](https://github.com/nickmarrone/evenflow/issues/605)
 - *Requirements:* SCL-1, SCL-2, SCL-3, SCL-4, SCL-5, SCL-6, SCL-7, SCL-8
 - *Blocked by:* nothing
-- *Waits for:* [Q5](open-points.md#q5)
+- *Settled by:* [Q5](open-points.md#q5)
 
 Reading the two kinds of file, voltages, and the three ways to reach plugins. The choice in the window is a plain list.
 
@@ -462,7 +462,7 @@ Reading the two kinds of file, voltages, and the three ways to reach plugins. Th
 - *Issue:* [#606](https://github.com/nickmarrone/evenflow/issues/606)
 - *Requirements:* MPE-1, MPE-2, MPE-3, MPE-5, MPE-6, MPE-8, TEST-28
 - *Blocked by:* nothing
-- *Waits for:* [Q6](open-points.md#q6)
+- *Settled by:* [Q6](open-points.md#q6)
 
 Zones, curves of single notes in the document, and both plugin formats.
 
@@ -476,7 +476,7 @@ Zones, curves of single notes in the document, and both plugin formats.
 - *Issue:* [#607](https://github.com/nickmarrone/evenflow/issues/607)
 - *Requirements:* MPE-4, MPE-7, MPE-9
 - *Blocked by:* T16, T35
-- *Waits for:* [Q6](open-points.md#q6)
+- *Settled by:* [Q6](open-points.md#q6)
 
 Drawing the curves, CV of each voice, and MPE to a MIDI output.
 
@@ -490,7 +490,7 @@ Drawing the curves, CV of each voice, and MPE to a MIDI output.
 - *Issue:* [#608](https://github.com/nickmarrone/evenflow/issues/608)
 - *Requirements:* SYNC-19, SYNC-20, SYNC-21, SYNC-22, SYNC-23, TEST-29, UI-167
 - *Blocked by:* nothing
-- *Waits for:* [Q7](open-points.md#q7)
+- *Settled by:* [Q7](open-points.md#q7)
 
 The library as a submodule with its row in the notices, an ADR, and the transport led as by a MIDI clock.
 

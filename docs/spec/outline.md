@@ -54,7 +54,7 @@ Now in full in [m4/](m4/README.md), which counts, with the CV modules and CV inp
 
 ## Performance and control (milestone 5)
 
-Now drafted in full in [m5/](m5/README.md), which counts once it is agreed. What was planned:
+Now in full in [m5/](m5/README.md), which counts. What was planned:
 
 - Named places on the Timeline, to jump to.
 - MIDI mapping of any parameter, with takeover modes so a knob does not make a value jump.

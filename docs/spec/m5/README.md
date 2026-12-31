@@ -1,6 +1,6 @@
 # Milestone 5: playing, and the rest of the toolbox
 
-**Draft, not agreed yet.** The [open points](open-points.md) wait for the user. Values marked *(proposed)* are starting points.
+Agreed with the user on 2026-12-31, who settled the [open points](open-points.md). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md), [the new look](../look/README.md), [milestone 3](../m3/README.md) and [milestone 4](../m4/README.md), whose rules stay as they are except where a file here says otherwise.
 
