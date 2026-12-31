@@ -224,6 +224,9 @@ TEST_CASE("A knob waits until it passes the value, and says where it stands",
     rig.turn(61);
     CHECK(rig.engine.take_control_moves().empty());
     CHECK(rig.engine.waiting_controls().size() == 1);
+    // Nor does one wait in another mode.
+    rig.change([](ControllerMapping& mapping) { mapping.pick_up = PickUpMode::jump; });
+    CHECK(rig.engine.waiting_controls().empty());
 }
 
 TEST_CASE("A lane that runs is picked up without a jump", "[engine][MAP-6]")

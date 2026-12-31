@@ -103,6 +103,9 @@ struct ClipBasics {
     LaunchMode launch_mode = LaunchMode::trigger;
     // Takes over the time of the clip it replaces (Legato, GRID-36).
     bool legato = false;
+    // By how much of what its velocity is below 127 a launch turns the clip down (GRID-81),
+    // from 0 to 1.
+    double velocity_to_volume = 0.0;
     // What plays after it (NEXT-1).
     NextAction next_action{};
     // An inactive clip does not play when launched (AUD-46).
@@ -858,6 +861,7 @@ private:
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
     std::vector<ControllerMapping> controller_mappings_;
+    std::vector<PadMapping> pad_mappings_;
     std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
@@ -1109,6 +1113,8 @@ public:
     void set_clip_launch_mode(ClipId id, LaunchMode mode);
     // Legato (GRID-36).
     void set_clip_legato(ClipId id, bool legato);
+    // From 0 to 1; throws std::invalid_argument for anything else (GRID-81).
+    void set_clip_velocity_to_volume(ClipId id, double share);
     // Its Next Action (NEXT-1). Throws std::invalid_argument unless it is valid().
     void set_clip_next_action(ClipId id, const NextAction& action);
     // The stop mark of a Slot (GRID-40). Throws std::out_of_range if there is no such track
@@ -1866,6 +1872,19 @@ public:
     void set_controller_mapping(const ControllerMapping& mapping);
     void remove_controller_mapping(ControllerMappingId mapping);
 
+    // The pads that launch Slots and Scenes (GRID-80), in the order they were mapped.
+    [[nodiscard]] const std::vector<PadMapping>& pad_mappings() const noexcept
+    {
+        return pad_mappings_;
+    }
+    // Adds it, with an id of its own. Throws std::out_of_range if its track or Scene is not in
+    // the Project, or the track is a Return, and std::invalid_argument for what refusal() says. A block may go beyond the
+    // last track or Scene, where its pads do nothing. When the first track or Scene goes, the
+    // block starts with the next, and one that has none left goes (MAP-11).
+    PadMappingId add_pad_mapping(PadMapping mapping);
+    void set_pad_mapping(const PadMapping& mapping);
+    void remove_pad_mapping(PadMappingId mapping);
+
     // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
     // a module that says so.
     [[nodiscard]] bool takes_notes(const NotesInput& input) const noexcept;
@@ -2078,6 +2097,10 @@ private:
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these; and the Lanes whose Destination has gone.
     [[nodiscard]] ControllerMapping checked(ControllerMapping mapping) const;
+    void check(const PadMapping& mapping) const;
+    // Before the tracks from `from` up to `end`, or the Scene, go: see add_pad_mapping().
+    void leave_tracks(std::size_t from, std::size_t end);
+    void leave_scene(std::size_t scene);
     void drop_loose_amounts();
     // The same for what is shown in Perform; what has moved to another track goes there.
     void settle_perform_controls();
@@ -2153,6 +2176,7 @@ private:
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
     std::vector<ControllerMapping> controller_mappings_;
+    std::vector<PadMapping> pad_mappings_;
     std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;

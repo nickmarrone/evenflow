@@ -411,7 +411,7 @@ public:
     // The one picked, if it is still there.
     [[nodiscard]] std::optional<engine::ModulationSource> waiting() const
     {
-        return mapping() ? std::optional(mapping_->source) : std::nullopt;
+        return source_waits() ? std::optional(mapping_->source) : std::nullopt;
     }
     // Its name with where it is, such as "Drums: LFO 1".
     [[nodiscard]] std::string tag_of(const engine::ModulationSource& source) const;
@@ -420,8 +420,16 @@ public:
     [[nodiscard]] std::optional<engine::TrackId>
     track_owning(const engine::ModulationSource& source) const;
     [[nodiscard]] std::string name_of(const engine::ModulationSource& source) const;
-    // A Source is picked and is still there.
-    [[nodiscard]] bool mapping() const;
+    // A click on a control maps it: a Source is picked and is still there, or controllers are
+    // being mapped.
+    [[nodiscard]] bool mapping() const { return source_waits() || picks_; }
+    // While controllers are mapped (MAP-3), what a click on a control does in place of mapping
+    // a Source: it returns why not, or nothing. An empty one ends that.
+    void pick_with(std::function<std::string(const engine::ModulationDestination&)> picks)
+    {
+        cancel_mapping();
+        picks_ = std::move(picks);
+    }
     // How the Source picked would work there (VOX-5): "Per voice", "Mono", or empty if it has
     // one value for all notes.
     [[nodiscard]] std::string
@@ -672,6 +680,8 @@ private:
     [[nodiscard]] bool has(const Picked& picked) const;
     // What every click does: ends the workflow, and adds an Offset from the
     // Source to `destination`, or says `gone` if that is not in the Project.
+    [[nodiscard]] bool source_waits() const;
+    std::function<std::string(const engine::ModulationDestination&)> picks_;
     std::string map_to(const engine::ModulationDestination& destination, const char* gone);
     // ProjectEditor::edit(), but what throws becomes a message.
     template <class Make>

@@ -26,6 +26,8 @@ add_executable(evenflow_tests
     app/macro_model_test.cpp
     app/perform_model_test.cpp
     app/command_mappings_test.cpp
+    app/controller_answers_test.cpp
+    app/controller_map_model_test.cpp
     app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
@@ -307,6 +309,7 @@ add_executable(evenflow_tests
     engine/controller_playback_test.cpp
     engine/pick_up_test.cpp
     engine/control_trigger_test.cpp
+    engine/pad_mapping_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
@@ -460,6 +463,7 @@ if(EVENFLOW_WITH_JACK)
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/find_test.cpp
+        ui/controller_map_test.cpp
         ui/grid_view_test.cpp
         ui/left_panel_test.cpp
         ui/main_window_test.cpp

@@ -42,6 +42,7 @@ struct ModulatedControl {
     bool show(Control& control, const ControlModulation& modulation, const NowText& text,
               bool mappable, const std::string& voices = {})
     {
+        map.set_destination(modulation.destination);
         map.offer(mappable, voices);
         HasControlMenu::tell(control, modulation);
         const bool tagged = tag.show(modulation);

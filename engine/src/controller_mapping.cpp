@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/controller_mapping.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace evenflow::engine {
 
 std::optional<double> ControlMessages::position(const MidiMessage& message) const noexcept
@@ -43,6 +46,31 @@ std::optional<double> ControlMessages::position(const MidiMessage& message) cons
         break;
     }
     return std::nullopt;
+}
+
+std::vector<MidiMessage> messages_at(const ControlMessages& control, double position)
+{
+    const auto channel = static_cast<std::uint8_t>(control.channel.value_or(1) - 1);
+    const double inside = std::clamp(position, 0.0, 1.0);
+    const auto of = [inside](int most) { return static_cast<int>(std::lround(inside * most)); };
+    const auto seven = static_cast<std::uint8_t>(of(127));
+    switch (control.kind) {
+    case ControlKind::control_change:
+        return {MidiMessage::control_change(channel, control.number, seven)};
+    case ControlKind::note: return {MidiMessage::note_on(channel, control.number, seven)};
+    case ControlKind::pitch_bend: return {MidiMessage::pitch_bend(channel, of(16'383))};
+    case ControlKind::channel_pressure: return {MidiMessage::channel_pressure(channel, seven)};
+    case ControlKind::program_change: return {};
+    case ControlKind::fine_control_change: {
+        const int fine = of(16'383);
+        const auto lower = static_cast<std::uint8_t>(control.number + 32);
+        return {MidiMessage::control_change(channel, control.number,
+                                            static_cast<std::uint8_t>(fine / 128)),
+                MidiMessage::control_change(channel, lower,
+                                            static_cast<std::uint8_t>(fine % 128))};
+    }
+    }
+    return {};
 }
 
 ControlReader::Heard ControlReader::hear(const ControlMessages& control,
@@ -116,6 +144,74 @@ std::optional<std::string> refusal(const std::string& port, const ControlMessage
     }
     if (control.channel && (*control.channel < 1 || *control.channel > 16)) {
         return "a control's channel is from 1 to 16";
+    }
+    return std::nullopt;
+}
+
+int PadMapping::row_step() const noexcept EVENFLOW_REALTIME
+{
+    return down > 1 ? (last - control.number - (across - 1)) / (down - 1) : 0;
+}
+
+ControlMessages PadMapping::control_of(std::size_t pad) const noexcept
+{
+    ControlMessages one = control;
+    const int place = static_cast<int>(pad);
+    one.number =
+        static_cast<std::uint8_t>(control.number + place / across * row_step() + place % across);
+    return one;
+}
+
+std::optional<PadMapping::Hit> PadMapping::hit(const MidiMessage& message) const noexcept
+    EVENFLOW_REALTIME
+{
+    const int step = row_step();
+    for (int row = 0; row < down; ++row) {
+        const int along = message.data1 - (control.number + row * step);
+        if (along < 0 || along >= across) {
+            continue;
+        }
+        ControlMessages pad = control;
+        pad.number = message.data1;
+        const std::optional<double> position = pad.position(message);
+        if (!position) {
+            return std::nullopt;
+        }
+        const bool note = control.kind == ControlKind::note;
+        const bool pressed = note ? *position > 0.0 : *position >= 0.5;
+        return Hit{.pad = static_cast<std::size_t>(row * across + along),
+                   .down = pressed,
+                   .velocity = note && pressed ? *position : 1.0};
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> refusal(const PadMapping& mapping)
+{
+    if (auto refused = refusal(mapping.port, mapping.control)) {
+        return refused;
+    }
+    if (mapping.control.kind != ControlKind::note
+        && mapping.control.kind != ControlKind::control_change
+        && mapping.control.kind != ControlKind::program_change) {
+        return "a pad sends a note, a control change or a program change";
+    }
+    if (mapping.across < 1 || mapping.across > 128 || mapping.down < 1 || mapping.down > 128
+        || mapping.last > 127) {
+        return "a block has from 1 to 128 pads";
+    }
+    if (!mapping.track && mapping.across != 1) {
+        return "Scenes are below each other, so the pads for them are too";
+    }
+    // From the first pad to the last there are as many rows as asked for, evenly apart, and
+    // none has a pad of another.
+    const int rest = mapping.last - mapping.control.number - (mapping.across - 1);
+    const int step = mapping.row_step();
+    if (rest != step * (mapping.down - 1)
+        || (mapping.down > 1 && step < mapping.across && -step < mapping.across)
+        || mapping.control.number + mapping.across - 1 > 127
+        || mapping.last - (mapping.across - 1) < 0) {
+        return "the first and the last pad do not go with a block of that size";
     }
     return std::nullopt;
 }

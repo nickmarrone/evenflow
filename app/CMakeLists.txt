@@ -62,6 +62,8 @@ add_library(evenflow_app_ui
     ui/src/find.cpp
     ui/src/perform_model.cpp
     ui/src/command_mappings.cpp
+    ui/src/controller_map_model.cpp
+    ui/src/controller_answers.cpp
     ui/src/commands.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
@@ -200,6 +202,7 @@ if(EVENFLOW_WITH_JACK)
         src/cv_jack.cpp
         src/cv_editors.cpp
         src/scope_window.cpp
+        src/controller_map_view.cpp
         src/mapping_list.cpp
         src/cv_strip.cpp
         src/cv_view.cpp

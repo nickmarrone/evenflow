@@ -8,6 +8,7 @@
 #include "part_keys.hpp"
 #include "shared_scroll.hpp"
 
+#include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_layout.hpp>
@@ -152,6 +153,9 @@ public:
     void show_message(const std::string& message);
     void selected_back_to_timeline();
     std::function<void(const std::string&)> on_message;
+    // While controllers are mapped, a click on a Slot or a Scene, or launching what is selected,
+    // picks it for a pad (MAP-3), and each shows its pad (UI-158). The model must outlive the view.
+    void map_with(ControllerMapModel& controllers) { controllers_ = &controllers; }
     // Whether a track's level is over, for the strip of all tracks. The window sets it.
     std::function<bool(std::size_t)> is_over;
 
@@ -300,10 +304,15 @@ private:
         bool group = false;
         GridModel::SlotView slot;
         bool selected = false;
+        bool mappable = false; // now
+        std::optional<int> pad{};
         friend bool operator==(const SeenSlot&, const SeenSlot&) = default;
     };
     [[nodiscard]] std::vector<SeenSlot> visible_slots() const;
     std::vector<SeenSlot> seen_slots_;
+    [[nodiscard]] bool maps() const { return controllers_ != nullptr && controllers_->on(); }
+    bool pick_selected();
+    ControllerMapModel* controllers_ = nullptr;
     int ticks_ = 0;
 
     juce::Component header_clip_;

@@ -13,8 +13,7 @@ namespace evenflow::app {
 
 // What the MIDI ports page of the settings shows and does (SYNC-3, SYNC-4),
 // without any widgets: every MIDI input and output port with its Track and
-// Sync switches and its timing offset. The Remote switch comes with control
-// mapping and is not offered yet.
+// Remote and Sync switches, its timing offset, and what an output answers to pads.
 //
 // Every edit is kept in the user's settings folder at once. The operations
 // return what to tell the user, empty when there is nothing to say; none of
@@ -58,8 +57,11 @@ public:
     // Turning it on for an input turns it off for the others, and is refused for
     // a port that has it on in the other direction (SYNC-5).
     std::string set_sync(std::size_t row, bool on);
-    // Of an input only (MAP-1).
+    // Of an input (MAP-1) or an output (MAP-13).
     std::string set_remote(std::size_t row, bool on);
+    // What pads are sent on an output: one of them, as typed, from 0 to 127.
+    std::string set_answer(std::size_t row, std::uint8_t PadAnswers::*state,
+                           const std::string& typed);
     // The offset in milliseconds, rounded to the nearest 0.1 ms; refused
     // outside -100 to +100 ms.
     std::string set_offset_ms(std::size_t row, double milliseconds);

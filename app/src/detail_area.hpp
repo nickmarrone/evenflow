@@ -3,6 +3,7 @@
 
 #include "chain_view.hpp"
 #include "clip_view.hpp"
+#include "controller_map_view.hpp"
 #include "cv_view.hpp"
 #include "look_and_feel.hpp"
 #include "scene_view.hpp"
@@ -30,7 +31,8 @@ namespace evenflow::app {
 // window (UI-54); the window gives it its height.
 //
 // In Perform it has two others in their place (UI-103), the selected track's controls and its
-// Devices, and stays at the one that was picked.
+// Devices, and stays at the one that was picked. Either has the mappings of controllers beside
+// them, while those are made.
 //
 // The models and the views must outlive the area.
 class DetailArea final : public juce::Component, private juce::Timer {
@@ -44,7 +46,8 @@ public:
     static constexpr int wanted_height_in_perform = tabs_height + PerformView::wanted_height;
 
     DetailArea(const GridModel& grid, ChainView& chain, CvView& cv, ModulationView& modulation,
-               ClipView& clip, SceneView& scene, PerformView& perform, ModulationModel& sources);
+               ClipView& clip, SceneView& scene, PerformView& perform, ModulationModel& sources, ControllerMapView& mappings,
+               ControllerMapModel& controllers);
 
     void show_layout(WindowLayout layout);
 
@@ -79,7 +82,7 @@ public:
 
 private:
     void timerCallback() override;
-    enum class Shown { chain, clip, scene, modules, source, controls, devices };
+    enum class Shown { chain, clip, scene, modules, source, controls, devices, mappings };
     [[nodiscard]] bool in_perform() const { return layout_ == WindowLayout::perform; }
 
     // The row of the tabs, which is dragged by its free part.
@@ -110,12 +113,16 @@ private:
     SceneView& scene_;
     PerformView& perform_;
     ModulationModel& sources_;
+    ControllerMapView& mappings_;
+    ControllerMapModel& controllers_;
+    Shown before_mappings_ = Shown::chain; // where it goes back to
     TabButton chain_button_{"Chain"};
     TabButton clip_button_{"Clip"};
     TabButton scene_button_{"Scene"};
     TabButton source_button_{"CV"};
     TabButton controls_button_{"Controls"};
     TabButton devices_button_{"Devices"};
+    TabButton mappings_button_{"Mappings"}; // while controllers are mapped (UI-158)
     WindowLayout layout_ = WindowLayout::build;
     Shown shown_ = Shown::chain;
     Shown cv_shown_ = Shown::modules; // or the settings of one, in the CV tab

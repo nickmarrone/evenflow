@@ -4,7 +4,12 @@
 // keys (GRID-1 to GRID-10).
 
 #include "material.hpp"
+#include "song.hpp"
 #include "steps.hpp"
+
+#include <evenflow/app/midi_port_settings.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -849,4 +854,43 @@ TEST_CASE("The next and the previous Scene are selected from the keys and the me
     selected(3);
     app.press("ctrl+page up");
     selected(2);
+}
+
+TEST_CASE("Pads launch the clips of a block of Slots, and an empty one stops its track",
+          "[ui][GRID-80][GRID-40][TEST-26][sound]")
+{
+    namespace engine = evenflow::engine;
+    AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {
+        evenflow::app::MidiPortSettings ports;
+        REQUIRE(ports.set_choice(evenflow::app::PortDirection::input, "MIDI In",
+                                 {.track = true, .remote = true}));
+        REQUIRE(evenflow::app::save_midi_port_settings(
+            evenflow::app::midi_port_settings_file(window.settings()), ports));
+        write_song(window.home() / "Song");
+        engine::Project project = engine::open_project(window.home() / "Song");
+        const auto bass = std::ranges::find(project.tracks(), "Bass", &engine::Track::name);
+        REQUIRE(bass != project.tracks().end());
+        // Bass and Keys, from the selected Scene.
+        project.add_pad_mapping({.port = "MIDI In",
+                                 .control = {.kind = engine::ControlKind::note, .number = 36},
+                                 .last = 39,
+                                 .track = bass->id,
+                                 .across = 2,
+                                 .down = 2});
+        engine::save_project(project);
+    }}};
+    open_song(app);
+    app.press("ctrl+t");
+    app.click({"Grid", "scene:1"});
+    const Path root{"Grid", "slot:Bass, 1"};
+    const Path stabs{"Grid", "slot:Keys, 1"};
+    app.start_beside(EVENFLOW_TEST_CONTROLLER,
+                     {"Evenflow:MIDI In", "500ms", "144,36,100", "100ms", "128,36,0", "100ms",
+                      "144,37,100", "100ms", "128,37,0", "5000ms", "144,38,100", "100ms",
+                      "128,38,0"});
+    app.wait_until(root, "plays", [](const Part& part) { return part.on; });
+    app.wait_until(stabs, "plays", [](const Part& part) { return part.on; });
+    // The Slot below it is empty.
+    app.wait_until(root, "is stopped", [](const Part& part) { return !part.on; });
+    CHECK(app.part(stabs).on);
 }

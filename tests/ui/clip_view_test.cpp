@@ -74,7 +74,7 @@ Path anchor(int number)
 
 } // namespace
 
-TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD-45][AUD-47][UI-4]")
+TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD-45][AUD-47][GRID-81][UI-4]")
 {
     AppWindow app;
     app.click({"Show the clip"});
@@ -98,6 +98,8 @@ TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD
     wait_on(app, in_clip("Legato"));
     app.press("ctrl+z");
     wait_off(app, in_clip("Legato"));
+    enter_and_wait(app, "Velocity to volume", "60", "60 %");
+    enter_and_wait(app, "Velocity to volume", "200", "100 %");
     choose_for(app, "choice:Launch quantization", "1/4");
     choose_for(app, "choice:Launch quantization", "Global");
     choose_for(app, "choice:Time signature", "3/4");

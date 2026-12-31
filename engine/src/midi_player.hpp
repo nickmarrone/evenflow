@@ -78,6 +78,9 @@ public:
     void render(const TransportBlock& block, Tick from, Tick to, const MidiClipNode& clip,
                 BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    // How loud the notes are that start from now on: 1 as they are, and never silent.
+    void set_level(double level) noexcept EVENFLOW_REALTIME { level_ = level; }
+
     // The clip playing, if any.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
     // Where in the clip it is.
@@ -108,7 +111,10 @@ private:
     // The clip goes: those that rest go back to 0, and the others stay.
     void rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    [[nodiscard]] std::uint8_t velocity_of(const MidiNote& note) const noexcept EVENFLOW_REALTIME;
+
     bool playing_ = false;
+    double level_ = 1.0;
     ClipId clip_{};
     // Where it last put each controller (MidiController::place()), and how far into the clip
     // that was looked up.

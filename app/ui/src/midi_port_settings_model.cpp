@@ -3,6 +3,7 @@
 #include <evenflow/app/midi_port_settings_model.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <exception>
 #include <utility>
@@ -116,12 +117,24 @@ std::string MidiPortSettingsModel::set_sync(std::size_t row, bool on)
 
 std::string MidiPortSettingsModel::set_remote(std::size_t row, bool on)
 {
-    return edit(row, [this, row, on](MidiPortChoice& choice) -> std::string {
-        if (rows()[row].direction == PortDirection::output) {
-            return "Remote is for inputs: a controller moves parameters through one.";
-        }
+    return edit(row, [on](MidiPortChoice& choice) {
         choice.remote = on;
-        return {};
+        return std::string();
+    });
+}
+
+std::string MidiPortSettingsModel::set_answer(std::size_t row, std::uint8_t PadAnswers::*state,
+                                              const std::string& typed)
+{
+    int value = -1;
+    const char* const end = typed.data() + typed.size();
+    const auto read = std::from_chars(typed.data(), end, value);
+    if (read.ec != std::errc() || read.ptr != end || value < 0 || value > 127) {
+        return "What a pad is sent is a whole number from 0 to 127.";
+    }
+    return edit(row, [state, value](MidiPortChoice& choice) {
+        choice.answers.*state = static_cast<std::uint8_t>(value);
+        return std::string();
     });
 }
 

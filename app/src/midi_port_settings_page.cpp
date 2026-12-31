@@ -8,6 +8,9 @@
 #include "track_text.hpp"
 
 #include <algorithm>
+#include <array>
+#include <functional>
+#include <memory>
 #include <exception>
 #include <utility>
 
@@ -34,11 +37,12 @@ public:
         owned_.clear();
         const auto rows = page_.model_.rows();
         int y = 0;
-        header("MIDI inputs", PortDirection::input, y);
+        header("MIDI inputs", y);
         section(rows, PortDirection::input, y);
         y += gap * 2;
-        header("MIDI outputs", PortDirection::output, y);
+        header("MIDI outputs", y);
         section(rows, PortDirection::output, y);
+        answers(rows, y);
         setSize(width_, y + gap);
     }
 
@@ -54,7 +58,7 @@ private:
         return *item;
     }
 
-    void header(const juce::String& title, PortDirection direction, int& y)
+    void header(const juce::String& title, int& y)
     {
         auto& label = make<juce::Label>(0, y, width_, juce::String(), title);
         label.setFont(parts::font(15.0F, parts::Weight::semi_bold));
@@ -64,13 +68,10 @@ private:
                                        juce::String(), "Sync");
         auto& offset = make<juce::Label>(width_ - offset_width, y, offset_width, juce::String(),
                                          "Offset (ms)");
-        for (auto* heading : {&track, &sync, &offset}) {
+        auto& remote = make<juce::Label>(width_ - offset_width - 3 * switch_width, y, switch_width,
+                                         juce::String(), "Remote");
+        for (auto* heading : {&remote, &track, &sync, &offset}) {
             heading->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
-        }
-        if (direction == PortDirection::input) {
-            auto& remote = make<juce::Label>(width_ - offset_width - 3 * switch_width, y,
-                                             switch_width, juce::String(), "Remote");
-            remote.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
         y += row_height + gap;
     }
@@ -92,6 +93,60 @@ private:
         }
     }
 
+    // What pads get, of each output that answers.
+    void answers(const std::vector<MidiPortSettingsModel::Row>& rows, int& y)
+    {
+        constexpr std::array states{
+            std::pair{"Empty", &PadAnswers::empty},     std::pair{"Filled", &PadAnswers::filled},
+            std::pair{"Waiting", &PadAnswers::waiting}, std::pair{"Playing", &PadAnswers::playing},
+            std::pair{"Recording", &PadAnswers::recording}};
+        constexpr int field_width = 76;
+        const int left = width_ - static_cast<int>(states.size()) * field_width;
+        bool first = true;
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const MidiPortSettingsModel::Row& port = rows[index];
+            if (port.direction != PortDirection::output || !port.choice.remote) {
+                continue;
+            }
+            if (std::exchange(first, false)) {
+                y += gap * 2;
+                auto& label =
+                    make<juce::Label>(0, y, left, juce::String(), "What a pad gets for its Slot");
+                label.setFont(parts::font(15.0F, parts::Weight::semi_bold));
+                for (std::size_t n = 0; n < states.size(); ++n) {
+                    auto& heading = make<juce::Label>(left + static_cast<int>(n) * field_width, y,
+                                                      field_width, juce::String(), states[n].first);
+                    heading.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+                }
+                y += row_height + gap;
+            }
+            make<juce::Label>(0, y, left, juce::String(), utf8(port.port));
+            for (std::size_t n = 0; n < states.size(); ++n) {
+                auto& field = make<juce::TextEditor>(left + static_cast<int>(n) * field_width, y,
+                                                     field_width - gap);
+                field.setTitle(utf8(port.port) + " "
+                               + juce::String(states[n].first).toLowerCase());
+                field.setWantsKeyboardFocus(true);
+                field.setMouseClickGrabsKeyboardFocus(true);
+                field.setInputRestrictions(3, "0123456789");
+                field.setText(juce::String(port.choice.answers.*states[n].second), false);
+                const auto take = [this, index, state = states[n].second, &field,
+                                   before = field.getText()]() mutable {
+                    // Once: the page is made anew by it, which takes the keys from the field.
+                    if (const auto now = field.getText(); std::exchange(before, now) != now) {
+                        page_.act([this, index, state, typed = field.getText().toStdString()] {
+                            return page_.model_.set_answer(index, state, typed);
+                        });
+                    }
+                };
+                const auto taken = std::make_shared<std::function<void()>>(take);
+                field.onReturnKey = [taken] { (*taken)(); };
+                field.onFocusLost = [taken] { (*taken)(); };
+            }
+            y += row_height + gap;
+        }
+    }
+
     void port_row(std::size_t index, const MidiPortSettingsModel::Row& port, int& y)
     {
         const auto title = utf8(port.port);
@@ -103,16 +158,14 @@ private:
         if (!port.connected) {
             name.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
-        if (port.direction == PortDirection::input) {
-            auto& remote = make<juce::ToggleButton>(name_width - switch_width, y, switch_width,
-                                                    juce::String());
-            remote.setTitle(title + " remote");
-            remote.setToggleState(port.choice.remote, juce::dontSendNotification);
-            remote.onClick = [this, index, &remote] {
-                const bool on = remote.getToggleState();
-                page_.act([this, index, on] { return page_.model_.set_remote(index, on); });
-            };
-        }
+        auto& remote = make<juce::ToggleButton>(name_width - switch_width, y, switch_width,
+                                                juce::String());
+        remote.setTitle(title + (port.direction == PortDirection::input ? " remote" : " answers"));
+        remote.setToggleState(port.choice.remote, juce::dontSendNotification);
+        remote.onClick = [this, index, &remote] {
+            const bool on = remote.getToggleState();
+            page_.act([this, index, on] { return page_.model_.set_remote(index, on); });
+        };
         auto& track = make<juce::ToggleButton>(name_width, y, switch_width, juce::String());
         track.setTitle(title + " track");
         track.setToggleState(port.choice.track, juce::dontSendNotification);
@@ -155,7 +208,7 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
 {
     keep_focus_away(*this);
     help_.setText("Remote lets the knobs and buttons of an input move what they are mapped "
-                  "to. Track sends a port's notes to and from the tracks. Sync sends clock to an "
+                  "to, and lights up the pads and moves the faders of an output. Track sends a port's notes to and from the tracks. Sync sends clock to an "
                   "output, and makes the tempo follow the clock of an input, which can be one at "
                   "most. Offset shifts everything on the port, clock and notes alike, "
                   "from -100 ms to +100 ms; a negative one on an output makes everything else "

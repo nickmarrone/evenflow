@@ -17,7 +17,7 @@ OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& en
                  [&chain](const std::optional<std::string>& output) {
                      return chain.cv_span_volts(output);
                  }),
-      lanes(session, engine, modulation), curves(session, lanes),
+      controllers(session, engine, modulation), lanes(session, engine, modulation), curves(session, lanes),
       perform(session, engine, mixer, chain, modulation), timeline(session.editor(), engine, grid),
       timeline_editor(session.editor(), grid, timeline),
       takes(session.editor(), engine, grid, timeline, timeline_editor),
@@ -55,7 +55,9 @@ ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,
 OpenProjectModels& ProjectModels::open()
 {
     open_.reset(); // first: it lets go of the Grid, which may be the same
-    return open_.emplace(session, engine, chain, presets);
+    OpenProjectModels& made = open_.emplace(session, engine, chain, presets);
+    made.controllers.set_commands(controller_commands);
+    return made;
 }
 
 } // namespace evenflow::app

@@ -114,6 +114,7 @@ void ControlCell::show(const Moved& moved)
 void ControlCell::show_sources(const ControlModulation& modulation)
 {
     destination_ = modulation.destination;
+    map_.set_destination(destination_);
     slider_.set_destination(destination_);
     if (tag_.show(modulation) || held_ != modulation.held) {
         held_ = modulation.held;

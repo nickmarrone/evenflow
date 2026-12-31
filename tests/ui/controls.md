@@ -34,6 +34,7 @@ says "None:" and why.
 | `Next Take`, `Ctrl+Down`; `Previous Take`, `Ctrl+Up` | The next take is put in place of a clip while the loop range goes round; Takes are chosen, named, copied and deleted with the keys and their menu |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
+| `Map Controllers` in the menu *View*, `Ctrl+Shift+M`; `Escape`, which ends it; `Mappings` | A block of pads is mapped by its corners, and Lock holds mapping back; Controllers are mapped without the mouse |
 | `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
 | The audio status line | The device, rate, buffer, threads and MIDI ports are set |
@@ -127,6 +128,7 @@ says "None:" and why.
 | `Perform`, `Build` | Perform enlarges the Grid, and is there again after a restart |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
+| `Map controllers`; `Map <command>` | A knob and a pad are mapped, a range is changed and a mapping removed |
 | `Patch view`, `Cables of the selected module`, `Cables of all CV` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 | `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
 
@@ -309,6 +311,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Show the mappings` (`Mappings`) | A knob and a pad are mapped, a range is changed and a mapping removed |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the CV` (`CV`) | The lower area shows what is selected |
 | `All modules` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
@@ -333,6 +336,17 @@ says "None:" and why.
 | `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
 | `Scope` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Add <part>`, `Remove Last <part>` in the menu of a module | Rows of gates are drawn |
+
+## The mappings of controllers (`controller_map_view`)
+
+| Control | Test |
+| --- | --- |
+| `What to do now`, `Last moved`, `Nothing mapped` | A knob and a pad are mapped, a range is changed and a mapping removed |
+| `What it moves` | None: only text, which the model's test reads ("A click and a turn of a knob map it, as one undo step") |
+| `Map a block of pads` | A block of pads is mapped by its corners, and Lock holds mapping back |
+| `Map a command...` | Controllers are mapped without the mouse |
+| `Done`; a mapping's `<control> to <what> from`, `<control> to <what> to`, `<control> to <what> step`, `<control> to <what> mode`, `<control> to <what> now`, `Remove <control> to <what>` | A knob and a pad are mapped, a range is changed and a mapping removed |
+| `<control> to <what> kept in`, `<control> to <what> moves` | Controllers are mapped without the mouse |
 
 ## Where a module goes (`mapping_list`)
 
@@ -468,7 +482,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Reversed` | A clip is reversed from the menu, and in its tab |
-| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
+| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Velocity to volume`, `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | Of a clip on the Timeline: `Position`, `Length`, `Fade in`, `Fade out`, their curves, `Crossfade`, `Crossfade shape` (`Equal power`, `Equal gain`) | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Formants` (`Keep formants`) | A clip's gain, pitch and Stretch mode are set |
@@ -648,7 +662,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| A port's switches and offset, `Note` | A MIDI port's switches and offset are set |
+| A port's switches and offset, an output's answers (`Empty`, `Filled`, `Waiting`, `Playing`, `Recording`), `Note` | A MIDI port's switches and offset are set |
 
 ## Settings: plugins (`plugin_settings_page`)
 

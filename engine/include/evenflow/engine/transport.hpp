@@ -227,7 +227,17 @@ public:
 
     // Before process(): the user plays, on that frame of the block it starts, or as soon as a
     // clock or a count-in lets it (MAP-9). Nothing if it plays.
-    void play_at(std::uint32_t frame) noexcept EVENFLOW_REALTIME { plays_at_ = frame; }
+    void play_at(std::uint32_t frame) noexcept EVENFLOW_REALTIME
+    {
+        plays_at_ = frame;
+        plays_for_launch_ = false;
+    }
+    // The same as play_for_launch(), on that frame.
+    void play_for_launch_at(std::uint32_t frame) noexcept EVENFLOW_REALTIME
+    {
+        plays_at_ = frame;
+        plays_for_launch_ = true;
+    }
     [[nodiscard]] bool playing() const noexcept EVENFLOW_REALTIME { return playing_; }
     // Whether it plays, is counted in, or waits for the clock to play.
     [[nodiscard]] bool runs() const noexcept EVENFLOW_REALTIME
@@ -424,6 +434,7 @@ private:
     std::optional<CountIn> count_in_{};
     bool stops_at_once_ = false;
     std::optional<std::uint32_t> plays_at_; // play_at()
+    bool plays_for_launch_ = false;
     // Playing in time with the clock source, `apart_` ticks, a whole number of
     // clocks, ahead of where it is: not 0 only if it did not start the transport.
     bool in_time_ = false;

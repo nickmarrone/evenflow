@@ -891,7 +891,7 @@ bool ModulationModel::has(const Picked& picked) const
 
 std::string ModulationModel::mapped_voices(const engine::ModulationDestination& destination) const
 {
-    return mapping() ? voices_text(session_.project(), engine_, mapping_->source, destination)
+    return source_waits() ? voices_text(session_.project(), engine_, mapping_->source, destination)
                      : std::string();
 }
 
@@ -1101,7 +1101,7 @@ ModulationModel::View ModulationModel::view() const
         const engine::ModulatorKind& kind = module.modulator.kind;
         return has_own_view(kind) ? kind.index() : std::variant_size_v<engine::ModulatorKind>;
     });
-    if (mapping()) {
+    if (source_waits()) {
         view.mapping = mapping_->source;
         view.mapping_source = full_name(project, mapping_->source);
         view.mapping_per_voice = track_of_voices(project, mapping_->source).has_value();
@@ -2137,7 +2137,7 @@ std::string ModulationModel::map_strength(const engine::ModulationSource& source
     return said;
 }
 
-bool ModulationModel::mapping() const
+bool ModulationModel::source_waits() const
 {
     return mapping_ && has(*mapping_);
 }
@@ -2295,7 +2295,7 @@ std::string ModulationModel::refusal(const engine::ModulationSource& source,
 
 std::string ModulationModel::click(const engine::ModulationDestination& destination)
 {
-    if (mapping()) {
+    if (source_waits()) {
         if (std::string refused = refusal(mapping_->source, destination); !refused.empty()) {
             mapping_.reset();
             return refused;
@@ -2394,6 +2394,9 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
                                     const char* gone)
 {
     if (!mapping_) {
+        if (picks_) {
+            return picks_(destination);
+        }
         return "Pick a modulator to map first.";
     }
     const Picked picked = *mapping_;

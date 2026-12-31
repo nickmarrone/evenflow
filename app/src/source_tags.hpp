@@ -19,6 +19,7 @@ public:
     struct Waiting {
         look::Source kind = look::Source::note;
         std::string tag;
+        bool controllers = false; // no Source, but controllers are being mapped (MAP-3)
     };
 
     SourceGuide() { current_ = this; }
@@ -37,6 +38,12 @@ public:
 
     // The Source that waits for what it is to move; none when no mapping is being made.
     [[nodiscard]] virtual std::optional<Waiting> waiting_source() const = 0;
+    // What controllers move it, short, and where the one stands that waits to be picked up, as
+    // the control counts (MAP-8); empty and none without any.
+    [[nodiscard]] virtual std::string
+    controllers_of(const engine::ModulationDestination& destination) const = 0;
+    [[nodiscard]] virtual std::optional<double>
+    waits_at(const engine::ModulationDestination& destination) const = 0;
     // Lists what moves a control, at its tag; each leads to its Source.
     virtual void list_sources(juce::Component& at, const ControlModulation& modulation) = 0;
     // Whether this part of the window shows a jack in Patch view (UI-94).
@@ -116,7 +123,8 @@ private:
 };
 
 // Lies over a control that the waiting Source can move: a frame in the Source's colour, with
-// a plus and its tag at the right end (UI-93). A click maps it.
+// a plus and its tag at the right end (UI-93). A click maps it. While controllers are mapped
+// it is a plain frame, thicker with what moves the control already (UI-158).
 class MapButton final : public juce::Button {
 public:
     static constexpr int sign_height = 18;
@@ -127,6 +135,13 @@ public:
     // get of a Source with a value for each voice (VOX-5): "Per voice", "Mono", or nothing.
     void offer(bool can, const std::string& voices = {});
     void offer(const std::optional<SourceGuide::Waiting>& source, const std::string& voices = {});
+    // Of what it is, before offer(): for what moves it.
+    void set_destination(const std::optional<engine::ModulationDestination>& destination)
+    {
+        destination_ = destination;
+    }
+    // While controllers are mapped, with what moves this already.
+    void offer_controllers(bool on, const std::string& moved_by);
     // Only the frame and the plus, where there is no room for the tag.
     void set_small(bool small) { small_ = small; }
     [[nodiscard]] int sign_width() const;
@@ -134,7 +149,11 @@ public:
     void paintButton(juce::Graphics& g, bool over, bool down) override;
 
 private:
+    void show_sign(const juce::String& sign);
+
+    std::optional<engine::ModulationDestination> destination_;
     look::Source kind_ = look::Source::note;
+    bool controllers_ = false;
     bool small_ = false;
 };
 

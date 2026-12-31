@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace evenflow::app {
@@ -99,6 +100,10 @@ public:
     // that a Range sets goes on until the pointer moves, and is dragged from there
     // (MOD-24).
     void follow(double value);
+    // Where the controller stands that has to pass the value first, and which way it has to go
+    // (UI-159): a thin line with an arrow, over all of it. follow() looks for it.
+    void show_waiting(const std::optional<double>& at);
+    void paintOverChildren(juce::Graphics& g) override;
 
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
@@ -115,6 +120,7 @@ private:
     bool menu_open_ = false; // the press that is going on opened it
     Shown mark_;
     bool tells_now_ = false;
+    std::optional<double> waits_at_;
     Gesture gesture_;
     FineDrag drag_;
     bool pressed_only_ = false; // the pointer has not moved since

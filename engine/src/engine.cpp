@@ -30,6 +30,14 @@
 namespace evenflow::engine {
 
 namespace {
+
+// The first tick of the block from that frame on, less than a millisecond later; the one after
+// the block if it has no more.
+Tick tick_from(const TransportBlock& block, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    const TickPosition there = block.rate().advance(block.start(), frame);
+    return std::max(block.first_tick(), there.tick + (there.fraction > 0 ? 1 : 0));
+}
 // How many blocks the outputs stay closed once all is emptied (TR-14): a plugin is told
 // with the next block, and may answer a block or two later.
 constexpr int blocks_to_empty = 4;
@@ -60,6 +68,7 @@ Engine::~Engine() = default;
 
 void Engine::prepare(const AudioFormat& format)
 {
+    ++times_prepared_;
     const double rate = std::round(format.sample_rate);
     // `!(a && b)` also refuses NaN.
     if (!(rate >= 1.0 && rate <= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))) {
@@ -330,6 +339,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (presses.plays) {
         transport_.play_at(*presses.plays);
     }
+    if (presses.launches && !presses.plays) {
+        transport_.play_for_launch_at(*presses.launches);
+    }
     const bool plays = transport_.playing();
     if (presses.stops && !plays) {
         transport_.stop_at_once(); // a count-in, or a wait for the clock
@@ -352,10 +364,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     played_ = transport.playing();
     std::optional<Tick> stops_at = stop_at_;
     if (presses.stops && transport.playing()) {
-        // On the first tick from there on, less than a millisecond later.
-        const TickPosition pressed = transport.rate().advance(transport.start(), *presses.stops);
-        const Tick tick = std::max(transport.first_tick(),
-                                   pressed.tick + (pressed.fraction > 0 ? 1 : 0));
+        const Tick tick = tick_from(transport, *presses.stops);
         if (tick >= transport.end_tick()) {
             transport_.stop_at_once(); // with the next block
         } else if (!stops_at || tick < *stops_at) {
@@ -379,6 +388,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     apply_commands(transport);
+    apply_pads(block, transport);
+    if (hears_controls_.load(std::memory_order_relaxed)) {
+        report_controls(block);
+    }
     if (silences) {
         begin_silence();
     }
@@ -916,6 +929,11 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             *block.midi_outputs[port], block.frames,
             current != nullptr ? current->midi_output_delay(port) : 0,
             current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
+    }
+    while (const auto answer = answers_to_send_.try_pop()) {
+        if (answer->port < block.midi_outputs.size()) {
+            (void)block.midi_outputs[answer->port]->push(0, answer->message);
+        }
     }
     if (current != nullptr) {
         for (CvLine& line : current->cv_lines()) {
@@ -2195,7 +2213,8 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
     EVENFLOW_REALTIME
 {
     RenderGraph* const current = graphs_.playing();
-    if (current == nullptr || (current->controllers().empty() && current->triggers().empty())) {
+    if (current == nullptr || (current->controllers().empty() && current->triggers().empty()
+                               && current->pads().empty())) {
         return;
     }
     const std::span<ControllerNode> nodes = current->controllers();
@@ -2211,12 +2230,22 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
                 return node.port == event.port && node.trigger.pressed(event.message);
             });
         bool passes_on = false;
+        for (const PadNode& node : current->pads()) {
+            if (node.port == event.port && node.mapping.hit(event.message)) {
+                mapped = true;
+                passes_on = passes_on || node.mapping.passes_on;
+            }
+        }
         for (ControllerNode& node : nodes) {
             if (node.port != event.port) {
                 continue;
             }
             const ControlReader::Heard heard =
                 node.reader.hear(node.mapping.control, event.message);
+            if (heard.mine) {
+                node.quiet = 0.0;
+                node.heard = node.mapping.steps ? std::nullopt : heard.position;
+            }
             mapped = mapped || heard.mine;
             passes_on = passes_on || (heard.mine && node.mapping.passes_on);
             if (heard.position) {
@@ -2239,6 +2268,51 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
             node.wait_told = node.wait_told || told;
         }
     }
+    const std::span<ControllerPlace> places = current->controller_places();
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        ControllerNode& node = nodes[n];
+        const std::optional<double> stands = current->stands_at(node.mapping.destination);
+        const double way = node.to - node.from;
+        places[n].stands.store(stands && way != 0.0
+                                   ? std::clamp((*stands - node.from) / way, 0.0, 1.0)
+                                   : -1.0,
+                               std::memory_order_relaxed);
+        places[n].heard.store(node.heard.value_or(-1.0), std::memory_order_relaxed);
+        places[n].moves.store(node.quiet < quiet_seconds, std::memory_order_relaxed);
+        node.quiet += frames * seconds_per_frame_;
+    }
+}
+
+std::optional<Engine::ControlPlace> Engine::control_place(ControllerMappingId mapping) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    if (graph == nullptr) {
+        return std::nullopt;
+    }
+    const std::span<ControllerNode> nodes = graph->controllers();
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        if (nodes[n].mapping.id == mapping) {
+            const ControllerPlace& place = graph->controller_places()[n];
+            const auto known = [](const std::atomic<double>& value) {
+                const double now = value.load(std::memory_order_relaxed);
+                return now >= 0.0 ? std::optional(now) : std::nullopt;
+            };
+            return ControlPlace{.stands = known(place.stands),
+                                .heard = known(place.heard),
+                                .moves = place.moves.load(std::memory_order_relaxed)};
+        }
+    }
+    return std::nullopt;
+}
+
+bool Engine::answer(std::string_view output, const MidiMessage& message)
+{
+    const auto port =
+        std::ranges::find(connections_.midi_outputs, output, &MidiOutputPort::name);
+    return port != connections_.midi_outputs.end()
+           && answers_to_send_.try_push(
+               {.port = static_cast<std::uint32_t>(port - connections_.midi_outputs.begin()),
+                .message = message});
 }
 
 void Engine::turn(RenderGraph& current, ControllerNode& node, double position, int steps,
@@ -2301,6 +2375,91 @@ void Engine::turn(RenderGraph& current, ControllerNode& node, double position, i
     });
 }
 
+template <class Function>
+void Engine::for_each_hit(const AudioBlock& block, Function hit) noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const current = graphs_.playing();
+    if (current == nullptr) {
+        return;
+    }
+    const SceneId selected = selected_scene_.load(std::memory_order_relaxed);
+    for (PadNode& node : current->pads()) {
+        if (node.port >= block.midi_inputs.size()) {
+            continue;
+        }
+        const auto from = std::ranges::find(node.scenes, node.mapping.scene.value_or(selected));
+        const std::size_t first =
+            from != node.scenes.end() ? static_cast<std::size_t>(from - node.scenes.begin()) : 0;
+        const auto across = static_cast<std::size_t>(node.mapping.across);
+        for (const MidiEvent& event : block.midi_inputs[node.port]->events()) {
+            const std::optional<PadMapping::Hit> found =
+                event.frame < block.frames ? node.mapping.hit(event.message) : std::nullopt;
+            if (found) {
+                hit(node, *found, first + found->pad / across, event.frame);
+            }
+        }
+    }
+}
+
+void Engine::apply_pads(const AudioBlock& block, const TransportBlock& transport) noexcept
+    EVENFLOW_REALTIME
+{
+    const bool playing = transport.playing() || transport.launches_wait();
+    for_each_hit(block, [&](PadNode& node, const PadMapping::Hit& hit, std::size_t scene,
+                            std::uint32_t frame) noexcept EVENFLOW_REALTIME {
+        RenderGraph& graph = *graphs_.playing();
+        const std::optional<Tick> asked =
+            transport.playing() ? std::optional(tick_from(transport, frame)) : std::nullopt;
+        std::optional<PadNode::Held>& held = node.held[hit.pad];
+        if (held) { // it goes up, or did so unseen
+            graph.press_clip(held->track, held->clip, false, asked);
+            held.reset();
+        }
+        if (!hit.down || scene >= node.scenes.size()) {
+            return;
+        }
+        const SceneId row = node.scenes[scene];
+        if (!node.mapping.track) {
+            if (playing) {
+                scenes_->launch(row, graph.launch_quantization());
+                graph.launch_scene(row, asked, hit.velocity);
+                (void)pad_presses_.try_push({.scene = row});
+            }
+            return;
+        }
+        const auto across = static_cast<std::size_t>(node.mapping.across);
+        const PadNode::Target& target = node.targets[scene * across + hit.pad % across];
+        switch (target.kind) {
+        case PadNode::Target::Kind::none: break;
+        case PadNode::Target::Kind::empty:
+            (void)pad_presses_.try_push({.track = target.track, .scene = row});
+            break;
+        case PadNode::Target::Kind::group:
+            if (playing) {
+                graph.launch_group(target.track, row, asked, hit.velocity);
+            }
+            break;
+        case PadNode::Target::Kind::clip:
+            if (playing) {
+                graph.press_clip(target.track, target.clip, true, asked, hit.velocity);
+                if (node.mapping.control.kind != ControlKind::program_change) {
+                    held = {.track = target.track, .clip = target.clip};
+                }
+            }
+            break;
+        }
+    });
+}
+
+std::vector<PadPress> Engine::take_pad_presses()
+{
+    std::vector<PadPress> pressed;
+    while (const auto next = pad_presses_.try_pop()) {
+        pressed.push_back(*next);
+    }
+    return pressed;
+}
+
 Engine::Presses Engine::hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     Presses heard;
@@ -2348,6 +2507,20 @@ Engine::Presses Engine::hear_triggers(const AudioBlock& block) noexcept EVENFLOW
             }
         }
     }
+    // A launch starts the transport too (TR-3).
+    for_each_hit(block, [&](const PadNode& node, const PadMapping::Hit& hit, std::size_t scene,
+                            std::uint32_t frame) noexcept EVENFLOW_REALTIME {
+        if (!hit.down || scene >= node.scenes.size() || heard.launches) {
+            return;
+        }
+        const auto across = static_cast<std::size_t>(node.mapping.across);
+        using Kind = PadNode::Target::Kind;
+        const Kind kind = node.mapping.track ? node.targets[scene * across + hit.pad % across].kind
+                                             : Kind::group;
+        if (kind == Kind::clip || kind == Kind::group) {
+            heard.launches = frame;
+        }
+    });
     return heard;
 }
 
@@ -2360,6 +2533,30 @@ std::vector<ControlPress> Engine::take_control_presses()
     return pressed;
 }
 
+void Engine::report_controls(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t port = 0; port < block.midi_inputs.size(); ++port) {
+        for (const MidiEvent& event : block.midi_inputs[port]->events()) {
+            // With no room left there is enough to tell the control by.
+            (void)heard_controls_.try_push(
+                {.port = static_cast<std::uint32_t>(port), .message = event.message});
+        }
+    }
+}
+
+std::vector<Engine::HeardControl> Engine::take_heard_controls()
+{
+    std::vector<HeardControl> heard;
+    const std::vector<MidiInputPort>& ports = connections().midi_inputs;
+    while (const auto next = heard_controls_.try_pop()) {
+        if (hears_controls_.load(std::memory_order_relaxed) && next->port < ports.size()
+            && ports[next->port].remote) {
+            heard.push_back({.port = ports[next->port].name, .message = next->message});
+        }
+    }
+    return heard;
+}
+
 std::vector<WaitingControl> Engine::waiting_controls() const
 {
     std::vector<WaitingControl> waiting;
@@ -2368,7 +2565,8 @@ std::vector<WaitingControl> Engine::waiting_controls() const
             compiled_project_
             && std::ranges::any_of(compiled_project_->controller_mappings(),
                                    [&each](const ControllerMapping& mapping) {
-                                       return mapping.id == each.mapping
+                                       return mapping.pick_up != PickUpMode::jump && !mapping.steps
+                                              && mapping.id == each.mapping
                                               && mapping.destination == each.destination;
                                    });
         if (there) {

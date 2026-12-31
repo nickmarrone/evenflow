@@ -455,6 +455,28 @@ private:
     std::vector<Place> seen_;
 };
 
+namespace {
+// What a pad can be mapped to, and what of it is (UI-158).
+void paint_mappable(juce::Graphics& g, juce::Rectangle<int> bounds, const juce::String& pad)
+{
+    auto style = look::can_be_mapped(look::Source::note);
+    style.line_width = pad.isEmpty() ? 1.0F : 2.0F;
+    parts::paint_shape(g, bounds.toFloat(), style);
+    if (pad.isEmpty()) {
+        return;
+    }
+    const auto font = parts::font(look::smallest_text, parts::Weight::bold);
+    const int width = juce::roundToInt(parts::width_of(pad, font)) + 9;
+    const auto sign = bounds.reduced(3).removeFromRight(width).withSizeKeepingCentre(
+        width, std::min(18, bounds.getHeight() - 6));
+    g.setColour(parts::to_juce(look::source_colour(look::Source::note)));
+    g.fillRoundedRectangle(sign.toFloat(), 3.0F);
+    g.setColour(parts::to_juce(look::ink_on_light));
+    g.setFont(font);
+    g.drawText(pad, sign, juce::Justification::centred, false);
+}
+} // namespace
+
 // The Slots.
 class GridView::Body final : public juce::Component, public PaintsParts {
 public:
@@ -466,6 +488,10 @@ public:
             if (one.bounds.expanded(layout::gap).intersects(g.getClipBounds())) {
                 parts::paint_slot(g, one.bounds.toFloat(), one.slot, one.group, one.selected,
                                   owner_.large());
+                if (one.mappable) {
+                    paint_mappable(g, one.bounds,
+                                   one.pad ? juce::String(*one.pad) : juce::String());
+                }
             }
         }
     }
@@ -572,6 +598,15 @@ public:
                 part.selected =
                     slot_selected && selection.track == track && selection.scene == scene;
                 parts.push_back(part);
+                if (owner_.maps()) {
+                    if (const auto pad = owner_.controllers_->pad_of(
+                            {model.track_id(track), model.scene_id(scene)})) {
+                        parts.push_back({.role = "marker",
+                                         .name = "Pad of " + part.name,
+                                         .value = juce::String(*pad),
+                                         .bounds = part.bounds});
+                    }
+                }
                 if (slot.playing) {
                     parts.push_back({.role = "progress",
                                      .name = part.name,
@@ -645,6 +680,9 @@ public:
         owner_.repaint();
         if (event.mods.isPopupMenu()) {
             owner_.show_selection_menu();
+            return;
+        }
+        if (owner_.pick_selected()) {
             return;
         }
         if (model.is_group(cell->track)) {
@@ -796,6 +834,11 @@ public:
         for (std::size_t scene = 0; scene < shown.size(); ++scene) {
             if (bounds_of(scene).intersects(g.getClipBounds())) {
                 parts::paint_scene(g, bounds_of(scene).toFloat(), shown[scene], owner_.large());
+                if (owner_.maps()) {
+                    paint_mappable(g, bounds_of(scene),
+                                   utf8(owner_.controllers_->mark_of(
+                                       owner_.model_.scene_id(scene))));
+                }
             }
         }
     }
@@ -858,6 +901,8 @@ public:
         owner_.repaint();
         if (event.mods.isPopupMenu()) {
             owner_.show_selection_menu();
+        } else if (owner_.pick_selected()) {
+            return;
         } else if (event.x < launch_zone) {
             owner_.model_.launch_scene(*scene);
             owner_.reveal_selected_scene();
@@ -1631,6 +1676,11 @@ std::vector<GridView::SeenSlot> GridView::visible_slots() const
                          model_.slot(columns[column], scene),
                          slot_selected && selection.track == columns[column]
                              && selection.scene == scene};
+            one.mappable = maps();
+            if (one.mappable) {
+                one.pad = controllers_->pad_of(
+                    {model_.track_id(columns[column]), model_.scene_id(scene)});
+            }
             // Its bar moves by whole pixels.
             one.slot.progress = in_whole_pixels(one.slot.progress, bounds.getWidth());
             seen.push_back(std::move(one));
@@ -2266,8 +2316,28 @@ void GridView::ungroup_selected()
     edited();
 }
 
+// While controllers are mapped, what is selected is what the next pad is for.
+bool GridView::pick_selected()
+{
+    using Kind = GridModel::Selection::Kind;
+    if (!maps()) {
+        return false;
+    }
+    const GridModel::Selection now = model_.selection();
+    if (now.kind == Kind::scene) {
+        show_message(controllers_->pick(model_.scene_id(now.scene)));
+    } else if (now.kind == Kind::clip || now.kind == Kind::empty_slot) {
+        show_message(controllers_->pick(ControllerMapModel::Slot{model_.track_id(now.track),
+                                                                 model_.scene_id(now.scene)}));
+    }
+    return true;
+}
+
 void GridView::launch_selected()
 {
+    if (pick_selected()) {
+        return;
+    }
     (void)model_.launch_selection();
     tell_remark();
     reveal_selected_scene();
@@ -2295,6 +2365,9 @@ void GridView::record_below()
 
 void GridView::press_launch_selected()
 {
+    if (pick_selected()) {
+        return;
+    }
     (void)model_.press_launch_selection();
     tell_remark();
     reveal_selected_scene();

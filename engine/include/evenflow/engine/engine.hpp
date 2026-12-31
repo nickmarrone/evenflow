@@ -132,6 +132,13 @@ struct TrackPlayback {
     std::optional<Tick> back_left;
 };
 
+// A message of a MIDI port, on its way to the audio thread (Engine::answer()) or from it
+// (Engine::take_heard_controls()).
+struct PortMessage {
+    std::uint32_t port = 0;
+    MidiMessage message{};
+};
+
 // The Retrigger control, pressed or let go (Engine::retrigger()).
 struct HandPress {
     ModulatorId modulator{};
@@ -666,6 +673,42 @@ public:
     // What the buttons of DeviceConnections::triggers did since the last call, in order. Those
     // that the engine acts on by itself are among them. UI thread, regularly.
     [[nodiscard]] std::vector<ControlPress> take_control_presses();
+    // What pads did since the last call that is the UI's to do. UI thread, regularly.
+    [[nodiscard]] std::vector<PadPress> take_pad_presses();
+    // What comes in on the ports with Remote on, mapped or not, for as long as it is asked for:
+    // a control is found by moving it (MAP-3). UI thread, regularly while it is on.
+    struct HeardControl {
+        std::string port;
+        MidiMessage message{};
+    };
+    void hear_controls(bool on) noexcept { hears_controls_.store(on, std::memory_order_relaxed); }
+    [[nodiscard]] std::vector<HeardControl> take_heard_controls();
+    // Where the parameter of a mapping is between the mapping's ends, from 0 to 1, and what its
+    // control last said that it is; none for what is not known. `moves` until the control has
+    // been quiet for a while (MAP-14). None if nothing listens to it. UI thread.
+    struct ControlPlace {
+        std::optional<double> stands{};
+        std::optional<double> heard{};
+        bool moves = false;
+    };
+    static constexpr double quiet_seconds = 0.5;
+    [[nodiscard]] std::optional<ControlPlace> control_place(ControllerMappingId mapping) noexcept;
+    // Sends it on this MIDI output with the next block, past all delays (MAP-13). False if there
+    // is no such port, or too much waits already. UI thread.
+    [[nodiscard]] bool answer(std::string_view output, const MidiMessage& message);
+    // How often a device has been started: what was told to another is to be told again.
+    [[nodiscard]] std::uint32_t times_prepared() const noexcept { return times_prepared_; }
+
+    // The Scene that is selected, from which blocks of pads may go (GRID-80); until it is
+    // told, or if it is gone, the first. Any thread.
+    void set_selected_scene(SceneId scene) noexcept
+    {
+        selected_scene_.store(scene, std::memory_order_relaxed);
+    }
+    [[nodiscard]] SceneId selected_scene() const noexcept
+    {
+        return selected_scene_.load(std::memory_order_relaxed);
+    }
     // Those that wait to be picked up, as of the last call of take_control_moves().
     [[nodiscard]] std::vector<WaitingControl> waiting_controls() const;
     static constexpr double release_seconds = 0.05;
@@ -832,11 +875,20 @@ private:
     // tracks hear (MAP-2).
     void apply_controllers(const TransportBlock& block, std::uint32_t frames) noexcept
         EVENFLOW_REALTIME;
+    // What the pads do in the whole block: `hit` gets a node, what is hit of it, the row of
+    // targets or Scene that this is by now, if there is one, and the frame.
+    template <class Function>
+    void for_each_hit(const AudioBlock& block, Function hit) noexcept EVENFLOW_REALTIME;
+    // Launches from pads, each on the first tick from its frame on.
+    void report_controls(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
+    void apply_pads(const AudioBlock& block, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
     // Hears the buttons of the whole block, before the transport runs in it.
     struct Presses {
         std::optional<std::uint32_t> plays{}; // on that frame
         std::optional<std::uint32_t> stops{};
         bool silences = false;
+        std::optional<std::uint32_t> launches{}; // a pad does, on that frame
     };
     [[nodiscard]] Presses hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Where a control that is at `position`, or has gone so many `steps`, puts the parameter.
@@ -920,6 +972,14 @@ private:
     SpscQueue<ControllerMove, hand_capacity> controller_moves_; // from the audio thread
     std::uint64_t controller_number_ = 0;                       // audio thread: of the last one
     SpscQueue<ControlPress, hand_capacity> presses_; // from the audio thread
+    SpscQueue<PadPress, hand_capacity> pad_presses_;  // likewise
+    std::atomic<SceneId> selected_scene_{};
+    std::atomic<bool> hears_controls_{false};
+    static constexpr std::size_t heard_capacity = 1024;
+    SpscQueue<PortMessage, heard_capacity> heard_controls_; // from the audio thread
+    static constexpr std::size_t answer_capacity = 1024;
+    std::uint32_t times_prepared_ = 0;
+    SpscQueue<PortMessage, answer_capacity> answers_to_send_; // to the audio thread
     std::vector<ControllerMove> moved_; // UI thread: given out by take_control_moves()
     std::vector<WaitingControl> waiting_;
     // UI thread only: the controls held, and the moves the queue had no room for, one for

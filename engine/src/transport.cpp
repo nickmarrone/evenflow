@@ -123,7 +123,9 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
         apply(*command, clock);
     }
     if (const auto frame = std::exchange(plays_at_, std::nullopt); frame && !runs()) {
-        if (clock != nullptr || count_in_bars_ > 0) {
+        if (clock != nullptr && plays_for_launch_) {
+            launch_waits_ = true;
+        } else if (clock != nullptr || count_in_bars_ > 0) {
             start_playing(clock);
         } else {
             start_within(*frame, next_tick_);

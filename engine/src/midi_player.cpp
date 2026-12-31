@@ -3,6 +3,7 @@
 #include "midi_player.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace evenflow::engine {
@@ -67,6 +68,11 @@ void MidiPlayer::rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept
     told_ = make_none_told();
 }
 
+std::uint8_t MidiPlayer::velocity_of(const MidiNote& note) const noexcept EVENFLOW_REALTIME
+{
+    return static_cast<std::uint8_t>(std::max(std::lround(note.velocity * level_), 1L));
+}
+
 void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
                        BlockNotes& out, Tick into, bool resumes) noexcept EVENFLOW_REALTIME
 {
@@ -99,7 +105,7 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
             // Notes of one pitch do not overlap, so none sounds yet.
             ends_at_[note.pitch] = at + (ends - from);
             ++sounding_;
-            out.note_on(note.pitch, note.velocity, frame);
+            out.note_on(note.pitch, velocity_of(note), frame);
         }
     }
 }
@@ -196,7 +202,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             ends_at_[note.pitch] =
                 anchor_transport_ + (std::min(note.end(), clip.segment_end()) - anchor_clip_);
             ++sounding_;
-            out.note_on(note.pitch, note.velocity, frame);
+            out.note_on(note.pitch, velocity_of(note), frame);
         }
     }
     position_ = anchor_clip_ + (to - anchor_transport_);

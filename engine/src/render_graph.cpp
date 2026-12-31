@@ -1897,7 +1897,8 @@ void RenderGraph::stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 }
 
 void RenderGraph::press_clip(TrackId track, ClipId clip, bool down,
-                             std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+                             std::optional<Tick> asked, double velocity) noexcept
+    EVENFLOW_REALTIME
 {
     TrackNode* const node = find(track);
     if (node == nullptr) {
@@ -1906,7 +1907,7 @@ void RenderGraph::press_clip(TrackId track, ClipId clip, bool down,
     for (const ClipNode& pressed : node->clips) {
         if (pressed.id == clip) {
             if (down) {
-                node->playing.player.press(pressed, asked);
+                node->playing.player.press(pressed, asked, velocity);
             } else {
                 node->playing.player.release(pressed, asked);
             }
@@ -1923,10 +1924,10 @@ void RenderGraph::stop_track(TrackId track, std::optional<Tick> asked) noexcept 
     }
 }
 
-void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcept
+void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked, double velocity) noexcept
     EVENFLOW_REALTIME
 {
-    launch_row(scene, std::nullopt, asked);
+    launch_row(scene, std::nullopt, asked, velocity);
 }
 
 void RenderGraph::come(const SceneNode* scene, Tick tick) noexcept EVENFLOW_REALTIME
@@ -1948,14 +1949,15 @@ void RenderGraph::come(const SceneNode* scene, Tick tick) noexcept EVENFLOW_REAL
     }
 }
 
-void RenderGraph::launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept
-    EVENFLOW_REALTIME
+void RenderGraph::launch_group(TrackId group, SceneId scene, std::optional<Tick> asked,
+                               double velocity) noexcept EVENFLOW_REALTIME
 {
-    launch_row(scene, group, asked);
+    launch_row(scene, group, asked, velocity);
 }
 
 void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
-                             std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+                             std::optional<Tick> asked, double velocity) noexcept
+    EVENFLOW_REALTIME
 {
     for (const SceneNode& node : scenes_) {
         if (node.id != scene) {
@@ -1971,7 +1973,8 @@ void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
             } else if (entry.clip != SceneEntry::play_on) {
                 track.playing.player.launch(track.clips[entry.clip], asked,
                                             project_quantization_,
-                                            group || clock_source_.exists() ? std::nullopt : node.tempo);
+                                            group || clock_source_.exists() ? std::nullopt : node.tempo,
+                                            velocity);
             }
         }
         return;
@@ -2268,6 +2271,13 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         for (const TriggerNode& old : previous.triggers_) {
             if (old.trigger == node.trigger) {
                 node.down = old.down;
+            }
+        }
+    }
+    for (PadNode& node : pads_) {
+        for (PadNode& old : previous.pads_) {
+            if (old.mapping.id == node.mapping.id && old.held.size() == node.held.size()) {
+                std::ranges::copy(old.held, node.held.begin());
             }
         }
     }

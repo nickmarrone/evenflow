@@ -34,6 +34,13 @@ public:
         }
     }
 
+    // Where a controller that waits to be picked up stands (MAP-8), as the control counts.
+    [[nodiscard]] std::optional<double> controller_waits_at() const
+    {
+        const auto* const guide = SourceGuide::current();
+        return guide != nullptr && destination_ ? guide->waits_at(*destination_) : std::nullopt;
+    }
+
 protected:
     void add_control_items(juce::PopupMenu& menu) const
     {

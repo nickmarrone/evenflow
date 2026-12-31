@@ -887,6 +887,7 @@ MidiClip Project::copy_of(const MidiClip& clip)
 void Project::remove_track(TrackId track)
 {
     const std::size_t from = position_of(track);
+    leave_tracks(from, track_end(from));
     tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
                   tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(from)));
     make_whole();
@@ -3071,6 +3072,80 @@ void Project::remove_controller_mapping(ControllerMappingId mapping)
     }
 }
 
+void Project::check(const PadMapping& mapping) const
+{
+    if (const auto refused = refusal(mapping)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    if (mapping.track && track(*mapping.track).kind == TrackKind::return_track) {
+        throw std::out_of_range("Project: a Return has no Slots");
+    }
+    if (mapping.scene
+        && std::ranges::find(scenes_, *mapping.scene, &Scene::id) == scenes_.end()) {
+        throw std::out_of_range("Project: no such Scene");
+    }
+}
+
+PadMappingId Project::add_pad_mapping(PadMapping mapping)
+{
+    check(mapping);
+    mapping.id = PadMappingId{new_id()};
+    pad_mappings_.push_back(std::move(mapping));
+    return pad_mappings_.back().id;
+}
+
+void Project::set_pad_mapping(const PadMapping& mapping)
+{
+    const auto found = std::ranges::find(pad_mappings_, mapping.id, &PadMapping::id);
+    if (found == pad_mappings_.end()) {
+        throw std::out_of_range("Project: no such mapping of pads");
+    }
+    check(mapping);
+    *found = mapping;
+}
+
+void Project::remove_pad_mapping(PadMappingId mapping)
+{
+    if (std::erase_if(pad_mappings_,
+                      [mapping](const PadMapping& each) { return each.id == mapping; })
+        == 0) {
+        throw std::out_of_range("Project: no such mapping of pads");
+    }
+}
+
+void Project::leave_tracks(std::size_t from, std::size_t end)
+{
+    std::erase_if(pad_mappings_, [&](PadMapping& mapping) {
+        if (!mapping.track) {
+            return false;
+        }
+        const std::size_t first = position_of(*mapping.track);
+        if (first < from || first >= end) {
+            return false;
+        }
+        if (first + static_cast<std::size_t>(mapping.across) <= end || end >= tracks_.size()
+            || tracks_[end].kind == TrackKind::return_track) {
+            return true;
+        }
+        mapping.track = tracks_[end].id;
+        return false;
+    });
+}
+
+void Project::leave_scene(std::size_t scene)
+{
+    std::erase_if(pad_mappings_, [&](PadMapping& mapping) {
+        if (mapping.scene != scenes_[scene].id) {
+            return false;
+        }
+        if (mapping.down == 1 || scene + 1 >= scenes_.size()) {
+            return true;
+        }
+        mapping.scene = scenes_[scene + 1].id;
+        return false;
+    });
+}
+
 void Project::remove_amount(AmountId amount)
 {
     const ModulationAmount& target = this->amount(amount);
@@ -3549,6 +3624,7 @@ SceneId Project::add_scene(std::string name, std::size_t index)
 void Project::remove_scene(std::size_t scene)
 {
     (void)scene_at(scene);
+    leave_scene(scene);
     scenes_.erase(scenes_.begin() + static_cast<std::ptrdiff_t>(scene));
     for (Track& track : tracks_) {
         track.slots.erase(track.slots.begin() + static_cast<std::ptrdiff_t>(scene));
@@ -4821,6 +4897,14 @@ void Project::set_clip_legato(ClipId id, bool legato)
     change_clip(id, [&](auto& clip) { clip.legato = legato; });
 }
 
+void Project::set_clip_velocity_to_volume(ClipId id, double share)
+{
+    if (!(share >= 0.0 && share <= 1.0)) {
+        throw std::invalid_argument("Project: velocity to volume is from 0 to 100 %");
+    }
+    change_clip(id, [&](auto& clip) { clip.velocity_to_volume = share; });
+}
+
 void Project::set_clip_next_action(ClipId id, const NextAction& action)
 {
     change_clip(id, [&](auto& clip) {
@@ -5825,6 +5909,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
     shot.controller_mappings_ = controller_mappings_;
+    shot.pad_mappings_ = pad_mappings_;
     shot.notes_cables_ = notes_cables_;
     shot.lanes_ = lanes_;
     shot.next_id_ = next_id_;
@@ -5948,6 +6033,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
     controller_mappings_ = snapshot.controller_mappings_;
+    pad_mappings_ = snapshot.pad_mappings_;
     notes_cables_ = snapshot.notes_cables_;
     lanes_ = snapshot.lanes_;
     unmade_id_ = std::max(unmade_id_, next_id_);
@@ -5962,6 +6048,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
         || a.amounts_ != b.amounts_ || a.controller_mappings_ != b.controller_mappings_
+        || a.pad_mappings_ != b.pad_mappings_
         || a.notes_cables_ != b.notes_cables_ || a.lanes_ != b.lanes_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
@@ -6078,6 +6165,7 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
                         + modulators_.capacity() * sizeof(Modulator)
                         + amounts_.capacity() * sizeof(ModulationAmount)
                         + controller_mappings_.capacity() * sizeof(ControllerMapping)
+                        + pad_mappings_.capacity() * sizeof(PadMapping)
                         + notes_cables_.capacity() * sizeof(NotesCable)
                         + lanes_.capacity() * sizeof(AutomationLane) + bytes_of(main_)
                         - sizeof(Track); // in the snapshot itself

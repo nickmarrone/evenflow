@@ -47,11 +47,13 @@ public:
     // Asked for at tick `asked`: plays `clip` from its start marker, in place of
     // the clip playing until then, from the next boundary of `quantization`, or at
     // once without any. `tempo` is the one there will be then, if that is known to be
-    // another (GRID-45), so that it can be got ready. Without `asked`, it waits for the transport to play, as
+    // another (GRID-45), so that it can be got ready. `velocity` is from 0 to 1 (GRID-81).
+    // One asked for later in the block than on its first tick starts there. Without `asked`, it waits for the transport to play, as
     // if asked for then (TR-3). An inactive clip does nothing (AUD-46).
     void launch(const ClipNode& clip, std::optional<Tick> asked,
                 const LaunchQuantization& quantization,
-                std::optional<Tempo> tempo = std::nullopt) noexcept EVENFLOW_REALTIME;
+                std::optional<Tempo> tempo = std::nullopt, double velocity = 1.0) noexcept
+        EVENFLOW_REALTIME;
     // The same, but from `place` in it rather than from its start marker (GRID-51): in ticks,
     // or for an audio clip that is not stretched in seconds of its file.
     void launch_from(const ClipNode& clip, std::optional<Tick> asked,
@@ -91,8 +93,8 @@ public:
     // what that does is up to the clip's launch mode, on the boundaries of its own
     // launch quantization. A launch or stop from elsewhere takes over from a control
     // that is held, which then does nothing when it goes up.
-    void press(const ClipNode& clip, std::optional<Tick> asked, const ClipPlayer& sound) noexcept
-        EVENFLOW_REALTIME;
+    void press(const ClipNode& clip, std::optional<Tick> asked, const ClipPlayer& sound,
+               double velocity = 1.0) noexcept EVENFLOW_REALTIME;
     void release(const ClipNode& clip, std::optional<Tick> asked, const ClipPlayer& sound) noexcept
         EVENFLOW_REALTIME;
 
@@ -186,6 +188,7 @@ private:
         Tick tick = 0; // the one it does,
         std::optional<Tempo> tempo{}; // for a launch: see launch()
         std::optional<double> place{}; // and launch_from()
+        double velocity = 1.0;
         bool held = false; // which is not known until the transport plays
         bool transports = false; // a stop, of the transport itself
     };
@@ -263,8 +266,8 @@ private:
         EVENFLOW_REALTIME;
     // Adds a change to the block's, as it leaves the track.
     void start_clip(const ClipNode& clip, std::optional<double> place, const Due& at,
-                    std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
-        EVENFLOW_REALTIME;
+                    std::span<const ClipNode> clips, ClipPlayer& sound,
+                    double velocity = 1.0) noexcept EVENFLOW_REALTIME;
     void stop_clip(const Due& at, ClipPlayer& sound, bool goes_back = false) noexcept EVENFLOW_REALTIME;
     // The Timeline of the Track in a block, for when it goes back.
     struct Timeline {
@@ -296,6 +299,7 @@ private:
     void take_track(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
 
     bool has_track_ = false;
+    Tick begins_ = 0; // the block's first tick
     std::optional<std::size_t> changed_at_{};
     // What happens on the first frame of the next block rendered. A launch that
     // waits may be asked for after it, so it is apart from that.

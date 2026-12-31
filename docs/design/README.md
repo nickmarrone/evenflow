@@ -300,6 +300,8 @@ The drawings stay as the user approved them. Building them showed that some thin
 - The numbers of the parametric EQ's bands are in two rows of four.
 - In the strips, *Release* takes the place of the Source's tag.
 - In Perform the numbers and buttons of the strips are not enlarged, and *Stop all clips* has no stop sign. Selecting a Source or a clip there does not change the tab.
+- The list of mappings has columns for the control and its port in place of a name for each knob, *Mode* for *Pick-up*, and a button *Map a command...*.
+- *Map controllers* gives way in the smallest window while *Patch view* is on: it is then in the menu *View*, and on Ctrl+Shift+M.
 - A Group, a Return or Main is listed under *Still sounding* only when nothing that goes into it is.
 
 ## Typeface

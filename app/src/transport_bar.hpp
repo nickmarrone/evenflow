@@ -6,6 +6,7 @@
 #include "typing.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/project_session.hpp>
 
@@ -16,6 +17,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+#include <memory>
 #include <vector>
 
 namespace evenflow::app {
@@ -59,6 +62,9 @@ public:
     // The tag of the selected Source; empty if none is.
     void show_selected(const juce::String& tag);
     std::function<void(const Patch&)> on_patch;
+    // The model must outlive the bar. `picked` hears what a click on a command's button gave.
+    void map_with(ControllerMapModel& controllers, std::function<void(const std::string&)> picked);
+    std::function<void()> on_map_controllers; // the switch was clicked
     // The button of Record's menu was clicked; its place, for the menu; whether that is open.
     std::function<void()> on_record_menu;
     [[nodiscard]] juce::Rectangle<int> record_bounds() const
@@ -120,6 +126,15 @@ private:
     juce::TextButton perform_{"Perform"};
     juce::TextButton build_{"Build"};
     LockButton lock_;
+    MapControllersButton map_controllers_;
+    // Over the buttons of commands, while controllers are mapped.
+    struct MappedCommand {
+        CommandId command{};
+        juce::Component* over = nullptr;
+        MapButton map;
+    };
+    std::vector<std::unique_ptr<MappedCommand>> mapped_commands_;
+    ControllerMapModel* controllers_ = nullptr;
     Patch patch_;
     PatchViewButton patch_view_;
     juce::Label cables_caption_{{}, "Cables"};

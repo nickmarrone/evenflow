@@ -98,6 +98,7 @@ public:
         }
         map_.setTitle("Map " + name);
         const bool waited = map_.isVisible();
+        map_.set_destination(destination);
         map_.offer(control.mappable);
         if (map_.isVisible() != waited) {
             face().repaint();
