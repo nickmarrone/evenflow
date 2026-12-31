@@ -322,6 +322,8 @@ void TransportBar::resized()
     const bool roomy = fits(true, true);
     const bool words = roomy || fits(false, true);
     const bool volume = words || fits(false, false);
+    // At the least width with the cables' controls there, Map Controllers is in the View menu.
+    const bool maps = volume || !patch_.on;
     const int close = roomy ? 0 : 4;
     // Its room and that of Keep are always the same, so that Play stays where it is.
     auto record = area.removeFromLeft(record_room).withSizeKeepingCentre(record_room, 36);
@@ -369,9 +371,12 @@ void TransportBar::resized()
     const int patch = words ? 96 : 32;
     lock_.setBounds(right.removeFromRight(lock).withSizeKeepingCentre(lock, 32));
     right.removeFromRight(6);
-    map_controllers_.setBounds(right.removeFromRight(MapControllersButton::width)
-                                   .withSizeKeepingCentre(MapControllersButton::width, 32));
-    right.removeFromRight(6);
+    map_controllers_.setVisible(maps);
+    if (maps) {
+        map_controllers_.setBounds(right.removeFromRight(MapControllersButton::width)
+                                       .withSizeKeepingCentre(MapControllersButton::width, 32));
+        right.removeFromRight(6);
+    }
     patch_view_.setBounds(right.removeFromRight(patch).withSizeKeepingCentre(patch, 32));
     right.removeFromRight(8);
     const int layouts_width = words ? 126 : 104;
