@@ -307,3 +307,49 @@ _Avoid_: Onset
 
 **Slice**:
 The part of a clip from one cut to the next, which the Stretch mode *Slices* plays at its own speed.
+
+### Playing and finding (milestone 5, proposed)
+
+**Controller mapping**:
+Joins a knob, button or pad of a MIDI controller to something in Evenflow.
+_Avoid_: MIDI learn
+
+**Pick-up**:
+What a knob does while it does not stand where the value is: *Wait*, *Jump* or *Scale*.
+
+**Cue**:
+To hear a track on an output of its own, whatever its fader and mute do.
+_Avoid_: PFL, preview, which is the browser's
+
+**Crossfader**:
+A control on Main that goes from the tracks on side A to those on side B.
+
+**Place**:
+A named point of the Timeline to jump to.
+_Avoid_: Locator, marker
+
+**Groove**:
+A pattern that says how far the notes of a clip are moved and how much louder or softer they get.
+
+**Tuning**:
+The frequency that each note has, read from a scale file.
+_Avoid_: Pitch table, which puts one oscillator right
+
+**Expression**:
+The bend, pressure and slide of a single note over its time.
+
+**MIDI effect**:
+A Device that changes notes before they reach the Instrument.
+
+**Freeze**:
+To play a track's rendered sound in place of its Devices, until it is unfrozen.
+
+**Bounce**:
+To make audio clips of clips.
+_Avoid_: Export, which is meant for the Timeline
+
+**Browser**:
+The panel in which sounds, Devices, plugins and presets are found and heard.
+
+**Tempo sync**:
+Sharing tempo and beat with other programs on the network.

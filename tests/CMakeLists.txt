@@ -569,7 +569,7 @@ set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
 
 # Every requirement and acceptance scenario of a milestone must say what checks
 # it in the milestone's coverage.md, and the tests it names must be there.
-foreach(milestone IN ITEMS m1 m2 look m3 m4)
+foreach(milestone IN ITEMS m1 m2 look m3 m4 m5)
     add_test(NAME spec.coverage.${milestone}
         COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             "-DMILESTONE=${milestone}"
