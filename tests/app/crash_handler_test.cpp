@@ -131,6 +131,17 @@ TEST_CASE("A thread that does not answer holds up no report", "[app][UI-39]")
     CHECK_THAT(report, ContainsSubstring("End of the report"));
 }
 
+TEST_CASE("A crash is reported on a thread that is being cancelled", "[app][UI-39]")
+{
+    // PipeWire's libjack cancels its threads. Writing the report waits, and must not end one.
+    const Crash crashed = crash("cancelled");
+    CHECK(crashed.exit_code == 128 + SIGSEGV);
+    const std::string report = placed(crashed.report);
+    INFO(report);
+    CHECK_THAT(crashed_thread(report), ContainsSubstring("crash_probe::cancelled_part()"));
+    CHECK_THAT(report, ContainsSubstring("End of the report"));
+}
+
 TEST_CASE("A report of another build gives places and no functions of it", "[app][UI-39]")
 {
     const std::string report =
