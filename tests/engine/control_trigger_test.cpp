@@ -9,6 +9,7 @@
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
@@ -130,24 +131,25 @@ TEST_CASE("A button plays and stops", "[engine][MAP-9]")
 TEST_CASE("Play and Stop come on the frame of the button", "[engine][MAP-10]")
 {
     // Where it is after as many frames says when it began.
+    const auto frames = [](Tick ticks) {
+        const double in_a_quarter = 48'000.0 * 60.0 / 120.0;
+        return static_cast<double>(ticks) * in_a_quarter
+               / static_cast<double>(ticks_per_quarter_note);
+    };
     for (const std::uint32_t after : {0U, 1U, 100U, 255U}) {
         Rig early({pad(1, 36, Does::play_or_stop)});
         Rig late({pad(1, 36, Does::play_or_stop)});
         early.press(36);
         late.press(36, after);
-        const Tick apart = early.engine.transport().state().tick
-                           - late.engine.transport().state().tick;
-        // 960 ticks to the quarter note at 120 bpm: 25 frames to a tick.
-        CHECK(apart >= static_cast<Tick>(after / 25));
-        CHECK(apart <= static_cast<Tick>(after / 25) + 1);
-        // And stops as much later as it was pressed.
-        early.let_go(36);
+        const Tick apart =
+            early.engine.transport().state().tick - late.engine.transport().state().tick;
+        CHECK(frames(apart) == Catch::Approx(after).margin(1.0));
+        // And stops as much later, after the one buffer that every message takes.
         late.let_go(36);
         const Tick before = late.engine.transport().state().tick;
         late.press(36, after);
         const Tick played = late.engine.transport().state().tick - before;
-        CHECK(played >= static_cast<Tick>(after / 25));
-        CHECK(played <= static_cast<Tick>(after / 25) + 2);
+        CHECK(frames(played) == Catch::Approx(block_frames + after).margin(1.0));
         CHECK_FALSE(late.plays());
     }
 }
