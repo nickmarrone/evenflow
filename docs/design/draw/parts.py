@@ -160,6 +160,13 @@ def param(c, x, y, w, p):
 def map_mark(c, x, y, w, h, name, small=False):
     """While a Source waits for a Destination: a frame and a plus on what it can move."""
     tag, kind = c.map
+    if c.controls is not None:
+        tag = c.controls.get(name)
+        c.box(x - 4, y, w + 8, h - 1, None, r=3, stroke='source ' + kind, sw=2.5 if tag else 1.2, name='Map ' + name)
+        if tag and not small:
+            c.box(x + w - 34, y + 2, 34, 17, 'source ' + kind, r=2, name='Moved by')
+            c.text(x + w - 17, y + 10.5, tag, 12, 700, 'ink on light', 'centre')
+        return
     c.box(x - 4, y, w + 8, h - 1, None, r=3, stroke='source ' + kind, sw=1.5, name='Map ' + name)
     if small:
         c.path(x + w - 12, y + 12, 'M4.5 0V9M0 4.5H9', stroke='source ' + kind, sw=2, name='Map here')
@@ -247,6 +254,11 @@ def track_head(c, x, y, w, h, t, selected, big=False, stop=True, bars=()):
         c.target(x + w - 26, y, 26, h, 'Stop ' + t.name)
 
 
+def flake(c, x, y, fg):
+    """What is frozen."""
+    c.path(x, y, 'M5 0V11M.3 2.8L9.7 8.2M9.7 2.8L.3 8.2', stroke=fg, sw=1.6, name='Frozen')
+
+
 def slot(c, x, y, w, h, t, i, selected=False, big=False):
     """Solid only while it plays. Dashed: waiting. Struck play sign: switched off."""
     size = 22 if big else 13
@@ -255,6 +267,7 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
     if rec and not name:
         return recording_slot(c, x, y, w, h, *rec, selected, big)
     adds = rec and (30 if big else 24)
+    pad = getattr(t, 'pads', {}).get(i)  # while controllers are mapped: the pad that launches it
     state = 'Empty'
     if t.kind == 'Group':
         k = [m for m in _tracks(t) if i < len(m.clips) and m.clips[i]]
@@ -267,6 +280,10 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
         if state == 'Empty':
             s = 8 if big else 6
             c.box(x + 9, cy - s / 2, s, s, None, stroke='edge', name='Stop mark')
+            if getattr(t, 'pads', {}).get(i):
+                pw = text_width(t.pads[i], 12, 700) + 8
+                c.box(x + w - pw - 3, cy - 9, pw, 18, 'ground', r=3, stroke='source Note', sw=1.5, name='Pad ' + t.pads[i])
+                c.text(x + w - pw / 2 - 3, cy, t.pads[i], 12, 700, align='centre')
             c.target(x, y, 24, h, 'Stop mark')
             c.target(x + 24, y, w - 24, h, 'Slot')
     elif state == 'Group':
@@ -292,6 +309,8 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
         if big:
             c.text(x + 9, y + 15, name, size, 600 if state in ('Playing', 'Waiting') else 400, fg, width=w - 13 - (adds or 0))
             by = y + h - 9
+            if getattr(t, 'frozen', None):
+                flake(c, x + w - 15, y + 9, fg)
             if state == 'Waiting':
                 c.text(x + 9, y + 32, t.waiting[1], 15, 700, fg)
             elif t.stops:
@@ -311,13 +330,21 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
             elif state != 'Off':
                 play_sign(c, x + 9, cy - (1 if state == 'Playing' else 0), 9, fg, hollow=state != 'Playing')
             left = x + (23 if state == 'Off' else 21)
-            room = w - 24 - (2 if state == 'Off' else 0) - (text_width(t.stops, 12, 700) + 5 if t.stops else 0) - (adds or 0)
-            if state == 'Waiting':
+            if pad:
+                pw = text_width(pad, 12, 700) + 8
+                c.box(x + w - pw - 3, cy - 9, pw, 18, 'ground', r=3, stroke='source Note', sw=1.5, name='Pad ' + pad)
+                c.text(x + w - pw / 2 - 3, cy, pad, 12, 700, align='centre')
+            room = w - 24 - (pw + 4 if pad else 0) - (2 if state == 'Off' else 0) - (text_width(t.stops, 12, 700) + 5 if t.stops else 0) - (adds or 0)
+            if state == 'Waiting' and not pad:
                 tw = text_width(t.waiting[1], 12, 700)
                 c.text(x + w - 5, cy, t.waiting[1], 12, 700, fg, 'right')
                 room -= tw + 5
             mx = x + w - 5
-            if i in t.nexts and text_width(name, size, 600) + 13 <= room:  # the name goes before the mark
+            if getattr(t, 'frozen', None) and not pad:
+                flake(c, mx - 10, cy - 6, fg)
+                room -= 14
+                mx -= 14
+            if i in t.nexts and not pad and text_width(name, size, 600) + 13 <= room:  # the name goes before the mark
                 c.path(mx - 9, cy - 5, 'M0 1L4 4.5L0 8M5 1L9 4.5L5 8', stroke=fg, sw=1.5, name='Has a Next Action')
                 room -= 13
                 mx -= 13
@@ -471,14 +498,26 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
     ms = 28 if big else 24
     main = t.kind == 'Main'
     ry = y + h - 4 - len(rows) * 26
-    my = ry - ms - (2 if rows else 0)
+    cue = getattr(t, 'cue', None)  # with a cue output: (on, side of the crossfader)
+    if cue is not None:
+        ry -= 34 if big else 26
+    my = ry - ms - (2 if rows or cue is not None else 0)
+    if cue is not None and not main and t.kind != 'CV':
+        import playing
+        playing.cue_row(c, X, ry + (4 if big else 1), W, t, big)
+        ry += 34 if big else 26
+    elif cue is not None:
+        ry += 34 if big else 26
     if t.kind == 'CV':
         volts_row(c, X, y + 8, W, 'pitch', t.volts[0], False, big)
         volts_row(c, X, y + 44, W, 'gate', t.volts[1], t.clips_over, big)
     else:
         c.text(X, y + 14, num(t.gain), 19 if big else 15, 700, 'muted' if t.hushed else 'ink')
         c.target(x, y, w, 24, t.name + ' volume, typed')
-        if t.mark:
+        by = (c.controls or {}).get(t.name + ' volume')
+        if by:
+            chip(c, x + w - 34, y + 5, 30, 18, by, 'Note', 12)
+        elif t.mark:
             c.text(x + w - 7, y + 14, t.mark[0], 14 if big else 13, 700, 'source ' + t.mark[1], 'right')
         top, H = y + 27, my - 5 - (y + 27)
         fr = max(.05, min(1, (t.gain + 40) / 46))
@@ -504,6 +543,8 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
             c.text(mx - 13, top + 4, 'In', 12, fill='muted', align='centre')
             input_level(c, mx - 18, top + 13, H - 13, t)
         c.target(mx - 4, top, 2 * mw + 8, 24, t.name + ' clip light')
+        if getattr(t, 'frozen', None) and H > 40:
+            c.text((gx + 14 + mx) / 2, top + H, t.frozen.split(',')[0].split(' ')[0], 12, 600, up=True)
     armed = getattr(t, 'arm', None)
     if not main:
         bw = (W - 8) / 3 if armed else (W - 4) / 2
@@ -518,7 +559,9 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
                 c.box(X, my, bw, ms, None, r=3, stroke='ink', sw=2, dash=[4, 3], name='Silent: another is soloed')
             if n == 'S' and t.safe:
                 c.box(X + bw + 4 + bw / 2 - 7, my + ms - 5, 14, 2, 'ink', name='Solo safe')
-            if c.map and n == 'M':
+            if c.map and (n == 'M' or c.controls is not None):
+                c.box(X + k * (bw + 4) - 2, my - 2, bw + 4, ms + 4, None, r=4, stroke='source ' + c.map[1], sw=1.2, name='Map ' + n) if c.controls is not None else None
+            if c.map and n == 'M' and c.controls is None:
                 c.box(X - 3, my - 3, bw + 6, ms + 6, None, r=4, stroke='source ' + c.map[1], sw=1.5, name='Map mute')
     for k, r in enumerate(rows):
         cy = ry + k * 26 + 13
