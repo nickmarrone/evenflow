@@ -205,6 +205,50 @@ constexpr std::array compressor_presets{
     BuiltInPreset{"Hold the Peaks", peaks_held},
 };
 
+// ---- Limiter ------------------------------------------------------------------
+
+constexpr std::array just_in_case{
+    Value{LimiterSetting::ceiling, -1.0},
+};
+constexpr std::array louder{
+    Value{LimiterSetting::gain, 6.0},
+    Value{LimiterSetting::ceiling, -1.0},
+    Value{LimiterSetting::look_ahead, LimiterLookAhead::five_ms},
+};
+constexpr std::array drums_flat{
+    Value{LimiterSetting::gain, 9.0},
+    Value{LimiterSetting::release, 40.0},
+    Value{LimiterSetting::release_auto, 0.0},
+    Value{LimiterSetting::look_ahead, LimiterLookAhead::one_ms},
+};
+constexpr std::array limiter_presets{
+    BuiltInPreset{"Just in Case", just_in_case},
+    BuiltInPreset{"Louder", louder},
+    BuiltInPreset{"Flat Drums", drums_flat},
+};
+
+// ---- Gate ---------------------------------------------------------------------
+
+constexpr std::array drum_alone{
+    Value{GateSetting::threshold, -30.0}, Value{GateSetting::hysteresis, 6.0},
+    Value{GateSetting::attack, 0.1},      Value{GateSetting::hold, 60.0},
+    Value{GateSetting::release, 90.0},    Value{GateSetting::look_ahead, GateLookAhead::one_ms},
+};
+constexpr std::array hush{
+    Value{GateSetting::threshold, -55.0}, Value{GateSetting::hysteresis, 6.0},
+    Value{GateSetting::range, -18.0},     Value{GateSetting::attack, 5.0},
+    Value{GateSetting::hold, 200.0},      Value{GateSetting::release, 400.0},
+};
+constexpr std::array chopped{
+    Value{GateSetting::threshold, -24.0}, Value{GateSetting::attack, 0.5},
+    Value{GateSetting::hold, 20.0},       Value{GateSetting::release, 10.0},
+};
+constexpr std::array gate_presets{
+    BuiltInPreset{"One Drum Alone", drum_alone},
+    BuiltInPreset{"Hush Between Words", hush},
+    BuiltInPreset{"Chopped", chopped},
+};
+
 // ---- Reverb -------------------------------------------------------------------
 
 constexpr std::array small_room{
@@ -256,6 +300,10 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return filter_presets;
     case EffectKind::compressor:
         return compressor_presets;
+    case EffectKind::limiter:
+        return limiter_presets;
+    case EffectKind::gate:
+        return gate_presets;
     case EffectKind::reverb:
         return reverb_presets;
     }

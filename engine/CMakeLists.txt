@@ -79,6 +79,7 @@ add_library(evenflow_engine
     src/engine.cpp
     src/file_tempo.cpp
     src/filter_effect.cpp
+    src/gate_effect.cpp
     src/high_quality_voice.cpp
     src/instrument_notes.cpp
     src/note_voices.cpp
@@ -120,6 +121,9 @@ add_library(evenflow_engine
     src/graph_notes.cpp
     src/latency_plan.cpp
     src/lfo.cpp
+    src/limiter_effect.cpp
+    src/look_ahead_delay.cpp
+    src/peak_between_samples.cpp
     src/follower.cpp
     src/envelope.cpp
     src/follower_player.cpp

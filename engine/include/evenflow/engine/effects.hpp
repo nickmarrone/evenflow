@@ -230,6 +230,54 @@ struct CompressorSetting {
     static constexpr std::size_t count = 17;
 };
 
+// The limiter's settings (LIM-1..3), in the order they work in. It has no Mix: what was mixed
+// back in could be above the ceiling.
+struct LimiterSetting {
+    static constexpr std::size_t gain = 0;    // dB
+    static constexpr std::size_t ceiling = 1; // dBFS
+    static constexpr std::size_t release = 2; // ms
+    static constexpr std::size_t release_auto = 3;
+    static constexpr std::size_t between = 4; // whether it looks between the samples
+    static constexpr std::size_t look_ahead = 5; // LimiterLookAhead
+    static constexpr std::size_t link = 6;       // percent
+    static constexpr std::size_t count = 7;
+};
+// What its Look Ahead can be (LIM-2), and how long each is in milliseconds.
+struct LimiterLookAhead {
+    static constexpr std::size_t one_ms = 0;
+    static constexpr std::size_t three_ms = 1;
+    static constexpr std::size_t five_ms = 2;
+    static constexpr std::size_t count = 3;
+    static constexpr std::array<double, count> milliseconds{{1.0, 3.0, 5.0}};
+};
+
+// The gate's settings (GAT-1..3, FX-4), in the order they work in.
+struct GateSetting {
+    static constexpr std::size_t threshold = 0;  // dBFS
+    static constexpr std::size_t hysteresis = 1; // dB
+    static constexpr std::size_t range = 2;      // dB: the level when it is shut
+    static constexpr std::size_t attack = 3;     // ms
+    static constexpr std::size_t hold = 4;       // ms
+    static constexpr std::size_t release = 5;    // ms
+    static constexpr std::size_t look_ahead = 6; // GateLookAhead
+    static constexpr std::size_t turn_over = 7;
+    static constexpr std::size_t mix = 8; // percent
+    // What it listens to, as the compressor's.
+    static constexpr std::size_t sidechain_mix = 9; // percent
+    static constexpr std::size_t sidechain_low_cut = 10;
+    static constexpr std::size_t sidechain_low_cut_frequency = 11; // Hz
+    static constexpr std::size_t sidechain_high_cut = 12;
+    static constexpr std::size_t sidechain_high_cut_frequency = 13; // Hz
+    static constexpr std::size_t count = 14;
+};
+struct GateLookAhead {
+    static constexpr std::size_t off = 0;
+    static constexpr std::size_t one_ms = 1;
+    static constexpr std::size_t five_ms = 2;
+    static constexpr std::size_t count = 3;
+    static constexpr std::array<double, count> milliseconds{{0.0, 1.0, 5.0}};
+};
+
 // The reverb's settings (RVB-1..6, FX-4), in the order they work in.
 struct ReverbSetting {
     static constexpr std::size_t pre_delay = 0;              // ms
