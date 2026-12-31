@@ -1,0 +1,236 @@
+# What checks each requirement of milestone 5
+
+As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11-acceptance.md#scenarios), with the files that test it, under `tests/`, or what does where no test can tell. What is not built yet names the [ticket](tickets.md) that will build it, and that ticket puts its tests here.
+
+`cmake/check_requirement_coverage.cmake` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have. Milestone 5 is accepted once no row says *Not built yet*.
+
+## Controllers, cue and crossfader
+
+| Requirement | Checked by |
+|---|---|
+| MAP-1 | Not built yet: T2 |
+| MAP-2 | Not built yet: T2 |
+| MAP-3 | Not built yet: T7 |
+| MAP-4 | Not built yet: T2 |
+| MAP-5 | Not built yet: T2 |
+| MAP-6 | Not built yet: T3 |
+| MAP-7 | Not built yet: T3 |
+| MAP-8 | Not built yet: T3 |
+| MAP-9 | Not built yet: T4 |
+| MAP-10 | Not built yet: T2 |
+| MAP-11 | Not built yet: T7 |
+| MAP-12 | Not built yet: T7 |
+| GRID-80 | Not built yet: T5 |
+| GRID-81 | Not built yet: T5 |
+| GRID-82 | Not built yet: T5 |
+| MAP-13 | Not built yet: T6 |
+| MAP-14 | Not built yet: T6 |
+| CUE-1 | Not built yet: T8 |
+| CUE-2 | Not built yet: T8 |
+| CUE-3 | Not built yet: T8 |
+| CUE-4 | Not built yet: T8 |
+| XFD-1 | Not built yet: T9 |
+| XFD-2 | Not built yet: T9 |
+| XFD-3 | Not built yet: T9 |
+
+## Working on notes, and grooves
+
+| Requirement | Checked by |
+|---|---|
+| NOTE-1 | Not built yet: T12 |
+| NOTE-2 | Not built yet: T12 |
+| NOTE-3 | Not built yet: T12 |
+| NOTE-4 | Not built yet: T12 |
+| NOTE-5 | Not built yet: T13 |
+| NOTE-6 | Not built yet: T14 |
+| NOTE-7 | Not built yet: T14 |
+| NOTE-8 | Not built yet: T13 |
+| NOTE-9 | Not built yet: T13 |
+| NOTE-10 | Not built yet: T15 |
+| NOTE-11 | Not built yet: T16 |
+| GRV-1 | Not built yet: T17 |
+| GRV-2 | Not built yet: T17 |
+| GRV-3 | Not built yet: T17 |
+| GRV-4 | Not built yet: T17 |
+| GRV-5 | Not built yet: T17 |
+| GRV-6 | Not built yet: T17 |
+| GRV-7 | Not built yet: T17 |
+
+## Tunings, and expression for single notes
+
+| Requirement | Checked by |
+|---|---|
+| SCL-1 | Not built yet: T34 |
+| SCL-2 | Not built yet: T34 |
+| SCL-3 | Not built yet: T34 |
+| SCL-4 | Not built yet: T34 |
+| SCL-5 | Not built yet: T34 |
+| SCL-6 | Not built yet: T34 |
+| SCL-7 | Not built yet: T34 |
+| SCL-8 | Not built yet: T34 |
+| MPE-1 | Not built yet: T35 |
+| MPE-2 | Not built yet: T35 |
+| MPE-3 | Not built yet: T35 |
+| MPE-4 | Not built yet: T36 |
+| MPE-5 | Not built yet: T35 |
+| MPE-6 | Not built yet: T35 |
+| MPE-7 | Not built yet: T36 |
+| MPE-8 | Not built yet: T35 |
+| MPE-9 | Not built yet: T36 |
+
+## More effects
+
+| Requirement | Checked by |
+|---|---|
+| FX-9 | Not built yet: T20 |
+| FX-10 | Not built yet: T19 |
+| LIM-1 | Not built yet: T19 |
+| LIM-2 | Not built yet: T19 |
+| LIM-3 | Not built yet: T19 |
+| GAT-1 | Not built yet: T19 |
+| GAT-2 | Not built yet: T19 |
+| GAT-3 | Not built yet: T19 |
+| SAT-1 | Not built yet: T20 |
+| SAT-2 | Not built yet: T20 |
+| DST-1 | Not built yet: T20 |
+| DST-2 | Not built yet: T20 |
+| DST-3 | Not built yet: T20 |
+| CHO-1 | Not built yet: T21 |
+| PHA-1 | Not built yet: T21 |
+| PHA-2 | Not built yet: T21 |
+| FLA-1 | Not built yet: T21 |
+| FLA-2 | Not built yet: T21 |
+
+## MIDI effects
+
+| Requirement | Checked by |
+|---|---|
+| MFX-1 | Not built yet: T23 |
+| MFX-2 | Not built yet: T23 |
+| MFX-3 | Not built yet: T23 |
+| MFX-4 | Not built yet: T23 |
+| MFX-5 | Not built yet: T23 |
+| MFX-6 | Not built yet: T23 |
+| ARP-1 | Not built yet: T24 |
+| ARP-2 | Not built yet: T24 |
+| ARP-3 | Not built yet: T24 |
+| ARP-4 | Not built yet: T24 |
+| CHD-1 | Not built yet: T25 |
+| SCA-1 | Not built yet: T25 |
+| LEN-1 | Not built yet: T23 |
+| NRN-1 | Not built yet: T25 |
+| NRN-2 | Not built yet: T25 |
+
+## Freeze and bounce
+
+| Requirement | Checked by |
+|---|---|
+| FRZ-1 | Not built yet: T27 |
+| FRZ-2 | Not built yet: T27 |
+| FRZ-3 | Not built yet: T27 |
+| FRZ-4 | Not built yet: T27 |
+| FRZ-5 | Not built yet: T27 |
+| FRZ-6 | Not built yet: T27 |
+| FRZ-7 | Not built yet: T27 |
+| FRZ-8 | Not built yet: T27 |
+| FRZ-9 | Not built yet: T27 |
+| BNC-1 | Not built yet: T28 |
+| BNC-2 | Not built yet: T28 |
+| BNC-3 | Not built yet: T28 |
+| BNC-4 | Not built yet: T28 |
+
+## The browser
+
+| Requirement | Checked by |
+|---|---|
+| BRW-1 | Not built yet: T32 |
+| BRW-2 | Not built yet: T30 |
+| BRW-3 | Not built yet: T30 |
+| BRW-4 | Not built yet: T30 |
+| BRW-5 | Not built yet: T30 |
+| BRW-6 | Not built yet: T32 |
+| BRW-7 | Not built yet: T32 |
+| BRW-8 | Not built yet: T33 |
+| BRW-9 | Not built yet: T31 |
+| BRW-10 | Not built yet: T32 |
+| BRW-11 | Not built yet: T30 |
+
+## Tempo sync, places and recorded voltages
+
+| Requirement | Checked by |
+|---|---|
+| SYNC-19 | Not built yet: T37 |
+| SYNC-20 | Not built yet: T37 |
+| SYNC-21 | Not built yet: T37 |
+| SYNC-22 | Not built yet: T37 |
+| SYNC-23 | Not built yet: T37 |
+| TLN-14 | Not built yet: T11 |
+| TLN-15 | Not built yet: T11 |
+| TLN-16 | Not built yet: T11 |
+| TLN-17 | Not built yet: T11 |
+| REC-40 | Not built yet: T38 |
+| REC-41 | Not built yet: T38 |
+| REC-42 | Not built yet: T38 |
+| TOOL-73 | Not built yet: T38 |
+| TOOL-74 | Not built yet: T38 |
+| TOOL-75 | Not built yet: T38 |
+
+## Project and performance
+
+| Requirement | Checked by |
+|---|---|
+| PRJ-54 | Not built yet: T41 |
+| PRJ-55 | Not built yet: T41 |
+| PRJ-56 | Not built yet: T41 |
+| PERF-21 | Not built yet: T40 |
+| PERF-22 | Not built yet: T40 |
+| PERF-23 | Not built yet: T40 |
+| PERF-24 | Not built yet: T40 |
+| PERF-25 | Not built yet: T40 |
+| PERF-26 | Not built yet: T40 |
+
+## The window
+
+| Requirement | Checked by |
+|---|---|
+| UI-158 | Not built yet: T7 |
+| UI-159 | Not built yet: T7 |
+| UI-160 | Not built yet: T10 |
+| UI-161 | Not built yet: T16 |
+| UI-162 | Not built yet: T26 |
+| UI-163 | Not built yet: T22 |
+| UI-164 | Not built yet: T29 |
+| UI-165 | Not built yet: T32 |
+| UI-166 | Not built yet: T39 |
+| UI-167 | Not built yet: T37 |
+| UI-168 | Not built yet: T39 |
+| UI-169 | Not built yet: T39 |
+| UI-170 | Not built yet: T39 |
+
+## Milestone 5 acceptance
+
+| Requirement | Checked by |
+|---|---|
+| TEST-26 | Not built yet: T2 |
+| TEST-27 | Not built yet: T19 |
+| TEST-28 | Not built yet: T35 |
+| TEST-29 | Not built yet: T37 |
+| TEST-30 | Not built yet: T39 |
+| TEST-31 | Not built yet: T41 |
+| 64 | Not built yet: T41 |
+| 65 | Not built yet: T41 |
+| 66 | Not built yet: T41 |
+| 67 | Not built yet: T41 |
+| 68 | Not built yet: T41 |
+| 69 | Not built yet: T41 |
+| 70 | Not built yet: T41 |
+| 71 | Not built yet: T41 |
+| 72 | Not built yet: T41 |
+| 73 | Not built yet: T41 |
+| 74 | Not built yet: T41 |
+| 75 | Not built yet: T41 |
+| 76 | Not built yet: T41 |
+| 77 | Not built yet: T41 |
+| 78 | Not built yet: T41 |
+| 79 | Not built yet: T41 |
+| 80 | Not built yet: T41 |

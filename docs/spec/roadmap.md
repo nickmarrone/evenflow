@@ -55,6 +55,8 @@ Detailed in [m4/](m4/README.md).
 
 ## Milestone 5: performance and the rest of the toolbox
 
+Detailed in [m5/](m5/README.md).
+
 - MIDI mapping with takeover modes.
 - Grooves, tunings, MPE, tempo sync over the network (Link, shown as tempo sync).
 - The remaining audio effects (limiter, gate, saturator, distortion, chorus, phaser, flanger), all MIDI effects, and recording voltages.
