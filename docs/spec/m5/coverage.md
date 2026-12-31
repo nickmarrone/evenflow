@@ -83,13 +83,13 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | Requirement | Checked by |
 |---|---|
 | FX-9 | Not built yet: T20 |
-| FX-10 | Not built yet: T19 |
-| LIM-1 | Not built yet: T19 |
-| LIM-2 | Not built yet: T19 |
-| LIM-3 | Not built yet: T19 |
-| GAT-1 | Not built yet: T19 |
-| GAT-2 | Not built yet: T19 |
-| GAT-3 | Not built yet: T19 |
+| FX-10 | `engine/filter_effect_test.cpp`, which has the LFO they share; the three that have it, not built yet: T21 |
+| LIM-1 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| LIM-2 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| LIM-3 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| GAT-1 | `engine/gate_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| GAT-2 | `engine/gate_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| GAT-3 | `ui/chain_view_test.cpp`; the gate for CV, not built yet: T22 |
 | SAT-1 | Not built yet: T20 |
 | SAT-2 | Not built yet: T20 |
 | DST-1 | Not built yet: T20 |

@@ -7,11 +7,11 @@ Seven more beside those of [milestone 2](../m2/06-effects.md). [What they share]
 
 ## Limiter and gate
 
-- **LIM-1** *Ceiling*, −24 to 0 dBFS, default −0.3; *Gain* before it, 0 to +24 dB; *Release*, 1 ms to 1 s, or *Auto* (default). No sample is ever above the ceiling.
+- **LIM-1** *Ceiling*, −24 to 0 dBFS, default −0.3; *Gain* before it, 0 to +24 dB; *Release*, 1 ms to 1 s, or *Auto* (default). No sample is ever above the ceiling. It has no *Mix*, because what is mixed back in could be above it *(proposed)*.
 - **LIM-2** *Between samples* (on by default) looks at four times the rate: what a converter makes of it stays within 0.1 dB of the ceiling *(proposed)*. *Look ahead* is 1, 3 (default) or 5 ms, and is its latency.
 - **LIM-3** *Link* 0–100 %, default 100, says how far one side is turned down with the other. The panel shows the level, the ceiling, and what is taken off over the last seconds.
 - **GAT-1** *Threshold*, −80 to 0 dBFS, default −40; *Hysteresis*, 0–24 dB, default 4, by which it closes later than it opens; *Range*, how far it turns down, 0 to −inf dB, default −inf.
-- **GAT-2** *Attack* 0.02–100 ms, *Hold* 0–1 s and *Release* 1 ms–3 s; *Look ahead* off (default), 1 or 5 ms; and *Turn over*, which lets through only what is below the threshold.
+- **GAT-2** *Attack* 0.02–100 ms, *Hold* 0–1 s and *Release* 1 ms–3 s; *Look ahead* off (default), 1 or 5 ms; and *Turn over*, which lets through only what is below the threshold. It opens with the first sample at the threshold *(proposed)*.
 - **GAT-3** It has a sidechain with cuts and *Listen*, as the compressor's ([CMP-6](../m2/06-effects.md)). Whether it is open is a gate for CV *(proposed)*.
 
 ## Saturator and distortion
