@@ -129,7 +129,7 @@ public:
 
     void resized() override
     {
-        const auto place = [this](juce::Component& part, int from, int to) {
+        const auto place = [](juce::Component& part, int from, int to) {
             part.setBounds(from, 2, to - from - gap, row_height - 5);
         };
         place(control_, control_at, port_at);
