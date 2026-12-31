@@ -113,6 +113,7 @@ void GateEffect::process(Settings settings, const ModulationTime& /*time*/, doub
         const double level = std::max(std::abs(key_left), std::abs(key_right));
         peak = std::max(peak, level);
         hear(settings, n, level, 1);
+        tape_.tell(n, open_ != (settings[GateSetting::turn_over].at(n) >= 0.5));
         move_gain(settings, n, 1);
         least_gain = std::min(least_gain, gain_);
 
@@ -122,6 +123,7 @@ void GateEffect::process(Settings settings, const ModulationTime& /*time*/, doub
         left[n] = dry_left * gain;
         right[n] = dry_right * gain;
     }
+    tape_.end_block();
     reading_ = {.input_db = decibels(peak), .reduction_db = std::max(0.0, -decibels(least_gain))};
 }
 
@@ -143,6 +145,8 @@ void GateEffect::skip(Settings settings, const ModulationTime& /*time*/,
                     : std::clamp(settings[GateSetting::range].at(last), 0.0, 1.0);
     }
     hear(settings, last, 0.0, frames);
+    tape_.tell(last, open_ != (settings[GateSetting::turn_over].at(last) >= 0.5));
+    tape_.end_block();
     move_gain(settings, last, frames);
     reading_ = {.reduction_db = std::max(0.0, -decibels(gain_))};
 }
@@ -152,6 +156,7 @@ void GateEffect::reset() noexcept EVENFLOW_REALTIME
     delay_.reset();
     key_.reset();
     open_ = false;
+    tape_.tell(0, false);
     held_ = 0.0;
     gain_ = 0.0;
     started_ = false;

@@ -28,6 +28,8 @@ public:
               std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override { return delay_.rings(); }
     void reset() noexcept EVENFLOW_REALTIME override;
+    // Open as long as the sound is let through, whichever way it is turned.
+    [[nodiscard]] GateTape* gate_tape() noexcept EVENFLOW_REALTIME override { return &tape_; }
     void hear_sidechain(double* left, double* right,
                         bool from_source) noexcept EVENFLOW_REALTIME override
     {
@@ -61,6 +63,7 @@ private:
     Remembered attack_{};
     Remembered release_{};
     EffectReading reading_{};
+    GateTape tape_{};
 };
 
 } // namespace evenflow::engine

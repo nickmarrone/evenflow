@@ -14,23 +14,6 @@ namespace evenflow::engine {
 
 namespace {
 
-// Two allpass chains of a polyphase IIR halfband, each section a first-order
-// allpass (a + z^-1) / (1 + a z^-1) in the square of the sampling rate. The
-// chain of six is A0 and the chain of five A1 in H(z) = (A0(z^2) + z^-1
-// A1(z^2)) / 2. Their coefficients were designed offline from the elliptic
-// halfband phase equations (Valenzuela & Constantinides, "Digital signal
-// processing schemes for efficient interpolation and decimation", 1983;
-// Regalia, Mitra & Vaidyanathan, "The digital all-pass filter", 1988), by a
-// least-squares fit of the phase difference to w/2 on the passband. At
-// 44.1 kHz they are flat to 0.1 dB to 20 kHz and attenuate at least 90 dB
-// from 24 kHz, with more than 110 dB in the stopband.
-constexpr std::array<double, 6> halfband_a0{
-    0.019560009542381077, 0.16045359223220648, 0.37709195939321266,
-    0.59766378201948211,  0.78842198058005908, 0.95721202562737062};
-constexpr std::array<double, 5> halfband_a1{
-    0.075508246966811826, 0.264386972903696, 0.49008472468691094,
-    0.69711903593268365,  0.87376239989248472};
-
 constexpr double fade_time_seconds = 0.01;
 constexpr double resonance_q_max = 45.0;
 // A low or high pass has that Q at this resonance, in percent. From there on its
@@ -100,8 +83,8 @@ void FilterEffect::reset_cores() noexcept EVENFLOW_REALTIME
 
 void FilterEffect::reset_halfbands() noexcept EVENFLOW_REALTIME
 {
-    for (HalfbandState& halfband : halfband_) {
-        halfband = {};
+    for (HalfbandIir& halfband : halfband_) {
+        halfband.reset();
     }
 }
 
@@ -150,15 +133,7 @@ FilterEffect::SettingsAt FilterEffect::read_settings(Settings settings,
     at.attack_ms = value(FilterSetting::attack);
     at.release_ms = value(FilterSetting::release);
     at.lfo_octaves = value(FilterSetting::lfo);
-    at.lfo.config.waveform = static_cast<std::size_t>(
-        clamp_index(value(FilterSetting::lfo_waveform),
-                    static_cast<double>(lfo_waveform_words.size() - 1)));
-    at.lfo.config.synced = value(FilterSetting::lfo_synced) >= 0.5;
-    at.lfo.config.cycle = static_cast<std::size_t>(
-        clamp_index(value(FilterSetting::lfo_cycle),
-                    static_cast<double>(lfo_cycle_words.size() - 1)));
-    at.lfo.rate = value(FilterSetting::lfo_rate);
-    at.lfo.phase = value(FilterSetting::lfo_phase);
+    at.lfo = EffectLfo::read(settings, FilterSetting::lfo_waveform, frame);
     at.mix = value(FilterSetting::mix);
     return at;
 }
@@ -249,20 +224,6 @@ double FilterEffect::process_core(double x, const CoreCoeffs& coeffs,
     const double middle = select(first, coeffs.k1);
     const double k = held(coeffs.k2, state.section[1]);
     return select(svf(middle, k, state.section[1]), k);
-}
-
-double FilterEffect::allpass_chain(double x, double* states, std::size_t count,
-                                   const double* coefficients) noexcept EVENFLOW_REALTIME
-{
-    double y = x;
-    for (std::size_t n = 0; n < count; ++n) {
-        const double a = coefficients[n];
-        const double input = y;
-        const double output = a * input + states[n];
-        states[n] = input - a * output;
-        y = output;
-    }
-    return y;
 }
 
 void FilterEffect::process(Settings settings, const ModulationTime& time, double* left,
@@ -414,11 +375,8 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
                 same_octaves ? g2_left
                              : std::tan(std::numbers::pi * cutoff2_right / (2.0 * sample_rate_));
             const auto process_2x = [&](std::size_t channel, double dry, double g,
-                                        HalfbandState& halfband) noexcept EVENFLOW_REALTIME {
-                const double even = allpass_chain(dry, halfband.up_a0.data(), halfband_a0.size(),
-                                                  halfband_a0.data());
-                const double odd = allpass_chain(dry, halfband.up_a1.data(), halfband_a1.size(),
-                                                 halfband_a1.data());
+                                        HalfbandIir& halfband) noexcept EVENFLOW_REALTIME {
+                const auto [even, odd] = halfband.up(dry);
                 // The gain comes off ahead of the filter, whose resonance is held at a
                 // level of its own.
                 const double saturated_even = inverse_drive_gain * std::tanh(drive_gain * even);
@@ -429,15 +387,7 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
                     run_core(path2_[channel], saturated_even, coeffs);
                 const double filtered_odd =
                     run_core(path2_[channel], saturated_odd, coeffs);
-                const double down_even =
-                    allpass_chain(filtered_even, halfband.down_a0.data(),
-                                  halfband_a0.size(), halfband_a0.data());
-                const double down_odd =
-                    allpass_chain(filtered_odd, halfband.down_a1.data(),
-                                  halfband_a1.size(), halfband_a1.data());
-                const double out = 0.5 * (down_even + halfband.down_a1_previous);
-                halfband.down_a1_previous = down_odd;
-                return out;
+                return halfband.down(filtered_even, filtered_odd);
             };
             path2_left = process_2x(0, dry_left, g2_left, halfband_[0]);
             path2_right = process_2x(1, dry_right, g2_right, halfband_[1]);
@@ -533,28 +483,7 @@ bool FilterEffect::rings() const noexcept EVENFLOW_REALTIME
                 return true;
             }
         }
-        const HalfbandState& halfband = halfband_[channel];
-        for (double value : halfband.up_a0) {
-            if (std::abs(value) > threshold) {
-                return true;
-            }
-        }
-        for (double value : halfband.up_a1) {
-            if (std::abs(value) > threshold) {
-                return true;
-            }
-        }
-        for (double value : halfband.down_a0) {
-            if (std::abs(value) > threshold) {
-                return true;
-            }
-        }
-        for (double value : halfband.down_a1) {
-            if (std::abs(value) > threshold) {
-                return true;
-            }
-        }
-        if (std::abs(halfband.down_a1_previous) > threshold) {
+        if (halfband_[channel].rings(threshold)) {
             return true;
         }
     }

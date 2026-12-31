@@ -252,6 +252,26 @@ TEST_CASE("An envelope's trigger is picked from what can start it", "[app][MOD-2
                  LaunchSource{rig.id(rig.audio)}));
 }
 
+TEST_CASE("An effect that is a gate can start an envelope", "[app][GAT-3][TOOL-47]")
+{
+    using evenflow::engine::EffectDevice;
+    using evenflow::engine::EffectKind;
+    using evenflow::engine::OpenGateSource;
+    Rig rig;
+    REQUIRE(rig.modulation.add_module(rig.target(rig.audio), engine::Envelope{}).empty());
+    const auto first = rig.session.project().add_device(rig.id(rig.midi),
+                                                        EffectDevice::of(EffectKind::gate));
+    const auto second = rig.session.project().add_device(rig.id(rig.midi),
+                                                         EffectDevice::of(EffectKind::gate));
+    const auto id = rig.envelope().id;
+    const std::vector<ModulationModel::TriggerView> choices = rig.modulation.triggers(id).all;
+    CHECK(offers(choices, "Keys: Gate opens", OpenGateSource{first}));
+    CHECK(offers(choices, "Keys: Gate 2 opens", OpenGateSource{second}));
+    REQUIRE(rig.modulation.set_trigger(rig.target(rig.audio), id, OpenGateSource{second}).empty());
+    CHECK(started_by(rig.modulation, rig.envelope().id).name == "Keys: Gate 2 opens");
+    CHECK(rig.modulation.track_owning(OpenGateSource{second}) == rig.id(rig.midi));
+}
+
 TEST_CASE("Another module is picked to start an envelope", "[app][TOOL-47]")
 {
     Rig rig;

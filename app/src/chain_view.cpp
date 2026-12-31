@@ -1126,7 +1126,7 @@ private:
     ChainModel::DynamicsReadings readings_;
 };
 
-// The picture of the EQ, the filter, the delay or the reverb (FX-8).
+// The picture of any effect that turns nothing down by itself (FX-8, UI-163).
 class EffectPictureCard final : public Card {
 public:
     EffectPictureCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
@@ -1134,12 +1134,19 @@ public:
     {
     }
 
-    void update(const ChainModel::View&) override
+    void update(const ChainModel::View& view) override
     {
+        const auto found =
+            std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const double level = found != view.effects.end() && found->dynamics
+                                 ? std::pow(10.0, found->dynamics->input_db / 20.0)
+                                 : 0.0;
+        if (level != level_) {
+            level_ = level;
+            repaint();
+        }
         const EffectPicture& now = model().picture_of(target_, device_);
-        if (now.words != picture_.words || now.curve != picture_.curve
-            || now.fainter_curve != picture_.fainter_curve || now.bars != picture_.bars
-            || now.marks != picture_.marks) {
+        if (now != picture_) {
             picture_ = now;
             repaint();
         }
@@ -1148,6 +1155,10 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto area = getLocalBounds().toFloat();
+        if (!picture_.wave.empty()) {
+            paint_shape(g, area);
+            return;
+        }
         g.setColour(parts::to_juce(look::well));
         g.fillRect(area);
         g.setColour(parts::to_juce(look::line));
@@ -1165,8 +1176,11 @@ public:
             g.setColour(parts::to_juce(bar.faint ? look::muted : look::ink));
             g.fillRect(x, area.getHeight() - height, bar_width, height);
         }
-        stroke(g, picture_.fainter_curve, look::muted, 1.0F);
-        stroke(g, picture_.curve, look::ink, 1.8F);
+        for (const std::vector<double>& voice : picture_.voices) {
+            stroke(g, area, voice, look::muted, 1.8F);
+        }
+        stroke(g, area, picture_.fainter_curve, look::muted, 1.0F);
+        stroke(g, area, picture_.curve, look::ink, 1.8F);
     }
 
     std::vector<PaintedPart> painted_parts() const override
@@ -1180,19 +1194,50 @@ public:
 private:
     static constexpr float bar_width = 4.0F;
 
-    void stroke(juce::Graphics& g, const std::vector<double>& heights, look::Colour colour,
-                float width) const
+    // The curve in a square, with a dot where the sound is on it, and a sine through it.
+    void paint_shape(juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        const auto square =
+            area.removeFromLeft(std::min(area.getHeight(), area.getWidth() * 0.5F));
+        area.removeFromLeft(8.0F);
+        g.setColour(parts::to_juce(look::well));
+        g.fillRect(square);
+        g.fillRect(area);
+        g.setColour(parts::to_juce(look::line));
+        for (const juce::Rectangle<float>& well : {square, area}) {
+            g.drawHorizontalLine(juce::roundToInt(well.getCentreY()), well.getX(),
+                                 well.getRight());
+        }
+        g.setColour(parts::to_juce(look::edge));
+        g.drawLine({square.getBottomLeft(), square.getTopRight()}, 1.0F);
+        stroke(g, square, picture_.curve, look::ink, 1.8F);
+        stroke(g, area, picture_.wave, look::live, 1.8F);
+        if (level_ > 0.001 && !picture_.curve.empty()) {
+            const double across = 0.5 + 0.5 * std::min(level_, 1.0);
+            const auto place = static_cast<std::size_t>(
+                std::lround(across * static_cast<double>(picture_.curve.size() - 1)));
+            const juce::Point<float> at{
+                square.getX() + static_cast<float>(across) * square.getWidth(),
+                square.getY()
+                    + static_cast<float>(1.0 - picture_.curve[place]) * square.getHeight()};
+            g.setColour(parts::to_juce(look::live));
+            g.fillEllipse(juce::Rectangle<float>(8.0F, 8.0F).withCentre(at));
+        }
+    }
+
+    static void stroke(juce::Graphics& g, juce::Rectangle<float> area,
+                       const std::vector<double>& heights, look::Colour colour, float width)
     {
         if (heights.size() < 2) {
             return;
         }
         juce::Path path;
-        const float across = static_cast<float>(getWidth()) / static_cast<float>(heights.size() - 1);
+        const float across = area.getWidth() / static_cast<float>(heights.size() - 1);
         for (std::size_t n = 0; n < heights.size(); ++n) {
-            const juce::Point<float> at{static_cast<float>(n) * across,
-                                        1.0F
+            const juce::Point<float> at{area.getX() + static_cast<float>(n) * across,
+                                        area.getY() + 1.0F
                                             + static_cast<float>(1.0 - heights[n])
-                                                  * (static_cast<float>(getHeight()) - 2.0F)};
+                                                  * (area.getHeight() - 2.0F)};
             if (n == 0) {
                 path.startNewSubPath(at);
             } else {
@@ -1205,6 +1250,7 @@ private:
 
     engine::DeviceId device_;
     EffectPicture picture_;
+    double level_ = 0.0; // of what comes in, as a gain
 };
 
 // A plugin's further outputs, folded out at the right of its card (UI-83, PLG-62): which track

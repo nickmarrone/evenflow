@@ -10,6 +10,7 @@
 #include <evenflow/engine/mixer.hpp>
 
 #include "effect_lfo.hpp"
+#include "halfband_iir.hpp"
 #include "sidechain_key.hpp"
 
 #include <array>
@@ -74,14 +75,6 @@ private:
         double hold = 0.0;
     };
 
-    struct HalfbandState {
-        std::array<double, 6> up_a0{};
-        std::array<double, 5> up_a1{};
-        std::array<double, 6> down_a0{};
-        std::array<double, 5> down_a1{};
-        double down_a1_previous = 0.0;
-    };
-
     // One base sample's settings, read once.
     struct SettingsAt {
         Type type = Type::low_pass;
@@ -109,10 +102,6 @@ private:
                                                  double alive) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static double process_core(double x, const CoreCoeffs& coeffs,
                                              CoreState& state) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] static double allpass_chain(double x, double* states,
-                                              std::size_t count, const double* coefficients) noexcept
-        EVENFLOW_REALTIME;
-
     double sample_rate_ = 48000.0;
     std::size_t fade_frames_ = 1;
     bool initialized_ = false;
@@ -138,7 +127,7 @@ private:
     // [channel][core slot]
     CoreState path1_[2][2]{};
     CoreState path2_[2][2]{};
-    HalfbandState halfband_[2]{};
+    HalfbandIir halfband_[2]{};
     // What its envelope follows (FLT-4): its input, or its sidechain.
     SidechainKey key_;
 };

@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -32,6 +33,14 @@ public:
         double phase = 0.0; // in degrees: how far the right side is ahead
     };
 
+    // Its five settings in frame `n`, the first of which is at `first`: the waveform, whether
+    // it is synced, the cycle, the rate and the phase of the right side.
+    [[nodiscard]] static At read(std::span<const DestinationBlock> settings, std::size_t first,
+                                 std::size_t n) noexcept EVENFLOW_REALTIME;
+
+    // The most places in its cycle that it is read at.
+    static constexpr std::size_t most_places = 8;
+
     // The random waveforms go by `seed`.
     EffectLfo(std::uint64_t seed, std::size_t fade_frames) noexcept
         : seed_(seed), fade_frames_(fade_frames)
@@ -45,6 +54,11 @@ public:
     // one that is not `heard`, but it goes on.
     [[nodiscard]] std::array<double, 2> next(const At& at, const ModulationTime& time,
                                              std::size_t n, bool heard) noexcept EVENFLOW_REALTIME;
+    // The same at any places in its cycle, each `offsets` of a cycle ahead of where it is, from
+    // 0 to 2; there are as many `out`, and never more than most_places. Not to be mixed with
+    // the one above. The phase in `at` does not count.
+    void next(const At& at, const ModulationTime& time, std::size_t n, bool heard,
+              std::span<const double> offsets, std::span<double> out) noexcept EVENFLOW_REALTIME;
     // Goes on over a block in which nothing sounds, and which it begins too.
     void skip(const Config& config, const DestinationBlock& rate, const ModulationTime& time,
               std::size_t frames) noexcept EVENFLOW_REALTIME;
@@ -81,11 +95,11 @@ private:
     Voice old_{};
     bool fading_ = false;
     GainRamp fade_{};
-    std::array<double, 2> last_{};
+    std::array<double, most_places> last_{};
     // Whether it put out the frame before this one, and where it was when the transport
     // moved, of which `leaving_` is still there.
     bool ran_ = false;
-    std::array<double, 2> left_at_{};
+    std::array<double, most_places> left_at_{};
     GainRamp leaving_{};
 };
 

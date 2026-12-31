@@ -84,6 +84,12 @@ void GraphBuilder::add_sources()
             add_launches(*launches);
         } else if (std::holds_alternative<TransportSource>(amount.source)) {
             graph_.destinations_.add_source(amount.source);
+        } else if (const auto* const gate = std::get_if<OpenGateSource>(&amount.source)) {
+            if (EffectNode* const effect = graph_.effect_node(gate->device); effect != nullptr) {
+                graph_.gates_.push_back({.source = graph_.destinations_.add_source(*gate),
+                                         .effect = effect,
+                                         .of_notes = false});
+            }
         }
     }
     add_macros(project_.main());

@@ -70,6 +70,7 @@ add_library(evenflow_engine
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp
+    src/distortion_effect.cpp
     src/devices.cpp
     src/durable_file.cpp
     src/effects.cpp
@@ -104,6 +105,7 @@ add_library(evenflow_engine
     src/midi_clip_transforms.cpp
     src/groove.cpp
     src/groove_file.cpp
+    src/halfband_iir.cpp
     src/heard_notes.cpp
     src/note_makers.cpp
     src/note_odds.cpp
@@ -179,12 +181,20 @@ add_library(evenflow_engine
     src/recording.cpp
     src/slot_recording.cpp
     src/audio_file_writer.cpp
+    src/chorus_effect.cpp
     src/flac_writer.cpp
+    src/flanger_effect.cpp
+    src/oversampler.cpp
+    src/phaser_effect.cpp
+    src/phaser_notches.cpp
     src/timeline_export.cpp
     src/takes.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp
+    src/saturator_effect.cpp
+    src/shaper.cpp
+    src/swept_delay.cpp
     src/timeline_runs.cpp
     src/track_launches.cpp
     src/transport.cpp

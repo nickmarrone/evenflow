@@ -872,6 +872,11 @@ void add_source(Value& amount, const ModulationSource& source)
         value.add("kind", Value::string("transport"));
         return;
     }
+    if (const auto* const gate = std::get_if<OpenGateSource>(&source)) {
+        value.add("kind", Value::string("open_gate"));
+        value.add("device", id_value(gate->device));
+        return;
+    }
     const VoiceSource& voice = std::get<VoiceSource>(source);
     for (const auto& [name, output] : voice_source_kinds) {
         if (output == voice.output) {
@@ -3017,8 +3022,11 @@ private:
         if (kind == "transport") {
             return TransportSource{};
         }
+        if (kind == "open_gate") {
+            return OpenGateSource{DeviceId{whole_number(source, "device")}};
+        }
         invalid(member(source, "kind"),
-                "a Source's kind is \"transport\", \"launches\", \"macro\", \"voice_pitch\", \"voice_gate\", "
+                "a Source's kind is \"transport\", \"launches\", \"open_gate\", \"macro\", \"voice_pitch\", \"voice_gate\", "
                 "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\" or "
                 "\"note_gate\"");
     }

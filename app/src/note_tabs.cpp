@@ -544,6 +544,9 @@ void NoteTabs::refresh()
             cell->setEnabled(use.has_value());
             cell->follow(value);
         }
+        if (write_.isEnabled() != use.has_value()) {
+            repaint(); // what is said about the outlines comes and goes
+        }
         write_.setEnabled(use.has_value());
         amount_.follow(juce::roundToInt(model_.groove_amount() * 100.0));
         take_.setEnabled(model_.view().note_count > 0);

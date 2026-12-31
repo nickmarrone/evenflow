@@ -70,6 +70,13 @@ struct TransportSource {
     friend bool operator==(const TransportSource&, const TransportSource&) = default;
 };
 
+// Whether an effect that is a gate is open (GAT-3), one block late.
+struct OpenGateSource {
+    DeviceId device{};
+
+    friend bool operator==(const OpenGateSource&, const OpenGateSource&) = default;
+};
+
 // An output of a module (TOOL-4), by its place among them; its first, unless it says another.
 struct ModuleOutput {
     // Not explicit: a module with one output is known by its id alone.
@@ -87,7 +94,7 @@ struct ModuleOutput {
 // A Modulation Source: an output of a Modulator, what a voice puts out, a Macro of a
 // Stack (MAC-1), whose output is its value, what every note of a track has, or a gate.
 using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteValueSource,
-                                      LaunchSource, TransportSource>;
+                                      LaunchSource, TransportSource, OpenGateSource>;
 
 // Whether the Source puts out 0 to 1, rather than -1 to +1. Of an output of a module its range
 // says that, which Project::goes_one_way() looks at.
@@ -100,6 +107,7 @@ using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteVa
     return std::holds_alternative<MacroId>(source)
            || std::holds_alternative<LaunchSource>(source)
            || std::holds_alternative<TransportSource>(source)
+           || std::holds_alternative<OpenGateSource>(source)
            || (voice != nullptr && voice->output != VoiceOutput::pitch);
 }
 

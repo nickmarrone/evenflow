@@ -2,7 +2,9 @@
 #pragma once
 
 // What the picture on an effect's card shows (FX-8, UI-81): the curve of the EQ and of the
-// filter, the echoes of the delay, and how the reverb dies away. For the settings as their
+// filter, the echoes of the delay, how the reverb dies away, what the saturator and the
+// distortion make of a sound, the voices of the chorus, and the notches of the phaser and the
+// flanger (UI-163). For the settings as their
 // controls are, without what modulation adds.
 
 #include <evenflow/engine/effects.hpp>
@@ -18,6 +20,11 @@ struct EffectPicture {
     // Heights from 0 to 1, at even steps from the left edge to the right one.
     std::vector<double> curve;
     std::vector<double> fainter_curve;
+    // More of them, as faint: the further voices of the chorus.
+    std::vector<std::vector<double>> voices;
+    // For one that bends the sound: a cycle or two of a sine through it. The curve is then of
+    // what comes out over what goes in, from the lowest to the highest, in a square at the left.
+    std::vector<double> wave;
     // An upright bar: how far across it is and how high, from 0 to 1.
     struct Bar {
         double at = 0.0;
@@ -30,6 +37,7 @@ struct EffectPicture {
     std::vector<double> marks;
     // The same in a few words.
     std::string words;
+    friend bool operator==(const EffectPicture&, const EffectPicture&) = default;
 };
 
 // Whether there is one here for an effect of that kind.

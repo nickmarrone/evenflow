@@ -304,7 +304,7 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
             view.status.text += " (" + view.hardware->missing + ")";
         }
     }
-    if (shows_dynamics(effect.effect)) {
+    if (shows_dynamics(effect.effect) || shows_level(effect.effect)) {
         view.dynamics = poll_dynamics(effect);
     }
     if (effect.effect == engine::EffectKind::parametric_eq) {

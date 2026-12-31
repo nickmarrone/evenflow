@@ -249,6 +249,117 @@ constexpr std::array gate_presets{
     BuiltInPreset{"Chopped", chopped},
 };
 
+// ---- Saturator ----------------------------------------------------------------
+
+constexpr std::array warm_tape{
+    Value{SaturatorSetting::drive, 6.0},
+    Value{SaturatorSetting::curve, ShapeCurve::tape},
+    Value{SaturatorSetting::colour, -20.0},
+};
+constexpr std::array old_valve{
+    Value{SaturatorSetting::drive, 12.0},
+    Value{SaturatorSetting::curve, ShapeCurve::tube},
+    Value{SaturatorSetting::bias, 25.0},
+};
+constexpr std::array folded{
+    Value{SaturatorSetting::drive, 18.0},
+    Value{SaturatorSetting::curve, ShapeCurve::fold},
+};
+constexpr std::array saturator_presets{
+    BuiltInPreset{"Warm", warm_tape},
+    BuiltInPreset{"Old Valve", old_valve},
+    BuiltInPreset{"Folded", folded},
+};
+
+// ---- Distortion ---------------------------------------------------------------
+
+constexpr std::array crunch{
+    Value{DistortionSetting::drive, 24.0},
+    Value{DistortionSetting::middle, 3.0},
+    Value{DistortionSetting::speaker, DistortionSpeaker::open_back},
+};
+constexpr std::array tight_lead{
+    Value{DistortionSetting::drive, 46.0},     Value{DistortionSetting::low_cut, 120.0},
+    Value{DistortionSetting::tightness, 60.0}, Value{DistortionSetting::output, -12.0},
+    Value{DistortionSetting::speaker, DistortionSpeaker::tall_stack},
+};
+constexpr std::array toy{
+    Value{DistortionSetting::drive, 6.0}, Value{DistortionSetting::crush, 1.0},
+    Value{DistortionSetting::bits, 5.0},  Value{DistortionSetting::rate, 8000.0},
+    Value{DistortionSetting::speaker, DistortionSpeaker::small_box},
+};
+constexpr std::array distortion_presets{
+    BuiltInPreset{"Crunch", crunch},
+    BuiltInPreset{"Tight Lead", tight_lead},
+    BuiltInPreset{"Toy", toy},
+};
+
+// ---- Chorus -------------------------------------------------------------------
+
+constexpr std::array slow_wide{
+    Value{ChorusSetting::voices, 3.0},
+    Value{ChorusSetting::depth, 4.0},
+    Value{ChorusSetting::width, 150.0},
+};
+constexpr std::array doubled{
+    Value{ChorusSetting::voices, 0.0},
+    Value{ChorusSetting::delay, 24.0},
+    Value{ChorusSetting::depth, 1.0},
+    Value{ChorusSetting::lfo_waveform, 5.0},
+};
+constexpr std::array seasick{
+    Value{ChorusSetting::depth, 9.0},
+    Value{ChorusSetting::lfo_synced, 0.0},
+    Value{ChorusSetting::lfo_rate, 0.7},
+};
+constexpr std::array chorus_presets{
+    BuiltInPreset{"Seasick", seasick},
+    BuiltInPreset{"Slow and Wide", slow_wide},
+    BuiltInPreset{"Doubled", doubled},
+};
+
+// ---- Phaser -------------------------------------------------------------------
+
+constexpr std::array four_stages{
+    Value{PhaserSetting::feedback, 30.0},
+};
+constexpr std::array deep_sweep{
+    Value{PhaserSetting::stages, 4.0},
+    Value{PhaserSetting::depth, 3.0},
+    Value{PhaserSetting::feedback, 60.0},
+};
+constexpr std::array answers_the_playing{
+    Value{PhaserSetting::depth, 0.0},
+    Value{PhaserSetting::follow, 60.0},
+    Value{PhaserSetting::feedback, 40.0},
+};
+constexpr std::array phaser_presets{
+    BuiltInPreset{"Follows the Playing", answers_the_playing},
+    BuiltInPreset{"Four Stages", four_stages},
+    BuiltInPreset{"Deep Sweep", deep_sweep},
+};
+
+// ---- Flanger ------------------------------------------------------------------
+
+constexpr std::array jet{
+    Value{FlangerSetting::depth, 1.0},
+    Value{FlangerSetting::feedback, 75.0},
+};
+constexpr std::array tape_reels{
+    Value{FlangerSetting::through_zero, 1.0},
+    Value{FlangerSetting::depth, 1.5},
+};
+constexpr std::array still_comb{
+    Value{FlangerSetting::depth, 0.0},
+    Value{FlangerSetting::delay, 4.0},
+    Value{FlangerSetting::feedback, 80.0},
+};
+constexpr std::array flanger_presets{
+    BuiltInPreset{"Hollow Pipe", still_comb},
+    BuiltInPreset{"Jet", jet},
+    BuiltInPreset{"Tape Reels", tape_reels},
+};
+
 // ---- Reverb -------------------------------------------------------------------
 
 constexpr std::array small_room{
@@ -304,6 +415,16 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return limiter_presets;
     case EffectKind::gate:
         return gate_presets;
+    case EffectKind::saturator:
+        return saturator_presets;
+    case EffectKind::distortion:
+        return distortion_presets;
+    case EffectKind::chorus:
+        return chorus_presets;
+    case EffectKind::phaser:
+        return phaser_presets;
+    case EffectKind::flanger:
+        return flanger_presets;
     case EffectKind::reverb:
         return reverb_presets;
     }

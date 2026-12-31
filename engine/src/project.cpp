@@ -1432,6 +1432,9 @@ std::string Project::tag_of(const ModulationSource& source) const
     if (std::holds_alternative<TransportSource>(source)) {
         return "TR";
     }
+    if (std::holds_alternative<OpenGateSource>(source)) {
+        return "GT";
+    }
     return "V" + std::to_string(std::get<VoiceSource>(source).voice + 1);
 }
 
@@ -1881,6 +1884,12 @@ bool Project::has(const ModulationSource& source) const noexcept
     }
     if (std::holds_alternative<TransportSource>(source)) {
         return true;
+    }
+    if (const auto* const gate = std::get_if<OpenGateSource>(&source)) {
+        const Track* const on = track_with(gate->device);
+        const auto* const effect =
+            on != nullptr ? on->device<EffectDevice>(gate->device) : nullptr;
+        return effect != nullptr && effect->effect == EffectKind::gate;
     }
     const auto* const output = std::get_if<ModuleOutput>(&source);
     const Modulator* const modulator =
@@ -3545,6 +3554,8 @@ void Project::copy_amounts(const RenewedIds& renewed,
                 launches->track = copy_among(renewed.tracks, launches->track)
                                       .value_or(copy_among(renewed.launches, launches->track)
                                                     .value_or(launches->track));
+            } else if (auto* const gate = std::get_if<OpenGateSource>(&amount.source)) {
+                gate->device = copy_among(renewed.devices, gate->device).value_or(gate->device);
             } else if (auto* const macro = std::get_if<MacroId>(&amount.source)) {
                 *macro = copy_among(renewed.macros, *macro).value_or(*macro);
             }

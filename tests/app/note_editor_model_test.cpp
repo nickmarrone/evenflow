@@ -2199,7 +2199,7 @@ TEST_CASE("A groove is taken from one clip and put on another, whose notes stay"
     }
     const std::size_t came_with = editor.groove_choices().size();
     CHECK(came_with == factory_grooves().size());
-    const auto sixteenths = NoteEditorModel::quantize_grids().at(2);
+    const auto sixteenths = NoteEditorModel::Grid{.division = 16, .triplet = false};
     REQUIRE(NoteEditorModel::step_of(sixteenths) == step_ticks);
     CHECK(editor.take_groove(rig.target(), sixteenths).message.starts_with("Saved as the groove"));
     CHECK(editor.take_groove(rig.target(), sixteenths).message.find("(2)") != std::string::npos);

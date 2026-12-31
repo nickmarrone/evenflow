@@ -258,6 +258,23 @@ std::string macro_name(const engine::Project& project, engine::MacroId macro)
            + (own.empty() ? stack->name + " Macro " + std::to_string(place + 1) : own);
 }
 
+// "Drums: Gate opens", or "Drums: Gate 2 opens" for the second one of the track.
+std::string open_gate_name(const engine::Project& project, engine::DeviceId gate)
+{
+    const engine::Track* const track = project.track_with(gate);
+    if (track == nullptr) {
+        return "?";
+    }
+    int number = 0;
+    for (const engine::EffectDevice* const effect : track->devices_of<engine::EffectDevice>()) {
+        number += effect->effect == engine::EffectKind::gate ? 1 : 0;
+        if (effect->id == gate) {
+            break;
+        }
+    }
+    return track->name + ": Gate " + (number > 1 ? std::to_string(number) + " " : "") + "opens";
+}
+
 // The Source's name with its track's, as it is told apart from any other.
 std::string full_name(const engine::Project& project, const engine::ModulationSource& source)
 {
@@ -276,6 +293,9 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
     }
     if (std::holds_alternative<engine::TransportSource>(source)) {
         return "Transport";
+    }
+    if (const auto* const gate = std::get_if<engine::OpenGateSource>(&source)) {
+        return open_gate_name(project, gate->device);
     }
     const auto [id, output] = std::get<engine::ModuleOutput>(source);
     const engine::Modulator* const modulator = project.find_modulator(id);
@@ -1047,9 +1067,11 @@ ModulationModel::track_owning(const engine::ModulationSource& source) const
         return std::nullopt;
     }
     const auto* const voice = std::get_if<engine::VoiceSource>(&source);
-    const engine::Track* const track = voice != nullptr
-                                           ? project.track_with(voice->device)
-                                           : project.track_with(std::get<engine::MacroId>(source));
+    const auto* const gate = std::get_if<engine::OpenGateSource>(&source);
+    const engine::Track* const track =
+        voice != nullptr  ? project.track_with(voice->device)
+        : gate != nullptr ? project.track_with(gate->device)
+                          : project.track_with(std::get<engine::MacroId>(source));
     return track != nullptr ? std::optional(track->id) : std::nullopt;
 }
 
@@ -1843,6 +1865,18 @@ ModulationModel::Triggers ModulationModel::triggers(engine::ModulatorId id) cons
             triggers.push_back({engine::LaunchSource{track.id}, "Launches on " + track.name});
         }
     }
+    // The effects that are gates (GAT-3), of any track.
+    const auto add_gates = [&](const engine::Track& track) {
+        for (const engine::EffectDevice* const effect :
+             track.devices_of<engine::EffectDevice>()) {
+            if (effect->effect == engine::EffectKind::gate) {
+                triggers.push_back({engine::OpenGateSource{effect->id},
+                                    open_gate_name(project, effect->id)});
+            }
+        }
+    };
+    std::ranges::for_each(project.tracks(), add_gates);
+    add_gates(project.main());
     triggers.push_back({engine::TransportSource{}, "Transport"});
     // The other modules here, and the Project's.
     const auto add = [&](const std::vector<engine::Modulator>& modulators) {

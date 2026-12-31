@@ -746,6 +746,21 @@ void RenderGraph::press_gates(std::size_t first, std::size_t frames) noexcept
 void RenderGraph::press_gate(const GateLink& link, std::size_t first,
                              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
+    if (link.effect != nullptr) {
+        // What it did in the block before, as many frames into this one.
+        if (GateTape* const tape = link.effect->gate_tape(); tape != nullptr && frames != 0) {
+            for (const GateTape::Change& change : tape->changes()) {
+                const std::size_t at = std::min(change.frame, frames - 1);
+                if (change.open) {
+                    destinations_.press(link.source, at);
+                } else {
+                    destinations_.let_go(link.source, at);
+                }
+            }
+            tape->take();
+        }
+        return;
+    }
     const std::size_t end = first + frames;
     if (link.of_notes) {
         for (const LiveMidiEvent& event : link.track->notes_sent.events()) {

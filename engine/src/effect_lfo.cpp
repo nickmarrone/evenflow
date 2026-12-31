@@ -2,6 +2,7 @@
 
 #include "effect_lfo.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace evenflow::engine {
@@ -176,7 +177,7 @@ double EffectLfo::value(const Voice& voice, double phase_offset) const noexcept
     const double ended = std::floor(place);
     const double wrapped = place - ended;
     const std::uint64_t cycle =
-        static_cast<std::uint64_t>(voice.cycle + (ended > 0.0 ? 1 : 0));
+        static_cast<std::uint64_t>(voice.cycle + static_cast<std::int64_t>(ended));
     Lfo lfo;
     lfo.waveform =
         lfo_waveform_words[voice.config.waveform < lfo_waveform_words.size()
@@ -186,39 +187,60 @@ double EffectLfo::value(const Voice& voice, double phase_offset) const noexcept
     return lfo_output(lfo, wrapped, cycle, seed_);
 }
 
+EffectLfo::At EffectLfo::read(std::span<const DestinationBlock> settings, std::size_t first,
+                              std::size_t n) noexcept EVENFLOW_REALTIME
+{
+    const auto place = [&](std::size_t setting, std::size_t count) noexcept EVENFLOW_REALTIME {
+        const double value = settings[first + setting].at(n);
+        return static_cast<std::size_t>(std::clamp(
+            std::round(std::isfinite(value) ? value : 0.0), 0.0, static_cast<double>(count - 1)));
+    };
+    return {.config = {.waveform = place(0, lfo_waveform_words.size()),
+                       .synced = settings[first + 1].at(n) >= 0.5,
+                       .cycle = place(2, lfo_cycle_words.size())},
+            .rate = settings[first + 3].at(n),
+            .phase = settings[first + 4].at(n)};
+}
+
 std::array<double, 2> EffectLfo::next(const At& at, const ModulationTime& time, std::size_t n,
                                       bool heard) noexcept EVENFLOW_REALTIME
+{
+    double offset = std::fmod(at.phase / 360.0, 1.0);
+    if (offset < 0.0) {
+        offset += 1.0;
+    }
+    const std::array<double, 2> offsets{0.0, offset};
+    std::array<double, 2> out{};
+    next(at, time, n, heard, offsets, out);
+    return out;
+}
+
+void EffectLfo::next(const At& at, const ModulationTime& time, std::size_t n, bool heard,
+                     std::span<const double> offsets,
+                     std::span<double> out) noexcept EVENFLOW_REALTIME
 {
     if (!fading_ && at.config != current_.config) {
         change(at.config, time, n);
     }
-    double left_out = 0.0;
-    double right_out = 0.0;
     double weight = 1.0;
     if (fading_) {
         weight = fade_.next();
     }
     const double leaving = leaving_.next();
-    if (heard) {
-        double offset = std::fmod(at.phase / 360.0, 1.0);
-        if (offset < 0.0) {
-            offset += 1.0;
+    for (std::size_t place = 0; place < out.size(); ++place) {
+        double value_out = 0.0;
+        if (heard) {
+            value_out = value(current_, offsets[place]);
+            if (fading_) {
+                const double old = value(old_, offsets[place]);
+                value_out = old + weight * (value_out - old);
+            }
+            if (leaving != 0.0) {
+                value_out += leaving * (left_at_[place] - value_out);
+            }
         }
-        const double current_left = value(current_, 0.0);
-        const double current_right = value(current_, offset);
-        if (fading_) {
-            const double old_left = value(old_, 0.0);
-            const double old_right = value(old_, offset);
-            left_out = old_left + weight * (current_left - old_left);
-            right_out = old_right + weight * (current_right - old_right);
-        } else {
-            left_out = current_left;
-            right_out = current_right;
-        }
-        if (leaving != 0.0) {
-            left_out += leaving * (left_at_[0] - left_out);
-            right_out += leaving * (left_at_[1] - right_out);
-        }
+        out[place] = value_out;
+        last_[place] = value_out;
     }
     ran_ = true;
     advance(current_, at.rate, time);
@@ -230,8 +252,6 @@ std::array<double, 2> EffectLfo::next(const At& at, const ModulationTime& time, 
             fade_.set_target(0.0, 0);
         }
     }
-    last_ = {left_out, right_out};
-    return last_;
 }
 
 } // namespace evenflow::engine

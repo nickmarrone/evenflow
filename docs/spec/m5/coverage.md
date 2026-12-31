@@ -82,24 +82,24 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| FX-9 | Not built yet: T20 |
-| FX-10 | `engine/filter_effect_test.cpp`, which has the LFO they share; the three that have it, not built yet: T21 |
+| FX-9 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| FX-10 | `engine/filter_effect_test.cpp`, `engine/modulation_effects_test.cpp`, `ui/chain_view_test.cpp` |
 | LIM-1 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | LIM-2 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | LIM-3 | `engine/limiter_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | GAT-1 | `engine/gate_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | GAT-2 | `engine/gate_effect_test.cpp`, `ui/chain_view_test.cpp` |
-| GAT-3 | `ui/chain_view_test.cpp`; the gate for CV, not built yet: T22 |
-| SAT-1 | Not built yet: T20 |
-| SAT-2 | Not built yet: T20 |
-| DST-1 | Not built yet: T20 |
-| DST-2 | Not built yet: T20 |
-| DST-3 | Not built yet: T20 |
-| CHO-1 | Not built yet: T21 |
-| PHA-1 | Not built yet: T21 |
-| PHA-2 | Not built yet: T21 |
-| FLA-1 | Not built yet: T21 |
-| FLA-2 | Not built yet: T21 |
+| GAT-3 | `engine/effect_sidechain_test.cpp`, `app/envelope_model_test.cpp`, `ui/chain_view_test.cpp` |
+| SAT-1 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| SAT-2 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| DST-1 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| DST-2 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| DST-3 | `engine/saturator_effect_test.cpp`, `ui/chain_view_test.cpp` |
+| CHO-1 | `engine/modulation_effects_test.cpp`, `ui/chain_view_test.cpp` |
+| PHA-1 | `engine/modulation_effects_test.cpp`, `ui/chain_view_test.cpp` |
+| PHA-2 | `engine/modulation_effects_test.cpp` |
+| FLA-1 | `engine/modulation_effects_test.cpp`, `ui/chain_view_test.cpp` |
+| FLA-2 | `engine/modulation_effects_test.cpp` |
 
 ## MIDI effects
 
@@ -198,7 +198,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-160 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
 | UI-162 | Not built yet: T26 |
-| UI-163 | Not built yet: T22 |
+| UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | Not built yet: T29 |
 | UI-165 | Not built yet: T32 |
 | UI-166 | Not built yet: T39 |
@@ -212,7 +212,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | Requirement | Checked by |
 |---|---|
 | TEST-26 | `engine/controller_playback_test.cpp`; MPE and what is sent back, not built yet: T6, T35 |
-| TEST-27 | Not built yet: T19 |
+| TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
 | TEST-28 | Not built yet: T35 |
 | TEST-29 | Not built yet: T37 |
 | TEST-30 | Not built yet: T39 |

@@ -223,6 +223,11 @@ public:
         return kind == engine::EffectKind::compressor || kind == engine::EffectKind::limiter
                || kind == engine::EffectKind::gate;
     }
+    // Those whose curve has a dot where the sound is on it (UI-163).
+    [[nodiscard]] static bool shows_level(engine::EffectKind kind) noexcept
+    {
+        return kind == engine::EffectKind::saturator || kind == engine::EffectKind::distortion;
+    }
     // What the panel of one shows (CMP-7, LIM-3): the readings polled from the
     // engine, and the last seconds of reduction (oldest first).
     struct DynamicsReadings {
@@ -324,6 +329,7 @@ public:
         OutputsView outputs = {}; // a plugin's
         SidechainView sidechain = {};
         // For the compressor, the limiter and the gate: its last readings and their history.
+        // For the saturator and the distortion only how loud the sound comes in.
         std::optional<DynamicsReadings> dynamics = std::nullopt;
         // For a parametric EQ: its picture.
         std::optional<ParametricEqPictureView> parametric_eq = std::nullopt;

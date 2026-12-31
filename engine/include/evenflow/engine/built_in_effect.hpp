@@ -9,6 +9,7 @@
 
 #include <evenflow/engine/destination_block.hpp>
 #include <evenflow/engine/effect_type.hpp>
+#include <evenflow/engine/gate_tape.hpp>
 #include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -132,6 +133,8 @@ public:
     // whose settings change that is heard with the new delay once its settings have it,
     // which a new graph sees to.
     [[nodiscard]] virtual std::size_t latency() const noexcept { return 0; }
+    // Audio thread: when it opened and shut, of one that is a gate (GAT-3); null for others.
+    [[nodiscard]] virtual GateTape* gate_tape() noexcept EVENFLOW_REALTIME { return nullptr; }
     // What its panel shows of the last block (CMP-7); none, ever, from an effect that
     // shows no reading.
     [[nodiscard]] virtual std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME

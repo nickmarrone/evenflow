@@ -27,6 +27,11 @@ enum class EffectKind : std::uint8_t {
     compressor,
     limiter,
     gate,
+    saturator,
+    distortion,
+    chorus,
+    phaser,
+    flanger,
     reverb,
     hardware_instrument,
     hardware_effect
@@ -71,8 +76,8 @@ struct EffectSetting {
     // holds on to rings out (FX-6).
     bool ends_when_off = false;
     std::span<const EffectSettingChoice> choices{};
-    // Whether modulation moves it (FX-2). A Look Ahead is not a
-    // Destination, because a change of it recompiles the graph (FX-7).
+    // Whether modulation moves it (FX-2). A Look Ahead or a Quality is
+    // not a Destination, because a change of it recompiles the graph (FX-7).
     bool modulated = true;
     // An input of a CV module: what is mapped to it goes in as the volts it has (TOOL-2),
     // and may take it beyond `min` and `max`, which are those of its own control.

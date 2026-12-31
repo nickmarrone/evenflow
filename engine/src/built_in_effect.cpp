@@ -2,15 +2,20 @@
 
 #include <evenflow/engine/built_in_effect.hpp>
 
+#include "chorus_effect.hpp"
 #include "compressor_effect.hpp"
 #include "delay_effect.hpp"
+#include "distortion_effect.hpp"
 #include "eq_effect.hpp"
 #include "filter_effect.hpp"
+#include "flanger_effect.hpp"
 #include "gate_effect.hpp"
 #include "hardware_devices.hpp"
 #include "limiter_effect.hpp"
 #include "parametric_eq_effect.hpp"
+#include "phaser_effect.hpp"
 #include "reverb_effect.hpp"
+#include "saturator_effect.hpp"
 #include "utility_effect.hpp"
 
 #include <memory>
@@ -38,6 +43,16 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
         return std::make_unique<LimiterEffect>(sample_rate, settings);
     case EffectKind::gate:
         return std::make_unique<GateEffect>(sample_rate, settings);
+    case EffectKind::saturator:
+        return std::make_unique<SaturatorEffect>(sample_rate, settings);
+    case EffectKind::distortion:
+        return std::make_unique<DistortionEffect>(sample_rate, settings);
+    case EffectKind::chorus:
+        return std::make_unique<ChorusEffect>(sample_rate, seed);
+    case EffectKind::phaser:
+        return std::make_unique<PhaserEffect>(sample_rate, seed);
+    case EffectKind::flanger:
+        return std::make_unique<FlangerEffect>(sample_rate, seed, settings);
     case EffectKind::reverb:
         return std::make_unique<ReverbEffect>(sample_rate);
     case EffectKind::hardware_instrument:
