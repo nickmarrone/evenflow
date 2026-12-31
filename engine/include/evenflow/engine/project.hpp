@@ -5,6 +5,7 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/controller_curve.hpp>
+#include <evenflow/engine/controller_mapping.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -856,6 +857,7 @@ private:
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
+    std::vector<ControllerMapping> controller_mappings_;
     std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
@@ -1848,6 +1850,22 @@ public:
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
 
+    // The controls that move parameters (MAP-1), in the order they were mapped. One control
+    // may have several (MAP-3).
+    [[nodiscard]] const std::vector<ControllerMapping>& controller_mappings() const noexcept
+    {
+        return controller_mappings_;
+    }
+    // Adds it, with an id of its own in place of the one given. The port need not be there
+    // (MAP-4). Throws std::out_of_range if the Destination is not in the Project, and
+    // std::invalid_argument for a port without a name, a number beyond 127, one that the kind
+    // has no use for, a channel beyond 1 to 16, or an end that the Destination cannot have.
+    // It goes with its Destination, and a duplicated track has none (MAP-11).
+    ControllerMappingId add_controller_mapping(ControllerMapping mapping);
+    // Puts it in place of the one with its id, under the same rules.
+    void set_controller_mapping(const ControllerMapping& mapping);
+    void remove_controller_mapping(ControllerMappingId mapping);
+
     // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
     // a module that says so.
     [[nodiscard]] bool takes_notes(const NotesInput& input) const noexcept;
@@ -2059,6 +2077,7 @@ private:
     void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these; and the Lanes whose Destination has gone.
+    [[nodiscard]] ControllerMapping checked(ControllerMapping mapping) const;
     void drop_loose_amounts();
     // The same for what is shown in Perform; what has moved to another track goes there.
     void settle_perform_controls();
@@ -2133,6 +2152,7 @@ private:
     std::vector<Track> tracks_;
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
+    std::vector<ControllerMapping> controller_mappings_;
     std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;

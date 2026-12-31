@@ -1495,6 +1495,13 @@ public:
             models_->editors.follow();
         });
         edits_timer_.start(edits_milliseconds, [this] {
+            if (OpenProjectModels* const open = models_->opened()) {
+                try {
+                    open->perform.follow_controllers();
+                } catch (...) {
+                    // An edit allocates, and is whole or not at all: the next turn tries again.
+                }
+            }
             session_->editor().poll();
             session_->poll_recordings();
             if (const auto result = session_->recorder().take_result()) {

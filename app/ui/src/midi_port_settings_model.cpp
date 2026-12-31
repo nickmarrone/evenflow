@@ -114,6 +114,17 @@ std::string MidiPortSettingsModel::set_sync(std::size_t row, bool on)
     });
 }
 
+std::string MidiPortSettingsModel::set_remote(std::size_t row, bool on)
+{
+    return edit(row, [this, row, on](MidiPortChoice& choice) -> std::string {
+        if (rows()[row].direction == PortDirection::output) {
+            return "Remote is for inputs: a controller moves parameters through one.";
+        }
+        choice.remote = on;
+        return {};
+    });
+}
+
 std::string MidiPortSettingsModel::set_offset_ms(std::size_t row, double milliseconds)
 {
     const double tenths = std::round(milliseconds * 10.0);

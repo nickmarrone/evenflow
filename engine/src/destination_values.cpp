@@ -1878,6 +1878,35 @@ void DestinationValues::take_over(const ModulationDestination& id, double settin
     }
 }
 
+void DestinationValues::take_over_at(const ModulationDestination& id, double travel,
+                                     std::size_t after) noexcept EVENFLOW_REALTIME
+{
+    for (Destination& each : destinations_) {
+        if (each.id == id && each.driven()) {
+            each.each_control([&](CvControl& control) noexcept EVENFLOW_REALTIME {
+                control.take_over(travel, static_cast<std::int64_t>(after));
+            });
+        }
+    }
+}
+
+bool DestinationValues::layered(const ModulationDestination& id) const noexcept EVENFLOW_REALTIME
+{
+    for (const Destination& each : destinations_) {
+        if (each.id == id && each.control != nullptr) {
+            return each.control->layered();
+        }
+    }
+    return false;
+}
+
+std::optional<DestinationRange>
+DestinationValues::values_of(const ModulationDestination& id) const noexcept
+{
+    const auto found = std::ranges::find(destinations_, id, &Destination::id);
+    return found != destinations_.end() ? std::optional{found->range} : std::nullopt;
+}
+
 void DestinationValues::release(const ModulationDestination& id,
                                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
 {

@@ -317,6 +317,15 @@ public:
     // Lane (MOD-26), or moves it on: its Base Value goes to `setting`, in the Destination's own
     // units, from where it is, and they wait. Its further readings with it. Nothing if it is
     // not here, or has neither.
+    // The same at a travel, so many frames into the next run (MAP-10).
+    void take_over_at(const ModulationDestination& destination, double travel,
+                      std::size_t after) noexcept EVENFLOW_REALTIME;
+    // Whether anything but a hand sets it now.
+    [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
+        EVENFLOW_REALTIME;
+    // Its values; none if it is not here.
+    [[nodiscard]] std::optional<DestinationRange>
+    values_of(const ModulationDestination& destination) const noexcept;
     void take_over(const ModulationDestination& destination, double setting) noexcept
         EVENFLOW_REALTIME;
     // Gives it back: they have it again `glide_frames` frames later (MOD-25).

@@ -151,6 +151,23 @@ struct HeldControl {
 struct HandMove {
     HeldControl control{};
     bool holds = true;
+    // Given back only if no controller has moved it after this move of one; 0 for any case.
+    std::uint64_t unless_after = 0;
+};
+
+// Where a controller has put a parameter that nothing else drives: its new Base Value
+// (Engine::take_control_moves()).
+struct ControlMove {
+    ModulationDestination destination{};
+    double value = 0.0; // in the units of HeldControl::value
+
+    friend bool operator==(const ControlMove&, const ControlMove&) = default;
+};
+// What the audio thread tells of it.
+struct ControllerMove {
+    ControlMove move{};
+    std::uint64_t number = 0;
+    bool layered = false;
 };
 
 // The engine: everything that makes sound, driven block by block by an audio
@@ -628,6 +645,12 @@ public:
     // Those held, in the order they were taken.
     [[nodiscard]] std::span<const HeldControl> held_controls() const noexcept { return held_; }
     [[nodiscard]] const HeldControl* held(const ModulationDestination& destination) const noexcept;
+    // What controllers have moved since the last call (MAP-5), each parameter once, where it is
+    // now. One that a Range mapping or a Lane drives, or any while a performance is recorded,
+    // is held as by take_over(), and is not among these. These are heard already: the caller
+    // makes them the Base Values, and with the next call the controllers let go of them. UI
+    // thread, regularly.
+    [[nodiscard]] std::vector<ControlMove> take_control_moves();
     static constexpr double release_seconds = 0.05;
 
     // Frees the graphs the audio thread has finished with, and with them the
@@ -788,6 +811,9 @@ private:
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply_retriggers() noexcept EVENFLOW_REALTIME;
     void apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // Moves what the messages of controllers are mapped to, and takes those out of what the
+    // tracks hear (MAP-2).
+    void apply_controllers(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // Sends what waits in unsent_hands_, as far as there is room.
     void send_hands();
     void send_hand(const HeldControl& control, bool holds);
@@ -863,6 +889,9 @@ private:
     SpscQueue<BendCommand, bend_capacity> bends_;
     SpscQueue<HandPress, retrigger_capacity> retriggers_;
     SpscQueue<HandMove, hand_capacity> hands_;
+    SpscQueue<ControllerMove, hand_capacity> controller_moves_; // from the audio thread
+    std::uint64_t controller_number_ = 0;                       // audio thread: of the last one
+    std::vector<ControllerMove> moved_; // UI thread: given out by take_control_moves()
     // UI thread only: the controls held, and the moves the queue had no room for, one for
     // each control at most.
     std::vector<HeldControl> held_;

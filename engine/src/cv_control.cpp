@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <utility>
 
 namespace evenflow::engine {
@@ -95,9 +96,22 @@ void CvControl::take_over(double at) noexcept EVENFLOW_REALTIME
     hand_to_ = std::clamp(at, 0.0, 1.0);
 }
 
+void CvControl::take_over(double at, std::int64_t after) noexcept EVENFLOW_REALTIME
+{
+    const Move move{.at = std::max<std::int64_t>(0, after), .to = std::clamp(at, 0.0, 1.0)};
+    if (moves_count_ == moves_.size()) {
+        moves_.back() = move;
+    } else {
+        moves_[moves_count_++] = move;
+    }
+    moves_new_ = true;
+}
+
 void CvControl::release(std::int64_t frames) noexcept EVENFLOW_REALTIME
 {
-    if (holds_) {
+    if (held()) {
+        moves_count_ = 0;
+        moves_new_ = false;
         holds_ = false;
         handled_ = true;
         release_ = frames;
@@ -129,6 +143,28 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     driven_.move(elapsed);
     hand_.move(elapsed);
     hand_at_.move(elapsed);
+    if (std::exchange(moves_new_, false)) {
+        for (Move& move : std::span(moves_).first(moves_count_)) {
+            if (std::exchange(move.added, false)) {
+                move.at += stretch.frame();
+            }
+        }
+    }
+    std::size_t due = 0;
+    while (due < moves_count_ && moves_[due].at <= stretch.frame()) {
+        holds_ = true;
+        handled_ = true;
+        hand_to_ = moves_[due].to;
+        ++due;
+    }
+    if (due != 0) {
+        std::shift_left(moves_.begin(), moves_.begin() + static_cast<std::ptrdiff_t>(moves_count_),
+                        static_cast<std::ptrdiff_t>(due));
+        moves_count_ -= due;
+    }
+    if (moves_count_ != 0) {
+        stretch.cut(moves_[0].at - stretch.frame());
+    }
     if (handled_) {
         handled_ = false;
         if (holds_) {
@@ -154,7 +190,7 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     }
     const auto there = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME { return ramp.left == 0; };
     const bool settled =
-        there(presence_) && there(hand_) && there(hand_at_)
+        moves_count_ == 0 && there(presence_) && there(hand_) && there(hand_at_)
         && std::ranges::all_of(layers_, [&](const Layer& layer) noexcept EVENFLOW_REALTIME {
                return there(layer.share) && layer.at.settled()
                       && layer.off == (layer.share.target == 0.0);
@@ -241,6 +277,11 @@ void CvControl::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALT
     layers_ = was.layers_;
     presence_ = was.presence_;
     // A call since then, to this one, counts more.
+    if (moves_count_ == 0) {
+        moves_ = was.moves_;
+        moves_count_ = was.moves_count_;
+        moves_new_ = was.moves_new_;
+    }
     if (!handled_) {
         holds_ = was.holds_;
         handled_ = was.handled_;

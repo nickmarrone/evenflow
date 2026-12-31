@@ -70,6 +70,19 @@ public:
         return std::span<const LiveMidiEvent>(events_.data(), size_);
     }
 
+    // Audio thread: takes out those for which `gone` says so.
+    template <typename Gone>
+    void take_out(const Gone& gone) noexcept EVENFLOW_REALTIME
+    {
+        std::size_t kept = 0;
+        for (std::size_t n = 0; n < size_; ++n) {
+            if (!gone(events_[n])) {
+                events_[kept++] = events_[n];
+            }
+        }
+        size_ = kept;
+    }
+
 private:
     std::vector<LiveMidiEvent> events_;
     std::size_t size_ = 0;

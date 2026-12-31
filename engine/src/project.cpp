@@ -2418,6 +2418,9 @@ void Project::drop_loose_amounts()
         amounts_.erase(found);
     }
     std::erase_if(lanes_, [this](const AutomationLane& lane) { return !has(lane.destination); });
+    std::erase_if(controller_mappings_, [this](const ControllerMapping& mapping) {
+        return !has(mapping.destination);
+    });
     drop_loose_clip_automation();
     settle_perform_controls();
 }
@@ -3016,6 +3019,50 @@ DestinationAmounts Project::amounts_to(const ModulationDestination& destination)
         }
     }
     return found;
+}
+
+ControllerMapping Project::checked(ControllerMapping mapping) const
+{
+    if (!has(mapping.destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    if (const auto refused = refusal(mapping.port, mapping.control)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    for (double* const end : {&mapping.minimum, &mapping.maximum}) {
+        *end = kept_range_end(mapping.destination, *end);
+        if (const auto refused = range_end_refusal(*this, mapping.destination, *end)) {
+            throw std::invalid_argument("Project: " + *refused);
+        }
+    }
+    return mapping;
+}
+
+ControllerMappingId Project::add_controller_mapping(ControllerMapping mapping)
+{
+    mapping = checked(std::move(mapping));
+    mapping.id = ControllerMappingId{new_id()};
+    controller_mappings_.push_back(std::move(mapping));
+    return controller_mappings_.back().id;
+}
+
+void Project::set_controller_mapping(const ControllerMapping& mapping)
+{
+    const auto found =
+        std::ranges::find(controller_mappings_, mapping.id, &ControllerMapping::id);
+    if (found == controller_mappings_.end()) {
+        throw std::out_of_range("Project: no such controller mapping");
+    }
+    *found = checked(mapping);
+}
+
+void Project::remove_controller_mapping(ControllerMappingId mapping)
+{
+    if (std::erase_if(controller_mappings_,
+                      [mapping](const ControllerMapping& each) { return each.id == mapping; })
+        == 0) {
+        throw std::out_of_range("Project: no such controller mapping");
+    }
 }
 
 void Project::remove_amount(AmountId amount)
@@ -5771,6 +5818,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.main_ = main_;
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
+    shot.controller_mappings_ = controller_mappings_;
     shot.notes_cables_ = notes_cables_;
     shot.lanes_ = lanes_;
     shot.next_id_ = next_id_;
@@ -5893,6 +5941,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
+    controller_mappings_ = snapshot.controller_mappings_;
     notes_cables_ = snapshot.notes_cables_;
     lanes_ = snapshot.lanes_;
     unmade_id_ = std::max(unmade_id_, next_id_);
@@ -5906,7 +5955,8 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
-        || a.amounts_ != b.amounts_ || a.notes_cables_ != b.notes_cables_ || a.lanes_ != b.lanes_
+        || a.amounts_ != b.amounts_ || a.controller_mappings_ != b.controller_mappings_
+        || a.notes_cables_ != b.notes_cables_ || a.lanes_ != b.lanes_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
     }
@@ -6021,6 +6071,7 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
                         + tracks_.capacity() * sizeof(tracks_.front())
                         + modulators_.capacity() * sizeof(Modulator)
                         + amounts_.capacity() * sizeof(ModulationAmount)
+                        + controller_mappings_.capacity() * sizeof(ControllerMapping)
                         + notes_cables_.capacity() * sizeof(NotesCable)
                         + lanes_.capacity() * sizeof(AutomationLane) + bytes_of(main_)
                         - sizeof(Track); // in the snapshot itself

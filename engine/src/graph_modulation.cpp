@@ -116,6 +116,23 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
     for (const ModulationDestination& destination : from_.by_hand) {
         graph_.destinations_.set_by_hand(destination);
     }
+    for (const ControllerMapping& mapping : project_.controller_mappings()) {
+        const auto port =
+            std::ranges::find(device_.midi_inputs, mapping.port, &MidiInputPort::name);
+        const auto range = graph_.destinations_.values_of(mapping.destination);
+        if (port == device_.midi_inputs.end() || !port->remote || !range) {
+            continue;
+        }
+        const auto travel = [&range](double end) {
+            return std::clamp(range->travel_of_setting(end), 0.0, 1.0);
+        };
+        graph_.controllers_.push_back(
+            {.mapping = mapping,
+             .port = static_cast<std::size_t>(port - device_.midi_inputs.begin()),
+             .range = *range,
+             .from = travel(mapping.minimum),
+             .to = travel(mapping.maximum)});
+    }
 }
 
 // Only the Macros that are mapped: the others move nothing and are moved by nothing.

@@ -8,16 +8,16 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| MAP-1 | Not built yet: T2 |
-| MAP-2 | Not built yet: T2 |
+| MAP-1 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp`, `app/midi_port_settings_test.cpp`; the switch in `ui/settings_window_test.cpp` |
+| MAP-2 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp`; 14 bits: not built yet: T3 |
 | MAP-3 | Not built yet: T7 |
-| MAP-4 | Not built yet: T2 |
-| MAP-5 | Not built yet: T2 |
+| MAP-4 | `engine/controller_mapping_test.cpp` for those in the Project; those on the computer: not built yet: T4 |
+| MAP-5 | `engine/controller_playback_test.cpp`, `app/perform_model_test.cpp` |
 | MAP-6 | Not built yet: T3 |
 | MAP-7 | Not built yet: T3 |
 | MAP-8 | Not built yet: T3 |
 | MAP-9 | Not built yet: T4 |
-| MAP-10 | Not built yet: T2 |
+| MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp` |
 | MAP-11 | Not built yet: T7 |
 | MAP-12 | Not built yet: T7 |
 | GRID-80 | Not built yet: T5 |
@@ -211,7 +211,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| TEST-26 | Not built yet: T2 |
+| TEST-26 | `engine/controller_playback_test.cpp`; steps and 14 bits: not built yet: T3; MPE: not built yet: T36 |
 | TEST-27 | Not built yet: T19 |
 | TEST-28 | Not built yet: T35 |
 | TEST-29 | Not built yet: T37 |

@@ -22,8 +22,7 @@ constexpr int offset_width = 150;
 
 } // namespace
 
-// The port rows, rebuilt whenever the model changes. Remote is not offered
-// yet: it comes with control mapping.
+// The port rows, rebuilt whenever the model changes.
 class MidiPortSettingsPage::Content final : public juce::Component {
 public:
     explicit Content(MidiPortSettingsPage& page) : page_(page) { keep_focus_away(*this); }
@@ -35,10 +34,10 @@ public:
         owned_.clear();
         const auto rows = page_.model_.rows();
         int y = 0;
-        header("MIDI inputs", y);
+        header("MIDI inputs", PortDirection::input, y);
         section(rows, PortDirection::input, y);
         y += gap * 2;
-        header("MIDI outputs", y);
+        header("MIDI outputs", PortDirection::output, y);
         section(rows, PortDirection::output, y);
         setSize(width_, y + gap);
     }
@@ -55,7 +54,7 @@ private:
         return *item;
     }
 
-    void header(const juce::String& title, int& y)
+    void header(const juce::String& title, PortDirection direction, int& y)
     {
         auto& label = make<juce::Label>(0, y, width_, juce::String(), title);
         label.setFont(parts::font(15.0F, parts::Weight::semi_bold));
@@ -67,6 +66,11 @@ private:
                                          "Offset (ms)");
         for (auto* heading : {&track, &sync, &offset}) {
             heading->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+        }
+        if (direction == PortDirection::input) {
+            auto& remote = make<juce::Label>(width_ - offset_width - 3 * switch_width, y,
+                                             switch_width, juce::String(), "Remote");
+            remote.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
         y += row_height + gap;
     }
@@ -93,11 +97,21 @@ private:
         const auto title = utf8(port.port);
         const int name_width = width_ - offset_width - 2 * switch_width;
         auto& name = make<juce::Label>(
-            0, y, name_width, juce::String(),
+            0, y, name_width - switch_width, juce::String(),
             utf8(port.port)
                 + (port.connected ? "" : "   (not connected)"));
         if (!port.connected) {
             name.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+        }
+        if (port.direction == PortDirection::input) {
+            auto& remote = make<juce::ToggleButton>(name_width - switch_width, y, switch_width,
+                                                    juce::String());
+            remote.setTitle(title + " remote");
+            remote.setToggleState(port.choice.remote, juce::dontSendNotification);
+            remote.onClick = [this, index, &remote] {
+                const bool on = remote.getToggleState();
+                page_.act([this, index, on] { return page_.model_.set_remote(index, on); });
+            };
         }
         auto& track = make<juce::ToggleButton>(name_width, y, switch_width, juce::String());
         track.setTitle(title + " track");
@@ -140,7 +154,8 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     : model_(model), content_(std::make_unique<Content>(*this))
 {
     keep_focus_away(*this);
-    help_.setText("Track sends a port's notes to and from the tracks. Sync sends clock to an "
+    help_.setText("Remote lets the knobs and buttons of an input move what they are mapped "
+                  "to. Track sends a port's notes to and from the tracks. Sync sends clock to an "
                   "output, and makes the tempo follow the clock of an input, which can be one at "
                   "most. Offset shifts everything on the port, clock and notes alike, "
                   "from -100 ms to +100 ms; a negative one on an output makes everything else "
@@ -172,7 +187,7 @@ MidiPortSettingsPage::~MidiPortSettingsPage()
 void MidiPortSettingsPage::resized()
 {
     auto area = getLocalBounds().reduced(12);
-    help_.setBounds(area.removeFromTop(52));
+    help_.setBounds(area.removeFromTop(66));
     area.removeFromTop(gap);
     note_.setBounds(area.removeFromBottom(row_height));
     view_.setBounds(area);

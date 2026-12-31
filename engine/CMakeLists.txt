@@ -20,6 +20,7 @@ add_library(evenflow_engine
     src/clip_player.cpp
     src/consolidate.cpp
     src/controller_curve.cpp
+    src/controller_mapping.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
     src/recording_list.cpp

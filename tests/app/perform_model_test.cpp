@@ -7,6 +7,9 @@
 #include <evenflow/app/perform_model.hpp>
 
 #include "plugin_test_support.hpp"
+#include "../support/device.hpp"
+
+#include <evenflow/engine/loopback_device.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -238,4 +241,60 @@ TEST_CASE("Devices has the switch, Freeze and Clear that each Device has", "[app
     CHECK(rig.perform.clear_sound(reverb).empty());
     CHECK(rig.perform.clear_sound().empty());
     CHECK(rig.perform.track()->name == rig.project().tracks()[0].name);
+}
+
+TEST_CASE("What a knob turns is the control's own value, and a turn is one undo step",
+          "[app][MAP-5][TEST-26]")
+{
+    using namespace std::chrono_literals;
+    Rig rig;
+    const engine::DeviceId delay = rig.add(engine::EffectKind::delay);
+    const engine::EffectSettingDestination feedback{delay, engine::DelaySetting::feedback};
+    const engine::TrackVolumeDestination volume{rig.track()};
+    rig.session.editor().edit("Map", [&] {
+        rig.project().add_controller_mapping({.port = "Desk",
+                                              .control = {.number = 21},
+                                              .destination = volume,
+                                              .minimum = -60.0,
+                                              .maximum = 0.0});
+        rig.project().add_controller_mapping({.port = "Desk",
+                                              .control = {.number = 22},
+                                              .destination = feedback,
+                                              .minimum = 0.0,
+                                              .maximum = 50.0});
+    });
+    engine::LoopbackDevice device(rig.engine, engine::AudioFormat{.sample_rate = 48'000.0,
+                                                                  .max_block_frames = 64,
+                                                                  .input_channels = 0,
+                                                                  .output_channels = 2,
+                                                                  .midi_input_ports = 1});
+    evenflow::test::set_midi_inputs(rig.engine, {{.name = "Desk", .remote = true}});
+    rig.engine.update(rig.project());
+    const std::size_t steps = rig.session.editor().history().position();
+    std::chrono::steady_clock::time_point now{};
+    const auto turn = [&](std::uint8_t knob, std::uint8_t to) {
+        device.send_midi(0, device.frames_run(), engine::MidiMessage::control_change(0, knob, to));
+        device.step(512);
+        now += 30ms;
+        rig.perform.follow_controllers(now);
+    };
+    turn(21, 0);
+    CHECK(rig.project().tracks().front().mixer.volume_db == Approx(-60.0));
+    turn(21, 64);
+    CHECK(rig.project().tracks().front().mixer.volume_db > -60.0);
+    CHECK(rig.project().tracks().front().mixer.volume_db < 0.0);
+    CHECK(rig.session.editor().history().position() == steps + 1);
+    now += 2s;
+    turn(22, 127);
+    CHECK(rig.project().tracks().front().device<engine::EffectDevice>(delay)->values[
+              engine::DelaySetting::feedback]
+          == Approx(50.0));
+    CHECK(rig.session.editor().history().position() == steps + 2);
+
+    rig.session.editor().undo();
+    CHECK(rig.project().tracks().front().mixer.volume_db < 0.0);
+    rig.session.editor().undo();
+    CHECK(rig.project().tracks().front().mixer.volume_db == Approx(0.0));
+    CHECK(rig.session.editor().history().position() == steps);
+    device.stop();
 }
