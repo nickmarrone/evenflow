@@ -72,6 +72,7 @@ constexpr std::array commands{
     Command{build_command, "build"},
     Command{patch_view_command, "patch_view", true},
     Command{lock_command, "lock", true},
+    Command{map_controllers_command, "map_controllers", true},
     Command{new_command, "new"},
     Command{report_command, "report"},
     Command{find_command, "find"},

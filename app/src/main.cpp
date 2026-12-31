@@ -150,7 +150,9 @@ public:
           modulation_(open.modulation, models.presets, open.curves),
           cv_(models.session, open.modulation),
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
-          detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation),
+          controllers_(open.controllers), mappings_(open.controllers),
+          detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation,
+                  mappings_, open.controllers),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
@@ -172,6 +174,13 @@ public:
         modulation_.setTitle("CV");
         cv_.setTitle("CV modules");
         cv_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        mappings_.setTitle("Mappings");
+        mappings_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        grid_.map_with(controllers_);
+        transport_bar_.map_with(controllers_, [this](const std::string& message) {
+            grid_.show_message(message);
+        });
+        transport_bar_.on_map_controllers = [this] { map_controllers(!controllers_.on()); };
         cv_.is_over_scope = [this](juce::Point<int> at) {
             return scope_shows()
                    && scope_window_->getScreenBounds().contains(cv_.localPointToGlobal(at));
@@ -426,15 +435,37 @@ public:
 
     GridView& grid() { return grid_; }
 
+    // Joins what controllers have to what they are to move (MAP-3).
+    void map_controllers(bool on)
+    {
+        if (on) {
+            controllers_.start();
+        } else {
+            controllers_.end();
+        }
+    }
+    [[nodiscard]] bool maps_controllers() const { return controllers_.on(); }
+    ControllerMapView& mappings() { return mappings_; }
+
     // ---- What moves a control (UI-92, UI-93) ----------------------------------
     [[nodiscard]] std::optional<Waiting> waiting_source() const override
     {
         const auto source = modulation_model_.waiting();
         if (!source) {
-            return std::nullopt;
+            return controllers_.on() ? std::optional(Waiting{.tag = {}, .controllers = true}) : std::nullopt;
         }
         return Waiting{.kind = source_kind(session_.project(), *source),
                        .tag = session_.project().tag_of(*source)};
+    }
+    [[nodiscard]] std::string
+    controllers_of(const engine::ModulationDestination& destination) const override
+    {
+        return controllers_.mark_of(destination);
+    }
+    [[nodiscard]] std::optional<double>
+    waits_at(const engine::ModulationDestination& destination) const override
+    {
+        return controllers_.waits_at(destination);
     }
     void list_sources(juce::Component& at, const ControlModulation& modulation) override
     {
@@ -679,6 +710,10 @@ public:
         if (auto* const focused = juce::Component::getCurrentlyFocusedComponent();
             is_menu_key(key) && isParentOf(focused)) {
             key_mouse::open_menu(*focused, focused->getLocalBounds().getCentre());
+            return true;
+        }
+        if (key == juce::KeyPress::escapeKey && !modulation_model_.waiting() && controllers_.on()) {
+            controllers_.end();
             return true;
         }
         if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
@@ -1072,7 +1107,9 @@ private:
     ClipView clip_;
     SceneView scene_;
     PerformView perform_;
-    DetailArea detail_; // shows the six above
+    ControllerMapModel& controllers_;
+    ControllerMapView mappings_;
+    DetailArea detail_; // shows the seven views above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
@@ -1187,6 +1224,7 @@ public:
             menu.addCommandItem(&commands_, zoom_out_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, patch_view_command);
+            menu.addCommandItem(&commands_, map_controllers_command);
             menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
@@ -1434,6 +1472,10 @@ public:
             if (OpenProjectModels* const open = models_->opened()) {
                 try {
                     open->perform.follow_controllers();
+                    if (const std::string said = open->controllers.follow();
+                        !said.empty() && window_ != nullptr && window_->grid() != nullptr) {
+                        window_->grid()->show_message(said);
+                    }
                 } catch (...) {
                     // An edit allocates, and is whole or not at all: the next turn tries again.
                 }
@@ -1696,6 +1738,13 @@ public:
         case patch_view_command:
             info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
             info.setTicked(choices_.patch_view);
+            break;
+        case map_controllers_command:
+            info.setInfo("Map Controllers",
+                         "Joins the knobs and pads of controllers to what they are to move", "View", 0);
+            info.addDefaultKeypress('m', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(main_view() != nullptr && main_view()->maps_controllers());
+            info.setActive(session_ != nullptr);
             break;
         case lock_command:
             info.setInfo("Lock", "Holds back edits by accident; playing goes on", "View", 0);
@@ -2119,6 +2168,12 @@ public:
                 commands_.commandStatusChanged();
             }
             return true;
+        case map_controllers_command:
+            if (main_view() != nullptr) {
+                main_view()->map_controllers(!main_view()->maps_controllers());
+                commands_.commandStatusChanged();
+            }
+            return true;
         case lock_command:
             session_->edit_lock().set(!session_->edit_lock().on());
             commands_.commandStatusChanged();
@@ -2299,6 +2354,14 @@ private:
         models_ = std::make_unique<ProjectModels>(
             *session_, engine_, plugins_->catalog(), path_of(settings_folder()),
             [this] { return device_ports_of(audio_.settings()); });
+        models_->controller_commands = {
+            .mappings = &command_mappings_,
+            .changed = [this] { keep_command_mappings(); },
+            .name = [this](CommandId id) {
+                juce::ApplicationCommandInfo info(id);
+                getCommandInfo(id, info);
+                return info.shortName.toStdString();
+            }};
         plugins_->start();
     }
 
@@ -2386,6 +2449,19 @@ private:
             } else if (grid != nullptr && !(export_ && export_->running())) {
                 grid->press_launch_selected();
             }
+        }
+    }
+
+    void keep_command_mappings()
+    {
+        audio_.set_control_triggers(command_mappings_.triggers());
+        std::string trouble;
+        if (save_command_mappings(command_mappings_file(path_of(settings_folder())),
+                                  command_mappings_, &trouble)) {
+            status_.resolve(controllers_problem.kind);
+        } else {
+            status_.report(controllers_problem,
+                           "The mappings of controllers could not be kept: " + trouble);
         }
     }
 

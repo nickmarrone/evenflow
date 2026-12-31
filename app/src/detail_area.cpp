@@ -14,6 +14,7 @@ constexpr int refreshes_per_second = 30;
 constexpr int buttons_height = DetailArea::tabs_height;
 constexpr int button_width = 66;
 constexpr int perform_button_width = 80;
+constexpr int mappings_button_width = 84;
 constexpr int head_width = 200; // the name of what is shown
 constexpr int handle_width = 34; // what the area is dragged by
 constexpr int tools_least = 200; // the chain's buttons
@@ -22,15 +23,16 @@ constexpr int tools_least = 200; // the chain's buttons
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, CvView& cv,
                        ModulationView& modulation,
                        ClipView& clip, SceneView& scene,
-                       PerformView& perform, ModulationModel& sources)
+                       PerformView& perform, ModulationModel& sources,
+                       ControllerMapView& mappings, ControllerMapModel& controllers)
     : grid_(grid), chain_(chain), cv_(cv), modulation_(modulation), clip_(clip), scene_(scene),
       perform_(perform),
-      sources_(sources), selection_(grid.selection()),
+      sources_(sources), mappings_(mappings), controllers_(controllers), selection_(grid.selection()),
       clip_picked_(grid.selected_clip()), selections_(grid.selections()),
       source_selections_(sources.selections())
 {
     for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_,
-          &controls_button_, &devices_button_}) {
+          &controls_button_, &devices_button_, &mappings_button_}) {
         // Not a radio group: JUCE clicks the button it turns off, which would show its tab.
         button->setToggleable(true);
         button->setClickingTogglesState(false);
@@ -58,6 +60,9 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, CvView& cv,
     devices_button_.setTitle("Show the Devices");
     devices_button_.setTooltip("Shows the switches of the selected track's Devices");
     devices_button_.onClick = [this] { pick(Shown::devices); };
+    mappings_button_.setTitle("Show the mappings");
+    mappings_button_.setTooltip("Shows what the controllers move");
+    mappings_button_.onClick = [this] { pick(Shown::mappings); };
     fill_.setTitle("Fill the window");
     fill_.setTooltip("Makes the lower area fill the window, or brings the Grid back");
     fill_.onClick = [this] {
@@ -96,6 +101,8 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, CvView& cv,
     addChildComponent(clip_.head());
     addChildComponent(scene_);
     addChildComponent(scene_.head());
+    addChildComponent(mappings_);
+    addChildComponent(mappings_.head());
     addChildComponent(perform_);
     addChildComponent(perform_.head());
     addChildComponent(perform_.tools());
@@ -114,7 +121,12 @@ void DetailArea::show_layout(WindowLayout layout)
 {
     if (layout != layout_) {
         layout_ = layout;
-        show(std::exchange(in_other_, shown_));
+        if (shown_ == Shown::mappings) {
+            std::swap(in_other_, before_mappings_);
+            show(Shown::mappings);
+        } else {
+            show(std::exchange(in_other_, shown_));
+        }
         resized();
     }
 }
@@ -142,15 +154,19 @@ void DetailArea::show(Shown shown)
     cv_.head().setVisible(shown == Shown::modules);
     cv_.tools().setVisible(shown == Shown::modules);
     light(controls_button_, Shown::controls);
+    light(mappings_button_, Shown::mappings);
+    mappings_.setVisible(shown == Shown::mappings);
+    mappings_.head().setVisible(shown == Shown::mappings);
     light(devices_button_, Shown::devices);
     if (in_perform()) {
         perform_.show(shown == Shown::devices ? PerformView::Shown::devices
                                               : PerformView::Shown::controls);
     }
     name_fill();
-    perform_.setVisible(in_perform());
-    perform_.head().setVisible(in_perform());
-    perform_.tools().setVisible(in_perform());
+    const bool performs = in_perform() && shown != Shown::mappings;
+    perform_.setVisible(performs);
+    perform_.head().setVisible(performs);
+    perform_.tools().setVisible(performs);
     clip_.setVisible(shown == Shown::clip);
     clip_.head().setVisible(shown == Shown::clip);
     scene_.setVisible(shown == Shown::scene);
@@ -177,6 +193,16 @@ void DetailArea::timerCallback()
 
 void DetailArea::follow()
 {
+    if (const bool maps = controllers_.on(); mappings_button_.isVisible() != maps) {
+        mappings_button_.setVisible(maps);
+        if (maps) {
+            before_mappings_ = shown_;
+            show(Shown::mappings);
+        } else if (shown_ == Shown::mappings) {
+            show(before_mappings_);
+        }
+        resized();
+    }
     const auto waiting = sources_.waiting();
     if (waiting && !cancel_mapping_.isVisible()) {
         maps_from_modules_ = shown_ == Shown::modules;
@@ -244,11 +270,14 @@ void DetailArea::resized()
     modulation_.head().setBounds(head);
     cv_.head().setBounds(head);
     perform_.head().setBounds(head);
+    mappings_.head().setBounds(head);
     if (in_perform()) {
         auto tabs = buttons;
         controls_button_.setBounds(tabs.removeFromLeft(perform_button_width));
         tabs.removeFromLeft(4);
         devices_button_.setBounds(tabs.removeFromLeft(perform_button_width));
+        tabs.removeFromLeft(4);
+        mappings_button_.setBounds(tabs.removeFromLeft(mappings_button_width));
     }
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
@@ -257,6 +286,10 @@ void DetailArea::resized()
     scene_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     source_button_.setBounds(buttons.removeFromLeft(button_width));
+    if (mappings_button_.isVisible() && !in_perform()) {
+        buttons.removeFromLeft(4);
+        mappings_button_.setBounds(buttons.removeFromLeft(mappings_button_width));
+    }
     fill_.setBounds(buttons.removeFromRight(button_width));
     buttons.removeFromRight(handle_width);
     buttons.removeFromLeft(12);
@@ -283,6 +316,7 @@ void DetailArea::resized()
     modulation_.setBounds(area);
     cv_.setBounds(area);
     perform_.setBounds(area);
+    mappings_.setBounds(area);
 }
 
 juce::Rectangle<int> DetailArea::label_room(int wanted)

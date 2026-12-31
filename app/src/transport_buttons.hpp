@@ -316,6 +316,28 @@ private:
     }
 };
 
+// Two faders and two pads: controllers are being mapped (UI-158).
+class MapControllersButton final : public juce::Button {
+public:
+    static constexpr int width = 34;
+    MapControllersButton() : juce::Button("Map controllers") {}
+
+private:
+    void paintButton(juce::Graphics& g, bool, bool) override
+    {
+        const bool on = getToggleState();
+        paint_switch(g, getLocalBounds().toFloat(), on);
+        g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
+        const float y = static_cast<float>(getHeight()) / 2.0F - 8.0F;
+        g.fillRect(9.0F, y, 2.0F, 17.0F);
+        g.fillRect(16.0F, y, 2.0F, 17.0F);
+        g.fillRoundedRectangle(7.0F, y + 3.0F, 6.0F, 4.0F, 1.0F);
+        g.fillRoundedRectangle(14.0F, y + 9.0F, 6.0F, 4.0F, 1.0F);
+        g.drawRoundedRectangle(22.8F, y + 1.8F, 5.0F, 5.0F, 1.0F, 1.6F);
+        g.fillRoundedRectangle(22.0F, y + 10.0F, 6.0F, 6.0F, 1.0F);
+    }
+};
+
 // Says On or Off, so that its colour is not all that tells (UI-61).
 class OnOffButton final : public juce::TextButton {
 public:

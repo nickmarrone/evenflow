@@ -217,36 +217,65 @@ void MapButton::offer(bool can, const std::string& voices)
 
 void MapButton::offer(const std::optional<SourceGuide::Waiting>& source, const std::string& voices)
 {
+    if (source && source->controllers) {
+        const auto* const guide = SourceGuide::current();
+        offer_controllers(true, guide != nullptr && destination_
+                                    ? guide->controllers_of(*destination_)
+                                    : std::string());
+        return;
+    }
     if (source) {
         kind_ = source->kind;
+        controllers_ = false;
         juce::String sign = "+ " + juce::String(source->tag);
         if (!voices.empty()) {
             sign << " " << juce::String(voices);
         }
-        if (sign != getButtonText()) {
-            setButtonText(sign);
-            repaint();
-        }
+        show_sign(sign);
     }
     setVisible(source.has_value());
 }
 
+void MapButton::offer_controllers(bool on, const std::string& moved_by)
+{
+    if (on) {
+        kind_ = look::Source::note;
+        controllers_ = true;
+        show_sign(juce::String(moved_by));
+    }
+    setVisible(on);
+}
+
+void MapButton::show_sign(const juce::String& sign)
+{
+    if (sign != getButtonText()) {
+        setButtonText(sign);
+        repaint();
+    }
+}
+
 int MapButton::sign_width() const
 {
+    if (getButtonText().isEmpty()) {
+        return 0;
+    }
     return small_ ? 14 : juce::roundToInt(parts::width_of(getButtonText(), tag_font())) + 10;
 }
 
 void MapButton::paintButton(juce::Graphics& g, bool over, bool)
 {
     const auto area = getLocalBounds().toFloat();
-    const auto style = look::can_be_mapped(kind_);
+    auto style = look::can_be_mapped(kind_);
+    if (controllers_ && getButtonText().isNotEmpty()) {
+        style.line_width = 3.0F;
+    }
     const auto colour = parts::to_juce(look::source_colour(kind_));
     if (over) {
         g.setColour(colour.withAlpha(0.25F));
         g.fillRoundedRectangle(area.reduced(1.0F), 3.0F);
     }
     parts::paint_shape(g, area, style);
-    if (small_) {
+    if (small_ || getButtonText().isEmpty()) {
         return;
     }
     const auto height = static_cast<float>(std::min(sign_height, getHeight()));

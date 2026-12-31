@@ -317,7 +317,7 @@ void TransportBar::resized()
         // Up to the end of Next Actions, and from Perform on.
         const int left = area.getX() + record_room + KeepButton::width + (roomy_there ? 940 : 836);
         const int cables = !patch_.on ? 0 : words_there && roomy_there ? 130 : 70;
-        return left + (words_there ? 314 : 198) + cables <= getWidth();
+        return left + (words_there ? 314 : 198) + MapControllersButton::width + 6 + cables <= getWidth();
     };
     const bool roomy = fits(true, true);
     const bool words = roomy || fits(false, true);
@@ -369,6 +369,9 @@ void TransportBar::resized()
     const int patch = words ? 96 : 32;
     lock_.setBounds(right.removeFromRight(lock).withSizeKeepingCentre(lock, 32));
     right.removeFromRight(6);
+    map_controllers_.setBounds(right.removeFromRight(MapControllersButton::width)
+                                   .withSizeKeepingCentre(MapControllersButton::width, 32));
+    right.removeFromRight(6);
     patch_view_.setBounds(right.removeFromRight(patch).withSizeKeepingCentre(patch, 32));
     right.removeFromRight(8);
     const int layouts_width = words ? 126 : 104;
@@ -384,6 +387,32 @@ void TransportBar::resized()
     cables_of_all_.setBounds(cables.removeFromLeft(32));
     cables_caption_.setBounds(roomy ? caption.withTrimmedTop(5) : juce::Rectangle<int>());
     cable_opacity_.setBounds(roomy ? cables.withTrimmedLeft(4) : caption.withTrimmedTop(2).withTrimmedLeft(volume ? 0 : 14));
+}
+
+void TransportBar::map_with(ControllerMapModel& controllers,
+                            std::function<void(const std::string&)> picked)
+{
+    controllers_ = &controllers;
+    map_controllers_.setTooltip("Joins the knobs and pads of controllers to what they are to move");
+    map_controllers_.onClick = [this] {
+        if (on_map_controllers) {
+            on_map_controllers();
+        }
+    };
+    addAndMakeVisible(map_controllers_);
+    const auto add = [this, picked](CommandId command, juce::Component& over,
+                                    const juce::String& name) {
+        auto& made = *mapped_commands_.emplace_back(std::make_unique<MappedCommand>());
+        made.command = command;
+        made.over = &over;
+        made.map.setTitle("Map " + name);
+        made.map.onClick = [this, command, picked] { picked(controllers_->pick(command)); };
+        addChildComponent(made.map);
+    };
+    add(record_command, record_, "Record");
+    add(keep_command, keep_, "Keep what was played");
+    add(play_stop_command, play_, "Play");
+    add(stop_all_sound_command, stop_all_sound_, "Stop all sound");
 }
 
 void TransportBar::timerCallback()
@@ -428,6 +457,14 @@ void TransportBar::show_state()
     keep_.show(session_.kept().minutes());
     keep_.setVisible(session_.kept().remembers());
     lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu
+    const bool maps = controllers_ != nullptr && controllers_->on();
+    map_controllers_.setToggleState(maps, juce::dontSendNotification);
+    for (const auto& each : mapped_commands_) {
+        const bool offered = maps && each->over->isVisible();
+        each->map.offer_controllers(offered, offered ? controllers_->mark_of(each->command)
+                                                 : std::string());
+        each->map.setBounds(each->over->getBounds());
+    }
     if (!position_.isBeingEdited()) {
         position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);
     }

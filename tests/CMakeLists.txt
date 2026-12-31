@@ -463,6 +463,7 @@ if(EVENFLOW_WITH_JACK)
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/find_test.cpp
+        ui/controller_map_test.cpp
         ui/grid_view_test.cpp
         ui/left_panel_test.cpp
         ui/main_window_test.cpp

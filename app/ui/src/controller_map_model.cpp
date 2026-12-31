@@ -506,6 +506,16 @@ std::string ControllerMapModel::text_of(Mode mode)
     return {};
 }
 
+std::vector<std::pair<CommandId, std::string>> ControllerMapModel::commands() const
+{
+    std::vector<std::pair<CommandId, std::string>> all;
+    for (const Command& each : all_commands()) {
+        all.emplace_back(each.id, name_of(each.id));
+    }
+    std::ranges::sort(all, {}, &std::pair<CommandId, std::string>::second);
+    return all;
+}
+
 const ControllerMapping* ControllerMapModel::find(engine::ControllerMappingId id) const
 {
     const auto& all = session_.project().controller_mappings();

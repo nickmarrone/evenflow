@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -112,6 +113,8 @@ public:
     };
     [[nodiscard]] std::vector<Row> rows() const;
     [[nodiscard]] static std::string text_of(Mode mode);
+    // Every command and its name, by the alphabet.
+    [[nodiscard]] std::vector<std::pair<CommandId, std::string>> commands() const;
 
     // Each returns why not, or nothing, and is one undo step; but for a command's.
     std::string set_from(const Id& id, const std::string& typed) { return set_end(id, typed, true); }

@@ -146,6 +146,7 @@ bool LevelControls::show(const MixerModel::StripView& view, const MeterModel::Vi
     meter.show(level);
     const bool moved = show_volume(view.volume_db, view.volume_modulation, mapping);
     show_solo(view);
+    map_mute.set_destination(view.mute_modulation.destination);
     map_mute.offer(mapping);
     const ControlModulation& muting = view.mute_modulation;
     const bool tagged = show_mute(muting, muting.now ? *muting.now >= 0.5 : view.mute);

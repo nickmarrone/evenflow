@@ -55,7 +55,9 @@ ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,
 OpenProjectModels& ProjectModels::open()
 {
     open_.reset(); // first: it lets go of the Grid, which may be the same
-    return open_.emplace(session, engine, chain, presets);
+    OpenProjectModels& made = open_.emplace(session, engine, chain, presets);
+    made.controllers.set_commands(controller_commands);
+    return made;
 }
 
 } // namespace evenflow::app

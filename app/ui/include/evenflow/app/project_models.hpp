@@ -76,6 +76,9 @@ public:
     MediaRelinkModel relink;
     NoteEditorModel notes;
 
+    // What the controllers' buttons do, for each Project that is opened from now on.
+    ControllerMapModel::Commands controller_commands;
+
     // Makes those of the Project that the session has now, in place of any before.
     OpenProjectModels& open();
     // To call before the session takes another Project, once nothing refers to them.

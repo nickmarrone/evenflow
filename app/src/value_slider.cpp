@@ -3,6 +3,7 @@
 #include "value_slider.hpp"
 
 #include "look_and_feel.hpp"
+#include "parts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -60,8 +61,44 @@ void ValueSlider::mouseDown(const juce::MouseEvent& event)
     juce::Slider::mouseDown(event);
 }
 
+void ValueSlider::show_waiting(const std::optional<double>& at)
+{
+    if (at != waits_at_) {
+        waits_at_ = at;
+        repaint();
+    }
+}
+
+void ValueSlider::paintOverChildren(juce::Graphics& g)
+{
+    if (!waits_at_ || !(isHorizontal() || isVertical())) {
+        return;
+    }
+    const float at = getPositionOfValue(std::clamp(*waits_at_, getMinimum(), getMaximum()));
+    const bool up = getValue() > *waits_at_;
+    g.setColour(parts::to_juce(look::live));
+    juce::Path arrow;
+    if (isHorizontal()) {
+        const auto height = static_cast<float>(getHeight());
+        const float middle = height / 2.0F;
+        const float way = up ? 1.0F : -1.0F;
+        g.fillRect(at - 0.75F, 1.0F, 1.5F, height - 2.0F);
+        arrow.addTriangle(at + way * 2.0F, middle - 4.0F, at + way * 2.0F, middle + 4.0F,
+                          at + way * 7.0F, middle);
+    } else {
+        const auto width = static_cast<float>(getWidth());
+        const float middle = width / 2.0F;
+        const float way = up ? -1.0F : 1.0F;
+        g.fillRect(1.0F, at - 0.75F, width - 2.0F, 1.5F);
+        arrow.addTriangle(middle - 4.0F, at + way * 2.0F, middle + 4.0F, at + way * 2.0F, middle,
+                          at + way * 7.0F);
+    }
+    g.fillPath(arrow);
+}
+
 void ValueSlider::follow(double value)
 {
+    show_waiting(controller_waits_at());
     // Another number in the box would close its editor, and lose what is being typed.
     for (const juce::Component* const child : getChildren()) {
         if (const auto* box = dynamic_cast<const juce::Label*>(child);
@@ -203,11 +240,17 @@ void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
 
 std::vector<PaintedPart> ValueSlider::painted_parts() const
 {
-    if (!tells_now_ || mark_.now.isEmpty()) {
-        return {};
+    std::vector<PaintedPart> parts;
+    if (tells_now_ && mark_.now.isNotEmpty()) {
+        parts.push_back({.role = "marker", .name = getTitle() + " now", .value = mark_.now,
+                         .bounds = getLocalBounds()});
     }
-    return {{.role = "marker", .name = getTitle() + " now", .value = mark_.now,
-             .bounds = getLocalBounds()}};
+    if (waits_at_) {
+        parts.push_back({.role = "marker", .name = getTitle() + " controller",
+                         .value = juce::String(model_.display(*waits_at_)),
+                         .bounds = getLocalBounds()});
+    }
+    return parts;
 }
 
 juce::String ValueSlider::getTextFromValue(double value)
