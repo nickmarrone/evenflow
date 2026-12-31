@@ -142,7 +142,7 @@ std::string key_name(const std::string& key)
         {"space", "space"}, {"return", "Return"}, {"escape", "Escape"},
         {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
         {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
-        {"home", "Home"}, {"end", "End"}, {"pageup", "Page_Up"}, {"pagedown", "Page_Down"},
+        {"home", "Home"}, {"end", "End"}, {"page up", "Page_Up"}, {"page down", "Page_Down"},
         {"comma", "comma"}, {"period", "period"}, {"plus", "plus"},
         {"minus", "minus"}, {"equal", "equal"}, {"f6", "F6"}, {"f10", "F10"}};
     const auto found = names.find(key);
