@@ -261,8 +261,8 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
         for (const TrackId track : {every.audio, every.midi}) {
             (void)project.duplicate_track(track);
         }
-        // Main's is not on a track.
-        REQUIRE(project.lanes().size() == 2 * lanes.size() - 1);
+        // Main's and the crossfader's are not on a track.
+        REQUIRE(project.lanes().size() == 2 * lanes.size() - 2);
         for (std::size_t n = 0; n < project.lanes().size(); ++n) {
             const AutomationLane& lane = project.lanes()[n];
             INFO(destination_key(lane.destination));
@@ -284,9 +284,13 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
     SECTION("removed with its track")
     {
         project.remove_track(every.audio);
-        REQUIRE(project.lanes().size() == 1);
-        CHECK(project.lanes().front().destination
-              == ModulationDestination{MainVolumeDestination{}});
+        REQUIRE(project.lanes().size() == 2);
+        for (const ModulationDestination& stays :
+             {ModulationDestination{MainVolumeDestination{}},
+              ModulationDestination{CrossfaderDestination{}}}) {
+            CHECK(std::ranges::find(project.lanes(), stays, &AutomationLane::destination)
+                  != project.lanes().end());
+        }
     }
 }
 
