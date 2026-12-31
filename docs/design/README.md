@@ -253,7 +253,7 @@ The user approved all the drawings on 2026-12-22 (#358), after the patch cables 
 
 ## Playing, and the rest of the toolbox (#572)
 
-For [milestone 5](../spec/m5/10-window.md). Not approved yet. `playing.figcraft` holds them.
+For [milestone 5](../spec/m5/10-window.md). Approved on 2026-12-31. `playing.figcraft` holds them.
 
 | Picture | Shows |
 | --- | --- |
@@ -285,7 +285,7 @@ What they propose, where the spec leaves it open:
 - A folded MIDI effect has a light for notes in place of a level.
 - What is frozen has a snowflake: its clips, its Devices and its row, there with *Frozen* in words. In the strips *Frozen* stands beside the meter. Its Devices show their values without controls.
 
-*Freeze* is already the name of a setting of Delay and Reverb, and of a button in Perform. Picture 11 has both meanings on one screen.
+*Freeze* is also the name of a setting of Delay and Reverb, and of a button in Perform. Both keep it, as drawn; the snowflake is only for frozen tracks.
 
 ## Where the window differs
 
