@@ -28,7 +28,7 @@ struct Scale {
     [[nodiscard]] constexpr bool has(int pitch) const noexcept
     {
         const int above = ((pitch - root) % pitches + pitches) % pitches;
-        return ((steps >> above) & 1U) != 0;
+        return ((static_cast<unsigned>(steps) >> above) & 1U) != 0;
     }
 
     friend constexpr bool operator==(const Scale&, const Scale&) noexcept = default;

@@ -252,7 +252,7 @@ void add_scale(Value& value, const std::optional<Scale>& scale)
     there.add("root", Value::integer(scale->root));
     Value& steps = there.add("steps", Value::array(true));
     for (int above = 0; above < Scale::pitches; ++above) {
-        if (((scale->steps >> above) & 1U) != 0) {
+        if (((static_cast<unsigned>(scale->steps) >> above) & 1U) != 0) {
             steps.push(Value::integer(static_cast<std::uint64_t>(above)));
         }
     }
