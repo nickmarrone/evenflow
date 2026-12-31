@@ -713,6 +713,18 @@ void add_fields(Value& value, const Project&, const NotesJackDestination& of)
     }
 }
 
+struct ControlKindWord {
+    ControlKind kind;
+    std::string_view word;
+};
+constexpr std::array<ControlKindWord, 5> control_kind_words{{
+    {ControlKind::control_change, "control change"},
+    {ControlKind::note, "note"},
+    {ControlKind::pitch_bend, "pitch bend"},
+    {ControlKind::channel_pressure, "channel pressure"},
+    {ControlKind::program_change, "program change"},
+}};
+
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
                      const ModulationDestination& destination)
@@ -1855,6 +1867,12 @@ struct ProjectFileAccess {
                     const Value& entry = array(root, "modulation")[n];
                     invalid(member(entry, "destination"), "there is no such Destination");
                 }
+            }
+        }
+        if (root.find("controller_mappings") != nullptr) {
+            for (const Value& mapping : array(root, "controller_mappings")) {
+                project.controller_mappings_.push_back(
+                    read_controller_mapping(mapping, project, ids));
             }
         }
         if (root.find("notes_cables") != nullptr) {
@@ -3073,6 +3091,48 @@ private:
         project.set_controller_curve(clip, controller, std::move(points));
     }
 
+    static ControllerMapping read_controller_mapping(const Value& value, const Project& project,
+                                                     Ids& ids)
+    {
+        ControllerMapping mapping;
+        mapping.id = ControllerMappingId{ids.take(value)};
+        mapping.port = text(value, "port");
+        const std::string control = text(value, "control");
+        const auto* const kind =
+            std::ranges::find(control_kind_words, control, &ControlKindWord::word);
+        if (kind == control_kind_words.end()) {
+            invalid(member(value, "control"), "there is no such kind of control");
+        }
+        mapping.control.kind = kind->kind;
+        const auto byte = [&value](const char* key) {
+            const std::uint64_t found = whole_number(value, key);
+            if (found > 127) {
+                invalid(member(value, key), "a MIDI number is from 0 to 127");
+            }
+            return static_cast<std::uint8_t>(found);
+        };
+        mapping.control.number = byte("number");
+        if (value.find("channel") != nullptr) {
+            mapping.control.channel = byte("channel");
+        }
+        mapping.destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        const auto end = [&](const char* key) {
+            return in_decibels(project, mapping.destination)
+                       ? decibels(value, key, std::numeric_limits<double>::infinity())
+                       : number(value, key);
+        };
+        mapping.minimum = end("minimum");
+        mapping.maximum = end("maximum");
+        mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        try {
+            return project.checked(std::move(mapping));
+        } catch (const std::logic_error& refused) {
+            invalid(value, refused.what());
+        }
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
@@ -3490,6 +3550,33 @@ std::string project_document(const Project& project)
     }
     if (const ScopeGroups& scope = project.scope(); scope != ScopeGroups{}) {
         add_scope(root, project, scope);
+    }
+    // The controls that move parameters (MAP-4), one to a line.
+    if (!project.controller_mappings().empty()) {
+        Value& mappings = root.add("controller_mappings", Value::array());
+        for (const ControllerMapping& mapping : project.controller_mappings()) {
+            Value& entry = mappings.push(Value::object(true));
+            entry.add("id", id_value(mapping.id));
+            entry.add("port", Value::string(mapping.port));
+            for (const auto& [kind, word] : control_kind_words) {
+                if (kind == mapping.control.kind) {
+                    entry.add("control", Value::string(std::string(word)));
+                }
+            }
+            entry.add("number", Value::integer(mapping.control.number));
+            if (mapping.control.channel) { // without one: every channel
+                entry.add("channel", Value::integer(*mapping.control.channel));
+            }
+            add_destination(entry, project, mapping.destination);
+            const auto end = [level = in_decibels(project, mapping.destination)](double value) {
+                return level ? decibels_value(value) : Value::number(value);
+            };
+            entry.add("minimum", end(mapping.minimum));
+            entry.add("maximum", end(mapping.maximum));
+            if (mapping.passes_on) {
+                entry.add("passes_on", Value::boolean(true));
+            }
+        }
     }
     // The cables that carry notes (TOOL-49), one to a line.
     if (!project.notes_cables().empty()) {
