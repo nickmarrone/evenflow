@@ -49,6 +49,7 @@ ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,
       presets(session, engine, chain, settings_folder), clips(session), relink(session),
       notes(session, engine)
 {
+    notes.set_grooves_folder(settings_folder / "Grooves");
     chain.set_default_presets(
         [this](const std::string& kind) { return presets.default_for(kind); });
 }

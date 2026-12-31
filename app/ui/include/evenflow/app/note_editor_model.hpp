@@ -3,6 +3,7 @@
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/musical_time.hpp>
@@ -18,6 +19,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <filesystem>
 #include <vector>
 
 namespace evenflow::app {
@@ -127,6 +129,7 @@ public:
         std::size_t note_count = 0;
         std::optional<engine::Colour> colour; // the clip's, or its track's
         std::optional<engine::Scale> scale; // NOTE-9
+        std::optional<engine::GrooveUse> groove{}; // GRV-3
         friend bool operator==(const View&, const View&) noexcept = default;
     };
     [[nodiscard]] const View& view() const noexcept { return view_; }
@@ -259,6 +262,33 @@ public:
         // landing_notes() are): drawn faint.
         bool lifted = false;
     };
+    // ---- Grooves (GRV-2 to GRV-5) ----------------------------------------------------
+
+    // The folder with the user's.
+    void set_grooves_folder(std::filesystem::path folder) { grooves_ = std::move(folder); }
+    // Those that a clip can be given: Evenflow's, the user's, and the Project's that are
+    // neither, each once by its name.
+    [[nodiscard]] std::vector<engine::Groove> groove_choices() const;
+    // What the shown clip has, and its name; none.
+    [[nodiscard]] const std::optional<engine::GrooveUse>& groove() const noexcept
+    {
+        return view_.groove;
+    }
+    [[nodiscard]] std::string groove_name() const;
+    // Gives it one, with the amounts it had, or none.
+    Result set_groove(const Target& target, const std::optional<engine::Groove>& groove);
+    // Changes its amounts, by a drag as one step.
+    Result change_groove(const Target& target, const engine::GrooveUse& use,
+                         app::Gesture gesture = {});
+    Result write_groove(const Target& target);
+    // Takes one from the clip against a grid into the user's folder, named after both.
+    Result take_groove(const Target& target, const Grid& grid);
+    // The whole Project's (GRV-4), 1 as they are.
+    [[nodiscard]] double groove_amount() const;
+    void set_groove_amount(double amount, app::Gesture gesture = {});
+    // Where the notes in sight are heard with it, but for what is random.
+    [[nodiscard]] std::vector<Rect> heard_outlines() const;
+
     // The notes that touch the note area, in the clip's order. Cost is the
     // notes up to the right edge, not the clip's whole length of drawing.
     [[nodiscard]] std::vector<NoteBox> visible_notes() const;
@@ -541,7 +571,8 @@ private:
     [[nodiscard]] int row_of(int pitch) const;
     // What `change` does to the Project, as one undo step on the clip.
     [[nodiscard]] Result work_on_clip(const Target& target, const char* step,
-                                      const std::function<void(engine::Project&)>& change);
+                                      const std::function<void(engine::Project&)>& change,
+                        app::Gesture gesture = {});
     // The indices of those that the tools work on.
     [[nodiscard]] std::vector<std::size_t> worked_on(const engine::MidiClip& clip) const;
     // One undo step with what `change` makes of the clip and those.
@@ -599,6 +630,7 @@ private:
     Quantize quantize_;
     Fold fold_ = Fold::none;
     Lane lane_ = Lane::velocity;
+    std::filesystem::path grooves_;
     bool behind_ = false;
     // The notes made last, for another try.
     struct Made {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/scales.hpp>
@@ -47,6 +48,13 @@ struct QuantizeNotes {
 [[nodiscard]] ChangedNotes quantize_notes(std::span<const MidiNote> notes,
                                           std::span<const std::size_t> chosen,
                                           const QuantizeNotes& how, Tick length);
+
+// Puts those that start from `from` up to `to` where a groove has them heard (GRV-5), with the
+// Project's `amount`; what is random is as in one time through. `begins`: where in the clip the
+// groove begins. The repeats of a note go along with it.
+[[nodiscard]] ChangedNotes groove_notes(std::span<const MidiNote> notes, const Groove& groove,
+                                        const GrooveUse& use, Tick begins, Tick from, Tick to,
+                                        double amount);
 
 struct HumanizeNotes {
     Tick starts = 0; // at most this far, earlier or later

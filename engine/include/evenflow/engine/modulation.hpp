@@ -212,6 +212,11 @@ struct MainVolumeDestination {
 struct CrossfaderDestination {
     friend bool operator==(const CrossfaderDestination&, const CrossfaderDestination&) = default;
 };
+// The Project's amount of groove (GRV-4), from 0 to 1.3.
+struct GrooveAmountDestination {
+    friend bool operator==(const GrooveAmountDestination&,
+                           const GrooveAmountDestination&) = default;
+};
 // What takes notes (TOOL-51): a MIDI Track, a Layer that is on one, or a module.
 using NotesInput = std::variant<TrackId, LayerId, ModulatorId>;
 // What it takes as CV, in volts, patched straight in. On a track the notes that these make are
@@ -229,7 +234,7 @@ using ModulationDestination =
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
                  ModulatorSettingDestination, LayerSettingDestination,
                  LayerSelectorDestination, MacroDestination, MainVolumeDestination,
-                 NotesJackDestination, CrossfaderDestination>;
+                 NotesJackDestination, CrossfaderDestination, GrooveAmountDestination>;
 
 // What sends notes: a MIDI Track, or a module.
 using NotesSource = std::variant<TrackId, ModulatorId>;

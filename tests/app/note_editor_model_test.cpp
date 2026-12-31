@@ -2186,3 +2186,60 @@ TEST_CASE("The notes of the clips that play with one lie behind it, round after 
     CHECK(behind[1].x == rig.editor.x_of(step_ticks + bar / 2));
     CHECK(behind[0].y == rig.editor.y_of(60));
 }
+
+TEST_CASE("A groove is taken from one clip and put on another, whose notes stay",
+          "[app][GRV-2][GRV-3][GRV-4][GRV-5]")
+{
+    Rig rig;
+    const TempFolder own;
+    auto& editor = rig.editor;
+    editor.set_grooves_folder(own.path() / "Grooves");
+    for (const Tick start : {Tick{0}, step_ticks + 3000, 2 * step_ticks, 3 * step_ticks + 3000}) {
+        rig.put(note(60, start, 100));
+    }
+    const std::size_t came_with = editor.groove_choices().size();
+    CHECK(came_with == factory_grooves().size());
+    const auto sixteenths = NoteEditorModel::quantize_grids().at(2);
+    REQUIRE(NoteEditorModel::step_of(sixteenths) == step_ticks);
+    CHECK(editor.take_groove(rig.target(), sixteenths).message.starts_with("Saved as the groove"));
+    CHECK(editor.take_groove(rig.target(), sixteenths).message.find("(2)") != std::string::npos);
+    const auto choices = editor.groove_choices();
+    REQUIRE(choices.size() == came_with + 2);
+    const Groove& taken = choices[came_with];
+    CHECK(taken.steps.at(1).move == 3000);
+
+    // On another clip, with straight notes.
+    REQUIRE(rig.session.grid().create_midi_clip(rig.track_index, 1).empty());
+    rig.session.grid().select_slot(rig.track_index, 1);
+    editor.refresh();
+    REQUIRE(editor.double_click(rig.target(), rig.x_at(step_ticks) + 2, rig.y_at(60)).message.empty());
+    editor.refresh();
+    CHECK(editor.heard_outlines().empty());
+    REQUIRE(editor.set_groove(rig.target(), taken).message.empty());
+    editor.refresh();
+    CHECK(editor.groove_name() == taken.name);
+    REQUIRE(editor.heard_outlines().size() == 1);
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 3000));
+
+    const Gesture drag = Gesture::start();
+    for (const int timing : {150, 200}) {
+        GrooveUse use = *editor.groove();
+        use.timing = timing;
+        REQUIRE(editor.change_groove(rig.target(), use, drag).message.empty());
+        editor.refresh();
+    }
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 6000));
+    editor.set_groove_amount(0.5);
+    CHECK(editor.groove_amount() == 0.5);
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 3000));
+    REQUIRE(rig.session.undo()); // the amount
+    REQUIRE(rig.session.undo()); // the whole drag
+    editor.refresh();
+    CHECK(editor.groove()->timing == 100);
+
+    REQUIRE(editor.write_groove(rig.target()).message.empty());
+    editor.refresh();
+    CHECK_FALSE(editor.groove());
+    const auto& written = *rig.session.project().tracks().at(rig.track_index).slots.at(1).clip.midi();
+    CHECK(written.notes.at(0).start == step_ticks + 3000);
+}

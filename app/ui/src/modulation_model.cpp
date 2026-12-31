@@ -48,6 +48,7 @@ const char* gone_text(const engine::ModulationDestination& destination)
     struct Text {
         const char* operator()(const engine::MainVolumeDestination&) const { return could_not; }
         const char* operator()(const engine::CrossfaderDestination&) const { return could_not; }
+        const char* operator()(const engine::GrooveAmountDestination&) const { return could_not; }
         const char* operator()(const engine::TrackVolumeDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackPanDestination&) const { return track_gone; }
         const char* operator()(const engine::NotesJackDestination&) const { return track_gone; }
@@ -365,6 +366,29 @@ struct Shown<engine::TrackVolumeDestination> : AsVolume {
                                const engine::TrackVolumeDestination&)
     {
         return MixerModel::volume_control();
+    }
+};
+
+template <>
+struct Shown<engine::GrooveAmountDestination> {
+    static std::string name(const Seen&, const engine::GrooveAmountDestination&)
+    {
+        return "Main: Groove amount";
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::GrooveAmountDestination&)
+    {
+        return MixerModel::groove_amount_control();
+    }
+    static double to_control(const engine::Project&, const engine::GrooveAmountDestination&,
+                             double setting)
+    {
+        return setting;
+    }
+    static double from_control(const engine::Project&, const engine::GrooveAmountDestination&,
+                               double value)
+    {
+        return value;
     }
 };
 

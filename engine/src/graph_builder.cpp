@@ -54,6 +54,8 @@ std::unique_ptr<RenderGraph> GraphBuilder::build()
     link_heard_notes();
     graph_.main_.crossfader =
         graph_.destinations_.add(CrossfaderDestination{}, DestinationRange::crossfader());
+    graph_.main_.groove_amount = graph_.destinations_.add(GrooveAmountDestination{},
+                                                          DestinationRange::groove_amount());
     for (std::size_t n = 0; n < project_.tracks().size(); ++n) {
         add_track(project_.tracks()[n], graph_.tracks_[n]);
         add_slots(project_.tracks()[n], n);

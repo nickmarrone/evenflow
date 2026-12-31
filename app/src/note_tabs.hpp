@@ -28,7 +28,7 @@ namespace evenflow::app {
 // The model must outlive it.
 class NoteTabs final : public juce::Component {
 public:
-    enum class Page : std::uint8_t { clip, scale, tools, make };
+    enum class Page : std::uint8_t { clip, scale, groove, tools, make };
     static constexpr int tabs_height = 24;
 
     explicit NoteTabs(NoteEditorModel& model);
@@ -50,7 +50,7 @@ public:
 private:
     using Model = NoteEditorModel;
     using Target = Model::Target;
-    static constexpr int pages = 4;
+    static constexpr int pages = 5;
 
     void show(Page page);
     // Puts it on a page.
@@ -67,6 +67,9 @@ private:
     void done(const Model::Result& result);
     // The scale as the page has it, with one thing changed.
     void change_scale(const std::function<void(engine::Scale&)>& change);
+    // One of its amounts, by the drag that it is of.
+    void change_groove(int engine::GrooveUse::* amount, int percent, Gesture gesture);
+    void ask_grid();
     template <typename Change>
     void change_quantizing(Change&& change);
 
@@ -86,6 +89,16 @@ private:
     juce::TextButton octave_down_{"Octave down"};
     juce::TextButton step_up_{"Step up"};
     juce::TextButton step_down_{"Step down"};
+
+    ChoiceBox groove_;
+    ControlCell timing_;
+    ControlCell groove_velocity_;
+    ControlCell first_;
+    ControlCell random_;
+    juce::TextButton write_{"Write groove"};
+    ControlCell amount_;
+    juce::TextButton take_{"From this clip..."};
+    std::vector<engine::Groove> grooves_; // that the list has
 
     ChoiceBox to_;
     NamedRow to_row_{"To", to_};

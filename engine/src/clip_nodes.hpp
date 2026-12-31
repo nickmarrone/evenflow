@@ -53,7 +53,8 @@ public:
     [[nodiscard]] TimelineRuns timeline(const Track& track) const;
 
 private:
-    [[nodiscard]] AudioClipNode sound_of(const Track& track, const AudioClip& clip) const;
+    [[nodiscard]] AudioClipNode sound_of(const Track& track, const AudioClip& clip,
+                                         Tick groove_begins) const;
 
     const Project& project_;
     const AudioSelector& select_;

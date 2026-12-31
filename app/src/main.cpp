@@ -604,7 +604,8 @@ public:
                 } else if constexpr (requires { to.layer; }) {
                     layer(to.layer);
                 } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>
-                                     || std::is_same_v<To, engine::CrossfaderDestination>) {
+                                     || std::is_same_v<To, engine::CrossfaderDestination>
+                                     || std::is_same_v<To, engine::GrooveAmountDestination>) {
                     if (choices_.lower_fills) {
                         fill_or_restore(); // its fader is always there otherwise
                     }

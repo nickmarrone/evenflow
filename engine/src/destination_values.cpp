@@ -277,6 +277,7 @@ private:
     void add_fields(const MacroDestination& of) { add_fields(of.macro); }
     void add_fields(const MainVolumeDestination&) {}
     void add_fields(const CrossfaderDestination&) {}
+    void add_fields(const GrooveAmountDestination&) {}
     void add_fields(const NotesJackDestination& of)
     {
         add(of.to.index());

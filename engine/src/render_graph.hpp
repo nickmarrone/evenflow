@@ -769,6 +769,8 @@ struct MainNode {
     DestinationValues::Index volume = 0; // MIX-14
     std::atomic<double> crossfade{0.0};  // the same of the crossfader (XFD-1)
     DestinationValues::Index crossfader = 0;
+    std::atomic<double> groove{1.0}; // the same of the amount of groove (GRV-4)
+    DestinationValues::Index groove_amount = 0;
 };
 
 // A hardware output of the device that tracks go to (TRK-20), and the sum of what
@@ -871,6 +873,11 @@ public:
     }
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // The Project's amount of groove (GRV-4) as it was at the end of what was rendered last.
+    [[nodiscard]] double groove_amount() const noexcept EVENFLOW_REALTIME
+    {
+        return destinations_.last(main_.groove_amount);
+    }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
     bool routed_alone = false;
     [[nodiscard]] MainNode& main() noexcept EVENFLOW_REALTIME { return main_; }

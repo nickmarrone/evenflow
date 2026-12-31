@@ -31,6 +31,7 @@ constexpr int heading_height = 20;
 constexpr int row_height = 26;
 constexpr int cell_height = 30;
 constexpr int tab_width = 54;
+constexpr int groove_name_width = 54;
 constexpr int left_near = 20; // what "Leave near ones" leaves, in per cent of a step
 
 ControlSpec whole(double least, double most, double usual, const char* unit = "")
@@ -99,6 +100,12 @@ juce::String text_of(const std::vector<int>& on)
 
 NoteTabs::NoteTabs(NoteEditorModel& model)
     : model_(model),
+      timing_("Timing", whole(engine::GrooveUse::least_amount, engine::GrooveUse::most_amount, 100, "%")),
+      groove_velocity_("Velocity", whole(engine::GrooveUse::least_amount,
+                                         engine::GrooveUse::most_amount, 100, "%")),
+      first_("Quantize first", whole(0, 100, 0, "%")),
+      random_("Random", whole(0, 100, 0, "%")),
+      amount_("Groove amount", whole(0, 130, 100, "%")),
       strength_("Strength", whole(0, 100, 100, "%")),
       swing_("Swing", whole(50, 75, 50, "%")),
       starts_("Starts", whole(0, 30, 10, "ms")),
@@ -111,6 +118,7 @@ NoteTabs::NoteTabs(NoteEditorModel& model)
     constexpr std::pair<const char*, const char*> names[] = {
         {"Clip", "The clip's own settings"},
         {"Scale", "The clip's scale, and moving notes in it"},
+        {"Groove", "How far off the grid its notes are heard"},
         {"Tools", "What works on the selected notes, or on all"},
         {"Make", "Make a rhythm, a line or chords"}};
     for (std::size_t n = 0; n < tabs_.size(); ++n) {
@@ -125,6 +133,47 @@ NoteTabs::NoteTabs(NoteEditorModel& model)
         keep_focus_away(tab);
         addAndMakeVisible(tab);
     }
+
+    // ---- Groove
+    add(Page::groove, groove_, "Groove", "What moves the notes as they play. They stay where they are");
+    groove_.on_open = [this] {
+        grooves_ = model_.groove_choices();
+        juce::StringArray offered{"None"};
+        for (const engine::Groove& each : grooves_) {
+            offered.add(juce::String::fromUTF8(each.name.c_str()));
+        }
+        const auto found = std::ranges::find(grooves_, model_.groove_name(), &engine::Groove::name);
+        (void)groove_.offer(offered, found == grooves_.end()
+                                       ? 1
+                                       : static_cast<int>(found - grooves_.begin()) + 2);
+    };
+    groove_.on_choice = [this] {
+        const int chosen = groove_.getSelectedId() - 2;
+        done(model_.set_groove(model_.view().target,
+                               chosen >= 0 && chosen < static_cast<int>(grooves_.size())
+                                   ? std::optional(grooves_[static_cast<std::size_t>(chosen)])
+                                   : std::nullopt));
+    };
+    using Use = engine::GrooveUse;
+    add_cell(Page::groove, timing_, "Groove timing", "How much of its timing is heard; below 0 the other way",
+             [this](int percent, Gesture gesture) { change_groove(&Use::timing, percent, gesture); });
+    add_cell(Page::groove, groove_velocity_, "Groove velocity", "How much of its velocities is heard",
+             [this](int percent, Gesture gesture) { change_groove(&Use::velocity, percent, gesture); });
+    add_cell(Page::groove, first_, "Quantize first",
+             "How much of the way to its steps the notes go before it",
+             [this](int percent, Gesture gesture) { change_groove(&Use::quantize, percent, gesture); });
+    add_cell(Page::groove, random_, "Groove random", "How much is left to chance each time",
+             [this](int percent, Gesture gesture) { change_groove(&Use::random, percent, gesture); });
+    add_button(Page::groove, write_, "Put the notes where they are heard, and take the groove away",
+               [](Model& m, const Target& t) { return m.write_groove(t); });
+    add_cell(Page::groove, amount_, "Groove amount", "Scales the timing of every clip's groove",
+             [this](int percent, Gesture gesture) {
+                 model_.set_groove_amount(percent / 100.0, gesture);
+                 refresh();
+             });
+    add(Page::groove, take_, take_.getButtonText(),
+        "Save how far this clip's notes are off a grid as a groove, for any clip");
+    take_.onClick = [this] { ask_grid(); };
 
     // ---- Scale
     juce::StringArray roots;
@@ -410,6 +459,30 @@ void NoteTabs::change_scale(const std::function<void(engine::Scale&)>& change)
     done(model_.set_scale(model_.view().target, scale));
 }
 
+void NoteTabs::change_groove(int engine::GrooveUse::* amount, int percent, Gesture gesture)
+{
+    if (std::optional<engine::GrooveUse> use = model_.groove()) {
+        (*use).*amount = percent;
+        done(model_.change_groove(model_.view().target, *use, gesture));
+    }
+}
+
+void NoteTabs::ask_grid()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Against the grid");
+    for (const Model::Grid& grid : Model::quantize_grids()) {
+        menu.addItem(juce::String(Model::grid_name(grid)),
+                     [safe = juce::Component::SafePointer(this), grid,
+                      target = model_.view().target] {
+                         if (safe != nullptr) {
+                             safe->done(safe->model_.take_groove(target, grid));
+                         }
+                     });
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(take_));
+}
+
 template <typename Change>
 void NoteTabs::change_quantizing(Change&& change)
 {
@@ -460,6 +533,20 @@ void NoteTabs::refresh()
             each->setEnabled(scale.has_value());
         }
         for_new_.setToggleState(scale == model_.project_scale(), juce::dontSendNotification);
+    } else if (page_ == Page::groove) {
+        const std::optional<engine::GrooveUse>& use = model_.groove();
+        groove_.show_text(use ? juce::String::fromUTF8(model_.groove_name().c_str()) : "None");
+        const engine::GrooveUse shown = use.value_or(engine::GrooveUse{});
+        for (const auto& [cell, value] : {std::pair{&timing_, shown.timing},
+                                          {&groove_velocity_, shown.velocity},
+                                          {&first_, shown.quantize},
+                                          {&random_, shown.random}}) {
+            cell->setEnabled(use.has_value());
+            cell->follow(value);
+        }
+        write_.setEnabled(use.has_value());
+        amount_.follow(juce::roundToInt(model_.groove_amount() * 100.0));
+        take_.setEnabled(model_.view().note_count > 0);
     } else if (page_ == Page::tools) {
         const Model::Quantize& how = model_.quantizing();
         const auto grids = Model::quantize_grids();
@@ -545,6 +632,22 @@ void NoteTabs::resized()
     put(three, step_up_, row_height);
     put(three, step_down_, row_height);
 
+    // Groove.
+    std::tie(one, two, three) = std::tie(in[0], in[1], in[2]);
+    {
+        auto beside = one.removeFromTop(row_height).reduced(0, 1); // its heading is at the left
+        groove_.setBounds(beside.withTrimmedLeft(groove_name_width));
+    }
+    two.removeFromTop(heading_height);
+    put(one, timing_, cell_height);
+    put(one, groove_velocity_, cell_height);
+    put(one, first_, cell_height);
+    put(one, random_, cell_height);
+    put(one, write_, row_height);
+    put(two, amount_, cell_height);
+    two.removeFromTop(6 + heading_height);
+    put(two, take_, row_height);
+
     // Tools.
     std::tie(one, two, three) = std::tie(in[0], in[1], in[2]);
     for (auto* const column : {&one, &two, &three}) {
@@ -600,6 +703,18 @@ void NoteTabs::paint(juce::Graphics& g)
         g.drawText("Pitches", octave_up_.getX(), top, octave_up_.getWidth(), heading_height,
                    juce::Justification::centredLeft, true);
         heading("Move notes", octave_up_, octave_up_.getY() - heading_height);
+    } else if (page_ == Page::groove) {
+        g.drawText("Groove", timing_.getX(), groove_.getY(), groove_name_width, groove_.getHeight(),
+                   juce::Justification::centredLeft, true);
+        heading("The whole Project", amount_, top);
+        heading("Take one", take_, take_.getY() - heading_height);
+        if (model_.groove()) {
+            g.setFont(parts::font(look::usual_text));
+            g.setColour(parts::to_juce(look::muted));
+            g.drawFittedText("Outlines show where the notes are heard.",
+                             take_.getBounds().translated(0, 34).withHeight(40),
+                             juce::Justification::topLeft, 2);
+        }
     } else if (page_ == Page::tools) {
         heading("Quantize", to_row_, top);
         heading("Humanize", starts_, top);

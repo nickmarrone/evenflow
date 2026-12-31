@@ -73,6 +73,7 @@ struct EveryKind {
         MainVolumeDestination{},
         NotesJackDestination{.to = midi, .jack = NotesJack::gate},
         CrossfaderDestination{},
+        GrooveAmountDestination{},
     };
 
     EveryKind()
@@ -90,7 +91,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 16,
+    static_assert(std::variant_size_v<ModulationDestination> == 17,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -138,7 +139,8 @@ TEST_CASE("Every kind of Destination does what each must",
             CHECK(every.project.has(destination));
             // There is one Main, always.
             if (std::holds_alternative<MainVolumeDestination>(destination)
-                || std::holds_alternative<CrossfaderDestination>(destination)) {
+                || std::holds_alternative<CrossfaderDestination>(destination)
+                || std::holds_alternative<GrooveAmountDestination>(destination)) {
                 CHECK_FALSE(copied_destination(destination, {.tracks = tracks}));
                 continue;
             }

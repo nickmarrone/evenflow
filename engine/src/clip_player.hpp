@@ -201,6 +201,11 @@ public:
 
     // ---- Rendering ----------------------------------------------------------------
 
+    // The Project's amount of groove now (GRV-4).
+    void set_groove_amount(double amount) noexcept EVENFLOW_REALTIME
+    {
+        midi_.set_groove_amount(amount);
+    }
     // A MIDI Track's notes of the whole block.
     void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME;

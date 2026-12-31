@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -59,6 +60,12 @@ struct DestinationRange {
     [[nodiscard]] static constexpr DestinationRange crossfader() noexcept
     {
         return {.min = Crossfader::at_a, .max = Crossfader::at_b};
+    }
+
+    // How much of the grooves is heard.
+    [[nodiscard]] static constexpr DestinationRange groove_amount() noexcept
+    {
+        return {.min = groove_least_amount, .max = groove_most_amount};
     }
 
     // A mute: 0, or 1 while muted. What follows it fades, so it need not.

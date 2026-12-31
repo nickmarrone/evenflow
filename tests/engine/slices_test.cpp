@@ -430,3 +430,93 @@ TEST_CASE("A drummer off the beat is straightened, and in Slices as sharp at ano
     CHECK(in_time == all);
     CHECK(sharp == all);
 }
+
+TEST_CASE("In Slices a groove moves the cuts, and nothing is heard twice",
+          "[engine][GRV-6][acceptance]")
+{
+    constexpr Tick eighth = ticks_per_quarter_note / 2;
+    const std::uint32_t block = GENERATE(64U, 1'000U);
+    const double amount = GENERATE(0.0, 0.5, 1.0, 1.3);
+    CAPTURE(block, amount);
+    const Samples source = noise(bar_frames);
+    Sliced rig(source);
+    rig.set({.fill = false});
+    // The second eighth of each beat later, the first earlier.
+    const Groove groove{.id = {},
+                        .name = "Mine",
+                        .step = eighth,
+                        .steps = {{.move = -2'000, .velocity = 0}, {.move = 8'000, .velocity = 0}}};
+    rig.project.set_clip_groove(rig.clip, GrooveUse{.groove = rig.project.add_groove(groove)});
+    rig.project.set_groove_amount(amount);
+    rig.engine.update(rig.project);
+    const Samples heard = rig.play(120.0, bar_frames + 1'000, block);
+
+    std::vector<std::size_t> starts;
+    for (std::size_t n = 0; n + 1 < Sliced::hits.size(); ++n) {
+        const double tick = tick_of(Sliced::hits[n]);
+        const Groove::Place place = groove.at(static_cast<Tick>(std::llround(tick)));
+        // The clip's start stays.
+        starts.push_back(frame_of(
+            n == 0 ? 0.0 : tick + amount * static_cast<double>(place.step.move), 120.0));
+    }
+    starts.push_back(bar_frames);
+    for (std::size_t n = 0; n + 1 < Sliced::hits.size(); ++n) {
+        CAPTURE(n);
+        const std::size_t hit = Sliced::hits[n];
+        const std::size_t lasts = std::min(starts[n + 1] - starts[n], Sliced::hits[n + 1] - hit);
+        CHECK(same(heard, starts[n], source, hit) >= lasts - 2 * fade);
+        // Where the next one is later, it is silent in between: no hit comes again.
+        if (starts[n + 1] - starts[n] > Sliced::hits[n + 1] - hit + 2 * fade) {
+            CHECK(loudest(heard, starts[n] + lasts + 2, starts[n + 1] - fade) == 0.0F);
+        }
+    }
+}
+
+TEST_CASE("A groove that would have cuts cross leaves them in their order", "[engine][GRV-6]")
+{
+    const Samples source = noise(bar_frames);
+    Sliced rig(source, true);
+    constexpr Tick quarter = ticks_per_quarter_note;
+    const Groove groove{.id = {},
+                        .name = "Far",
+                        .step = quarter,
+                        .steps = {{.move = 0, .velocity = 0},
+                                  {.move = quarter / 2, .velocity = 0},
+                                  {.move = -quarter / 2, .velocity = 0},
+                                  {.move = quarter / 2, .velocity = 0}}};
+    rig.project.set_clip_groove(
+        rig.clip, GrooveUse{.groove = rig.project.add_groove(groove), .timing = 200});
+    rig.project.set_groove_amount(1.3);
+    rig.engine.update(rig.project);
+    const Samples heard = rig.play(120.0, 3 * bar_frames);
+    // Each time round the same, from the first beat on.
+    CHECK(same(heard, bar_frames, source, 0) > 1'000);
+    for (std::size_t n = fade; n + fade < bar_frames; n += 97) {
+        REQUIRE(heard[bar_frames + n] == heard[2 * bar_frames + n]);
+    }
+}
+
+TEST_CASE("Written into an audio clip, a groove is Anchors at its hits", "[engine][GRV-5][GRV-6]")
+{
+    constexpr Tick eighth = ticks_per_quarter_note / 2;
+    Sliced rig(noise(bar_frames));
+    const Groove groove{.id = {},
+                        .name = "Mine",
+                        .step = eighth,
+                        .steps = {{.move = -2'000, .velocity = 0}, {.move = 8'000, .velocity = 0}}};
+    rig.project.set_clip_groove(rig.clip, GrooveUse{.groove = rig.project.add_groove(groove)});
+    rig.project.write_groove(rig.clip);
+    const AudioClip& clip = *rig.project.track(rig.track).slots.at(0).clip.audio();
+    CHECK_FALSE(clip.groove);
+    CHECK(clip.start_tick == 0);
+    CHECK(clip.region_end_tick() == bar);
+    for (const std::size_t hit : {Sliced::hits[1], Sliced::hits[2], Sliced::hits[3]}) {
+        const auto there = std::ranges::find(clip.anchors, hit, &Anchor::sample);
+        REQUIRE(there != clip.anchors.end());
+        const double tick = tick_of(hit);
+        const Tick moved = groove.at(static_cast<Tick>(std::llround(tick))).step.move;
+        CHECK(std::abs(static_cast<double>(there->tick) - tick - static_cast<double>(moved)) <= 1.0);
+    }
+    // And its hits give a groove as notes do.
+    CHECK(rig.project.groove_from_clip(rig.clip, eighth, "Of it").steps.size() == 8);
+}

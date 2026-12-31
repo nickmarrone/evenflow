@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/note_tools.hpp>
 
+#include "note_odds.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -134,6 +136,25 @@ ChangedNotes quantize_notes(std::span<const MidiNote> notes, std::span<const std
             }
             note.length = std::max(to - note.start, least);
         }
+    }
+    return laid_down(std::move(all));
+}
+
+ChangedNotes groove_notes(std::span<const MidiNote> notes, const Groove& groove,
+                          const GrooveUse& use, Tick begins, Tick from, Tick to, double amount)
+{
+    auto all = placed(notes, {});
+    for (Placed& each : all) {
+        MidiNote& note = each.note;
+        if (note.start < from || note.start >= to) {
+            continue;
+        }
+        each.chosen = true;
+        const Tick at = std::max<Tick>(
+            note.start + std::llround(ticks_moved(move_of(note, groove, use, begins), 0, amount)),
+            from);
+        note.velocity = grooved_velocity(note, groove, use, begins);
+        note.start = at < to ? at : note.start;
     }
     return laid_down(std::move(all));
 }

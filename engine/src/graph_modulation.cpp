@@ -329,6 +329,7 @@ void GraphBuilder::set_uses()
     graph_.main_.chain.set_use(graph_.destinations_, {.user = main_user, .pass = 1});
     graph_.destinations_.set_use(graph_.main_.volume, {.user = main_user, .pass = 2});
     graph_.destinations_.set_use(graph_.main_.crossfader, {.user = main_user, .pass = 2});
+    graph_.destinations_.set_use(graph_.main_.groove_amount, {.user = main_user, .pass = 2});
     for (const CvLevelNode& node : graph_.cv_levels_) {
         graph_.destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
     }

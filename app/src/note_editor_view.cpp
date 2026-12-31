@@ -508,6 +508,10 @@ void NoteEditorView::refresh()
         notes_behind_ = std::move(behind);
         repaint();
     }
+    if (auto heard = model_.heard_outlines(); heard != heard_) {
+        heard_ = std::move(heard);
+        repaint();
+    }
     const auto playing = model_.playing_x();
     if (playing != playing_x_) {
         const auto notes = notes_area();
@@ -648,6 +652,10 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
                                   .toFloat();
             g.drawLine({sign.getBottomLeft(), sign.getTopRight()}, 1.6F);
         }
+    }
+    g.setColour(selection_colour);
+    for (const auto& heard : heard_) { // over the notes: they may be hardly beside them
+        g.drawRect(to_juce(heard).withTrimmedBottom(1), 1);
     }
 
     // Where the notes of a drag would land.
@@ -819,6 +827,15 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
                            : juce::String(),
              .value = {},
              .bounds = to_juce(behind).translated(notes.getX(), notes.getY()).getIntersection(notes)});
+    }
+    for (const auto& heard : heard_) {
+        const auto pitch = model_.pitch_at(std::max(heard.y, 0));
+        parts.push_back(
+            {.role = "heard",
+             .name = pitch ? juce::String(pitch_name(*pitch)) + " at " + beats(model_.tick_at(heard.x))
+                           : juce::String(),
+             .value = {},
+             .bounds = to_juce(heard).translated(notes.getX(), notes.getY()).getIntersection(notes)});
     }
     for (const auto& note : model_.visible_notes()) {
         // What it plays, and where: "C4 at 1.00", in beats.

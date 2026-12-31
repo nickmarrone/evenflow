@@ -240,6 +240,14 @@ void add_launching(Value& value, const Clip& clip)
         value.add("velocity_to_volume", Value::number(clip.velocity_to_volume));
     }
     add_next_action(value, clip.next_action);
+    if (clip.groove) { // GRV-3
+        Value& groove = value.add("groove", Value::object());
+        groove.add("groove", Value::integer(static_cast<std::uint64_t>(clip.groove->groove)));
+        groove.add("timing", Value::number(clip.groove->timing));
+        groove.add("velocity", Value::number(clip.groove->velocity));
+        groove.add("quantize", Value::number(clip.groove->quantize));
+        groove.add("random", Value::number(clip.groove->random));
+    }
 }
 
 // The scale of a clip or the Project (NOTE-9), if it has one: its root and the semitones above.
@@ -656,6 +664,7 @@ void add_voice(Value& value, DeviceId device, std::size_t voice)
 // these for each kind.
 void add_fields(Value&, const Project&, const MainVolumeDestination&) {} // there is one
 void add_fields(Value&, const Project&, const CrossfaderDestination&) {}
+void add_fields(Value&, const Project&, const GrooveAmountDestination&) {}
 void add_fields(Value& value, const Project&, const TrackVolumeDestination& volume)
 {
     value.add("track", id_value(volume.track));
@@ -1930,6 +1939,29 @@ struct ProjectFileAccess {
         read_devices(main, project.main_, ids);
         read_modulators(main, project.main_.modulators, ids);
 
+        if (root.find("groove_amount") != nullptr) {
+            const double amount = number(root, "groove_amount");
+            if (!(amount >= groove_least_amount && amount <= groove_most_amount)) {
+                invalid(member(root, "groove_amount"), "the amount of groove is from 0 to 1.3");
+            }
+            project.groove_amount_ = amount;
+        }
+        if (root.find("grooves") != nullptr) {
+            for (const Value& value : array(root, "grooves")) {
+                Groove groove{.id = GrooveId{ids.take(value)},
+                              .name = text(value, "name"),
+                              .step = tick(value, "step")};
+                for (const Value& each : array(value, "steps")) {
+                    groove.steps.push_back(
+                        {.move = static_cast<Tick>(number(each, "move")),
+                         .velocity = static_cast<int>(number(each, "velocity"))});
+                }
+                if (!groove.valid()) {
+                    invalid(value, "a groove has steps that move at most half of one");
+                }
+                project.grooves_.push_back(std::move(groove));
+            }
+        }
         if (root.find("places") != nullptr) {
             for (const Value& value : array(root, "places")) {
                 const Place place{.id = PlaceId{ids.take(value)},
@@ -1962,6 +1994,7 @@ struct ProjectFileAccess {
         }
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
+            require_grooves(track, project, project.tracks_.back());
             check_group(track, project.tracks_);
             if (track.find("folded") != nullptr && boolean(track, "folded")) {
                 if (project.tracks_.back().kind != TrackKind::group) {
@@ -2797,6 +2830,11 @@ private:
     {
         return {};
     }
+    static GrooveAmountDestination read_fields(const Value&, const Project&,
+                                               std::type_identity<GrooveAmountDestination>)
+    {
+        return {};
+    }
     static CrossfaderDestination read_fields(const Value&, const Project&,
                                              std::type_identity<CrossfaderDestination>)
     {
@@ -3394,6 +3432,45 @@ private:
             }
         }
         clip.next_action = next_action(value);
+        if (value.find("groove") != nullptr) {
+            const Value& groove = member(value, "groove");
+            const auto percent = [&](const char* key) {
+                const double there = number(groove, key);
+                if (!(std::abs(there) <= GrooveUse::most_amount) || there != std::round(there)) {
+                    invalid(member(groove, key), "it is whole per cent, in its range");
+                }
+                return static_cast<int>(there);
+            };
+            clip.groove = GrooveUse{.groove = GrooveId{whole_number(groove, "groove")},
+                                    .timing = percent("timing"),
+                                    .velocity = percent("velocity"),
+                                    .quantize = percent("quantize"),
+                                    .random = percent("random")};
+            if (!clip.groove->valid()) {
+                invalid(groove, "its amounts are in their ranges");
+            }
+        }
+    }
+
+    // A clip has only a groove that the Project has.
+    static void require_grooves(const Value& value, const Project& project, const Track& track)
+    {
+        const auto require = [&](const AnyClip& content) {
+            const ClipBasics* clip = content.midi();
+            if (clip == nullptr) {
+                clip = content.audio();
+            }
+            if (clip != nullptr && clip->groove
+                && project.groove(clip->groove->groove) == nullptr) {
+                invalid(value, "a clip of it has a groove that is not in the Project");
+            }
+        };
+        for (const Slot& slot : track.slots) {
+            require(slot.clip);
+        }
+        for (const TimelineClip& placed : track.timeline) {
+            require(placed.clip);
+        }
     }
 
     static MidiClip read_midi_clip(const Value& value, Ids& ids)
@@ -3698,6 +3775,24 @@ std::string project_document(const Project& project)
                   Value::integer(static_cast<std::uint64_t>(project.loop_range().start)));
         range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
         range.add("on", Value::boolean(project.loops()));
+    }
+    if (project.groove_amount() != 1.0) {
+        root.add("groove_amount", Value::number(project.groove_amount()));
+    }
+    if (!project.grooves().empty()) {
+        Value& grooves = root.add("grooves", Value::array());
+        for (const Groove& groove : project.grooves()) {
+            Value& value = grooves.push(Value::object());
+            value.add("id", Value::integer(static_cast<std::uint64_t>(groove.id)));
+            value.add("name", Value::string(groove.name));
+            value.add("step", Value::integer(static_cast<std::uint64_t>(groove.step)));
+            Value& steps = value.add("steps", Value::array());
+            for (const Groove::Step& each : groove.steps) {
+                Value& step = steps.push(Value::object(true));
+                step.add("move", Value::number(static_cast<double>(each.move)));
+                step.add("velocity", Value::number(each.velocity));
+            }
+        }
     }
     if (!project.places().empty()) {
         Value& places = root.add("places", Value::array());

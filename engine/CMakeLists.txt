@@ -100,6 +100,8 @@ add_library(evenflow_engine
     src/midi_file.cpp
     src/midi_note.cpp
     src/midi_clip_transforms.cpp
+    src/groove.cpp
+    src/groove_file.cpp
     src/heard_notes.cpp
     src/note_makers.cpp
     src/note_odds.cpp

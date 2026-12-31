@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "note_odds.hpp"
+
 #include <evenflow/engine/beats.hpp>
 #include <evenflow/engine/reverse.hpp>
 #include <evenflow/engine/automation_edit.hpp>
@@ -16,6 +18,7 @@
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_clip_transforms.hpp>
 #include <evenflow/engine/midi_file.hpp>
+#include <evenflow/engine/note_tools.hpp>
 
 
 #include <algorithm>
@@ -630,6 +633,35 @@ void Project::set_crossfader(double position)
     crossfader_.position = std::clamp(position, Crossfader::at_a, Crossfader::at_b);
 }
 
+const Groove* Project::groove(GrooveId id) const noexcept
+{
+    const auto found = std::ranges::find(grooves_, id, &Groove::id);
+    return found != grooves_.end() ? &*found : nullptr;
+}
+
+GrooveId Project::add_groove(Groove groove)
+{
+    if (!groove.valid()) {
+        throw std::invalid_argument("Project: a groove has steps that move at most half of one");
+    }
+    for (const Groove& there : grooves_) {
+        groove.id = there.id;
+        if (groove == there) {
+            return there.id;
+        }
+    }
+    groove.id = GrooveId{new_id()};
+    return grooves_.emplace_back(std::move(groove)).id;
+}
+
+void Project::set_groove_amount(double amount)
+{
+    if (std::isnan(amount)) {
+        throw std::invalid_argument("Project: the amount of groove is a number from 0 to 1.3");
+    }
+    groove_amount_ = std::clamp(amount, groove_least_amount, groove_most_amount);
+}
+
 void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
 {
     find_track(tracks_, track).mixer.side = side;
@@ -638,6 +670,7 @@ void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
 void Project::take_mixer_from(const Project& other) noexcept
 {
     crossfader_ = other.crossfader_;
+    groove_amount_ = other.groove_amount_;
     // The settings of effects move as a strip does, and the gains of sidechains.
     const auto take_effects = [](std::vector<Device>& devices,
                                  const std::vector<Device>& others) noexcept {
@@ -2869,7 +2902,8 @@ Project::track_of(const ModulationDestination& destination) const noexcept
     return std::visit(
         [&]<class To>(const To& to) -> std::optional<TrackId> {
             if constexpr (std::is_same_v<To, MainVolumeDestination>
-                          || std::is_same_v<To, CrossfaderDestination>) {
+                          || std::is_same_v<To, CrossfaderDestination>
+                          || std::is_same_v<To, GrooveAmountDestination>) {
                 return main_track;
             } else if constexpr (requires { to.track; }) {
                 return to.track;
@@ -5216,6 +5250,18 @@ std::vector<TimedTransient> timed_transients(const AudioClip& clip, Project::Fra
     return all;
 }
 
+// How far each of them goes, at an amount of 1.
+std::vector<double> grooved_cuts(const std::vector<TimedTransient>& all, const Groove& groove,
+                                 const GrooveUse& use, Tick begins)
+{
+    std::vector<double> moves;
+    moves.reserve(all.size());
+    for (const TimedTransient& each : all) {
+        moves.push_back(cut_moved(groove, use, each.tick, begins));
+    }
+    return moves;
+}
+
 } // namespace
 
 std::size_t Project::set_anchors_on_transients(ClipId id, Frames part)
@@ -5311,6 +5357,139 @@ std::size_t Project::quantize_transients(ClipId id, Tick step, double strength, 
         set_clip_anchors(id, std::move(whole));
     }
     return moved.size();
+}
+
+void Project::remove_groove(GrooveId id)
+{
+    std::erase_if(grooves_, [id](const Groove& each) { return each.id == id; });
+    const auto leave = [id](AnyClip& content) {
+        const auto drop = [id](ClipBasics& clip) {
+            if (clip.groove && clip.groove->groove == id) {
+                clip.groove.reset();
+            }
+        };
+        if (MidiClip* const midi = content.midi()) {
+            drop(*midi);
+        } else if (AudioClip* const audio = content.audio()) {
+            drop(*audio);
+        }
+    };
+    for (Track& track : tracks_) {
+        for (Slot& slot : track.slots) {
+            leave(slot.clip);
+        }
+        for (TimelineClip& placed : track.timeline) {
+            leave(placed.clip);
+        }
+    }
+}
+
+void Project::set_clip_groove(ClipId id, const std::optional<GrooveUse>& use)
+{
+    if (use && (!use->valid() || groove(use->groove) == nullptr)) {
+        throw std::invalid_argument("Project: a clip has a groove of the Project, with amounts "
+                                    "in their ranges");
+    }
+    change_clip(id, [&](auto& clip) { clip.groove = use; });
+}
+
+Tick Project::groove_begins(ClipId id) const
+{
+    const ClipPlace place = where_is(id);
+    const Tick start = place.midi != nullptr ? place.midi->start : place.audio->start_tick;
+    return place.timeline != nullptr ? start - place.timeline->position : start;
+}
+
+Groove Project::groove_from_clip(ClipId id, Tick step, std::string name) const
+{
+    const ClipPlace place = where_is(id);
+    const Tick begins = groove_begins(id);
+    const Tick bar = place.basics().time_signature.value_or(time_signature()).ticks_per_bar();
+    std::vector<GrooveStart> starts;
+    Tick from = 0;
+    Tick to = 0;
+    if (place.midi != nullptr) {
+        from = place.midi->start;
+        to = place.midi->region_end();
+        for (const MidiNote& note : place.midi->notes) {
+            if (!note.off && note.start >= from && note.start < to) {
+                starts.push_back({.start = note.start - begins, .velocity = note.velocity});
+            }
+        }
+    } else {
+        from = place.audio->start_tick;
+        to = place.audio->region_end_tick();
+        for (const TimedTransient& each : timed_transients(*place.audio, {})) {
+            const Tick tick = std::llround(each.tick);
+            if (tick >= from && tick < to) {
+                starts.push_back({.start = tick - begins, .velocity = 0});
+            }
+        }
+    }
+    if (starts.empty()) {
+        throw std::invalid_argument("Project: the clip has nothing that a groove could be of");
+    }
+    return groove_of(starts, step, bar, to - from, std::move(name));
+}
+
+void Project::write_groove(ClipId id)
+{
+    const std::optional<GrooveUse> use = where_is(id).basics().groove;
+    const Groove* const its = use ? groove(use->groove) : nullptr;
+    if (its == nullptr) {
+        throw std::invalid_argument("Project: the clip has no groove");
+    }
+    const Tick begins = groove_begins(id);
+    if (where_is(id).midi != nullptr) {
+        const MidiClip& clip = midi_clip_in(id);
+        const Tick end = clip.loop ? std::max(clip.region_end(), clip.loop_end())
+                                   : clip.region_end();
+        set_midi_notes(id, groove_notes(clip.notes, *its, *use, begins, clip.start, end,
+                                        groove_amount_)
+                               .notes);
+    } else {
+        const AudioClip& clip = clip_in(id);
+        const std::vector<TimedTransient> all = timed_transients(clip, {});
+        const auto start = static_cast<double>(clip.start_tick);
+        const auto end = static_cast<double>(clip.region_end_tick());
+        // The edges stay, so what is there keeps its length.
+        std::vector<Anchor> whole;
+        for (const Anchor& each : clip.anchors) {
+            if (each.tick <= clip.start_tick || each.tick >= clip.region_end_tick()) {
+                whole.push_back(each);
+            }
+        }
+        const AnchorMap map(clip.anchors, 1.0,
+                            frames_per_tick(clip.audio->sample_rate(), clip.source_tempo));
+        std::size_t hint = 0;
+        for (const Tick edge : {clip.start_tick, clip.region_end_tick()}) {
+            const double frame = std::round(map.frame_at(static_cast<double>(edge), hint));
+            if (frame >= 0.0 && frame <= static_cast<double>(clip.audio->frames())) {
+                whole.push_back({.sample = static_cast<std::size_t>(frame), .tick = edge});
+            }
+        }
+        const std::vector<double> moved = grooved_cuts(all, *its, *use, begins);
+        for (std::size_t n = 0; n < all.size(); ++n) {
+            if (all[n].tick > start && all[n].tick < end) {
+                whole.push_back({.sample = all[n].frame,
+                                 .tick = std::llround(all[n].tick + groove_amount_ * moved[n])});
+            }
+        }
+        std::ranges::stable_sort(whole, {}, &Anchor::sample);
+        // One that would go past the one before it is left out.
+        std::vector<Anchor> anchors;
+        for (const Anchor& each : whole) {
+            if (anchors.empty()
+                || (each.sample > anchors.back().sample && each.tick > anchors.back().tick)) {
+                anchors.push_back(each);
+            }
+        }
+        if (all.empty() || anchors.size() < 2 || !valid_anchors(anchors, clip.audio->frames())) {
+            throw std::invalid_argument("Project: no transients of the clip are known");
+        }
+        set_clip_anchors(id, std::move(anchors));
+    }
+    set_clip_groove(id, std::nullopt);
 }
 
 bool Project::follow_beats(ClipId id, Follow follow)
@@ -6044,6 +6223,8 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.tempo_map_ = tempo_map_;
     shot.loop_range_ = loop_range_;
     shot.crossfader_ = crossfader_;
+    shot.grooves_ = grooves_;
+    shot.groove_amount_ = groove_amount_;
     shot.places_ = places_;
     shot.launch_quantization_ = launch_quantization_;
     shot.cv_limit_ = cv_limit_;
@@ -6171,6 +6352,8 @@ void Project::restore(const ProjectSnapshot& snapshot)
     tempo_map_ = snapshot.tempo_map_;
     loop_range_ = snapshot.loop_range_;
     crossfader_ = snapshot.crossfader_;
+    grooves_ = snapshot.grooves_;
+    groove_amount_ = snapshot.groove_amount_;
     places_ = snapshot.places_;
     launch_quantization_ = snapshot.launch_quantization_;
     cv_limit_ = snapshot.cv_limit_;
@@ -6191,6 +6374,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
+        || a.grooves_ != b.grooves_ || a.groove_amount_ != b.groove_amount_
         || a.places_ != b.places_
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.scale_ != b.scale_

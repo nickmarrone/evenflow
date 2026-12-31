@@ -16,6 +16,7 @@
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/scales.hpp>
+#include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -126,6 +127,8 @@ struct ClipBasics {
     std::vector<ClipAutomation> automation{};
     // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
     std::vector<ClipCurve> curves{};
+    // One of the Project's (GRV-3).
+    std::optional<GrooveUse> groove{};
 
     friend bool operator==(const ClipBasics&, const ClipBasics&) = default;
 };
@@ -883,6 +886,8 @@ private:
     TempoMap tempo_map_;
     LoopRange loop_range_;
     Crossfader crossfader_;
+    std::vector<Groove> grooves_;
+    double groove_amount_ = 1.0;
     std::vector<Place> places_; // by their ticks
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
@@ -1320,6 +1325,36 @@ public:
     [[nodiscard]] const Crossfader& crossfader() const noexcept { return crossfader_; }
     void set_crossfader(double position);
     void set_crossfade_curve(CrossfadeCurve curve) noexcept { crossfader_.curve = curve; }
+
+    // ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
+
+    // Those that were copied into the Project to be used, in the order they came.
+    [[nodiscard]] const std::vector<Groove>& grooves() const noexcept { return grooves_; }
+    [[nodiscard]] const Groove* groove(GrooveId id) const noexcept;
+    // Copies one in, and gives its id; that of one that is there already if they are alike but
+    // for that. Throws std::invalid_argument for one that is not valid().
+    GrooveId add_groove(Groove groove);
+    // Takes one away, from the clips that have it too.
+    void remove_groove(GrooveId id);
+    // How a clip has one, or none. Throws std::invalid_argument for a groove that is not there
+    // or a use that is not valid(), and std::out_of_range if there is no such clip.
+    void set_clip_groove(ClipId id, const std::optional<GrooveUse>& use);
+    // Scales the timing of all, from groove_least_amount to groove_most_amount.
+    [[nodiscard]] double groove_amount() const noexcept { return groove_amount_; }
+    void set_groove_amount(double amount);
+    // Puts what the clip has where its groove has it heard, and takes the groove away (GRV-5):
+    // the notes of a MIDI clip, what is random as at one time through, and the transients of a
+    // stretched audio clip, as Anchors (GRV-6). Throws std::invalid_argument for a clip that
+    // has no groove, or whose transients are not known.
+    void write_groove(ClipId id);
+    // A groove from the clip (GRV-2), against a grid of `step`: from the notes that play, or
+    // from the transients of a stretched audio clip where they are now, which have no velocity.
+    // It is not in the Project yet. Throws std::invalid_argument for a clip with nothing to
+    // take, and as groove_of() does.
+    [[nodiscard]] Groove groove_from_clip(ClipId id, Tick step, std::string name) const;
+    // Where in a clip its groove begins (GRV-7): the clip's start in a Slot, and on the
+    // Timeline where bar 1 would be.
+    [[nodiscard]] Tick groove_begins(ClipId id) const;
     void set_crossfade_side(TrackId track, CrossfadeSide side);
 
     // Takes every mixer setting from `other`: each track's strip and Sends (for
@@ -2251,6 +2286,8 @@ private:
     bool loops_ = false;
     RecordSettings record_settings_;
     Crossfader crossfader_;
+    std::vector<Groove> grooves_;
+    double groove_amount_ = 1.0;
     ScopeGroups scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo

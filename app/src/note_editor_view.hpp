@@ -129,6 +129,7 @@ private:
     juce::String selection_text_;
     std::optional<int> playing_x_;
     std::vector<NoteEditorModel::Rect> notes_behind_;
+    std::vector<NoteEditorModel::Rect> heard_; // outlines where notes are heard (GRV-3)
 };
 
 } // namespace evenflow::app

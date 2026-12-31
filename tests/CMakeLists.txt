@@ -242,6 +242,8 @@ add_executable(evenflow_tests
     engine/media_search_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/groove_playback_test.cpp
+    engine/groove_test.cpp
     engine/note_makers_test.cpp
     engine/note_odds_test.cpp
     engine/note_tools_test.cpp

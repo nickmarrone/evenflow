@@ -335,6 +335,7 @@ std::vector<LanesModel::Destination> LanesModel::all_of(TrackId id) const
     if (id == engine::main_track) {
         add(engine::MainVolumeDestination{});
         add(engine::CrossfaderDestination{});
+        add(engine::GrooveAmountDestination{});
     } else {
         add(engine::TrackVolumeDestination{id});
         add(engine::TrackPanDestination{id});
@@ -414,6 +415,8 @@ LanesModel::Named LanesModel::named(const Destination& destination, std::string 
                 return {"Volume", {}};
             } else if constexpr (std::is_same_v<To, engine::CrossfaderDestination>) {
                 return {"Crossfader", {}};
+            } else if constexpr (std::is_same_v<To, engine::GrooveAmountDestination>) {
+                return {"Groove amount", {}};
             } else if constexpr (std::is_same_v<To, engine::TrackPanDestination>) {
                 return {"Pan", {}};
             } else if constexpr (std::is_same_v<To, engine::TrackMuteDestination>) {
