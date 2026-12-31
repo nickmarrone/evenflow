@@ -846,13 +846,13 @@ TEST_CASE("The next and the previous Scene are selected from the keys and the me
     };
     app.click({"Grid", "scene:2"});
     selected(2);
-    app.press("ctrl+pagedown");
+    app.press("ctrl+page down");
     selected(3);
     app.pick_from_menu({"Edit", "Previous Scene"});
     selected(2);
     app.pick_from_menu({"Edit", "Next Scene"});
     selected(3);
-    app.press("ctrl+pageup");
+    app.press("ctrl+page up");
     selected(2);
 }
 
