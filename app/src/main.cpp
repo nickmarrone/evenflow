@@ -1853,15 +1853,15 @@ public:
             info.setActive(session_ != nullptr);
             break;
         case next_scene_command:
-        case previous_scene_command: {
-            const bool next = id == next_scene_command;
-            info.setInfo(next ? "Next Scene" : "Previous Scene",
-                         next ? "Selects the Scene below" : "Selects the Scene above", "Edit", 0);
-            info.addDefaultKeypress(
-                next ? juce::KeyPress::pageDownKey : juce::KeyPress::pageUpKey, command);
+            info.setInfo("Next Scene", "Selects the Scene below", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageDownKey, command);
             info.setActive(session_ != nullptr && !choices_.timeline);
             break;
-        }
+        case previous_scene_command:
+            info.setInfo("Previous Scene", "Selects the Scene above", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageUpKey, command);
+            info.setActive(session_ != nullptr && !choices_.timeline);
+            break;
         case nudge_back_command:
             info.setInfo("Nudge Clip Back",
                          "Moves what plays on the selected track back by a step of the launch "
