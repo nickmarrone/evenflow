@@ -170,6 +170,28 @@ TEST_CASE("A hand takes a control over from where it is, and gives it back",
     CHECK_THAT(base_after(5), WithinAbs(0.2, 1e-9));
 }
 
+TEST_CASE("A hand moves a control from the frame it is told", "[engine][cv][MAP-10]")
+{
+    Patched patched;
+    CvControl& control = *patched.control;
+    const auto graph = patched.built.graph(256);
+    std::array<double, 256> values{};
+    graph->run(256, graph->now());
+    control.take_over(0.7, 100);
+    control.take_over(0.3, 200);
+    CHECK(control.held());
+    graph->run(256, graph->now());
+    graph->read(0, CvControl::base_value, values);
+    CHECK_THAT(values[99], WithinAbs(0.5, 1e-9));
+    CHECK(values[110] > 0.5);
+    CHECK(values[199] > values[110]);
+    CHECK(values[210] < values[199]);
+    CHECK(largest_step(std::vector(values.begin(), values.end()), 0.5) < 0.003);
+    graph->run(256, graph->now());
+    graph->read(0, CvControl::base_value, values);
+    CHECK_THAT(values.back(), WithinAbs(0.3, 1e-9));
+}
+
 TEST_CASE("What moves a control comes and goes softly with an edit",
           "[engine][cv][MOD-12][RT-2]")
 {

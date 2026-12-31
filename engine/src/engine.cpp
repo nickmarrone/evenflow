@@ -760,6 +760,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         live_midi_->set_delay(port, current != nullptr ? current->midi_input_delay(port) : 0);
     }
     live_midi_->begin_block(block.midi_inputs, block.frames);
+    apply_controllers(transport);
     const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
     for (std::size_t port = 0; port < ports; ++port) {
         midi_clocks_[port].process(transport, current != nullptr && current->sends_clock(port),
@@ -1491,6 +1492,15 @@ void Engine::compile(const Project& project)
             by_hand.push_back(control.destination);
         }
     }
+    for (const ControllerMapping& mapping : project.controller_mappings()) {
+        const bool listens = std::ranges::any_of(
+            connections_.midi_inputs, [&mapping](const MidiInputPort& port) {
+                return port.remote && port.name == mapping.port;
+            });
+        if (listens && std::ranges::find(by_hand, mapping.destination) == by_hand.end()) {
+            by_hand.push_back(mapping.destination); // with a place for its hand
+        }
+    }
     outboards_early_ = outboards_now();
     click_output_ = metronome_.output();
     const auto select = [this](const AudioClip& clip) {
@@ -2133,7 +2143,22 @@ void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     const auto glide = static_cast<std::size_t>(release_seconds * static_cast<double>(device_rate_));
     while (const auto move = hands_.try_pop()) {
         const HeldControl& control = move->control;
-        recorder_.tell_hand(control, move->holds, block);
+        if (move->unless_after != 0) {
+            RenderGraph* const current = graphs_.playing();
+            const bool moved_on =
+                current != nullptr
+                && std::ranges::any_of(
+                    current->controllers(),
+                    [&](const ControllerNode& node) noexcept EVENFLOW_REALTIME {
+                        return node.number > move->unless_after
+                               && node.mapping.destination == control.destination;
+                    });
+            if (moved_on) {
+                continue;
+            }
+        } else {
+            recorder_.tell_hand(control, move->holds, block);
+        }
         // In the graphs that fade out too.
         graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
             if (move->holds) {
@@ -2143,6 +2168,94 @@ void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
             }
         });
     }
+}
+
+void Engine::apply_controllers(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const current = graphs_.playing();
+    if (current == nullptr || current->controllers().empty()) {
+        return;
+    }
+    const std::span<ControllerNode> nodes = current->controllers();
+    live_midi_->take_out([&](const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME {
+        bool mapped = false;
+        bool passes_on = false;
+        for (ControllerNode& node : nodes) {
+            if (node.port != event.port) {
+                continue;
+            }
+            const std::optional<double> at = node.mapping.control.position(event.message);
+            if (!at) {
+                continue;
+            }
+            mapped = true;
+            passes_on = passes_on || node.mapping.passes_on;
+            const double travel = node.from + *at * (node.to - node.from);
+            // Its ends exactly as they were set.
+            node.value = *at == 0.0   ? node.mapping.minimum
+                         : *at == 1.0 ? node.mapping.maximum
+                                      : node.range.setting_at(travel);
+            node.number = ++controller_number_;
+            node.layered = current->layered(node.mapping.destination);
+            node.told = false;
+            recorder_.tell_hand({.destination = node.mapping.destination, .value = node.value},
+                                true, block);
+            // In the graphs that fade out too.
+            graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+                graph.take_over_at(node.mapping.destination, travel, event.frame);
+            });
+        }
+        return mapped && !passes_on;
+    });
+    for (ControllerNode& node : nodes) {
+        if (!node.told) { // what finds no room is told in the next block
+            node.told = controller_moves_.try_push(
+                {.move = {.destination = node.mapping.destination, .value = node.value},
+                 .number = node.number,
+                 .layered = node.layered});
+        }
+    }
+}
+
+std::vector<ControlMove> Engine::take_control_moves()
+{
+    // What was given out is the parameter's own by now.
+    for (const ControllerMove& each : std::exchange(moved_, {})) {
+        unsent_hands_.push_back({.control = {.destination = each.move.destination},
+                                 .holds = false,
+                                 .unless_after = each.number});
+    }
+    send_hands();
+    std::vector<ControllerMove> latest;
+    while (const auto next = controller_moves_.try_pop()) {
+        const auto same = std::ranges::find_if(latest, [&next](const ControllerMove& each) {
+            return each.move.destination == next->move.destination;
+        });
+        if (same == latest.end()) {
+            latest.push_back(*next);
+        } else if (next->number > same->number) {
+            *same = *next;
+        }
+    }
+    std::vector<ControlMove> own;
+    for (const ControllerMove& each : latest) {
+        const ModulationDestination& destination = each.move.destination;
+        if (!compiled_project_ || !compiled_project_->has(destination)) {
+            continue;
+        }
+        const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
+        if (held != held_.end()) {
+            held->value = each.move.value;
+        } else if (each.layered || recorder_.state().now) {
+            held_.push_back({.destination = destination,
+                             .value = each.move.value,
+                             .alone = !is_driven(*compiled_project_, destination)});
+        } else {
+            moved_.push_back(each);
+            own.push_back(each.move);
+        }
+    }
+    return own;
 }
 
 } // namespace evenflow::engine

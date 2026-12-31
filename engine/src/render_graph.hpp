@@ -75,6 +75,7 @@
 // Everything that touches the Sandboxes, the MIDI ports or the graph as a whole
 // stays on the audio thread.
 
+#include <evenflow/engine/controller_mapping.hpp>
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -764,6 +765,20 @@ struct HardwareNode {
     std::vector<double> sum_right;
 };
 
+// A control that moves a parameter (MAP-1), on a port that is there and has Remote on.
+struct ControllerNode {
+    ControllerMapping mapping{};
+    std::size_t port = 0;
+    DestinationRange range{};
+    double from = 0.0; // the travel at its ends
+    double to = 1.0;
+    // Where it was last put, by which of all the moves; 0 if by none.
+    double value = 0.0;
+    std::uint64_t number = 0;
+    bool layered = false; // something else drove the parameter then
+    bool told = true;     // the UI thread knows
+};
+
 class RenderGraph {
 public:
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
@@ -1023,6 +1038,21 @@ public:
                  std::size_t glide_frames) noexcept EVENFLOW_REALTIME
     {
         destinations_.release(destination, glide_frames);
+    }
+    // Audio thread: by a controller (MAP-5), `after` frames into the block.
+    void take_over_at(const ModulationDestination& destination, double travel,
+                      std::size_t after) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.take_over_at(destination, travel, after);
+    }
+    [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return destinations_.layered(destination);
+    }
+    [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
+    {
+        return controllers_;
     }
     // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
     [[nodiscard]] std::optional<double>
@@ -1314,6 +1344,7 @@ private:
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
+    std::vector<ControllerNode> controllers_;
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

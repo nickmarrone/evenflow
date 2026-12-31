@@ -20,6 +20,8 @@ struct MidiInputPort {
     // Its Sync switch: whether it is the clock source, whose clock gives the
     // tempo (SYNC-4, SYNC-10). At most one port is.
     bool sync = false;
+    // Its Remote switch: whether controller mappings listen to it (MAP-1).
+    bool remote = false;
 
     friend bool operator==(const MidiInputPort&, const MidiInputPort&) = default;
 };

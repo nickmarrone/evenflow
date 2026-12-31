@@ -116,9 +116,25 @@ public:
 
     // Between runs of the graph: a hand holds it there (MOD-24), or moves on.
     void take_over(double travel) noexcept EVENFLOW_REALTIME;
+    // The same so many frames into the next run (MAP-10). Of more than fit before that, the
+    // last ones count.
+    void take_over(double travel, std::int64_t after) noexcept EVENFLOW_REALTIME;
     // It goes back to what drives it in so many frames (MOD-25).
     void release(std::int64_t frames) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] bool held() const noexcept EVENFLOW_REALTIME { return holds_; }
+    [[nodiscard]] bool held() const noexcept EVENFLOW_REALTIME
+    {
+        return holds_ || moves_count_ != 0;
+    }
+    // Whether anything but a hand sets its Base Value now.
+    [[nodiscard]] bool layered() const noexcept EVENFLOW_REALTIME
+    {
+        for (const Layer& layer : layers_) {
+            if (layer.share.target != 0.0) {
+                return true;
+            }
+        }
+        return false;
+    }
     // Whether its Base Value is, even in part, not the control's own.
     [[nodiscard]] bool driven() const noexcept EVENFLOW_REALTIME
     {
@@ -141,7 +157,10 @@ public:
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] std::int64_t wakes_at() const noexcept EVENFLOW_REALTIME override
     {
-        return handled_ ? 0 : never;
+        if (handled_ || moves_new_) {
+            return 0;
+        }
+        return moves_count_ != 0 ? moves_[0].at : never;
     }
     void joins() noexcept EVENFLOW_REALTIME override { joins_ = true; }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override;
@@ -167,6 +186,16 @@ private:
     bool holds_ = false;
     bool handled_ = false;    // since the last run
     double hand_to_ = 0.0;    // where the hand put it
+    // Where it will put it, in order: `at` is a frame of the graph, but in those added since
+    // the last run counts from the next one.
+    struct Move {
+        std::int64_t at = 0;
+        double to = 0.0;
+        bool added = true;
+    };
+    std::array<Move, 16> moves_{};
+    std::size_t moves_count_ = 0;
+    bool moves_new_ = false;
     std::int64_t release_ = 1;
     CvRamp hand_{}; // how much the hand counts, and where it is
     CvRamp hand_at_{};
