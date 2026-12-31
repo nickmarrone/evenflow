@@ -73,6 +73,7 @@ add_library(evenflow_engine
     src/devices.cpp
     src/durable_file.cpp
     src/effects.cpp
+    src/effect_lfo.cpp
     src/effect_node.cpp
     src/eq_effect.cpp
     src/engine.cpp

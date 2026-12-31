@@ -79,9 +79,10 @@ constexpr double butterworth_q2_24 = 1.3065629648763766;
 } // namespace
 
 FilterEffect::FilterEffect(double sample_rate, std::uint64_t seed)
-    : sample_rate_(sample_rate), seed_(seed),
+    : sample_rate_(sample_rate),
       fade_frames_(std::max<std::size_t>(
           1, static_cast<std::size_t>(std::lround(sample_rate * fade_time_seconds)))),
+      lfo_(seed, fade_frames_),
       key_(sample_rate, {.mix = FilterSetting::sidechain_mix})
 {
     reset();
@@ -120,13 +121,6 @@ void FilterEffect::initialize(Settings settings, const ModulationTime& time) noe
     envelope_ = 0.0;
     heard_ = 0.0;
 
-    lfo_current_ = {};
-    lfo_current_.config = {at.lfo_waveform, at.lfo_synced, at.lfo_cycle};
-    lfo_old_ = lfo_current_;
-    lfo_fading_ = false;
-    lfo_fade_ramp_ = {};
-    lfo_fade_ramp_.set_target(0.0, 0);
-    forget_lfo_output();
     last_cutoff_[0] = last_cutoff_[1] = at.frequency;
 
     drive_target_ = at.drive_db > 0.0;
@@ -135,7 +129,7 @@ void FilterEffect::initialize(Settings settings, const ModulationTime& time) noe
     drive_ramp_ = {};
     drive_ramp_.set_target(drive_target_ ? 1.0 : 0.0, 0);
     initialized_ = true;
-    begin_block_lfo(time);
+    lfo_.start(at.lfo.config, time);
 }
 
 FilterEffect::SettingsAt FilterEffect::read_settings(Settings settings,
@@ -155,16 +149,16 @@ FilterEffect::SettingsAt FilterEffect::read_settings(Settings settings,
     at.envelope = value(FilterSetting::envelope);
     at.attack_ms = value(FilterSetting::attack);
     at.release_ms = value(FilterSetting::release);
-    at.lfo = value(FilterSetting::lfo);
-    at.lfo_waveform = static_cast<std::size_t>(
+    at.lfo_octaves = value(FilterSetting::lfo);
+    at.lfo.config.waveform = static_cast<std::size_t>(
         clamp_index(value(FilterSetting::lfo_waveform),
                     static_cast<double>(lfo_waveform_words.size() - 1)));
-    at.lfo_synced = value(FilterSetting::lfo_synced) >= 0.5;
-    at.lfo_cycle = static_cast<std::size_t>(
+    at.lfo.config.synced = value(FilterSetting::lfo_synced) >= 0.5;
+    at.lfo.config.cycle = static_cast<std::size_t>(
         clamp_index(value(FilterSetting::lfo_cycle),
                     static_cast<double>(lfo_cycle_words.size() - 1)));
-    at.lfo_rate = value(FilterSetting::lfo_rate);
-    at.lfo_phase = value(FilterSetting::lfo_phase);
+    at.lfo.rate = value(FilterSetting::lfo_rate);
+    at.lfo.phase = value(FilterSetting::lfo_phase);
     at.mix = value(FilterSetting::mix);
     return at;
 }
@@ -195,180 +189,6 @@ void FilterEffect::finish_config_fade() noexcept EVENFLOW_REALTIME
     }
     config_ramp_ = {};
     config_ramp_.set_target(0.0, 0);
-}
-
-void FilterEffect::follow_voice_time(LfoVoice& voice,
-                                     const ModulationTime& time) noexcept EVENFLOW_REALTIME
-{
-    const Tick cycle = cycle_ticks(voice.config, time.ticks_per_bar);
-    const Tick tick = time.counted(counts_bars(voice.config));
-    const Tick whole = tick / cycle;
-    const Tick remainder = tick % cycle;
-    voice.cycle = whole;
-    voice.phase = (static_cast<double>(remainder) + time.into_tick)
-                      / static_cast<double>(cycle)
-                  + 1.0e-9;
-    if (voice.phase >= 1.0) {
-        voice.phase -= 1.0;
-        voice.cycle += 1;
-    }
-}
-
-void FilterEffect::follow_voice_at(LfoVoice& voice, const ModulationTime& time,
-                                   std::size_t frame) noexcept EVENFLOW_REALTIME
-{
-    const double cycle = static_cast<double>(cycle_ticks(voice.config, time.ticks_per_bar));
-    const double total = static_cast<double>(time.counted(counts_bars(voice.config)))
-                         + time.into_tick
-                         + (time.playing ? static_cast<double>(frame) * time.ticks_per_frame
-                                         : 0.0);
-    const double cycles = std::floor(total / cycle);
-    voice.cycle = static_cast<std::int64_t>(cycles);
-    voice.phase = total / cycle - cycles + 1.0e-9;
-    if (voice.phase >= 1.0) {
-        voice.phase -= 1.0;
-        voice.cycle += 1;
-    }
-}
-
-void FilterEffect::begin_block_lfo(const ModulationTime& time) noexcept EVENFLOW_REALTIME
-{
-    const auto begin = [&](LfoVoice& voice) noexcept EVENFLOW_REALTIME {
-        if (voice.config.synced) {
-            // Much less than a frame, even in the longest cycle, but more than
-            // rounding.
-            constexpr double same = 1.0e-6;
-            const LfoVoice was = voice;
-            follow_voice_time(voice, time);
-            const double moved =
-                static_cast<double>(voice.cycle - was.cycle) + (voice.phase - was.phase);
-            // Not where it was going: the transport moved. Where playing starts
-            // there is nothing to click, and its first frame counts.
-            if (lfo_ran_ && !time.starts && std::abs(moved) > same) {
-                leave_lfo();
-            }
-        } else if (time.starts) {
-            voice.phase = 0.0;
-            voice.cycle = 0;
-        }
-    };
-    begin(lfo_current_);
-    if (lfo_fading_) {
-        begin(lfo_old_);
-    }
-}
-
-void FilterEffect::forget_lfo_output() noexcept EVENFLOW_REALTIME
-{
-    lfo_ran_ = false;
-    lfo_leaving_ = {};
-    lfo_leaving_.set_target(0.0, 0);
-    last_lfo_[0] = last_lfo_[1] = 0.0;
-}
-
-void FilterEffect::leave_lfo() noexcept EVENFLOW_REALTIME
-{
-    lfo_left_at_[0] = last_lfo_[0];
-    lfo_left_at_[1] = last_lfo_[1];
-    lfo_leaving_ = {};
-    lfo_leaving_.set_target(1.0, 0);
-    lfo_leaving_.set_target(0.0, fade_frames_);
-}
-
-void FilterEffect::start_lfo_change(const LfoConfig& wanted, const ModulationTime& time,
-                                    std::size_t frame) noexcept EVENFLOW_REALTIME
-{
-    lfo_old_ = lfo_current_;
-    lfo_current_.config = wanted;
-    if (wanted.synced) {
-        follow_voice_at(lfo_current_, time, frame);
-    }
-    lfo_fading_ = true;
-    lfo_fade_ramp_ = {};
-    lfo_fade_ramp_.set_target(0.0, 0);
-    lfo_fade_ramp_.set_target(1.0, fade_frames_);
-}
-
-void FilterEffect::advance_voice(LfoVoice& voice, double rate_hz,
-                                 const ModulationTime& time) noexcept EVENFLOW_REALTIME
-{
-    double step = 0.0;
-    if (voice.config.synced) {
-        const double cycle = static_cast<double>(cycle_ticks(voice.config, time.ticks_per_bar));
-        step = time.playing ? time.ticks_per_frame / cycle : 0.0;
-    } else {
-        step = rate_hz * time.seconds_per_frame;
-    }
-    voice.phase += step;
-    const double ended = std::floor(voice.phase);
-    voice.phase -= ended;
-    voice.cycle += static_cast<std::int64_t>(ended);
-}
-
-double FilterEffect::voice_value(const LfoVoice& voice, double phase_offset) const noexcept
-    EVENFLOW_REALTIME
-{
-    const double place = voice.phase + phase_offset;
-    const double ended = std::floor(place);
-    const double wrapped = place - ended;
-    const std::uint64_t cycle =
-        static_cast<std::uint64_t>(voice.cycle + (ended > 0.0 ? 1 : 0));
-    Lfo lfo = lfo_template_;
-    lfo.waveform =
-        lfo_waveform_words[voice.config.waveform < lfo_waveform_words.size()
-                               ? voice.config.waveform
-                               : 0]
-            .value;
-    return lfo_output(lfo, wrapped, cycle, seed_);
-}
-
-void FilterEffect::step_lfo(const SettingsAt& at, const ModulationTime& time, double& left_out,
-                            double& right_out, bool compute_output,
-                            std::size_t frame) noexcept EVENFLOW_REALTIME
-{
-    const LfoConfig wanted{at.lfo_waveform, at.lfo_synced, at.lfo_cycle};
-    if (!lfo_fading_ && wanted != lfo_current_.config) {
-        start_lfo_change(wanted, time, frame);
-    }
-    double weight = 1.0;
-    if (lfo_fading_) {
-        weight = lfo_fade_ramp_.next();
-    }
-    const double leaving = lfo_leaving_.next();
-    if (compute_output) {
-        double offset = std::fmod(at.lfo_phase / 360.0, 1.0);
-        if (offset < 0.0) {
-            offset += 1.0;
-        }
-        const double current_left = voice_value(lfo_current_, 0.0);
-        const double current_right = voice_value(lfo_current_, offset);
-        if (lfo_fading_) {
-            const double old_left = voice_value(lfo_old_, 0.0);
-            const double old_right = voice_value(lfo_old_, offset);
-            left_out = old_left + weight * (current_left - old_left);
-            right_out = old_right + weight * (current_right - old_right);
-        } else {
-            left_out = current_left;
-            right_out = current_right;
-        }
-        if (leaving != 0.0) {
-            left_out += leaving * (lfo_left_at_[0] - left_out);
-            right_out += leaving * (lfo_left_at_[1] - right_out);
-        }
-    } else {
-        left_out = 0.0;
-        right_out = 0.0;
-    }
-    lfo_ran_ = true;
-    advance_voice(lfo_current_, at.lfo_rate, time);
-    if (lfo_fading_) {
-        advance_voice(lfo_old_, at.lfo_rate, time);
-        if (lfo_fade_ramp_.settled() && lfo_fade_ramp_.value() >= 1.0) {
-            lfo_fading_ = false;
-            lfo_fade_ramp_ = {};
-            lfo_fade_ramp_.set_target(0.0, 0);
-        }
-    }
 }
 
 FilterEffect::CoreCoeffs FilterEffect::coefficients(const Config& config, double resonance,
@@ -454,7 +274,7 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
     if (!initialized_) {
         initialize(settings, time);
     }
-    begin_block_lfo(time);
+    lfo_.begin_block(time);
     const auto smoothing_value = [this](double milliseconds) noexcept EVENFLOW_REALTIME {
         if (!(milliseconds > 0.0)) {
             return 1.0;
@@ -499,13 +319,9 @@ void FilterEffect::process(Settings settings, const ModulationTime& time, double
         }
         const double env_octaves = at.envelope * envelope_;
 
-        double lfo_left = 0.0;
-        double lfo_right = 0.0;
-        step_lfo(at, time, lfo_left, lfo_right, at.lfo != 0.0, n);
-        last_lfo_[0] = lfo_left;
-        last_lfo_[1] = lfo_right;
-        const double lfo_octaves_left = at.lfo * lfo_left;
-        const double lfo_octaves_right = at.lfo * lfo_right;
+        const auto [lfo_left, lfo_right] = lfo_.next(at.lfo, time, n, at.lfo_octaves != 0.0);
+        const double lfo_octaves_left = at.lfo_octaves * lfo_left;
+        const double lfo_octaves_right = at.lfo_octaves * lfo_right;
 
         const bool same_octaves = lfo_octaves_left == lfo_octaves_right;
         const auto cutoff_for = [&](double octaves, double fs_run) noexcept EVENFLOW_REALTIME {
@@ -676,22 +492,8 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     if (!initialized_) {
         initialize(settings, time);
     }
-    begin_block_lfo(time);
-    // A synced LFO finds its place again from the transport, so only one that runs
-    // freely has to be carried on.
     const SettingsAt last = read_settings(settings, frames - 1);
-    if (!lfo_current_.config.synced) {
-        const DestinationBlock& rate = settings[FilterSetting::lfo_rate];
-        double cycles = 0.0;
-        if (rate.steady) {
-            cycles = rate.value * static_cast<double>(frames);
-        } else {
-            for (std::size_t n = 0; n < frames; ++n) {
-                cycles += rate.at(n);
-            }
-        }
-        advance_voice(lfo_current_, cycles, time);
-    }
+    lfo_.skip(last.lfo.config, settings[FilterSetting::lfo_rate], time, frames);
     core_to_ = 0;
     core_from_ = 0;
     core_config_[0] = {last.type, last.twenty_four};
@@ -699,11 +501,6 @@ void FilterEffect::skip(Settings settings, const ModulationTime& time,
     config_fading_ = false;
     config_ramp_ = {};
     config_ramp_.set_target(0.0, 0);
-    lfo_current_.config = {last.lfo_waveform, last.lfo_synced, last.lfo_cycle};
-    lfo_fading_ = false;
-    lfo_fade_ramp_ = {};
-    lfo_fade_ramp_.set_target(0.0, 0);
-    forget_lfo_output();
     drive_target_ = last.drive_db > 0.0;
     last_positive_drive_gain_ =
         drive_target_ ? std::pow(10.0, last.drive_db * 0.05) : 1.0;
@@ -779,12 +576,7 @@ void FilterEffect::reset() noexcept EVENFLOW_REALTIME
     envelope_ = 0.0;
     heard_ = 0.0;
     key_.reset();
-    lfo_template_ = {};
-    lfo_current_ = {};
-    lfo_old_ = {};
-    lfo_fading_ = false;
-    lfo_fade_ramp_ = {};
-    forget_lfo_output();
+    lfo_.reset();
     last_cutoff_[0] = last_cutoff_[1] = 0.0;
     reset_cores();
     reset_halfbands();
