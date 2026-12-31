@@ -128,6 +128,8 @@ std::string with_shortcuts_spelled(const std::string& key, const std::string& mo
                                                      {"juce::KeyPress::rightKey", "Right"},
                                                      {"juce::KeyPress::upKey", "Up"},
                                                      {"juce::KeyPress::downKey", "Down"},
+                                                     {"juce::KeyPress::pageUpKey", "Page Up"},
+                                                     {"juce::KeyPress::pageDownKey", "Page Down"},
                                                      {"juce::KeyPress::homeKey", "Home"},
                                                      {"juce::KeyPress::endKey", "End"}};
     std::string name;
@@ -173,7 +175,8 @@ bool is_shortcut(std::string_view name)
         std::string_view("Home"),   std::string_view("End"),   std::string_view("Up"),
         std::string_view("Down"),   std::string_view("Left"),  std::string_view("Right"),
         std::string_view("Return"), std::string_view("Space"), std::string_view("Delete"),
-        std::string_view("Backspace")};
+        std::string_view("Backspace"), std::string_view("Page Up"),
+        std::string_view("Page Down")};
     constexpr std::array modifiers{std::string_view("Ctrl+"), std::string_view("Shift+"),
                                    std::string_view("Alt+")};
     bool modified = false;
