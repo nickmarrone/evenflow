@@ -111,6 +111,7 @@ add_executable(evenflow_tests
     app/slot_notes_test.cpp
     app/slot_recording_test.cpp
     app/recording_survives_test.cpp
+    app/places_model_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
     app/takes_model_test.cpp
@@ -486,6 +487,7 @@ if(EVENFLOW_WITH_JACK)
         ui/take_rows_test.cpp
     ui/record_test.cpp
     ui/recording_test.cpp
+    ui/place_flags_test.cpp
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp

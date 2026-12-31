@@ -19,7 +19,7 @@ namespace {
 
 constexpr int which_width = 226;
 constexpr int length_width = 140;
-constexpr int below_width = 78; // of each of the three
+constexpr int below_width = 78; // of each of the four
 constexpr int gap = 6;
 constexpr double step_points = 10.0;  // the least that a step of the grid has
 constexpr double mark_points = 24.0;
@@ -85,6 +85,7 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
 {
     constexpr std::pair<const char*, const char*> names[] = {
         {"Velocities", "How hard each note is struck"},
+        {"Chance", "How often each note plays"},
         {"Controller", "What the pitch wheel, the pressure or another controller does in this clip"},
         {"Curve", "A curve of this clip for a parameter or a CV module"}};
     for (std::size_t n = 0; n < below_.size(); ++n) {

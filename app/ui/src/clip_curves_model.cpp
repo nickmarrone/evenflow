@@ -193,7 +193,7 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
         std::ranges::stable_partition(view.items, &Item::drawn);
         view.chosen = static_cast<std::size_t>(
             std::ranges::find(view.items, Curve{controller_}, &Item::curve) - view.items.begin());
-    } else if (view.below != Below::velocities) {
+    } else if (view.below == Below::curve || !view.below) {
         with_curves(*place, [&](const auto& automation, const auto& curves) {
             for (const ClipAutomation& each : automation) {
                 view.items.push_back(

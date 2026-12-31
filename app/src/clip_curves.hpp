@@ -47,10 +47,14 @@ public:
     void refresh();
     // Whether there is a curve to give room to.
     [[nodiscard]] bool shows_curve() const { return view_.chosen.has_value(); }
-    // Whether the velocities of the notes have that room instead.
-    [[nodiscard]] bool shows_velocities() const
+    // Whether the bars of the notes have that room instead: their velocities or chances.
+    [[nodiscard]] bool shows_bars() const
     {
-        return view_.below == ClipCurvesModel::Below::velocities;
+        return view_.below == ClipCurvesModel::Below::velocities || shows_chances();
+    }
+    [[nodiscard]] bool shows_chances() const
+    {
+        return view_.below == ClipCurvesModel::Below::chances;
     }
     // Where the curve begins, from the left; the row above it has all of the width.
     void set_curve_left(int left);
@@ -92,7 +96,7 @@ private:
     std::optional<PointEditor::Copied> copied_;
     int curve_left_ = 0;
 
-    std::array<juce::TextButton, 3> below_; // in the order of Below
+    std::array<juce::TextButton, 4> below_; // in the order of Below
     ChoiceBox which_;
     NamedRow which_row_{"Curve", which_};
     juce::TextButton automation_{"+ Clip Automation"};

@@ -136,6 +136,9 @@ std::string with_shortcuts_spelled(const std::string& key, const std::string& mo
     if (modifiers.find("command") != std::string::npos) {
         name += "Ctrl+";
     }
+    if (modifiers.find("altModifier") != std::string::npos) {
+        name += "Alt+";
+    }
     if (modifiers.find("shiftModifier") != std::string::npos) {
         name += "Shift+";
     }

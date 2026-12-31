@@ -80,6 +80,12 @@ enum CommandId : int {
     show_all_command,
     zoom_in_command,
     zoom_out_command,
+    add_place_command,
+    next_place_command,
+    previous_place_command,
+    // The first nine places along the Timeline, one after the other.
+    first_place_command,
+    last_place_command = first_place_command + 8,
 };
 
 struct Command {

@@ -31,6 +31,7 @@ says "None:" and why.
 | `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
 | `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
 | `Takes` in *Edit*, with `Show Takes`, `Ctrl+Shift+T`; `Delete Unused Takes` | Takes are chosen, named, copied and deleted with the keys and their menu |
+| `Places` in *Edit > Timeline*: `Add Place`, `Ctrl+Alt+P`; `Go to Next Place`, `Ctrl+Alt+Page Down`; `Go to Previous Place`, `Ctrl+Alt+Page Up`; `Go to Place <number>`, of the first nine | Places are added and gone to with the keys, also while it plays |
 | `Next Take`, `Ctrl+Down`; `Previous Take`, `Ctrl+Up` | The next take is put in place of a clip while the loop range goes round; Takes are chosen, named, copied and deleted with the keys and their menu |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
@@ -62,7 +63,7 @@ says "None:" and why.
 | `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
-| `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
+| `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right`, in *Edit > Clips and Time* | A clip is played from a place in it, and nudged |
 | `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
@@ -105,6 +106,7 @@ says "None:" and why.
 | `File format`, `Bits`, `Sample rate`, `Dither`, `Tail`, `As a loop`, `Seconds of tail at most` | The Timeline is exported, with a word on what is missing |
 | `In real time` in the export window | An export with hardware is played once and heard |
 | `Do it again` after an export that was spoilt | An export with hardware that was interrupted says so and is done again |
+| `Files for each place` | Each stretch between places is exported into files of its own |
 | `Also the tracks inside them`; `Folder chosen`, `Choose...`, `Choose the folder`, `Choose the folder for the files` | The Timeline is exported, with a word on what is missing |
 | `Files to come`, `Notes`, `Export`, `Close`; `Replace files?`: `Replace`, `Cancel` | The Timeline is exported, with a word on what is missing |
 | `Done`, `Progress`, `Cancel` | While an export runs, the Project cannot be edited, and Cancel ends it |
@@ -242,6 +244,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Add place here`, in the menu of the ruler | Places are added, named, moved, coloured and deleted with the mouse |
 | `Tracks`, the heads of the rows: a click, a double-click for the `Name`, a right-click, the triangle of a Group, the lower edge | Rows select, rename, fold and mix, and are made higher |
 | `Row height` | Rows select, rename, fold and mix, and are made higher |
 | A clip of the Timeline: dragged, by its middle or an edge, with Ctrl, Shift or Alt; Esc | Clips are dragged, copied, trimmed and slid, and Esc leaves all as it was |
@@ -274,6 +277,14 @@ says "None:" and why.
 | `Time signature changes`: the arrows, with Ctrl, Return with `Time signature from here`, Delete; `Type Time Signature...`, `Delete Time Signature` | Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
 | `Add tempo change here`, `Add time signature here`, in the menu of the ruler and the rows | Tempo changes are added, dragged, typed, ramped and deleted with the mouse; Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
 | `+` (`Add tempo change`, `Add time signature`) | A tempo typed against the Timeline is held until its release; Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
+
+## The places of the Timeline (`place_flags`)
+
+| Control | Test |
+| --- | --- |
+| `Places`: a click on a flag, a drag; `Go There`, `Loop to the Next Place`, `Rename Place...` with `Place name`, `Colour`, `Stop Here`, `Delete Place` | Places are added, named, moved, coloured and deleted with the mouse |
+| `Do Not Go There`; a click on a flag that waits | Places are added and gone to with the keys, also while it plays |
+| `Places`: the arrows, with Ctrl, Return, F2, Delete | Places are added and gone to with the keys, also while it plays |
 
 ## The points of a lane (`curve_view`)
 
@@ -513,6 +524,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
+| `Chance` (`Chance below the notes`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <module>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
@@ -523,10 +535,24 @@ says "None:" and why.
 | --- | --- |
 | `Next Action`, `Next Action A`, `Chance of A`, `Next Action B`, `Next Action time` (`Played`, `After`), `Times played`, `Time after launch` | A clip's Next Action is set and carried out; A Scene's Next Action is set and carried out |
 
+## The pages of a MIDI clip (`note_tabs`)
+
+| Control | Test |
+| --- | --- |
+| `Clip`, `Scale`, `Tools` (`… page`) | The pages of a MIDI clip have its scale and the tools for its notes |
+| `Scale`, `None`, `Own choice`, `Root`, `C`..`B` (`… in the scale`), `Fit to scale`, `For new clips too`, `Octave up`, `Octave down`, `Step up`, `Step down` | The pages of a MIDI clip have its scale and the tools for its notes |
+| `To` (`Quantize to`), `Moves` (`Quantize moves`: `Starts`, `Ends`, `Both`), `Strength` (`Quantize strength`), `Swing` (`Quantize swing`), `Leave near ones` | The pages of a MIDI clip have its scale and the tools for its notes |
+| `Starts` (`Humanize starts`), `Velocities` (`Humanize velocities`), `Humanize` | The pages of a MIDI clip have its scale and the tools for its notes |
+| `Split`, `Join`, `Legato`, `Lengths...` (`Lengths`), `Reverse`, `Turn over`, `Twice`, `Half`, `Switch off`, `Switch on`, `Group`, `Ungroup`, `Velocity spread` | The pages of a MIDI clip have its scale and the tools for its notes |
+| `Quantize`, `Chance`, `Repeats` | Notes are quantized, folded and given a chance without the mouse |
+| `Make` (`Make page`), `Make rhythm`, `Make line`, `Make chords`, their settings, `Chords on` | A rhythm, a line and chords are made, and made again |
+
 ## The note editor (`note_editor_view`)
 
 | Control | Test |
 | --- | --- |
+| `Fold` (`All pitches`, `Used`, `Scale`) | Notes are quantized, folded and given a chance without the mouse; A clip gets a scale, its notes are fitted, folded and transformed, from the menu |
+| `Behind` | The clips that play with one are seen behind its notes |
 | The ruler, Ctrl-clicked | A clip is played from a place in it, and nudged |
 | A double-click adds a note or deletes it; Delete and Backspace | Notes are added and deleted in the note editor |
 | A click, a rectangle, Shift, Ctrl+A, Escape | Notes are selected by clicks, a rectangle and the keys |
@@ -536,6 +562,9 @@ says "None:" and why.
 | `Velocity`, and the velocity lane | Velocities are dragged, typed and changed together |
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
+| The menu of the notes: `Switch Off`, `Switch On`; `Quantize to`, `How to Quantize` with `Grid` and `Moves`; `Humanize`, `How to Humanize` with `Starts by up to` and `Velocities by up to`; `Split Here`, `Split into`, `Join`, `Delete` | Notes are quantized, humanized, split, joined and switched off, from the menu |
+| `Transform` with `Lengths` and `Velocities`, `Scale` with `Root`, `Own Choice` and `For New Clips Too`, and `Show`, in the menu of the notes | A clip gets a scale, its notes are fitted, folded and transformed, from the menu |
+| `Chance`, with `Velocity Spread`, `Repeats` and the chance groups, in the menu of the notes | A note is left to chance, repeated and put in a group from the menu |
 
 ## The CV tab (`modulation_view`)
 

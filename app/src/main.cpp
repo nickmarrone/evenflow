@@ -141,7 +141,7 @@ public:
         : choices_(choices), keep_choices_(std::move(keep_choices)), models_(models),
           keys_(keys), session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
-          perform_model_(open.perform), timeline_model_(open.timeline),
+          perform_model_(open.perform), timeline_model_(open.timeline), places_(open.places),
           timeline_editor_(open.timeline_editor),
           consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
@@ -157,7 +157,7 @@ public:
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
                     open.recorder, open.modulation,
-                    open.lanes, open.takes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
+                    open.lanes, open.takes, open.tempo, open.places, [&audio] { return audio.settings().cv_outputs(); }),
           status_(models.engine, session_, status),
           problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -877,6 +877,8 @@ public:
 
     // Finds something by its name (UI-77).
     void find() { find_.open(); }
+    [[nodiscard]] PlacesModel& places() { return places_; }
+    void add_place() { grid_.show_message(places_.add_here()); }
     void go_to(const Found& to)
     {
         if (choices_.lower_fills && to.kind != Found::Kind::device
@@ -911,6 +913,12 @@ public:
             chain_.go_to(to.device);
             break;
         case Found::Kind::source: go_to(to.modulator); break;
+        case Found::Kind::place:
+            if (!choices_.timeline) {
+                show_timeline(true);
+            }
+            timeline_.go_to_place(to.place);
+            break;
         }
     }
 
@@ -1102,6 +1110,7 @@ private:
     LanesModel& lanes_model_;
     PerformModel& perform_model_;
     TimelineModel& timeline_model_;
+    PlacesModel& places_;
     TimelineEditor& timeline_editor_;
     Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
@@ -1165,8 +1174,6 @@ public:
             menu.addCommandItem(&commands_, all_back_command);
             menu.addCommandItem(&commands_, stop_all_sound_command);
             menu.addCommandItem(&commands_, cancel_launches_command);
-            menu.addCommandItem(&commands_, nudge_back_command);
-            menu.addCommandItem(&commands_, nudge_forward_command);
             menu.addCommandItem(&commands_, next_scene_command);
             menu.addCommandItem(&commands_, previous_scene_command);
             menu.addCommandItem(&commands_, cut_command);
@@ -1177,6 +1184,8 @@ public:
             // Of their own, so that the menu is not taller than the screen of a laptop.
             juce::PopupMenu timeline;
             timeline.addCommandItem(&commands_, split_command);
+            timeline.addCommandItem(&commands_, nudge_back_command);
+            timeline.addCommandItem(&commands_, nudge_forward_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
             timeline.addCommandItem(&commands_, dismiss_gaps_command);
@@ -1205,6 +1214,16 @@ public:
             playing.addCommandItem(&commands_, back_command);
             playing.addCommandItem(&commands_, release_command);
             playing.addCommandItem(&commands_, lanes_command);
+            juce::PopupMenu places;
+            places.addCommandItem(&commands_, add_place_command);
+            places.addCommandItem(&commands_, previous_place_command);
+            places.addCommandItem(&commands_, next_place_command);
+            places.addSeparator();
+            for (int n = first_place_command; n <= last_place_command; ++n) {
+                places.addCommandItem(&commands_, n);
+            }
+            playing.addSeparator();
+            playing.addSubMenu("Places", places);
             menu.addSubMenu("Timeline", playing);
             juce::PopupMenu takes;
             takes.addCommandItem(&commands_, takes_command);
@@ -1616,6 +1635,15 @@ public:
         using Kind = GridModel::Selection::Kind;
         const auto kind = session_ ? session_->grid().selection().kind : Kind::none;
         const bool unseen = choices_.timeline && kind != Kind::track && kind != Kind::main;
+        if (id >= first_place_command && id <= last_place_command) {
+            const auto number = juce::String(id - first_place_command + 1);
+            info.setInfo("Go to Place " + number,
+                         "Goes to place " + number
+                             + " along the Timeline, on the next boundary while it plays",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr);
+            return;
+        }
         switch (id) {
         case new_command:
             info.setInfo("New", "Starts a new Project", "File", 0);
@@ -1831,6 +1859,27 @@ public:
         case to_start_command:
             info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::homeKey, 0);
+            info.setActive(main_view() != nullptr);
+            break;
+        case add_place_command:
+            info.setInfo("Add Place", "Adds a place to the Timeline at the position", "Edit", 0);
+            info.addDefaultKeypress('p', command | juce::ModifierKeys::altModifier);
+            info.setActive(main_view() != nullptr);
+            break;
+        case next_place_command:
+            info.setInfo("Go to Next Place",
+                         "Goes to the place after the position, on the next boundary while it plays",
+                         "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageDownKey,
+                                    command | juce::ModifierKeys::altModifier);
+            info.setActive(main_view() != nullptr);
+            break;
+        case previous_place_command:
+            info.setInfo("Go to Previous Place",
+                         "Goes to the place before the position, on the next boundary while it plays",
+                         "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::pageUpKey,
+                                    command | juce::ModifierKeys::altModifier);
             info.setActive(main_view() != nullptr);
             break;
         case to_end_command:
@@ -2064,6 +2113,13 @@ public:
         if (const auto edit = edit_of(info.commandID)) {
             return perform_edit(*edit, info);
         }
+        if (info.commandID >= first_place_command && info.commandID <= last_place_command) {
+            if (MainView* const view = main_view()) {
+                (void)view->places().go_to_number(
+                    static_cast<std::size_t>(info.commandID - first_place_command));
+            }
+            return true;
+        }
         // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
         case new_command:
@@ -2207,6 +2263,18 @@ public:
         case punch_command:
             if (session_ != nullptr) {
                 session_->recorder().set_punches(!session_->recorder().settings().punches);
+            }
+            return true;
+        case add_place_command:
+            if (MainView* const view = main_view()) {
+                view->add_place();
+            }
+            return true;
+        case next_place_command:
+        case previous_place_command:
+            if (MainView* const view = main_view()) {
+                (void)(info.commandID == next_place_command ? view->places().go_to_next()
+                                                            : view->places().go_to_previous());
             }
             return true;
         case to_start_command:

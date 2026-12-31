@@ -110,6 +110,7 @@ std::string to_text(const ExportChoices& choices)
     out << "tail_seconds\t" << choices.tail_seconds << '\n';
     out << "as_loop\t" << yes(choices.as_loop) << '\n';
     out << "inside_groups\t" << yes(choices.inside_groups) << '\n';
+    out << "at_places\t" << yes(choices.at_places) << '\n';
     out << "in_real_time\t" << yes(choices.in_real_time) << '\n';
     out << "live_tail_seconds\t" << choices.live_tail_seconds << '\n';
     out << "folder\t" << escape(engine::utf8(choices.folder)) << '\n';
@@ -163,6 +164,8 @@ std::optional<ExportChoices> export_choices_from_text(std::string_view text)
             on(choices.as_loop);
         } else if (key == "inside_groups") {
             on(choices.inside_groups);
+        } else if (key == "at_places") {
+            on(choices.at_places);
         } else if (key == "folder") {
             choices.folder = engine::path_from_utf8(unescape(word));
         }
@@ -289,12 +292,50 @@ std::optional<std::pair<engine::Tick, engine::Tick>> ExportModel::range() const
 double ExportModel::seconds() const
 {
     const auto part = range();
-    if (!part) {
-        return 0.0;
-    }
+    return part ? seconds_of(part->first, part->second) : 0.0;
+}
+
+double ExportModel::seconds_of(engine::Tick from, engine::Tick to) const
+{
     const engine::TempoMap& song = session_.project().tempo_map();
-    return song.seconds_at(static_cast<double>(part->second))
-           - song.seconds_at(static_cast<double>(part->first));
+    return song.seconds_at(static_cast<double>(to)) - song.seconds_at(static_cast<double>(from));
+}
+
+bool ExportModel::offers_places() const
+{
+    const auto part = range();
+    return part && std::ranges::any_of(session_.project().places(), [&](const engine::Place& place) {
+               return place.at > part->first && place.at < part->second;
+           });
+}
+
+std::vector<ExportModel::Stretch> ExportModel::stretches() const
+{
+    const auto part = range();
+    if (!part) {
+        return {};
+    }
+    std::vector<Stretch> found{{.from = part->first, .to = part->second}};
+    if (!choices_.at_places || !offers_places()) {
+        return found;
+    }
+    found.front().name = "Start";
+    std::size_t number = 0;
+    for (const engine::Place& place : session_.project().places()) {
+        ++number;
+        if (place.at >= part->second) {
+            break;
+        }
+        const std::string name =
+            place.name.empty() ? "Place " + std::to_string(number) : place.name;
+        if (place.at <= part->first) {
+            found.front().name = name; // the range begins within it
+            continue;
+        }
+        found.back().to = place.at;
+        found.push_back({.from = place.at, .to = part->second, .name = name});
+    }
+    return found;
 }
 
 std::vector<ExportModel::File> ExportModel::files() const
@@ -314,9 +355,27 @@ std::vector<ExportModel::File> ExportModel::files() const
             }
         }
     }
+    const std::vector<Stretch> parts = stretches();
+    if (parts.size() > 1) {
+        // Numbered, that they stand in the order of the music.
+        std::vector<File> each;
+        const std::size_t digits = std::to_string(parts.size()).size();
+        for (std::size_t n = 0; n < parts.size(); ++n) {
+            std::string number = std::to_string(n + 1);
+            number.insert(0, digits - number.size(), '0');
+            for (const File& file : found) {
+                each.push_back({.name = number + " " + parts[n].name + " " + file.name,
+                                .track = file.track,
+                                .stretch = n});
+            }
+        }
+        found = std::move(each);
+    }
     const std::uint32_t rate = sample_rate();
-    const auto bytes = static_cast<std::uint64_t>(std::ceil(seconds() * rate))
-                       * static_cast<std::uint64_t>(choices_.bits / 8 * 2);
+    const auto bytes_of = [&](const Stretch& part) {
+        return static_cast<std::uint64_t>(std::ceil(seconds_of(part.from, part.to) * rate))
+               * static_cast<std::uint64_t>(choices_.bits / 8 * 2);
+    };
     // Two names that differ in case only are one file on some systems.
     std::set<std::string> taken;
     for (File& file : found) {
@@ -332,7 +391,7 @@ std::vector<ExportModel::File> ExportModel::files() const
             name = base + " " + std::to_string(n);
         }
         file.name = name + std::string(extension_of(choices_.kind));
-        file.bytes = bytes;
+        file.bytes = file.stretch < parts.size() ? bytes_of(parts[file.stretch]) : 0;
         std::error_code ignored;
         file.replaces = !choices_.folder.empty()
                         && std::filesystem::exists(
@@ -408,7 +467,10 @@ std::string ExportModel::refusal() const
     if (const auto part = range(); !part) {
         return choices_.range == Range::selection ? "No time is selected on the Timeline."
                                                   : "There is nothing on the Timeline.";
-    } else if (choices_.as_loop && !engine::LoopRange{part->first, part->second}.valid()) {
+    }
+    if (choices_.as_loop && !std::ranges::all_of(stretches(), [](const Stretch& part) {
+            return engine::LoopRange{part.from, part.to}.valid();
+        })) {
         return "A loop is at least a 1/16 note long.";
     }
     if (files().empty()) {
@@ -438,11 +500,34 @@ std::string ExportModel::start()
     }
     session_.finish_recordings(); // what it wrote is to be in the files
     writing_ = files();
-    const auto part = *range();
+    parts_ = stretches();
+    part_ = 0;
+    before_ = 0.0;
+    spoilt_.clear();
+    written_.clear();
+    length_ = seconds();
+    result_.reset();
+    began_ = std::chrono::steady_clock::now();
+    live_ = in_real_time();
+    if (live_) {
+        stood_at_ = engine_.transport().state().tick;
+        engine_.set_stops_at_places(false);
+        (void)engine_.stop_all();
+    }
+    begin_stretch();
+    if (!live_) {
+        engine_.set_resting(true);
+    }
+    return {};
+}
+
+void ExportModel::begin_stretch()
+{
+    const Stretch& part = parts_[part_];
     engine::ExportSettings settings{
         .files = {},
-        .from = part.first,
-        .to = part.second,
+        .from = part.from,
+        .to = part.to,
         .as_loop = choices_.as_loop,
         .format = {choices_.kind, choices_.bits, choices_.dither && choices_.bits != 32},
         .sample_rate = sample_rate(),
@@ -454,7 +539,10 @@ std::string ExportModel::start()
         settings.tail = in_real_time() ? choices_.live_tail_seconds : choices_.tail_seconds;
     }
     for (const File& file : writing_) {
-        settings.files.push_back({choices_.folder / engine::path_from_utf8(file.name), file.track});
+        if (file.stretch == part_) {
+            settings.files.push_back(
+                {choices_.folder / engine::path_from_utf8(file.name), file.track});
+        }
     }
     for (const engine::Track& track : session_.project().tracks()) {
         engine::for_each_device(track.devices, [&](const engine::Device& device) {
@@ -464,23 +552,13 @@ std::string ExportModel::start()
             }
         });
     }
-    length_ = seconds();
-    result_.reset();
-    began_ = std::chrono::steady_clock::now();
-    live_ = in_real_time();
     if (live_) {
         // It stands still where the range begins (EXP-18).
         settings.on_device = &engine_;
-        stood_at_ = engine_.transport().state().tick;
-        (void)engine_.stop_all();
         (void)engine_.transport().stop();
-        (void)engine_.transport().locate(part.first);
+        (void)engine_.transport().locate(part.from);
     }
     export_ = std::make_unique<engine::TimelineExport>(session_.project(), std::move(settings));
-    if (!live_) {
-        engine_.set_resting(true);
-    }
-    return {};
 }
 
 void ExportModel::cancel() noexcept
@@ -492,7 +570,8 @@ void ExportModel::cancel() noexcept
 
 bool ExportModel::poll()
 {
-    if (export_ != nullptr && export_->state() == engine::TimelineExport::State::loading) {
+    if (export_ != nullptr && part_ == 0
+        && export_->state() == engine::TimelineExport::State::loading) {
         began_ = std::chrono::steady_clock::now(); // what it renders is timed
     }
     if (export_ == nullptr || export_->running()) {
@@ -502,13 +581,17 @@ bool ExportModel::poll()
     if (result.state == engine::TimelineExport::State::failed) {
         result.failure = export_->failure();
     } else if (result.state == engine::TimelineExport::State::done) {
-        for (std::size_t n = 0; n < writing_.size(); ++n) {
-            const auto& written = export_->written()[n];
+        std::size_t of_part = 0;
+        for (const File& file : writing_) {
+            if (file.stretch != part_) {
+                continue;
+            }
+            const auto& written = export_->written()[of_part++];
             std::error_code ignored;
             const auto size = std::filesystem::file_size(
-                choices_.folder / engine::path_from_utf8(writing_[n].name), ignored);
-            result.files.push_back(
-                {.name = writing_[n].name,
+                choices_.folder / engine::path_from_utf8(file.name), ignored);
+            written_.push_back(
+                {.name = file.name,
                  .bytes = ignored ? 0 : size,
                  .clipped = written.clipped,
                  .over_db = written.clipped == 0
@@ -516,7 +599,17 @@ bool ExportModel::poll()
                                 : 20.0 * std::log10(static_cast<double>(written.peak))});
         }
     }
-    result.spoilt = spoilt_bars(export_->spoilt());
+    const auto& spoilt = export_->spoilt();
+    spoilt_.insert(spoilt_.end(), spoilt.begin(), spoilt.end());
+    if (result.state == engine::TimelineExport::State::done && part_ + 1 < parts_.size()) {
+        before_ += seconds_of(parts_[part_].from, parts_[part_].to);
+        ++part_;
+        export_.reset(); // its files are closed
+        begin_stretch();
+        return false;
+    }
+    result.files = std::move(written_); // whole ones, also where a later one failed
+    result.spoilt = spoilt_bars(spoilt_);
     result_ = std::move(result);
     export_.reset();
     give_back();
@@ -527,6 +620,7 @@ void ExportModel::give_back()
 {
     if (live_) {
         (void)engine_.transport().locate(stood_at_);
+        engine_.set_stops_at_places(true);
     } else {
         engine_.set_resting(false);
     }
@@ -566,11 +660,12 @@ ExportModel::Progress ExportModel::progress() const
         return now;
     }
     now.in_real_time = live_;
-    now.loading = export_->state() == engine::TimelineExport::State::loading;
+    now.loading = part_ == 0 && export_->state() == engine::TimelineExport::State::loading;
     if (now.loading) {
         return now;
     }
-    now.done = export_->progress();
+    const double here = seconds_of(parts_[part_].from, parts_[part_].to);
+    now.done = length_ > 0.0 ? (before_ + export_->progress() * here) / length_ : 0.0;
     const double taken = std::chrono::duration<double>(std::chrono::steady_clock::now() - began_).count();
     if (taken > 0.5 && now.done > 0.0) {
         now.speed = now.done * length_ / taken;

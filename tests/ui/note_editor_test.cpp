@@ -416,3 +416,317 @@ TEST_CASE("The velocities, a controller or a curve show below the notes", "[ui][
     app.wait_for(in_editor("lane:Velocities"));
     app.wait_gone({"component:Clip", "+ Clip Automation"});
 }
+
+TEST_CASE("Notes are quantized, humanized, split, joined and switched off, from the menu",
+          "[ui][NOTE-1][NOTE-2][NOTE-3][NOTE-4]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 0.1);
+    add_note(app, "D4", 1.1);
+    app.press("escape");
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "D4 at 1.00: 100 for 0.25"});
+
+    // The one that is clicked, which the menu is then for.
+    const Path c = in_editor("note:C4 at 0.00");
+    app.right_click(c);
+    app.pick({"Split into", "2 Parts"});
+    app.wait_until("there are three", [&] { return all_notes(app).size() == 3; });
+    app.press("shift+f10");
+    app.pick({"Join"});
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25 *", "D4 at 1.00: 100 for 0.25"});
+    app.press("alt+right"); // longer by a step, so that a line of the grid is in its middle
+    app.wait_value(c, "100 for 0.50");
+    app.right_click(c);
+    app.pick({"Split Here"});
+    app.wait_until("it is cut in two", [&] { return all_notes(app).size() == 3; });
+    app.press("ctrl+z");
+    app.wait_until("it is whole", [&] { return all_notes(app).size() == 2; });
+    app.press("ctrl+z");
+    app.wait_value(c, "100 for 0.25");
+    app.right_click(c);
+    app.pick({"Switch Off"});
+    app.wait_value(c, "100 for 0.25, off");
+    app.keep_picture("note-editor-switched-off");
+    app.press("shift+f10");
+    app.pick({"Switch On"});
+    app.wait_value(c, "100 for 0.25");
+
+    // All of them, where none is selected, to a grid that is chosen first.
+    app.press("escape");
+    app.press("shift+f10");
+    app.pick({"How to Quantize", "Grid", "1/4"});
+    app.press("shift+f10");
+    app.pick({"How to Quantize", "Moves", "Starts and Ends"});
+    app.press("shift+f10");
+    app.pick({"Quantize to 1/4"});
+    app.wait_until("both are where they were, and end on the grid or where they did",
+                   [&] { return all_notes(app).size() == 2; });
+    app.press("shift+f10");
+    app.pick({"How to Humanize", "Starts by up to", "0 ms"});
+    app.press("shift+f10");
+    app.pick({"How to Humanize", "Velocities by up to", "30"});
+    app.press("shift+f10");
+    app.pick({"Humanize"});
+    app.wait_until("they are as if played", [&] {
+        for (const std::string& note : all_notes(app)) {
+            if (note.find(": 100 for") == std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    });
+    app.press("ctrl+z");
+    app.wait_until("they are as before", [&] {
+        for (const std::string& note : all_notes(app)) {
+            if (note.find(": 100 for") == std::string::npos) {
+                return false;
+            }
+        }
+        return true;
+    });
+}
+
+TEST_CASE("A clip gets a scale, its notes are fitted, folded and transformed, from the menu",
+          "[ui][NOTE-5][NOTE-8][NOTE-9]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 0.1);
+    add_note(app, "C#4", 1.1);
+    app.press("escape");
+    const auto pick = [&app](const std::vector<std::string>& items) {
+        app.press("shift+f10");
+        app.pick(items);
+    };
+    pick({"Scale", "Major"});
+    app.wait_until(in_editor("key:D4"), "is in the scale", [](const Part& part) { return part.on; });
+    CHECK_FALSE(app.part(in_editor("key:C#4")).on);
+    pick({"Scale", "Root", "D"});
+    app.wait_until(in_editor("key:C#4"), "is in the scale", [](const Part& part) { return part.on; });
+    pick({"Scale", "Root", "C"});
+    app.wait_until(in_editor("key:C#4"), "is beside it", [](const Part& part) { return !part.on; });
+    pick({"Scale", "Own Choice", "D"});
+    app.wait_until(in_editor("key:D4"), "is beside it", [](const Part& part) { return !part.on; });
+    pick({"Scale", "For New Clips Too"});
+    pick({"Transform", "Fit to Scale"});
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 1.00: 100 for 0.25"});
+    pick({"Transform", "Reverse"});
+    wait_notes(app, {"C4 at 2.75: 100 for 0.25", "C4 at 3.75: 100 for 0.25"});
+    pick({"Transform", "A Step of the Scale Up"});
+    wait_notes(app, {"E4 at 2.75: 100 for 0.25", "E4 at 3.75: 100 for 0.25"});
+    pick({"Transform", "Velocities", "To 50 %"});
+    wait_notes(app, {"E4 at 2.75: 50 for 0.25", "E4 at 3.75: 50 for 0.25"});
+    pick({"Transform", "Lengths", "1/8"});
+    app.wait_value(in_editor("note:E4 at 2.75"), "50 for 0.50");
+    app.keep_picture("note-editor-scale");
+
+    pick({"Show", "Pitches of the Clip"});
+    app.wait_gone(in_editor("key:C4"));
+    CHECK(app.shows(in_editor("key:E4")));
+    pick({"Show", "Pitches of the Scale"});
+    app.wait_for(in_editor("key:C4"));
+    CHECK_FALSE(app.shows(in_editor("key:D4")));
+    pick({"Show", "All Pitches"});
+    app.wait_for(in_editor("key:D4"));
+    // The same from the bar above the notes.
+    app.choose(in_editor("Fold"), "Used");
+    app.wait_gone(in_editor("key:C4"));
+    app.choose(in_editor("Fold"), "All pitches");
+    app.wait_for(in_editor("key:C4"));
+}
+
+TEST_CASE("A note is left to chance, repeated and put in a group from the menu", "[ui][NOTE-6][NOTE-7]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 0.1);
+    app.press("escape");
+    const auto pick = [&app](const std::vector<std::string>& items) {
+        app.press("shift+f10");
+        app.pick(items);
+    };
+    pick({"Chance", "50 %"});
+    const auto there = in_editor("note:C4 at 0.00");
+    app.wait_value(there, "100 for 0.25, 50 %");
+    pick({"Chance", "Velocity Spread", "Up to 20"});
+    pick({"Chance", "Repeats", "3 Times"});
+    pick({"Chance", "Make a Chance Group"});
+    app.wait_value(there, "100 for 0.25, 50 %, velocity +20, 3 times, group 1");
+    app.keep_picture("note-editor-chance");
+    pick({"Chance", "Leave the Chance Group"});
+    pick({"Chance", "Repeats", "Once"});
+    pick({"Chance", "Velocity Spread", "None"});
+    pick({"Chance", "100 %"});
+    app.wait_value(there, "100 for 0.25");
+}
+
+TEST_CASE("Notes are quantized, folded and given a chance without the mouse", "[ui][UI-161][NOTE-1][NOTE-6][NOTE-8]")
+{
+    AppWindow app;
+    make_clip(app);
+    app.press("escape"); // its name stays
+    app.tab_to({"component:Clip", "component:Notes"});
+    app.press("ctrl+return"); // at the start, with the keys
+    app.wait_until("there is a note", [&] { return all_notes(app).size() == 1; });
+    app.press("alt+right"); // longer by a step
+    app.press("ctrl+shift+right");
+    const auto shown = [&](const std::string& what) {
+        app.wait_until("a note says " + what, [&] {
+            const auto now = all_notes(app);
+            return std::ranges::any_of(now, [&](const std::string& note) {
+                return note.find(what) != std::string::npos;
+            });
+        });
+    };
+    const auto press = [&](const Path& control, const std::string& key) {
+        app.tab_to(control);
+        app.press(key);
+    };
+    press({"component:Clip", "button:Tools page"}, "return");
+    app.wait_for({"component:Clip", "button:Quantize"});
+    press({"component:Clip", "slider:Chance"}, "left");
+    shown("99 %");
+    press({"component:Clip", "slider:Repeats"}, "right");
+    shown("2 times");
+    press({"component:Clip", "button:Quantize"}, "return");
+    // The rows of the notes there are, and no others.
+    app.tab_to(in_editor("Fold"));
+    app.press("down");
+    app.wait_until("only the rows of its notes are there", [&] {
+        const Look now = app.look();
+        return std::ranges::count_if(now.parts(),
+                                     [](const Part& part) { return part.role == "key"; }) == 1;
+    });
+    app.press("down"); // to Scale, which it has none of
+    app.press("up");
+    app.wait_value(in_editor("Fold"), "All pitches");
+    app.wait_for(in_editor("key:D4"));
+}
+
+TEST_CASE("The pages of a MIDI clip have its scale and the tools for its notes", "[ui][UI-161][NOTE-9]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C#4", 0.1);
+    app.press("escape");
+    const auto on_page = [](const std::string& control) {
+        return Path{"component:Clip", control};
+    };
+    app.click(on_page("button:Scale page"));
+    app.wait_gone(on_page("toggle:Active"));
+    app.choose(on_page("Scale"), "Major");
+    app.wait_until(in_editor("key:D4"), "is in the scale", [](const Part& part) { return part.on; });
+    app.choose(on_page("Root"), "D");
+    app.wait_until(in_editor("key:C#4"), "is in the scale", [](const Part& part) { return part.on; });
+    app.choose(on_page("Root"), "C");
+    app.click(on_page("button:D in the scale"));
+    app.wait_until(in_editor("key:D4"), "is beside it", [](const Part& part) { return !part.on; });
+    app.wait_value(on_page("Scale"), "Own choice");
+    app.click(on_page("button:For new clips too"));
+    app.keep_picture("note-tabs-scale");
+    app.click(on_page("button:Fit to scale"));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25"});
+    app.click(on_page("button:Step up"));
+    wait_notes(app, {"E4 at 0.00: 100 for 0.25"});
+    app.click(on_page("button:Step down"));
+    app.click(on_page("button:Octave up"));
+    app.click(on_page("button:Octave down"));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25"});
+
+    app.click(on_page("button:Tools page"));
+    app.choose(on_page("Quantize to"), "1/8");
+    app.choose(on_page("Quantize moves"), "Both");
+    app.click(on_page("Leave near ones"));
+    app.click(on_page("Leave near ones"));
+    app.click(on_page("button:Quantize"));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.50"});
+    app.drag(on_page("slider:Quantize strength"), -200, 0);
+    app.drag(on_page("slider:Quantize swing"), 200, 0);
+    app.drag(on_page("slider:Humanize starts"), -200, 0);
+    app.drag(on_page("slider:Humanize velocities"), -200, 0);
+    app.click(on_page("button:Humanize")); // by nothing
+    app.click(on_page("button:Split"));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 0.25: 100 for 0.25"});
+    app.click(on_page("button:Join"));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.50"});
+    app.click(on_page("Lengths"));
+    app.pick({"1/4"});
+    wait_notes(app, {"C4 at 0.00: 100 for 1.00"});
+    app.click(on_page("button:Half"));
+    app.click(on_page("button:Twice"));
+    app.click(on_page("button:Reverse"));
+    wait_notes(app, {"C4 at 3.00: 100 for 1.00"});
+    app.click(on_page("button:Reverse"));
+    app.click(on_page("button:Turn over"));
+    app.click(on_page("button:Legato"));
+    app.click(on_page("button:Group"));
+    app.wait_value(in_editor("note:C4 at 0.00"), "100 for 1.00, group 1");
+    app.click(on_page("button:Ungroup"));
+    app.drag(on_page("slider:Velocity spread"), 200, 0);
+    app.wait_value(in_editor("note:C4 at 0.00"), "100 for 1.00, velocity +127");
+    app.keep_picture("note-tabs-tools");
+    app.click(on_page("button:Switch off"));
+    app.wait_value(in_editor("note:C4 at 0.00"), "100 for 1.00, velocity +127, off");
+    app.click(on_page("button:Switch on"));
+    app.wait_value(in_editor("note:C4 at 0.00"), "100 for 1.00, velocity +127");
+
+    // The lane under the notes has their chance too.
+    app.click({"component:Clip", "Chance below the notes"});
+    app.wait_for(in_editor("lane:Chances"));
+    const Part bar = app.part(in_editor("chance:C4 at 0.00"));
+    CHECK(bar.value == "100");
+    app.drag_at(in_editor("lane:Chances"), {2, 2}, {2, bar.height / 2});
+    app.wait_until(in_editor("chance:C4 at 0.00"), "is lower",
+                   [](const Part& part) { return part.value != "100"; });
+    app.click(on_page("button:Scale page"));
+    app.choose(on_page("Scale"), "None");
+    app.wait_until(in_editor("key:D4"), "is in no scale", [](const Part& part) { return !part.on; });
+    app.click(on_page("button:Clip page"));
+    app.wait_for(on_page("toggle:Active"));
+}
+
+TEST_CASE("A rhythm, a line and chords are made, and made again", "[ui][NOTE-10][UI-161]")
+{
+    AppWindow app;
+    make_clip(app);
+    const auto on_page = [](const std::string& control) {
+        return Path{"component:Clip", control};
+    };
+    app.click(on_page("button:Make page"));
+    app.click(on_page("button:Make rhythm")); // five hits in sixteen steps
+    app.wait_until("there are five hits", [&] { return all_notes(app).size() == 5; });
+    app.drag(on_page("slider:Rhythm hits"), -200, 0);
+    app.click(on_page("button:Make rhythm"));
+    app.wait_until("they are gone", [&] { return all_notes(app).empty(); });
+    app.drag(on_page("slider:Line rests"), -200, 0);
+    app.click(on_page("button:Make line"));
+    app.wait_value(in_editor("text:Notes chosen"), "16 notes chosen"); // not all in sight
+    app.keep_picture("note-tabs-make");
+    app.click(on_page("button:Make chords")); // it needs a scale
+    CHECK(app.part(in_editor("text:Notes chosen")).value == "16 notes chosen");
+    app.press("ctrl+z");
+    app.click(on_page("button:Scale page"));
+    app.choose(on_page("Scale"), "Minor");
+    app.click(on_page("button:Make page"));
+    app.enter(on_page("Chords on"), "1 4");
+    app.choose(on_page("Chords step"), "1/2");
+    fill_window(app);
+    app.click(on_page("button:Make chords"));
+    app.wait_until("there are two chords", [&] { return all_notes(app).size() == 6; });
+}
+
+TEST_CASE("The clips that play with one are seen behind its notes", "[ui][NOTE-11]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 0.1);
+    add_midi_track(app, "MIDI 2");
+    app.double_click({"Grid", "slot:MIDI 2, 1"});
+    app.wait_until("another clip shows", [&] { return all_notes(app).empty(); });
+    app.click(in_editor("Behind"));
+    app.wait_for(in_editor("behind:C4 at 0.00"));
+    app.keep_picture("note-editor-behind");
+    app.click(in_editor("Behind"));
+    app.wait_gone(in_editor("behind:C4 at 0.00"));
+}

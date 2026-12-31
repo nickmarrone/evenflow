@@ -7,6 +7,7 @@
 #include "named_row.hpp"
 #include "next_action_editor.hpp"
 #include "note_editor_view.hpp"
+#include "note_tabs.hpp"
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
 #include "tab_head.hpp"
@@ -305,6 +306,9 @@ private:
     NoteEditorView editor_;
     // Under the waveform or the notes (UI-129).
     ClipCurves curves_;
+    // Of a MIDI clip: the pages of its settings.
+    NoteTabs tabs_;
+    [[nodiscard]] bool shows_own_page() const;
 };
 
 } // namespace evenflow::app

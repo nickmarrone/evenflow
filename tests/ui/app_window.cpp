@@ -64,7 +64,7 @@ std::string unescaped(std::string_view text)
 }
 
 // The roles a name in a path can start with.
-constexpr std::string_view roles[] = {"block", "next change", "next action", "starts in",
+constexpr std::string_view roles[] = {"place", "chance", "behind", "block", "next change", "next action", "starts in",
     "stops in", "button", "toggle", "radio", "choice", "slider", "label", "text", "editor", "menu item",
     "menu bar", "menu", "list", "list item", "row", "cell", "group", "dialog", "window",
     "scroll bar", "component", "image", "table", "progress", "ignored",
@@ -142,7 +142,7 @@ std::string key_name(const std::string& key)
         {"space", "space"}, {"return", "Return"}, {"escape", "Escape"},
         {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
         {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
-        {"home", "Home"}, {"end", "End"}, {"page up", "Page_Up"}, {"page down", "Page_Down"},
+        {"f2", "F2"}, {"home", "Home"}, {"end", "End"}, {"page up", "Page_Up"}, {"page down", "Page_Down"},
         {"comma", "comma"}, {"period", "period"}, {"plus", "plus"},
         {"minus", "minus"}, {"equal", "equal"}, {"f6", "F6"}, {"f10", "F10"}};
     const auto found = names.find(key);

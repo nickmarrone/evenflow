@@ -13,6 +13,7 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -101,6 +102,16 @@ struct Rig {
     {
         session.project().add_midi_note(session.project().clip_at(track, 0), n);
         engine.update(session.project());
+        editor.refresh();
+    }
+    // The same as a step that can be undone, so that undoing what comes after leaves it.
+    void put_as_step(const std::vector<MidiNote>& notes)
+    {
+        session.editor().edit("Put Notes", [&] {
+            for (const MidiNote& n : notes) {
+                session.project().add_midi_note(session.project().clip_at(track, 0), n);
+            }
+        });
         editor.refresh();
     }
     [[nodiscard]] int x_at(Tick tick, int dx = 0) const { return editor.x_of(tick) + dx; }
@@ -1901,4 +1912,277 @@ TEST_CASE("A clip is cropped around the selected notes, to lines of the grid", "
     CHECK(rig.clip().start == 0);
     CHECK(rig.clip().end == 5 * step_ticks);
     CHECK(rig.clip().notes.size() == 3);
+}
+
+TEST_CASE("The tools work on the selected notes, or on all, each as one step",
+          "[app][NOTE-1][NOTE-2][NOTE-4]")
+{
+    Rig rig;
+    rig.put_as_step({note(60, 500, step_ticks), note(62, 2 * step_ticks - 400, step_ticks)});
+    rig.session.save_as(rig.elsewhere.path() / "Before");
+    const std::vector<MidiNote> before = rig.clip().notes;
+
+    CHECK(rig.editor.quantize(rig.target()).message.empty());
+    CHECK(rig.clip().notes
+          == std::vector<MidiNote>{note(60, 0, step_ticks), note(62, 2 * step_ticks, step_ticks)});
+    CHECK(rig.editor.selected_count() == 0);
+    REQUIRE(rig.session.undo());
+    rig.editor.refresh();
+    CHECK(rig.clip().notes == before);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    // One alone, which stays selected where it goes.
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(rig.editor.quantize(rig.target()).message.empty());
+    CHECK(rig.selected_notes() == std::vector<MidiNote>{note(60, 0, step_ticks)});
+    CHECK(rig.clip().notes[1] == before[1]);
+    CHECK_FALSE(rig.editor.quantize(rig.target()).dirty); // it is there
+
+    CHECK(rig.editor.split_into(rig.target(), 3).message.empty());
+    CHECK(rig.clip().notes.size() == 4);
+    CHECK(rig.editor.selected_count() == 3);
+    CHECK(rig.editor.join(rig.target()).message.empty());
+    CHECK(rig.clip().notes.size() == 2);
+    CHECK(rig.editor.split_at(rig.target(), rig.x_at(step_ticks / 2), true).message.empty());
+    CHECK(rig.clip().notes.size() == 3);
+
+    // At random, and otherwise when it is done again.
+    (void)rig.editor.clear_selection(rig.target());
+    rig.editor.set_humanizing({.milliseconds = 30, .velocities = 30});
+    const std::vector<MidiNote> plain = rig.clip().notes;
+    (void)rig.editor.humanize(rig.target());
+    const std::vector<MidiNote> once = rig.clip().notes;
+    CHECK_FALSE(once == plain);
+    REQUIRE(rig.session.undo());
+    rig.editor.refresh();
+    CHECK(rig.clip().notes == plain);
+    (void)rig.editor.humanize(rig.target());
+    CHECK_FALSE(rig.clip().notes == once);
+}
+
+TEST_CASE("How notes are quantized is held to what it can be", "[app][NOTE-1]")
+{
+    Rig rig;
+    CHECK(NoteEditorModel::quantize_grids().size() == 10);
+    rig.editor.set_quantizing({.to = {.division = 8, .triplet = true}, .strength = 130, .swing = 20,
+                               .leave = 80});
+    CHECK(rig.editor.quantizing()
+          == NoteEditorModel::Quantize{.to = {.division = 8, .triplet = true},
+                                       .strength = 100, .swing = 50, .leave = 50});
+    rig.editor.set_quantizing({.to = {.division = 0, .triplet = false}});
+    CHECK(rig.editor.quantizing().to == NoteEditorModel::Grid{.division = 8, .triplet = true});
+    rig.editor.set_humanizing({.milliseconds = 90, .velocities = -3});
+    CHECK(rig.editor.humanizing() == NoteEditorModel::Humanize{.milliseconds = 30, .velocities = 0});
+}
+
+TEST_CASE("A note that is switched off is silent, looks so, and is saved", "[app][NOTE-3][PRJ-1]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(62, step_ticks, step_ticks));
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK_FALSE(rig.editor.all_off());
+    CHECK(rig.editor.switch_off(rig.target(), true).message.empty());
+    CHECK(rig.editor.all_off());
+    CHECK(rig.editor.visible_notes().at(0).off);
+    CHECK_FALSE(rig.editor.visible_notes().at(1).off);
+
+    rig.session.save();
+    const Project saved = open_project(rig.session.project().folder());
+    CHECK(saved.tracks().at(rig.track_index).slots.at(0).clip.midi()->notes == rig.clip().notes);
+
+    REQUIRE(rig.engine.launch_clip(rig.track, rig.target().clip));
+    rig.device.step(2 * sample_rate);
+    const auto heard = rig.heard();
+    CHECK(std::ranges::none_of(heard, [](const std::string& each) {
+        return each.starts_with("on 60");
+    }));
+    CHECK(std::ranges::any_of(heard, [](const std::string& each) {
+        return each.starts_with("on 62");
+    }));
+}
+
+TEST_CASE("Folded, only the pitches of the clip or of its scale have a row", "[app][NOTE-8]")
+{
+    using Fold = NoteEditorModel::Fold;
+    Rig rig;
+    rig.editor.set_size(area_width, 2000);
+    const auto pitches = [&rig] {
+        std::vector<int> all;
+        for (const auto& row : rig.editor.key_rows()) {
+            all.push_back(row.pitch);
+        }
+        return all;
+    };
+    CHECK(pitches().size() == 128);
+    rig.editor.set_fold(Fold::used);
+    CHECK(pitches().size() == 128); // there are no notes yet
+    rig.put_as_step({note(60, 0, step_ticks), note(61, step_ticks, step_ticks),
+                     note(72, 0, step_ticks)});
+    CHECK(pitches() == std::vector{72, 61, 60});
+    CHECK(rig.editor.key_rows().at(1).label == "C#4");
+    CHECK(rig.editor.pitch_at(rig.editor.y_of(61) + 3) == 61);
+    CHECK_FALSE(rig.editor.pitch_at(rig.editor.y_of(60) + NoteEditorModel::row_height));
+    // A drag up a row takes the note to the next pitch that has one.
+    (void)rig.move(step_ticks / 2, 60, step_ticks / 2, 61);
+    CHECK(rig.clip().notes.front().pitch == 61);
+    REQUIRE(rig.session.undo());
+    rig.editor.refresh();
+
+    rig.editor.set_fold(Fold::scale);
+    CHECK(pitches().size() == 128); // it has no scale
+    REQUIRE(rig.editor.set_scale(rig.target(), Scale{.root = 0, .steps = 1}).message.empty());
+    rig.editor.refresh();
+    // All Cs, and the note beside them.
+    CHECK(pitches() == std::vector{120, 108, 96, 84, 72, 61, 60, 48, 36, 24, 12, 0});
+    CHECK(rig.editor.key_rows().front().root);
+    CHECK_FALSE(rig.editor.key_rows().at(5).in_scale);
+    REQUIRE(rig.editor.fit_to_scale(rig.target()).message.empty());
+    rig.editor.refresh();
+    CHECK(pitches().size() == 11);
+    rig.editor.set_fold(Fold::none);
+    CHECK(pitches().size() == 128);
+    // Those few that were there are still in sight.
+    rig.editor.set_size(area_width, area_height);
+    rig.editor.set_fold(Fold::used);
+    rig.editor.set_fold(Fold::none);
+    CHECK(rig.editor.pitch_at(rig.editor.y_of(60) + 3) == 60);
+    CHECK(rig.editor.y_of(60) < area_height);
+    CHECK(rig.editor.y_of(60) >= 0);
+}
+
+TEST_CASE("Transforms work on the selected notes, or on the whole clip with its length",
+          "[app][NOTE-5][NOTE-9]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(64, 4 * step_ticks, step_ticks, 50));
+    const std::vector<MidiNote> before = rig.clip().notes;
+    auto& editor = rig.editor;
+
+    CHECK(editor.reverse(rig.target()).message.empty());
+    CHECK(rig.clip().notes == std::vector<MidiNote>{note(64, 11 * step_ticks, step_ticks, 50),
+                                                    note(60, 15 * step_ticks, step_ticks)});
+    CHECK(editor.reverse(rig.target()).message.empty());
+    CHECK(rig.clip().notes == before);
+    CHECK(editor.stretch(rig.target(), 2, 1).message.empty());
+    CHECK(rig.clip().length == 2 * bar);
+    CHECK(editor.stretch(rig.target(), 1, 2).message.empty());
+    CHECK(rig.clip().length == bar);
+    CHECK(rig.clip().notes == before);
+
+    editor.refresh();
+    (void)editor.select_all(rig.target());
+    CHECK(editor.reverse(rig.target()).message.empty());
+    CHECK(rig.clip().notes == std::vector<MidiNote>{note(64, 0, step_ticks, 50),
+                                                    note(60, 4 * step_ticks, step_ticks)});
+    CHECK(editor.stretch(rig.target(), 4, 1).message == "The clip is too short for that.");
+    CHECK(editor.turn_over(rig.target()).message.empty());
+    CHECK(rig.clip().notes.front().pitch == 60);
+    CHECK(editor.transpose(rig.target(), 70).message == "A note would leave the pitches there are.");
+    CHECK(editor.make_legato(rig.target()).message.empty());
+    CHECK(rig.clip().notes.front().length == 4 * step_ticks);
+    CHECK(editor.draw_velocities(rig.target(), NoteEditorModel::Line{.first = 20, .last = 90})
+              .message.empty());
+    CHECK(rig.clip().notes.front().velocity == 20);
+    CHECK(rig.clip().notes.back().velocity == 90);
+
+    // By the scale of the clip, which new ones may take over.
+    REQUIRE(editor.set_scale(rig.target(), Scale{.root = 0, .steps = named_scales()[0].steps})
+                .message.empty());
+    editor.refresh();
+    CHECK(editor.transpose_in_scale(rig.target(), 1).message.empty());
+    CHECK(rig.clip().notes.front().pitch == 62);
+    CHECK(rig.clip().notes.back().pitch == 65);
+    CHECK_FALSE(editor.project_scale());
+    (void)editor.set_project_scale(rig.clip().scale);
+    CHECK(editor.project_scale() == rig.clip().scale);
+}
+
+TEST_CASE("The selected notes get a chance, a spread, repeats and a group", "[app][NOTE-6][NOTE-7]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(64, 4 * step_ticks, step_ticks));
+    auto& editor = rig.editor;
+    REQUIRE(editor.set_chance(rig.target(), 50).message.empty());
+    editor.refresh();
+    CHECK(editor.odds().chance == 50);
+    CHECK(editor.odds().repeats == 1);
+    CHECK_FALSE(editor.odds().grouped);
+    REQUIRE(editor.clear_selection(rig.target()).message.empty());
+    (void)editor.select_next(rig.target(), false);
+    REQUIRE(editor.selected_count() == 1);
+    REQUIRE(editor.set_repeats(rig.target(), 3).message.empty());
+    REQUIRE(editor.set_velocity_spread(rig.target(), 20).message.empty());
+    REQUIRE(editor.group(rig.target(), true).message.empty());
+    editor.refresh();
+    CHECK(rig.clip().notes[0].repeats == 3);
+    CHECK(rig.clip().notes[1].repeats == 1);
+    CHECK(editor.visible_notes().front().velocity_spread == 20);
+    CHECK(editor.odds().grouped);
+    (void)editor.clear_selection(rig.target());
+    CHECK_FALSE(editor.odds().repeats);
+    CHECK(rig.session.undo());
+    CHECK(editor.refresh()); // it sees that the group is gone
+    CHECK_FALSE(editor.odds().grouped);
+}
+
+TEST_CASE("Notes are made in the time of the selected ones, and tried again as one undo step",
+          "[app][NOTE-10]")
+{
+    Rig rig;
+    rig.put_as_step({note(40, 4 * step_ticks + 10, step_ticks), note(41, 6 * step_ticks, step_ticks)});
+    const std::vector<MidiNote> before = rig.clip().notes;
+    auto& editor = rig.editor;
+    editor.refresh();
+    (void)editor.select_all(rig.target());
+
+    editor.line_settings.rests = 0;
+    REQUIRE(editor.make_line(rig.target()).message.empty());
+    CHECK(rig.clip().notes.size() == before.size() + 3);
+    CHECK(editor.selected_count() == 3);
+    const std::vector<MidiNote> first = rig.clip().notes;
+    bool others = false;
+    for (int n = 0; n < 5; ++n) {
+        REQUIRE(editor.make_line(rig.target()).message.empty());
+        CHECK(rig.clip().notes.size() == before.size() + 3);
+        others = others || rig.clip().notes != first;
+    }
+    CHECK(others);
+    editor.rhythm_settings = {.hits = 1, .steps = 1};
+    REQUIRE(editor.make_rhythm(rig.target()).message.empty());
+    CHECK(rig.clip().notes.size() == before.size() + 3);
+    REQUIRE(rig.session.undo());
+    editor.refresh();
+    CHECK(rig.clip().notes == before);
+
+    // Once the user has gone on, what was made stays.
+    REQUIRE(editor.make_rhythm(rig.target()).message.empty());
+    editor.refresh();
+    (void)editor.clear_selection(rig.target());
+    CHECK(editor.make_chords(rig.target()).message == "Choose a scale for the clip first.");
+    (void)editor.set_project_scale(Scale{.root = 0, .steps = named_scales()[0].steps});
+    REQUIRE(editor.make_chords(rig.target()).message.empty());
+    CHECK(rig.clip().notes.size() > 3 + before.size());
+    CHECK(rig.clip().notes.front().start == 0);
+    editor.chord_settings.low = 125;
+    CHECK(editor.make_chords(rig.target()).message == "A note would leave the pitches there are.");
+}
+
+TEST_CASE("The notes of the clips that play with one lie behind it, round after round",
+          "[app][NOTE-11]")
+{
+    Rig rig;
+    const TrackId other = rig.session.project().add_midi_track("Other");
+    const ClipId clip = rig.session.project().create_midi_clip(other, 0).id;
+    rig.session.project().set_midi_clip_length(clip, bar / 2);
+    rig.session.project().add_midi_note(clip, note(60, step_ticks, step_ticks));
+    CHECK(rig.editor.notes_behind().empty());
+    rig.editor.show_behind(true);
+    const auto behind = rig.editor.notes_behind();
+    REQUIRE(behind.size() == 2);
+    CHECK(behind[0].x == rig.editor.x_of(step_ticks));
+    CHECK(behind[1].x == rig.editor.x_of(step_ticks + bar / 2));
+    CHECK(behind[0].y == rig.editor.y_of(60));
 }

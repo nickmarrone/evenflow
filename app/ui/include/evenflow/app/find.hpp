@@ -17,7 +17,7 @@ namespace evenflow::app {
 
 // Something in the Project whose name holds what was typed (UI-77).
 struct Found {
-    enum class Kind { track, scene, clip, take, device, source, outboard };
+    enum class Kind { track, scene, clip, take, device, source, outboard, place };
     Kind kind = Kind::track;
     std::string name;
     std::string what;  // "Audio Track", "Clip", "Device", "Source L1"...
@@ -28,7 +28,8 @@ struct Found {
     engine::SceneId scene{};
     engine::DeviceId device{};
     engine::ModulatorId modulator{};
-    // Of a clip on the Timeline, or a take: where it starts.
+    engine::PlaceId place{};
+    // Of a clip on the Timeline, a take or a place: where it starts.
     std::optional<engine::Tick> position{};
     friend bool operator==(const Found&, const Found&) = default;
 };

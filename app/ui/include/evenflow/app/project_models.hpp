@@ -15,6 +15,7 @@
 #include <evenflow/app/plugin_editors_model.hpp>
 #include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/takes_model.hpp>
+#include <evenflow/app/places_model.hpp>
 #include <evenflow/app/tempo_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_model.hpp>
@@ -50,6 +51,7 @@ struct OpenProjectModels {
     TakesModel takes;
     Consolidator consolidator;
     TempoModel tempo;
+    PlacesModel places;
 };
 
 // Every model that the window shows, without the window: the one place that makes them and

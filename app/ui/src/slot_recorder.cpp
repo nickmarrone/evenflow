@@ -520,6 +520,7 @@ std::optional<engine::AnyClip> SlotRecorder::clip_of(const Item& item,
         return made;
     }
     engine::MidiClip clip;
+    clip.scale = project.scale();
     clip.name = name_for(*track_of(project, item.track));
     clip.length = length;
     if (item.notes) {

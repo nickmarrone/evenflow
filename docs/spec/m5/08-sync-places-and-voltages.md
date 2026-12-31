@@ -10,9 +10,9 @@
 
 ## Places
 
-- **TLN-14** A *place* is a named point of the Timeline, on the ruler. The user adds one at the position, also while it plays or records, names, moves and deletes it; each is an undo step. *Insert time* and *Remove time* ([TED-16](../m3/03-editing.md)) move places with the music.
-- **TLN-15** Clicking a place, its key or its pad goes there: at once while stopped, and on the next boundary of the global quantization while playing, where it waits visibly until then.
-- **TLN-16** *Previous place* and *Next place* have keys. The loop range can be set from a place to the next one, and an export can be made for each stretch between places ([EXP-3](../m3/07-export.md)).
+- **TLN-14** A *place* is a named point of the Timeline, on the ruler. The user adds one at the position, also while it plays or records, names, moves and deletes it; each is an undo step. *Insert time* and *Remove time* ([TED-16](../m3/03-editing.md)) move places with the music; a place in the time that is removed goes with it. There is at most one place at a position *(proposed)*.
+- **TLN-15** Clicking a place, its key or its pad goes there: at once while stopped, and on the next boundary of the global quantization while playing, where it waits visibly until then. The end of the loop range counts as a boundary. Going to the one that waits a second time, or *Cancel Pending Launches*, lets go of it. The first nine places have commands, which keys and pads can be mapped to *(proposed)*.
+- **TLN-16** *Previous place* and *Next place* have keys. The loop range can be set from a place to the next one, and an export can be made for each stretch between places ([EXP-3](../m3/07-export.md)); what comes before the first place is a stretch as well *(proposed)*.
 - **TLN-17** *Find* finds places by name. A place may have a colour and, with *Stop here*, ends playing when it is reached *(proposed)*.
 
 ## Recording voltages

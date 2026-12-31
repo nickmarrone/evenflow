@@ -33,6 +33,7 @@ struct ExportChoices {
     int tail_seconds = 30; // at most
     bool as_loop = false;
     bool inside_groups = false;
+    bool at_places = false; // files of their own for each stretch between places (TLN-16)
     // Where something comes from hardware (EXP-17). The tail is then this long (EXP-19).
     bool in_real_time = true;
     int live_tail_seconds = 5;
@@ -100,13 +101,25 @@ public:
     struct File {
         std::string name; // with its extension
         std::optional<engine::TrackId> track{}; // none for Main
+        std::size_t stretch = 0; // among stretches()
         std::uint64_t bytes = 0; // without the tail; for FLAC what it is at most
         bool replaces = false;
     };
     [[nodiscard]] std::vector<File> files() const;
     // From where to where; none if there is nothing to export.
     [[nodiscard]] std::optional<std::pair<engine::Tick, engine::Tick>> range() const;
-    [[nodiscard]] double seconds() const; // of each file, without the tail
+    // What each file has: all of the range, or a part of it from place to place. What comes
+    // before the first place is one too.
+    struct Stretch {
+        engine::Tick from = 0;
+        engine::Tick to = 0;
+        std::string name{}; // of the place it begins at; empty for all of the range
+        friend bool operator==(const Stretch&, const Stretch&) = default;
+    };
+    [[nodiscard]] std::vector<Stretch> stretches() const;
+    // Whether a place lies within the range, so that they can be divided.
+    [[nodiscard]] bool offers_places() const;
+    [[nodiscard]] double seconds() const; // of all the range, without the tail
     // What will be missing, a sentence each (EXP-15, EXP-16).
     [[nodiscard]] std::vector<std::string> warnings() const;
     // Why nothing can be exported now, in a sentence; empty if it can.
@@ -152,6 +165,8 @@ public:
 private:
     // Lets the engine go on as before the export.
     void give_back();
+    void begin_stretch();
+    [[nodiscard]] double seconds_of(engine::Tick from, engine::Tick to) const;
     [[nodiscard]] std::vector<std::string>
     spoilt_bars(const std::vector<engine::TimelineExport::Spoilt>& spoilt) const;
 
@@ -161,6 +176,11 @@ private:
     ExportChoices choices_;
     Selected selected_;
     std::vector<File> writing_;
+    std::vector<Stretch> parts_; // of the export that runs, and which it is at
+    std::size_t part_ = 0;
+    double before_ = 0.0; // seconds of those that are done
+    std::vector<engine::TimelineExport::Spoilt> spoilt_;
+    std::vector<Result::Written> written_;
     double length_ = 0.0; // of what is written, in seconds
     std::chrono::steady_clock::time_point began_{};
     bool live_ = false;           // the export that runs is in real time

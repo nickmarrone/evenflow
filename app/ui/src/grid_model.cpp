@@ -2215,6 +2215,7 @@ void GridModel::clear_sound_of_selection()
 void GridModel::cancel_launches()
 {
     (void)engine_.cancel_launches();
+    engine_.transport().stay(); // nor to a place
 }
 
 void GridModel::cancel_launch(std::size_t track)
