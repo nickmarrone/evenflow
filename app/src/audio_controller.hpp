@@ -35,6 +35,8 @@ public:
     // What the user chose for each MIDI port: which inputs the MIDI Tracks
     // hear, which outputs send clock (SYNC-4), and their offsets (SYNC-3). Call it before start() and when it changes.
     void set_midi_port_settings(const MidiPortSettings& settings);
+    // What the buttons of controllers trigger (MAP-9).
+    void set_control_triggers(std::vector<engine::ControlTrigger> triggers);
 
     // Reads the settings file and opens the audio.
     void start();
@@ -93,6 +95,7 @@ private:
     AudioSession session_;
     AudioSettings settings_;
     MidiPortSettings midi_port_settings_;
+    std::vector<engine::ControlTrigger> triggers_;
     juce::String status_line_ = "Audio not started";
     juce::String runs_on_ = "No audio";
     juce::Component::SafePointer<AudioSettingsPage> page_; // the settings window's

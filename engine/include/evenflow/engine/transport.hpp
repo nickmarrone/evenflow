@@ -225,6 +225,16 @@ public:
     // with its next start.
     void stop_at_once() noexcept EVENFLOW_REALTIME { stops_at_once_ = true; }
 
+    // Before process(): the user plays, on that frame of the block it starts, or as soon as a
+    // clock or a count-in lets it (MAP-9). Nothing if it plays.
+    void play_at(std::uint32_t frame) noexcept EVENFLOW_REALTIME { plays_at_ = frame; }
+    [[nodiscard]] bool playing() const noexcept EVENFLOW_REALTIME { return playing_; }
+    // Whether it plays, is counted in, or waits for the clock to play.
+    [[nodiscard]] bool runs() const noexcept EVENFLOW_REALTIME
+    {
+        return playing_ || count_in_.has_value() || waits_ != Waits::no;
+    }
+
     // Before process(): how many bars are counted in when it is started from standing, 0 for
     // none (REC-19). It stands meanwhile, and launches wait. There is no count-in while a clock
     // is followed.
@@ -413,6 +423,7 @@ private:
     };
     std::optional<CountIn> count_in_{};
     bool stops_at_once_ = false;
+    std::optional<std::uint32_t> plays_at_; // play_at()
     // Playing in time with the clock source, `apart_` ticks, a whole number of
     // clocks, ahead of where it is: not 0 only if it did not start the transport.
     bool in_time_ = false;

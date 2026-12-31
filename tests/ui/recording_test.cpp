@@ -10,6 +10,8 @@
 
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/app/command_mappings.hpp>
+#include <evenflow/app/midi_port_settings.hpp>
 #include <evenflow/engine/recording_list.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 
@@ -367,6 +369,43 @@ TEST_CASE("Recordings found are put on new tracks or left, from the list of prob
         app.wait_gone({"button:Leave them"});
         CHECK_FALSE(app.shows({"Timeline", "clip:Bass 1"}));
     }
+}
+
+TEST_CASE("A pedal starts and ends a recording", "[ui][MAP-4][MAP-9][TEST-26][sound]")
+{
+    // It presses at 1 s and at 3 s, and is let go in between; a pad starts another recording.
+    AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {
+        evenflow::app::MidiPortSettings ports;
+        REQUIRE(ports.set_choice(evenflow::app::PortDirection::input, "MIDI In",
+                                 {.track = true, .remote = true}));
+        REQUIRE(save_midi_port_settings(evenflow::app::midi_port_settings_file(window.settings()), ports));
+        evenflow::app::CommandMappings mappings;
+        REQUIRE(mappings
+                    .add({.port = "MIDI In",
+                          .control = {.kind = evenflow::engine::ControlKind::control_change, .number = 64},
+                          .command = evenflow::app::record_scene_command})
+                    .empty());
+        REQUIRE(mappings
+                    .add({.port = "MIDI In",
+                          .control = {.kind = evenflow::engine::ControlKind::note, .number = 36},
+                          .command = evenflow::app::play_stop_command})
+                    .empty());
+        REQUIRE(save_command_mappings(evenflow::app::command_mappings_file(window.settings()), mappings));
+    }}};
+    add_midi_track(app);
+    const Path arm{"Mixer", "button:MIDI 1 arm"};
+    app.click(arm);
+    app.wait_for({"Grid", "record control:MIDI 1, 1"});
+    app.click({"Grid", "scene:2"});
+    app.start_beside(EVENFLOW_TEST_CONTROLLER,
+                     {"Evenflow:MIDI In", "1000ms", "176,64,127", "200ms", "176,64,0", "2800ms",
+                      "176,64,127", "200ms", "176,64,0", "3000ms", "144,36,100", "100ms",
+                      "128,36,0"});
+    app.wait_for({"Grid", "records:MIDI 1, 2"});
+    app.wait_until({"Grid", "slot:MIDI 1, 2"}, "holds a clip",
+                   [](const Part& part) { return part.value.starts_with("MIDI 1 "); });
+    // And the pad stops the transport.
+    app.wait_until({"Transport", "Play"}, "is off", [](const Part& part) { return !part.on; });
 }
 
 TEST_CASE("Slots are recorded from their control, the keys and the menus",

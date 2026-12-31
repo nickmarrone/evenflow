@@ -62,6 +62,7 @@ says "None:" and why.
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
+| `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |

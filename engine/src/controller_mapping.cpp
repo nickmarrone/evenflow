@@ -89,6 +89,16 @@ std::optional<double> ControlReader::wait(double seconds) noexcept EVENFLOW_REAL
     return *upper_ * 128 / 16383.0;
 }
 
+std::optional<bool> ControlTrigger::pressed(const MidiMessage& message) const noexcept
+    EVENFLOW_REALTIME
+{
+    const std::optional<double> position = control.position(message);
+    if (!position) {
+        return std::nullopt;
+    }
+    return control.kind == ControlKind::note ? *position > 0.0 : *position >= 0.5;
+}
+
 std::optional<std::string> refusal(const std::string& port, const ControlMessages& control)
 {
     if (port.empty()) {

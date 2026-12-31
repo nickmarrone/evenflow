@@ -11,13 +11,13 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-1 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp`, `app/midi_port_settings_test.cpp`; the switch in `ui/settings_window_test.cpp` |
 | MAP-2 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp` |
 | MAP-3 | Not built yet: T7 |
-| MAP-4 | `engine/controller_mapping_test.cpp` for those in the Project; those on the computer: not built yet: T4 |
+| MAP-4 | `engine/controller_mapping_test.cpp`, `app/command_mappings_test.cpp`, `ui/recording_test.cpp` |
 | MAP-5 | `engine/controller_playback_test.cpp`, `app/perform_model_test.cpp` |
 | MAP-6 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp` |
 | MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. Finding the coding while mapping, not built yet: T7 |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. In the window, not built yet: T7 |
-| MAP-9 | Not built yet: T4 |
-| MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp` |
+| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`; *Tap* and places, not built yet: their own tickets |
+| MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
 | MAP-11 | Not built yet: T7 |
 | MAP-12 | Not built yet: T7 |
 | GRID-80 | Not built yet: T5 |

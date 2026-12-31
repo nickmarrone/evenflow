@@ -68,6 +68,32 @@ private:
 [[nodiscard]] std::optional<std::string> refusal(const std::string& port,
                                                  const ControlMessages& control);
 
+// A button, pad or pedal that triggers a command (MAP-9). It is none of the Project's: it
+// counts in every one (MAP-4).
+struct ControlTrigger {
+    std::uint32_t id = 0; // the caller's own, by which its presses are told
+    std::string port;
+    ControlMessages control{};
+    // What the engine does by itself, on the frame of the press; the rest is only told.
+    enum class Does : std::uint8_t { nothing, play_or_stop, stop_all_sound };
+    Does does = Does::nothing;
+    // A switch is on for as long as the button is down, rather than changed over by a press.
+    bool follows = false;
+
+    // Whether the message presses it, or lets it go; none if it is not the control's. From
+    // half way on it is pressed, and a note with any velocity.
+    [[nodiscard]] std::optional<bool> pressed(const MidiMessage& message) const noexcept
+        EVENFLOW_REALTIME;
+
+    friend bool operator==(const ControlTrigger&, const ControlTrigger&) = default;
+};
+struct ControlPress {
+    std::uint32_t trigger = 0;
+    bool down = true;
+
+    friend bool operator==(const ControlPress&, const ControlPress&) = default;
+};
+
 enum class ControllerMappingId : std::uint64_t {};
 
 struct ControllerMapping {

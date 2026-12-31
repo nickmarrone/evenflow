@@ -134,6 +134,14 @@ void check_connections(const DeviceConnections& connections, std::int64_t most_t
     if (std::ranges::count(connections.midi_inputs, true, &MidiInputPort::sync) > 1) {
         throw std::invalid_argument("Engine::connect: there is one clock source at most");
     }
+    for (const ControlTrigger& trigger : connections.triggers) {
+        if (const auto refused = refusal(trigger.port, trigger.control)) {
+            throw std::invalid_argument("Engine::connect: " + *refused);
+        }
+        if (trigger.control.kind == ControlKind::fine_control_change) {
+            throw std::invalid_argument("Engine::connect: a control of 14 bits is no button");
+        }
+    }
     check_outboards(connections.outboards, most_trip_frames, "Engine::connect");
 }
 

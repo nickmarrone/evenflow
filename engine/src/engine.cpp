@@ -320,10 +320,19 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (current != nullptr) {
         current->set_waits_for_disk(waits_for_disk_);
     }
-    const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
+    const Presses presses = hear_triggers(block);
+    const bool silences =
+        silence_requested_.exchange(false, std::memory_order_acq_rel) || presses.silences;
     if (silences) {
         transport_.stop_at_once();
         silenced_ = true;
+    }
+    if (presses.plays) {
+        transport_.play_at(*presses.plays);
+    }
+    const bool plays = transport_.playing();
+    if (presses.stops && !plays) {
+        transport_.stop_at_once(); // a count-in, or a wait for the clock
     }
     if (jump_is_ready()) {
         transport_.jump_now();
@@ -341,6 +350,18 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
     played_ = transport.playing();
+    std::optional<Tick> stops_at = stop_at_;
+    if (presses.stops && transport.playing()) {
+        // On the first tick from there on, less than a millisecond later.
+        const TickPosition pressed = transport.rate().advance(transport.start(), *presses.stops);
+        const Tick tick = std::max(transport.first_tick(),
+                                   pressed.tick + (pressed.fraction > 0 ? 1 : 0));
+        if (tick >= transport.end_tick()) {
+            transport_.stop_at_once(); // with the next block
+        } else if (!stops_at || tick < *stops_at) {
+            stops_at = tick;
+        }
+    }
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -424,10 +445,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             scenes_->follow(transport, scenes);
             continue; // a range is longer than a few samples
         }
-        if (stop_at_ && transport.playing() && transport.contains(*stop_at_)
-            && (!turn || turn->tick >= *stop_at_) && (!change || *change >= *stop_at_)) {
-            const bool sounds = transport.sample_offset(*stop_at_) > 0;
-            transport = transport_.end_before(transport, *stop_at_);
+        if (stops_at && transport.playing() && transport.contains(*stops_at)
+            && (!turn || turn->tick >= *stops_at) && (!change || *change >= *stops_at)) {
+            const bool sounds = transport.sample_offset(*stops_at) > 0;
+            transport = transport_.end_before(transport, *stops_at);
             if (sounds) {
                 render();
             }
@@ -2174,17 +2195,21 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
     EVENFLOW_REALTIME
 {
     RenderGraph* const current = graphs_.playing();
-    if (current == nullptr || current->controllers().empty()) {
+    if (current == nullptr || (current->controllers().empty() && current->triggers().empty())) {
         return;
     }
     const std::span<ControllerNode> nodes = current->controllers();
+    const std::span<const TriggerNode> triggers = current->triggers();
     for (ControllerNode& node : nodes) {
         if (const auto late = node.reader.wait(frames * seconds_per_frame_)) {
             turn(*current, node, *late, 0, 0, block);
         }
     }
     live_midi_->take_out([&](const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME {
-        bool mapped = false;
+        bool mapped = std::ranges::any_of(
+            triggers, [&event](const TriggerNode& node) noexcept EVENFLOW_REALTIME {
+                return node.port == event.port && node.trigger.pressed(event.message);
+            });
         bool passes_on = false;
         for (ControllerNode& node : nodes) {
             if (node.port != event.port) {
@@ -2274,6 +2299,65 @@ void Engine::turn(RenderGraph& current, ControllerNode& node, double position, i
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.take_over_at(mapping.destination, travel, frame);
     });
+}
+
+Engine::Presses Engine::hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    Presses heard;
+    RenderGraph* const current = graphs_.playing();
+    if (current == nullptr) {
+        return heard;
+    }
+    bool runs = transport_.runs();
+    for (TriggerNode& node : current->triggers()) {
+        if (node.port >= block.midi_inputs.size()) {
+            continue;
+        }
+        const ControlTrigger& trigger = node.trigger;
+        const auto act = [&](bool down, std::uint32_t frame) noexcept EVENFLOW_REALTIME {
+            (void)presses_.try_push({.trigger = trigger.id, .down = down});
+            if (trigger.does == ControlTrigger::Does::stop_all_sound && down) {
+                heard.silences = true;
+            }
+            const bool plays = trigger.follows ? down : !runs;
+            if (trigger.does == ControlTrigger::Does::play_or_stop && (down || trigger.follows)
+                && plays != runs) {
+                runs = plays;
+                // Of two in one block the last counts.
+                const std::optional<std::uint32_t> other = plays ? heard.stops : heard.plays;
+                heard.plays.reset();
+                heard.stops.reset();
+                if (!other) {
+                    (plays ? heard.plays : heard.stops) = frame;
+                }
+            }
+        };
+        for (const MidiEvent& event : block.midi_inputs[node.port]->events()) {
+            const std::optional<bool> down =
+                event.frame < block.frames ? trigger.pressed(event.message) : std::nullopt;
+            if (!down) {
+                continue;
+            }
+            if (trigger.control.kind == ControlKind::program_change) {
+                act(true, event.frame); // it is never let go
+                if (!trigger.follows) {
+                    act(false, event.frame);
+                }
+            } else if (*down != std::exchange(node.down, *down)) {
+                act(*down, event.frame);
+            }
+        }
+    }
+    return heard;
+}
+
+std::vector<ControlPress> Engine::take_control_presses()
+{
+    std::vector<ControlPress> pressed;
+    while (const auto next = presses_.try_pop()) {
+        pressed.push_back(*next);
+    }
+    return pressed;
 }
 
 std::vector<WaitingControl> Engine::waiting_controls() const

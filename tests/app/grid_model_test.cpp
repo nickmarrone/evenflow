@@ -1708,3 +1708,24 @@ TEST_CASE("A clip that leaves automation behind on its way to another track says
     CHECK_THAT(grid.take_remark(), ContainsSubstring("stayed behind"));
     CHECK(app.project.clip_automation(clip).size() == 1);
 }
+
+TEST_CASE("The next and the previous Scene are selected, up to the ends", "[app][MAP-9]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    using Kind = GridModel::Selection::Kind;
+    grid.select_next_scene();
+    CHECK(grid.selection() == GridModel::Selection{.kind = Kind::scene, .scene = 0});
+    grid.select_next_scene();
+    CHECK(grid.selection().scene == 1);
+    grid.select_slot(0, 3);
+    grid.select_next_scene(true);
+    CHECK(grid.selection() == GridModel::Selection{.kind = Kind::scene, .scene = 2});
+    grid.select_scene(grid.scene_count() - 1);
+    grid.select_next_scene();
+    CHECK(grid.selection().scene == grid.scene_count() - 1);
+    grid.select_scene(0);
+    grid.select_next_scene(true);
+    CHECK(grid.selection().scene == 0);
+}

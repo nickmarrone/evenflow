@@ -801,6 +801,13 @@ struct ControllerNode {
     }
 };
 
+// A button that triggers a command, on a port that is there and has Remote on.
+struct TriggerNode {
+    ControlTrigger trigger{};
+    std::size_t port = 0;
+    bool down = false;
+};
+
 class RenderGraph {
 public:
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
@@ -1076,6 +1083,10 @@ public:
         EVENFLOW_REALTIME
     {
         return destinations_.layered(destination);
+    }
+    [[nodiscard]] std::span<TriggerNode> triggers() noexcept EVENFLOW_REALTIME
+    {
+        return triggers_;
     }
     [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
     {
@@ -1372,6 +1383,7 @@ private:
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
+    std::vector<TriggerNode> triggers_;
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

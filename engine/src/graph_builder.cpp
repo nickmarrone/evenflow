@@ -120,6 +120,15 @@ void GraphBuilder::add_ports()
         graph_.midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }
+    for (const ControlTrigger& trigger : device_.triggers) {
+        const auto port =
+            std::ranges::find(device_.midi_inputs, trigger.port, &MidiInputPort::name);
+        if (port != device_.midi_inputs.end() && port->remote) {
+            graph_.triggers_.push_back(
+                {.trigger = trigger,
+                 .port = static_cast<std::size_t>(port - device_.midi_inputs.begin())});
+        }
+    }
     for (std::size_t n = 0; n < device_.hardware_outputs.size(); ++n) {
         graph_.hardware_[n].left = device_.hardware_outputs[n].left;
         graph_.hardware_[n].right = device_.hardware_outputs[n].right;

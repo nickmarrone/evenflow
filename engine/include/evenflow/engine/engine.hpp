@@ -663,6 +663,9 @@ public:
     // makes them the Base Values, and with the next call the controllers let go of them. UI
     // thread, regularly.
     [[nodiscard]] std::vector<ControlMove> take_control_moves();
+    // What the buttons of DeviceConnections::triggers did since the last call, in order. Those
+    // that the engine acts on by itself are among them. UI thread, regularly.
+    [[nodiscard]] std::vector<ControlPress> take_control_presses();
     // Those that wait to be picked up, as of the last call of take_control_moves().
     [[nodiscard]] std::vector<WaitingControl> waiting_controls() const;
     static constexpr double release_seconds = 0.05;
@@ -829,6 +832,13 @@ private:
     // tracks hear (MAP-2).
     void apply_controllers(const TransportBlock& block, std::uint32_t frames) noexcept
         EVENFLOW_REALTIME;
+    // Hears the buttons of the whole block, before the transport runs in it.
+    struct Presses {
+        std::optional<std::uint32_t> plays{}; // on that frame
+        std::optional<std::uint32_t> stops{};
+        bool silences = false;
+    };
+    [[nodiscard]] Presses hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Where a control that is at `position`, or has gone so many `steps`, puts the parameter.
     void turn(RenderGraph& current, ControllerNode& node, double position, int steps,
               std::size_t frame, const TransportBlock& block) noexcept EVENFLOW_REALTIME;
@@ -909,6 +919,7 @@ private:
     SpscQueue<HandMove, hand_capacity> hands_;
     SpscQueue<ControllerMove, hand_capacity> controller_moves_; // from the audio thread
     std::uint64_t controller_number_ = 0;                       // audio thread: of the last one
+    SpscQueue<ControlPress, hand_capacity> presses_; // from the audio thread
     std::vector<ControllerMove> moved_; // UI thread: given out by take_control_moves()
     std::vector<WaitingControl> waiting_;
     // UI thread only: the controls held, and the moves the queue had no room for, one for
