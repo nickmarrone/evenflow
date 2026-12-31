@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <memory>
 #include <exception>
 #include <utility>
 
@@ -125,18 +127,21 @@ private:
                 field.setTitle(utf8(port.port) + " "
                                + juce::String(states[n].first).toLowerCase());
                 field.setWantsKeyboardFocus(true);
+                field.setMouseClickGrabsKeyboardFocus(true);
                 field.setInputRestrictions(3, "0123456789");
                 field.setText(juce::String(port.choice.answers.*states[n].second), false);
                 const auto take = [this, index, state = states[n].second, &field,
-                                   before = field.getText()] {
-                    if (field.getText() != before) {
+                                   before = field.getText()]() mutable {
+                    // Once: the page is made anew by it, which takes the keys from the field.
+                    if (const auto now = field.getText(); std::exchange(before, now) != now) {
                         page_.act([this, index, state, typed = field.getText().toStdString()] {
                             return page_.model_.set_answer(index, state, typed);
                         });
                     }
                 };
-                field.onReturnKey = take;
-                field.onFocusLost = take;
+                const auto taken = std::make_shared<std::function<void()>>(take);
+                field.onReturnKey = [taken] { (*taken)(); };
+                field.onFocusLost = [taken] { (*taken)(); };
             }
             y += row_height + gap;
         }

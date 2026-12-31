@@ -128,8 +128,7 @@ says "None:" and why.
 | `Perform`, `Build` | Perform enlarges the Grid, and is there again after a restart |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
-| `Map controllers`; `Map Play` | A knob and a pad are mapped, a range is changed and a mapping removed |
-| `Map Record`, `Map Keep what was played`, `Map Stop all sound` | None: they are made as `Map Play` is, by one function |
+| `Map controllers`; `Map <command>` | A knob and a pad are mapped, a range is changed and a mapping removed |
 | `Patch view`, `Cables of the selected module`, `Cables of all CV` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 | `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
 
@@ -312,6 +311,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Show the mappings` (`Mappings`) | A knob and a pad are mapped, a range is changed and a mapping removed |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the CV` (`CV`) | The lower area shows what is selected |
 | `All modules` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |

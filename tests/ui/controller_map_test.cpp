@@ -54,6 +54,8 @@ TEST_CASE("A knob and a pad are mapped, a range is changed and a mapping removed
 {
     AppWindow app{{.sound = true, .prepare = with_remote}};
     open_song(app);
+    app.press("ctrl+t");
+    app.wait_for({"Grid", "slot:Bass, 1"});
     const Path button{"Transport", "Map controllers"};
     CHECK_FALSE(app.shows({"Mixer", "Map Bass volume"}));
     app.click(button);
@@ -76,9 +78,10 @@ TEST_CASE("A knob and a pad are mapped, a range is changed and a mapping removed
     app.wait_for({"Mixer", "marker:Bass volume controller"});
 
     // A pad.
-    app.click({"Grid", "slot:Keys, 2"});
+    app.click({"Grid", "slot:Keys, 2  Verse"});
     send(app, {"144,36,100", "128,36,0"});
-    app.wait_for({"Grid", "marker:Pad of Keys, 2"});
+    app.wait_for({"Grid", "marker:Pad of Keys, 2  Verse"});
+    CHECK(app.shows({"Mappings", "Done"})); // the clip does not take its place
     app.save_picture(pictures() / "map-controllers.png");
 
     app.enter({"Mappings", knob + " to"}, "-6");
@@ -95,13 +98,16 @@ TEST_CASE("A knob and a pad are mapped, a range is changed and a mapping removed
     app.press("ctrl+z");
     app.wait_for({"Mappings", knob + " step"});
 
+    app.click({"Lower area", "Show the chain"});
+    app.wait_gone({"Mappings"});
+    app.click({"Lower area", "Show the mappings"});
     app.click({"Mappings", "Done"});
     app.wait_until(button, "is off", [](const Part& part) { return !part.on; });
     app.wait_gone({"Mixer", "Map Bass volume"});
     app.wait_gone({"Mappings"});
     // The pad launches.
     send(app, {"144,36,100", "128,36,0"});
-    app.wait_until({"Grid", "slot:Keys, 2"}, "does what a pad does",
+    app.wait_until({"Grid", "slot:Keys, 2  Verse"}, "does what a pad does",
                    [](const Part& part) { return part.on || part.selected; });
 }
 
@@ -109,6 +115,8 @@ TEST_CASE("Controllers are mapped without the mouse", "[ui][MAP-3][MAP-9][UI-64]
 {
     AppWindow app{{.sound = true, .prepare = with_remote}};
     open_song(app);
+    app.press("ctrl+t");
+    app.wait_for({"Grid", "slot:Bass, 1"});
     app.click({"Grid", "slot:Bass, 1"});
     app.press("ctrl+shift+m");
     app.wait_for({"Mappings", "Nothing mapped"});
@@ -119,11 +127,12 @@ TEST_CASE("Controllers are mapped without the mouse", "[ui][MAP-3][MAP-9][UI-64]
     app.wait_for({"Grid", "marker:Pad of Bass, 1"});
     CHECK_FALSE(app.part({"Grid", "slot:Bass, 1"}).on);
 
-    app.tab_to({"Mixer", "Map Bass pan"});
+    app.tab_to({"Mixer", "Map Bass volume"});
     app.press("return");
     send(app, {"176,30,64"});
-    const std::string knob = "CC 30 to Bass: Pan";
+    const std::string knob = "CC 30 to Bass: Volume";
     app.wait_for({"Mappings", knob + " from"});
+    CHECK(app.part({"Mappings", knob + " moves"}).value == "Bass: Volume");
     app.tab_to({"Mappings", "Remove " + knob});
     app.press("return");
     app.wait_gone({"Mappings", knob + " from"});
@@ -143,12 +152,14 @@ TEST_CASE("A block of pads is mapped by its corners, and Lock holds mapping back
 {
     AppWindow app{{.sound = true, .prepare = with_remote}};
     open_song(app);
+    app.press("ctrl+t");
+    app.wait_for({"Grid", "slot:Bass, 1"});
     app.pick_from_menu({"View", "Map Controllers"});
     app.click({"Mappings", "Map a block of pads"});
     app.click({"Grid", "slot:Bass, 1"});
-    app.click({"Grid", "slot:Keys, 2"});
+    app.click({"Grid", "slot:Keys, 2  Verse"});
     send(app, {"144,36,100", "128,36,0", "144,39,100", "128,39,0"});
-    app.wait_value({"Grid", "marker:Pad of Keys, 2"}, "4");
+    app.wait_value({"Grid", "marker:Pad of Keys, 2  Verse"}, "4");
     app.wait_value({"Grid", "marker:Pad of Bass, 1"}, "1");
 
     app.click({"Mappings", "Done"});

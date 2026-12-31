@@ -334,7 +334,12 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     wait_on(app, in_settings("MIDI In remote"));
     app.click(in_settings("MIDI Out answers"));
     wait_on(app, in_settings("MIDI Out answers"));
+    for (const char* state : {"empty", "filled", "waiting", "recording"}) {
+        app.wait_for(in_settings(std::string("editor:MIDI Out ") + state));
+    }
     app.enter(in_settings("editor:MIDI Out playing"), "64");
+    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
+                     / "answers-typed.png");
     app.wait_value(in_settings("editor:MIDI Out playing"), "64");
     app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
                      / "settings-midi-answers.png");

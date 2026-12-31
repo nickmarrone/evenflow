@@ -2565,7 +2565,8 @@ std::vector<WaitingControl> Engine::waiting_controls() const
             compiled_project_
             && std::ranges::any_of(compiled_project_->controller_mappings(),
                                    [&each](const ControllerMapping& mapping) {
-                                       return mapping.id == each.mapping
+                                       return mapping.pick_up != PickUpMode::jump && !mapping.steps
+                                              && mapping.id == each.mapping
                                               && mapping.destination == each.destination;
                                    });
         if (there) {

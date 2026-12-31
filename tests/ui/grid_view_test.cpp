@@ -880,6 +880,7 @@ TEST_CASE("Pads launch the clips of a block of Slots, and an empty one stops its
         engine::save_project(project);
     }}};
     open_song(app);
+    app.press("ctrl+t");
     app.click({"Grid", "scene:1"});
     const Path root{"Grid", "slot:Bass, 1"};
     const Path stabs{"Grid", "slot:Keys, 1"};

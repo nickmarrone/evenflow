@@ -247,6 +247,10 @@ void DetailArea::follow()
 
 void DetailArea::show_picked(Shown shown)
 {
+    if (shown_ == Shown::mappings) { // a click picks what is to be mapped
+        (in_perform() ? in_other_ : before_mappings_) = shown;
+        return;
+    }
     if (in_perform()) {
         in_other_ = shown; // for when Build is back
     } else {

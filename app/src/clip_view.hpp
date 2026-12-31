@@ -174,7 +174,10 @@ private:
 
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
-        explicit TextField(const juce::String& caption) : row(caption, text) {}
+        explicit TextField(const juce::String& caption, int width = 0)
+            : row(caption, text, width)
+        {
+        }
         TypingLabel text;
         NamedRow row;
         // The clip the editor was opened for.
@@ -279,7 +282,7 @@ private:
     ChoiceBox quantization_;
     NamedRow quantization_row_{"At", quantization_};
     juce::ToggleButton legato_{"Legato"};
-    TextField velocity_{"Velocity"};
+    TextField velocity_{"Velocity", 40};
     NextActionEditor next_action_;
 
     std::optional<Chosen> chosen_;
