@@ -322,6 +322,7 @@ ClipModel::View ClipModel::view() const
         view.active = clip.active;
         view.launch_mode = clip.launch_mode;
         view.legato = clip.legato;
+        view.velocity_to_volume = clip.velocity_to_volume;
         view.next_action = clip.next_action;
         view.launch_quantization = clip.launch_quantization;
         view.time_signature = clip.time_signature;
@@ -835,6 +836,19 @@ std::string ClipModel::set_legato(const Target& target, bool legato)
 {
     return edit(target, "Change Legato", [&](const Place& place) -> std::string {
         session_.project().set_clip_legato(place.id(), legato);
+        return {};
+    });
+}
+
+std::string ClipModel::set_velocity_to_volume(const Target& target, const std::string& percent)
+{
+    const auto typed = typed_percent(percent);
+    if (!typed) {
+        return "Velocity to volume is from 0 to 100 %.";
+    }
+    return edit(target, "Change Velocity to Volume", [&](const Place& place) -> std::string {
+        session_.project().set_clip_velocity_to_volume(place.id(),
+                                                       std::clamp(*typed / 100.0, 0.0, 1.0));
         return {};
     });
 }

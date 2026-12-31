@@ -34,9 +34,10 @@ public:
     // What the user and the Scenes ask for: see TrackLaunches.
     void launch(const ClipNode& clip, std::optional<Tick> asked,
                 const LaunchQuantization& quantization,
-                std::optional<Tempo> tempo = std::nullopt) noexcept EVENFLOW_REALTIME
+                std::optional<Tempo> tempo = std::nullopt, double velocity = 1.0) noexcept
+        EVENFLOW_REALTIME
     {
-        launches_.launch(clip, asked, quantization, tempo);
+        launches_.launch(clip, asked, quantization, tempo, velocity);
     }
     void launch_from(const ClipNode& clip, std::optional<Tick> asked,
                      const LaunchQuantization& quantization, double place) noexcept
@@ -66,9 +67,10 @@ public:
         launches_.come(clip, tick, tempo);
     }
     void cancel() noexcept EVENFLOW_REALTIME { launches_.cancel(); }
-    void press(const ClipNode& clip, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+    void press(const ClipNode& clip, std::optional<Tick> asked, double velocity = 1.0) noexcept
+        EVENFLOW_REALTIME
     {
-        launches_.press(clip, asked, sound_);
+        launches_.press(clip, asked, sound_, velocity);
     }
     void release(const ClipNode& clip, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
     {

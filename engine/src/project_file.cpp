@@ -236,6 +236,9 @@ void add_launching(Value& value, const Clip& clip)
     if (clip.legato) {
         value.add("legato", Value::boolean(true));
     }
+    if (clip.velocity_to_volume > 0.0) {
+        value.add("velocity_to_volume", Value::number(clip.velocity_to_volume));
+    }
     add_next_action(value, clip.next_action);
 }
 
@@ -725,6 +728,20 @@ constexpr std::array<ControlKindWord, 6> control_kind_words{{
     {ControlKind::program_change, "program change"},
     {ControlKind::fine_control_change, "control change of 14 bits"},
 }};
+
+// Which control a mapping is for.
+void add_control(Value& entry, const ControlMessages& control)
+{
+    for (const auto& [kind, word] : control_kind_words) {
+        if (kind == control.kind) {
+            entry.add("control", Value::string(std::string(word)));
+        }
+    }
+    entry.add("number", Value::integer(control.number));
+    if (control.channel) { // without one: every channel
+        entry.add("channel", Value::integer(*control.channel));
+    }
+}
 constexpr std::array<std::pair<PickUpMode, std::string_view>, 3> pick_up_words{{
     {PickUpMode::wait, "wait"},
     {PickUpMode::jump, "jump"},
@@ -1890,6 +1907,11 @@ struct ProjectFileAccess {
             for (const Value& mapping : array(root, "controller_mappings")) {
                 project.controller_mappings_.push_back(
                     read_controller_mapping(mapping, project, ids));
+            }
+        }
+        if (root.find("pad_mappings") != nullptr) {
+            for (const Value& mapping : array(root, "pad_mappings")) {
+                project.pad_mappings_.push_back(read_pad_mapping(mapping, project, ids));
             }
         }
         if (root.find("notes_cables") != nullptr) {
@@ -3108,30 +3130,63 @@ private:
         project.set_controller_curve(clip, controller, std::move(points));
     }
 
+    // What the mappings of knobs and of pads have in common: add_control().
+    static ControlMessages read_control(const Value& value)
+    {
+        ControlMessages control;
+        const std::string word = text(value, "control");
+        const auto kind = std::ranges::find(control_kind_words, word, &ControlKindWord::word);
+        if (kind == control_kind_words.end()) {
+            invalid(member(value, "control"), "there is no such kind of control");
+        }
+        control.kind = kind->kind;
+        control.number = midi_number(value, "number");
+        if (value.find("channel") != nullptr) {
+            control.channel = midi_number(value, "channel");
+        }
+        return control;
+    }
+
+    static std::uint8_t midi_number(const Value& value, const char* key)
+    {
+        const std::uint64_t found = whole_number(value, key);
+        if (found > 127) {
+            invalid(member(value, key), "a MIDI number is from 0 to 127");
+        }
+        return static_cast<std::uint8_t>(found);
+    }
+
+    static PadMapping read_pad_mapping(const Value& value, const Project& project, Ids& ids)
+    {
+        PadMapping mapping;
+        mapping.id = PadMappingId{ids.take(value)};
+        mapping.port = text(value, "port");
+        mapping.control = read_control(value);
+        mapping.last = midi_number(value, "last");
+        if (value.find("track") != nullptr) {
+            mapping.track = TrackId{whole_number(value, "track")};
+        }
+        if (value.find("scene") != nullptr) {
+            mapping.scene = SceneId{whole_number(value, "scene")};
+        }
+        mapping.across = midi_number(value, "across");
+        mapping.down = midi_number(value, "down");
+        mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        try {
+            project.check(mapping);
+        } catch (const std::logic_error& refused) {
+            invalid(value, refused.what());
+        }
+        return mapping;
+    }
+
     static ControllerMapping read_controller_mapping(const Value& value, const Project& project,
                                                      Ids& ids)
     {
         ControllerMapping mapping;
         mapping.id = ControllerMappingId{ids.take(value)};
         mapping.port = text(value, "port");
-        const std::string control = text(value, "control");
-        const auto kind =
-            std::ranges::find(control_kind_words, control, &ControlKindWord::word);
-        if (kind == control_kind_words.end()) {
-            invalid(member(value, "control"), "there is no such kind of control");
-        }
-        mapping.control.kind = kind->kind;
-        const auto byte = [&value](const char* key) {
-            const std::uint64_t found = whole_number(value, key);
-            if (found > 127) {
-                invalid(member(value, key), "a MIDI number is from 0 to 127");
-            }
-            return static_cast<std::uint8_t>(found);
-        };
-        mapping.control.number = byte("number");
-        if (value.find("channel") != nullptr) {
-            mapping.control.channel = byte("channel");
-        }
+        mapping.control = read_control(value);
         mapping.destination = read_destination(
             member(value, "destination"), project,
             std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
@@ -3235,6 +3290,12 @@ private:
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.launch_mode = launch_mode(value);
         clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
+        if (value.find("velocity_to_volume") != nullptr) {
+            clip.velocity_to_volume = number(value, "velocity_to_volume");
+            if (!(clip.velocity_to_volume >= 0.0 && clip.velocity_to_volume <= 1.0)) {
+                invalid(member(value, "velocity_to_volume"), "it is from 0 to 1");
+            }
+        }
         clip.next_action = next_action(value);
     }
 
@@ -3593,15 +3654,7 @@ std::string project_document(const Project& project)
             Value& entry = mappings.push(Value::object(true));
             entry.add("id", id_value(mapping.id));
             entry.add("port", Value::string(mapping.port));
-            for (const auto& [kind, word] : control_kind_words) {
-                if (kind == mapping.control.kind) {
-                    entry.add("control", Value::string(std::string(word)));
-                }
-            }
-            entry.add("number", Value::integer(mapping.control.number));
-            if (mapping.control.channel) { // without one: every channel
-                entry.add("channel", Value::integer(*mapping.control.channel));
-            }
+            add_control(entry, mapping.control);
             add_destination(entry, project, mapping.destination);
             const auto end = [level = in_decibels(project, mapping.destination)](double value) {
                 return level ? decibels_value(value) : Value::number(value);
@@ -3616,6 +3669,28 @@ std::string project_document(const Project& project)
                 entry.add("steps", Value::string(word_of(step_coding_words, *mapping.steps)));
             }
             entry.add("step", Value::number(mapping.step));
+        }
+    }
+    // The pads that launch, one mapping to a line.
+    if (!project.pad_mappings().empty()) {
+        Value& mappings = root.add("pad_mappings", Value::array());
+        for (const PadMapping& mapping : project.pad_mappings()) {
+            Value& entry = mappings.push(Value::object(true));
+            entry.add("id", id_value(mapping.id));
+            entry.add("port", Value::string(mapping.port));
+            add_control(entry, mapping.control);
+            entry.add("last", Value::integer(mapping.last));
+            if (mapping.track) { // without one: Scenes
+                entry.add("track", id_value(*mapping.track));
+            }
+            if (mapping.scene) { // without one: from the one selected
+                entry.add("scene", id_value(*mapping.scene));
+            }
+            entry.add("across", Value::integer(static_cast<std::uint64_t>(mapping.across)));
+            entry.add("down", Value::integer(static_cast<std::uint64_t>(mapping.down)));
+            if (mapping.passes_on) {
+                entry.add("passes_on", Value::boolean(true));
+            }
         }
     }
     // The cables that carry notes (TOOL-49), one to a line.

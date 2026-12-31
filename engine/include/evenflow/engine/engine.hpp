@@ -666,6 +666,14 @@ public:
     // What the buttons of DeviceConnections::triggers did since the last call, in order. Those
     // that the engine acts on by itself are among them. UI thread, regularly.
     [[nodiscard]] std::vector<ControlPress> take_control_presses();
+    // What pads did since the last call that is the UI's to do. UI thread, regularly.
+    [[nodiscard]] std::vector<PadPress> take_pad_presses();
+    // The Scene that is selected, from which blocks of pads may go (GRID-80); until it is
+    // told, or if it is gone, the first. Any thread.
+    void set_selected_scene(SceneId scene) noexcept
+    {
+        selected_scene_.store(scene, std::memory_order_relaxed);
+    }
     // Those that wait to be picked up, as of the last call of take_control_moves().
     [[nodiscard]] std::vector<WaitingControl> waiting_controls() const;
     static constexpr double release_seconds = 0.05;
@@ -832,11 +840,19 @@ private:
     // tracks hear (MAP-2).
     void apply_controllers(const TransportBlock& block, std::uint32_t frames) noexcept
         EVENFLOW_REALTIME;
+    // What the pads do in the whole block: `hit` gets a node, what is hit of it, the row of
+    // targets or Scene that this is by now, if there is one, and the frame.
+    template <class Function>
+    void for_each_hit(const AudioBlock& block, Function hit) noexcept EVENFLOW_REALTIME;
+    // Launches from pads, each on the first tick from its frame on.
+    void apply_pads(const AudioBlock& block, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
     // Hears the buttons of the whole block, before the transport runs in it.
     struct Presses {
         std::optional<std::uint32_t> plays{}; // on that frame
         std::optional<std::uint32_t> stops{};
         bool silences = false;
+        std::optional<std::uint32_t> launches{}; // a pad does, on that frame
     };
     [[nodiscard]] Presses hear_triggers(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Where a control that is at `position`, or has gone so many `steps`, puts the parameter.
@@ -920,6 +936,8 @@ private:
     SpscQueue<ControllerMove, hand_capacity> controller_moves_; // from the audio thread
     std::uint64_t controller_number_ = 0;                       // audio thread: of the last one
     SpscQueue<ControlPress, hand_capacity> presses_; // from the audio thread
+    SpscQueue<PadPress, hand_capacity> pad_presses_;  // likewise
+    std::atomic<SceneId> selected_scene_{};
     std::vector<ControllerMove> moved_; // UI thread: given out by take_control_moves()
     std::vector<WaitingControl> waiting_;
     // UI thread only: the controls held, and the moves the queue had no room for, one for

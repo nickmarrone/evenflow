@@ -11,6 +11,7 @@
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -1728,4 +1729,62 @@ TEST_CASE("The next and the previous Scene are selected, up to the ends", "[app]
     grid.select_scene(0);
     grid.select_next_scene(true);
     CHECK(grid.selection().scene == 0);
+}
+
+TEST_CASE("What pads leave to the window is done as with the mouse", "[app][GRID-80][GRID-43]")
+{
+    namespace engine = evenflow::engine;
+    App app;
+    const engine::TrackId track = app.project.tracks()[0].id;
+    app.project.add_pad_mapping({.port = "Pads",
+                                 .control = {.kind = engine::ControlKind::note, .number = 48},
+                                 .last = 51,
+                                 .scene = app.project.scenes()[0].id,
+                                 .down = 4});
+    app.project.add_pad_mapping({.port = "Pads",
+                                 .control = {.kind = engine::ControlKind::note, .number = 36},
+                                 .last = 36,
+                                 .track = track});
+    engine::DeviceConnections connections = app.engine.connections();
+    connections.midi_inputs = {{.name = "Pads", .remote = true}};
+    app.engine.connect(std::move(connections));
+    const auto file = app.sources.write("tone.wav", float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+    const engine::ClipId clip = app.project.import_audio_clip(track, 2, file).id;
+    app.engine.update(app.project);
+    engine::LoopbackDevice device(app.engine, {.sample_rate = 48'000.0,
+                                               .max_block_frames = 256,
+                                               .output_channels = 2,
+                                               .midi_input_ports = 1});
+    device.step(1'024);
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const auto press = [&](std::uint8_t pad) {
+        device.send_midi(0, device.frames_run(), engine::MidiMessage::note_on(0, pad, 100));
+        device.send_midi(0, device.frames_run() + 100, engine::MidiMessage::note_off(0, pad));
+        device.step(1'024);
+        grid.follow_pads();
+        device.step(1'024);
+    };
+    // The block goes from the selected Scene.
+    grid.select_scene(2);
+    grid.follow_pads();
+    press(36);
+    CHECK(app.engine.playback(track).clip == clip);
+    // An empty Slot stops the track, unless its stop mark is off.
+    grid.select_scene(1);
+    grid.follow_pads();
+    app.project.set_stop_mark(track, 1, false);
+    press(36);
+    CHECK(app.engine.playback(track).clip == clip);
+    app.project.set_stop_mark(track, 1, true);
+    press(36);
+    CHECK_FALSE(app.engine.playback(track).clip);
+    // A Scene that is launched while it is selected hands on to the next, if it is to.
+    grid.set_selects_next_scene(true);
+    press(49);
+    CHECK(grid.selection()
+          == GridModel::Selection{.kind = GridModel::Selection::Kind::scene, .scene = 2});
+    press(48);
+    CHECK(grid.selection().scene == 2);
+    device.stop();
 }

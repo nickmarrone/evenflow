@@ -559,8 +559,8 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     });
     if (ready != prepared_.end()) {
         playing_ = std::exchange(*ready, Prepared{}).voice;
-        playing_.gain = settings.gain;
-        playing_.gain_target = settings.gain;
+        playing_.gain = settings.gain * level_;
+        playing_.gain_target = settings.gain * level_;
         fade_in();
         return;
     }
@@ -573,8 +573,8 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
         }
         playing_ = Voice{.audio = audio,
                          .clip = id,
-                         .gain = settings.gain,
-                         .gain_target = settings.gain,
+                         .gain = settings.gain * level_,
+                         .gain_target = settings.gain * level_,
                          .plan = settings.stretch,
                          .tick = tick};
         playing_.tick = stretched_tick(playing_); // inside the loop
@@ -603,8 +603,8 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
                      .end = end,
                      .fade_in = settings.declick_in && first > 0 ? fade_frames : 0,
                      .fade_out = settings.declick_out && end < frames ? fade_frames : 0,
-                     .gain = settings.gain,
-                     .gain_target = settings.gain};
+                     .gain = settings.gain * level_,
+                     .gain_target = settings.gain * level_};
     fade_in();
 }
 
@@ -762,7 +762,7 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         // Moves on through the clip with its new Anchors, region and loop; the
         // plan belongs to the graph now in play.
         voice.plan = settings.stretch;
-        voice.set_gain_target(settings.gain, fade_frames);
+        voice.set_gain_target(settings.gain * level_, fade_frames);
         voice.take_fades(settings.fades, voice.since, fade_frames);
         return;
     }
@@ -794,7 +794,7 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         voice.gain_target = voice.gain;
         voice.gain_left = 0;
     }
-    voice.set_gain_target(settings.gain, fade_frames);
+    voice.set_gain_target(settings.gain * level_, fade_frames);
     voice.take_fades(settings.fades,
                      static_cast<double>(voice.position)
                          - static_cast<double>(std::min(settings.start, voice.position)),
@@ -875,7 +875,7 @@ void AudioPlayer::turn_round(const AudioClipNode& clip, std::size_t fade_frames)
                      .gain_target = 0.0};
     playing_.fades = settings.fades;
     playing_.since = old.since;
-    playing_.set_gain_target(settings.gain, fade_frames);
+    playing_.set_gain_target(settings.gain * level_, fade_frames);
 }
 
 void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
@@ -895,7 +895,7 @@ void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
     playing_.come_length = old.come_length;
     playing_.come_left = old.come_left;
     playing_.comes_at_equal_power = old.comes_at_equal_power;
-    playing_.set_gain_target(settings.gain, fade_frames);
+    playing_.set_gain_target(settings.gain * level_, fade_frames);
     if (settings.stretch->stretchers != nullptr) {
         Stretcher* stretcher = settings.stretch->stretchers->take();
         if (stretcher == nullptr) {

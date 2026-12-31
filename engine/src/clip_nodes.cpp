@@ -137,6 +137,7 @@ ClipCompiler::grid(const Track& track,
                                      project_.launch_quantization()),
                                  .launch_mode = clip.launch_mode,
                                  .legato = clip.legato,
+                                 .velocity_to_volume = clip.velocity_to_volume,
                                  .content = std::move(content)});
     };
     for (const Slot& slot : track.slots) {

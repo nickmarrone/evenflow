@@ -2367,6 +2367,7 @@ private:
     // Does what the buttons of controllers ask for (MAP-9).
     void follow_presses()
     {
+        session_->grid().follow_pads();
         const auto presses = engine_.take_control_presses();
         const auto is_on = [this](CommandId id) {
             juce::ApplicationCommandInfo info(id);

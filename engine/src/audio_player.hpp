@@ -320,6 +320,9 @@ void want_first(const AudioClipNode& clip, const Into& into, std::size_t frames,
 // to the next without allocating.
 class AudioPlayer {
 public:
+    // How loud the clip is that start() plays next, or the one playing from the next follow()
+    // on: 1 as it is.
+    void set_level(double level) noexcept EVENFLOW_REALTIME { level_ = level; }
     // Plays `clip` from its start marker, or from `into` after it, where it fades in; if
     // it would be over by then, nothing plays. The clip playing until now fades out.
     void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames,
@@ -434,6 +437,7 @@ private:
     Voice playing_;
     std::array<Voice, 3> fading_{};
     std::array<Prepared, most_prepared> prepared_{};
+    double level_ = 1.0; // set_level()
     std::uint32_t times_lacking_ = 0;
     std::size_t goes_over_within_ = 0; // frames, while goes_over()
     bool waits_for_disk_ = false;

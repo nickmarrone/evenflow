@@ -34,6 +34,7 @@ constexpr int clip_width = 140;
 constexpr int plays_width = 120;
 constexpr int stretch_width = 182;
 constexpr int launch_width = 184;
+constexpr int velocity_width = 96;
 constexpr int curve_width = 56; // beside the length of a fade
 // Over the waveform: the ruler, and the strip that shows what loops.
 constexpr int ruler_height = 18;
@@ -706,6 +707,12 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
                      target, item == 0 ? std::nullopt
                                        : std::optional(launch_quantization_choices().at(item - 1)));
              });
+    add_field(velocity_, "Velocity to volume",
+              "How much softer the clip plays when its pad is hit softly, from 0 to 100 %",
+              [this](const ClipModel::Target& target, const std::string& typed) {
+                  return model_.set_velocity_to_volume(target, typed);
+              });
+    quantization_row_.keep(velocity_width + 4);
     juce::StringArray stretch_modes;
     for (const auto& mode : engine::stretch_mode_words) {
         stretch_modes.add(juce::String(stretch_mode_name(mode.value)));
@@ -961,7 +968,8 @@ void ClipView::refresh()
     }
     const bool placed = shown && view_.on_timeline.has_value();
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &launch_mode_row_, &quantization_row_, &legato_, &next_action_}) {
+             &launch_mode_row_, &quantization_row_, &velocity_.row, &legato_,
+             &next_action_}) {
         component->setVisible(shown && !placed);
     }
     for (juce::Component* component :
@@ -1041,6 +1049,7 @@ void ClipView::refresh()
                                               : juce::String("Project's"));
     launch_mode_.show_text(juce::String(launch_mode_name(view_.launch_mode)));
     legato_.setToggleState(view_.legato, juce::dontSendNotification);
+    show_text(velocity_, std::to_string(std::lround(100.0 * view_.velocity_to_volume)) + " %");
     next_action_.show(view_.next_action, view_.signature, 1, model_.next_choices(),
                       [this, target = view_.target](const engine::NextAction& action,
                                                     Gesture gesture) {
@@ -1289,6 +1298,8 @@ void ClipView::resized()
         curve_out_.row.toFront(false);
     } else {
         stack(column, {&launch_mode_row_, &quantization_row_});
+        velocity_.row.setBounds(quantization_row_.getBounds().removeFromRight(velocity_width));
+        velocity_.row.toFront(false);
     }
     legato_.setBounds(column.withHeight(row_height - 3).withWidth(74));
     next_action_.setBounds(column.withHeight(row_height * NextActionEditor::narrow_rows));

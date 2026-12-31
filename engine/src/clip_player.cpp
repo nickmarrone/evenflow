@@ -90,6 +90,7 @@ bool ClipPlayer::follow(const TrackClips& clips, std::size_t fade_frames) noexce
         return false;
     }
     if (const auto* const audio = std::get_if<AudioClipNode>(&now->content)) {
+        audio_.set_level(now->level_at(velocity_));
         audio_.follow(*audio, fade_frames);
     }
     return true;
@@ -110,9 +111,12 @@ void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clip
         return clip != nullptr ? std::get_if<MidiClipNode>(&clip->content) : nullptr;
     };
     const auto play = [&](Tick from, Tick to) noexcept EVENFLOW_REALTIME {
+        const ClipNode* const clip =
+            midi_.is_playing() ? find_clip(clips, midi_.playing_clip()) : nullptr;
         const MidiClipNode* const notes =
-            midi_.is_playing() ? notes_of(midi_.playing_clip()) : nullptr;
+            clip != nullptr ? std::get_if<MidiClipNode>(&clip->content) : nullptr;
         if (notes != nullptr) {
+            midi_.set_level(clip->level_at(velocity_));
             midi_.render(block, from, to, *notes, out);
         }
     };
@@ -133,6 +137,7 @@ void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clip
         const Change& change = changes_[next_change_];
         play(from, change.tick);
         if (change.starts) {
+            velocity_ = change.velocity;
             start(change.clip, change.tick, change.frame, change.into);
         } else {
             midi_.stop(change.frame, out);
@@ -172,6 +177,8 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
         if (!change.starts) {
             audio_.stop(fade_frames);
         } else if (const AudioClipNode* const audio = audio_of(change.clip)) {
+            velocity_ = change.velocity;
+            audio_.set_level(find_clip(clips, change.clip)->level_at(velocity_));
             audio_.start(change.clip, *audio, fade_frames, change.into, change.over);
         }
     }

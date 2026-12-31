@@ -67,6 +67,7 @@ private:
     // ---- What there is (graph_builder.cpp)
     void add_song();
     void add_ports();
+    void add_pads();
     void add_cv_lines();
     void add_track(const Track& track, TrackNode& node);
     // Its Sends, what Audio Tracks take in from it, and the Devices that listen to it.

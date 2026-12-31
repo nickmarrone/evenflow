@@ -94,6 +94,7 @@ public:
         bool active = true;
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger;
         bool legato = false;
+        double velocity_to_volume = 0.0;
         engine::NextAction next_action;
         // Its bars: the clip's, or else the Project's.
         engine::TimeSignature signature;
@@ -213,6 +214,8 @@ public:
     std::string set_active(const Target& target, bool active);
     std::string set_launch_mode(const Target& target, engine::LaunchMode mode);
     std::string set_legato(const Target& target, bool legato);
+    // As typed, from 0 to 100 % (GRID-81).
+    std::string set_velocity_to_volume(const Target& target, const std::string& percent);
     std::string set_next_action(const Target& target, const engine::NextAction& action,
                                 Gesture gesture = {});
     // Empty: the Project's, Global.

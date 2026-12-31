@@ -48,6 +48,7 @@ struct ClipNode {
     LaunchMode launch_mode = LaunchMode::trigger;
     // Starts as far in as the clip it replaces is (GRID-36).
     bool legato = false;
+    double velocity_to_volume = 0.0; // GRID-81
     std::variant<AudioClipNode, MidiClipNode> content;
     // Set once all of the track's clips are there (compile_next_actions()).
     NextActionNode next{};
@@ -55,6 +56,12 @@ struct ClipNode {
     std::vector<ClipPiece> pieces{};
     // It is recorded into its Slot, or was just now: see there.
     std::shared_ptr<SlotRecording> recording{};
+
+    // How loud a launch with that velocity, from 0 to 1, lets it be.
+    [[nodiscard]] double level_at(double velocity) const noexcept EVENFLOW_REALTIME
+    {
+        return 1.0 - velocity_to_volume * (1.0 - velocity);
+    }
 };
 
 class TimelineRuns;
@@ -96,6 +103,7 @@ public:
         ClipId clip{};       // the one that starts,
         Into into{};         // and how far in
         TakeOver over{};     // from the one before it
+        double velocity = 1.0; // of the launch
         // For a recording (REC-2): it is the Grid's, and not the Timeline's, and with it the
         // track goes back to that.
         bool grid = false;
@@ -264,6 +272,7 @@ private:
     std::optional<Reached> reached_{};
     std::optional<Into> nudged_{};
     std::optional<double> since_{};
+    double velocity_ = 1.0; // with which the clip playing was launched
     std::size_t rendered_ = 0; // frames of the block
     std::array<std::optional<Ahead>, AudioPlayer::most_prepared> ahead_{};
     std::array<Change, max_changes> changes_{};

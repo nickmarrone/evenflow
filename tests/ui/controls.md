@@ -468,7 +468,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Reversed` | A clip is reversed from the menu, and in its tab |
-| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
+| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Velocity to volume`, `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | Of a clip on the Timeline: `Position`, `Length`, `Fade in`, `Fade out`, their curves, `Crossfade`, `Crossfade shape` (`Equal power`, `Equal gain`) | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Formants` (`Keep formants`) | A clip's gain, pitch and Stretch mode are set |

@@ -496,6 +496,10 @@ public:
     // A Scene's launch control (GRID-10): launches every clip in its row and
     // stops the tracks whose Slot in it is empty, all on the same boundary.
     void launch_scene(std::size_t scene);
+    // For what pads do: a Scene was launched by one, and an empty Slot pressed, which as with
+    // the mouse is its record control, or else its stop mark (GRID-80, GRID-40). Where blocks of
+    // pads go from is told to the engine too, so this is to be called often.
+    void follow_pads();
     // Whether launching the Scene that is selected moves the selection to the next
     // (GRID-43).
     void set_selects_next_scene(bool on) noexcept { selects_next_scene_ = on; }
@@ -600,6 +604,7 @@ private:
     ProjectEditor& editor_;
     // "Something is being recorded there", if it is.
     [[nodiscard]] std::string why_not_there(std::size_t track, std::size_t scene) const;
+    void move_on_from_scene(std::size_t scene);
     void show_recording(SlotView& view, std::size_t track, std::size_t scene) const;
 
     SlotRecorder* slots_ = nullptr;

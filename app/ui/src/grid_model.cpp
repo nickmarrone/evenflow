@@ -1905,6 +1905,45 @@ void GridModel::launch(std::size_t track, std::size_t scene)
 void GridModel::launch_scene(std::size_t scene)
 {
     (void)engine_.launch_scene(project_.scenes().at(scene).id);
+    move_on_from_scene(scene);
+}
+
+void GridModel::follow_pads()
+{
+    using Kind = Selection::Kind;
+    const Selection now = selection();
+    if ((now.kind == Kind::scene || now.kind == Kind::clip || now.kind == Kind::empty_slot)
+        && now.scene < scene_count()) {
+        engine_.set_selected_scene(scene_id(now.scene));
+    }
+    for (const engine::PadPress& press : engine_.take_pad_presses()) {
+        const auto& scenes = project_.scenes();
+        const auto& tracks = project_.tracks();
+        const auto row = std::ranges::find(scenes, press.scene, &engine::Scene::id);
+        if (row == scenes.end()) {
+            continue;
+        }
+        const auto scene = static_cast<std::size_t>(row - scenes.begin());
+        if (!press.track) {
+            move_on_from_scene(scene);
+            continue;
+        }
+        const auto column = std::ranges::find(tracks, *press.track, &engine::Track::id);
+        if (column == tracks.end() || !column->slots.at(scene).empty()) {
+            continue; // it was edited meanwhile
+        }
+        const auto track = static_cast<std::size_t>(column - tracks.begin());
+        const SlotView view = slot(track, scene);
+        if (view.record != SlotView::Record::no) {
+            press_record(track, scene);
+        } else if (view.stop_mark) {
+            (void)engine_.stop_track(*press.track);
+        }
+    }
+}
+
+void GridModel::move_on_from_scene(std::size_t scene)
+{
     const Selection selected = selection();
     if (selects_next_scene_ && selected.kind == Selection::Kind::scene && selected.scene == scene
         && scene + 1 < project_.scenes().size()) {

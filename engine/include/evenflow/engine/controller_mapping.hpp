@@ -5,9 +5,11 @@
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/pick_up.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -117,6 +119,55 @@ struct ControllerMapping {
     double step = 0.01;
 
     friend bool operator==(const ControllerMapping&, const ControllerMapping&) = default;
+};
+
+enum class PadMappingId : std::uint64_t {};
+
+// A pad that is the launch control of a Slot or a Scene, or a block of them for a block of
+// those (GRID-80, GRID-82).
+struct PadMapping {
+    PadMappingId id{};
+    // The input port's name, as a ControllerMapping's.
+    std::string port;
+    // The first pad: `number` is its note, or what else it sends.
+    ControlMessages control{.kind = ControlKind::note};
+    // The last one's number. The pads go along the tracks, and row by row from Scene to
+    // Scene; where controllers count their rows from the bottom, the numbers of the later rows
+    // are the lower ones.
+    std::uint8_t last = 0;
+    // The track of the first pad's Slot, and those beside it follow; none for Scenes.
+    std::optional<TrackId> track{};
+    // The first pad's Scene; none for the one that is selected.
+    std::optional<SceneId> scene{};
+    int across = 1; // so many tracks,
+    int down = 1;   // and so many Scenes
+    // The messages go to the tracks as well (MAP-2).
+    bool passes_on = false;
+
+    // How far the numbers of a row are from those of the row before it.
+    [[nodiscard]] int row_step() const noexcept EVENFLOW_REALTIME;
+    // What a message does to which pad, counted along the rows; none if it is no pad's.
+    struct Hit {
+        std::size_t pad = 0;
+        bool down = false;
+        double velocity = 1.0; // of a note, from 0 to 1; a button has all of it
+    };
+    [[nodiscard]] std::optional<Hit> hit(const MidiMessage& message) const noexcept
+        EVENFLOW_REALTIME;
+
+    friend bool operator==(const PadMapping&, const PadMapping&) = default;
+};
+// Why it cannot be; none where it can. Whether its track and Scene exist is the Project's to
+// say.
+[[nodiscard]] std::optional<std::string> refusal(const PadMapping& mapping);
+
+// Something that a pad did and the engine leaves to the UI: an empty Slot was pressed, which
+// records or stops its track, or with no track, a Scene was launched.
+struct PadPress {
+    std::optional<TrackId> track{};
+    SceneId scene{};
+
+    friend bool operator==(const PadPress&, const PadPress&) = default;
 };
 
 } // namespace evenflow::engine

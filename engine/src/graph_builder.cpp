@@ -129,9 +129,55 @@ void GraphBuilder::add_ports()
                  .port = static_cast<std::size_t>(port - device_.midi_inputs.begin())});
         }
     }
+    add_pads();
     for (std::size_t n = 0; n < device_.hardware_outputs.size(); ++n) {
         graph_.hardware_[n].left = device_.hardware_outputs[n].left;
         graph_.hardware_[n].right = device_.hardware_outputs[n].right;
+    }
+}
+
+void GraphBuilder::add_pads()
+{
+    using Kind = PadNode::Target::Kind;
+    for (const PadMapping& mapping : project_.pad_mappings()) {
+        const auto port =
+            std::ranges::find(device_.midi_inputs, mapping.port, &MidiInputPort::name);
+        if (port == device_.midi_inputs.end() || !port->remote) {
+            continue;
+        }
+        const auto across = static_cast<std::size_t>(mapping.across);
+        PadNode node;
+        node.mapping = mapping;
+        node.port = static_cast<std::size_t>(port - device_.midi_inputs.begin());
+        node.held.resize(across * static_cast<std::size_t>(mapping.down));
+        for (const Scene& scene : project_.scenes()) {
+            node.scenes.push_back(scene.id);
+        }
+        if (mapping.track) {
+            node.targets.resize(node.scenes.size() * across);
+            const std::vector<Track>& tracks = project_.tracks();
+            const auto first = std::ranges::find(tracks, *mapping.track, &Track::id);
+            const auto left = static_cast<std::size_t>(tracks.end() - first);
+            for (std::size_t n = 0; n < std::min(across, left); ++n) {
+                const Track& track = first[static_cast<std::ptrdiff_t>(n)];
+                if (track.kind == TrackKind::return_track) {
+                    break;
+                }
+                for (std::size_t scene = 0; scene < node.scenes.size(); ++scene) {
+                    PadNode::Target& target = node.targets[scene * across + n];
+                    target.track = track.id;
+                    if (track.kind == TrackKind::group) {
+                        target.kind = Kind::group;
+                    } else if (track.slots[scene].empty()) {
+                        target.kind = Kind::empty;
+                    } else {
+                        target.kind = Kind::clip;
+                        target.clip = track.slots[scene].clip->id;
+                    }
+                }
+            }
+        }
+        graph_.pads_.push_back(std::move(node));
     }
 }
 

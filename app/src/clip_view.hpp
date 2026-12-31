@@ -279,6 +279,7 @@ private:
     ChoiceBox quantization_;
     NamedRow quantization_row_{"At", quantization_};
     juce::ToggleButton legato_{"Legato"};
+    TextField velocity_{"Velocity"};
     NextActionEditor next_action_;
 
     std::optional<Chosen> chosen_;

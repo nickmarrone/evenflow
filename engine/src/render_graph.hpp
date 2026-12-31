@@ -808,6 +808,27 @@ struct TriggerNode {
     bool down = false;
 };
 
+// Pads that launch, on a port that is there and has Remote on.
+struct PadNode {
+    struct Target {
+        enum class Kind : std::uint8_t { none, empty, clip, group };
+        Kind kind = Kind::none;
+        TrackId track{};
+        ClipId clip{};
+    };
+    PadMapping mapping{};
+    std::size_t port = 0;
+    std::vector<SceneId> scenes;
+    // Of every Scene, those of as many tracks as the block has across; none for Scenes.
+    std::vector<Target> targets;
+    // For each pad that is down, the clip it holds, wherever the block is by then.
+    struct Held {
+        TrackId track{};
+        ClipId clip{};
+    };
+    std::vector<std::optional<Held>> held;
+};
+
 class RenderGraph {
 public:
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
@@ -956,17 +977,18 @@ public:
     void change_to(std::optional<TrackId> track, bool grid) noexcept EVENFLOW_REALTIME;
     void stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // The clip's own launch control goes down or up (GRID-30), as launch_clip().
-    void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked) noexcept
-        EVENFLOW_REALTIME;
+    void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked,
+                    double velocity = 1.0) noexcept EVENFLOW_REALTIME;
     // With the Project's launch quantization (GRID-3). A Group's tracks too
     // (GRP-6).
     void stop_track(TrackId track, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // As one action (GRID-10, GRID-11): every launch and stop waits for the same
     // boundary, with the Project's launch quantization.
-    void launch_scene(SceneId scene, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
-    // Only of the tracks in this Group (GRP-6).
-    void launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept
+    void launch_scene(SceneId scene, std::optional<Tick> asked, double velocity = 1.0) noexcept
         EVENFLOW_REALTIME;
+    // Only of the tracks in this Group (GRP-6).
+    void launch_group(TrackId group, SceneId scene, std::optional<Tick> asked,
+                      double velocity = 1.0) noexcept EVENFLOW_REALTIME;
     // Copies the mixer's settings from `project` to this graph's tracks, found
     // by id, and to Main. UI thread, any time, even while the graph plays: it
     // only stores to atomics. A track the graph does not have is skipped (it
@@ -1088,6 +1110,7 @@ public:
     {
         return triggers_;
     }
+    [[nodiscard]] std::span<PadNode> pads() noexcept EVENFLOW_REALTIME { return pads_; }
     [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
     {
         return controllers_;
@@ -1311,8 +1334,8 @@ public:
                            std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     // Launches the Scene's row, or with `group` what it has of that Group's tracks.
-    void launch_row(SceneId scene, std::optional<TrackId> group,
-                    std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
+    void launch_row(SceneId scene, std::optional<TrackId> group, std::optional<Tick> asked,
+                    double velocity) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     // A Layer of a Stack on any track or Main; null if none has it.
@@ -1384,6 +1407,7 @@ private:
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
     std::vector<TriggerNode> triggers_;
+    std::vector<PadNode> pads_;
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

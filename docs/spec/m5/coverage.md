@@ -20,9 +20,9 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
 | MAP-11 | Not built yet: T7 |
 | MAP-12 | Not built yet: T7 |
-| GRID-80 | Not built yet: T5 |
-| GRID-81 | Not built yet: T5 |
-| GRID-82 | Not built yet: T5 |
+| GRID-80 | `engine/pad_mapping_test.cpp`, `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
+| GRID-81 | `engine/pad_mapping_test.cpp`, `ui/clip_view_test.cpp` |
+| GRID-82 | `engine/pad_mapping_test.cpp` |
 | MAP-13 | Not built yet: T6 |
 | MAP-14 | Not built yet: T6 |
 | CUE-1 | Not built yet: T8 |

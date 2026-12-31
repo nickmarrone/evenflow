@@ -106,6 +106,9 @@ void TrackLaunches::ask(Action action, std::optional<Tick> asked,
     } else if (step(quantization) > 0) {
         waiting_ = action;
         waiting_.tick = next_launch_boundary(*asked, quantization, meter_);
+    } else if (*asked > begins_) {
+        waiting_ = action; // on that tick of the block
+        waiting_.tick = *asked;
     } else {
         waiting_ = {};
         now_ = action;
@@ -114,12 +117,13 @@ void TrackLaunches::ask(Action action, std::optional<Tick> asked,
 
 void TrackLaunches::launch(const ClipNode& clip, std::optional<Tick> asked,
                          const LaunchQuantization& quantization,
-                         std::optional<Tempo> tempo) noexcept EVENFLOW_REALTIME
+                         std::optional<Tempo> tempo, double velocity) noexcept
+    EVENFLOW_REALTIME
 {
     if (clip.active) {
         held_ = {};
-        ask({.kind = Action::Kind::launch, .clip = clip.id, .tempo = tempo}, asked,
-            quantization);
+        ask({.kind = Action::Kind::launch, .clip = clip.id, .tempo = tempo, .velocity = velocity},
+            asked, quantization);
     }
 }
 
@@ -226,7 +230,7 @@ bool TrackLaunches::waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIM
 }
 
 void TrackLaunches::press(const ClipNode& clip, std::optional<Tick> asked,
-                        const ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+                        const ClipPlayer& sound, double velocity) noexcept EVENFLOW_REALTIME
 {
     if (!clip.active) {
         return;
@@ -242,11 +246,11 @@ void TrackLaunches::press(const ClipNode& clip, std::optional<Tick> asked,
         } else if (plays) {
             stop(asked, quantization);
         } else {
-            launch(clip, asked, quantization);
+            launch(clip, asked, quantization, std::nullopt, velocity);
         }
         return;
     }
-    launch(clip, asked, quantization);
+    launch(clip, asked, quantization, std::nullopt, velocity);
     if (clip.launch_mode == LaunchMode::gate
         || (clip.launch_mode == LaunchMode::repeat && step(quantization) > 0)) {
         held_ = {.clip = clip.id, .mode = clip.launch_mode};
@@ -276,6 +280,7 @@ void TrackLaunches::release(const ClipNode& clip, std::optional<Tick> asked,
 
 void TrackLaunches::follow_transport(const TransportBlock& block) noexcept EVENFLOW_REALTIME
 {
+    begins_ = block.first_tick();
     if (block.halts()) {
         waiting_ = {};
         held_ = {};
@@ -496,8 +501,8 @@ std::optional<TrackLaunches::Due> TrackLaunches::next_due(const TransportBlock& 
 }
 
 void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place, const Due& at,
-                             std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
-    EVENFLOW_REALTIME
+                             std::span<const ClipNode> clips, ClipPlayer& sound,
+                             double velocity) noexcept EVENFLOW_REALTIME
 {
     if (clip.recording != nullptr && record_clip(clip, at, sound)) {
         return;
@@ -522,6 +527,7 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
                   .tick = at.tick,
                   .clip = clip.id,
                   .into = into,
+                  .velocity = velocity,
                   .grid = true});
     playing_ = {.clip = clip.id,
                 .part = part_of(clip),
@@ -577,7 +583,7 @@ void TrackLaunches::carry_out(const Action& action, const Due& at,
             timeline.follower.join(timeline.block, at.tick, at.frame, *timeline.runs, sound);
         }
     } else if (const ClipNode* const clip = find_clip(clips, action.clip)) {
-        start_clip(*clip, action.place, at, clips, sound);
+        start_clip(*clip, action.place, at, clips, sound, action.velocity);
     }
 }
 
