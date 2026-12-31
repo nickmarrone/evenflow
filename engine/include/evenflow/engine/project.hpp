@@ -15,6 +15,7 @@
 #include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/media.hpp>
 #include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/scales.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -273,6 +274,8 @@ struct MidiClip : ClipBasics {
     std::vector<MidiNote> notes;
     // What the controllers do in it (MID-43), at most one curve for each, in their order.
     std::vector<ControllerCurve> controllers{};
+    // What its notes are edited by (NOTE-9); it changes no sound.
+    std::optional<Scale> scale{};
 
     // The part of the clip that plays (MID-10, AUD-40), in ticks from the
     // clip's start: from `start` up to, not including, the region's end,
@@ -770,6 +773,19 @@ struct Scene {
     friend bool operator==(const Scene&, const Scene&) = default;
 };
 
+enum class PlaceId : std::uint64_t {};
+
+// A named point of the Timeline to go to (TLN-14).
+struct Place {
+    PlaceId id{};
+    Tick at = 0; // from 0 on; no two are on one tick
+    std::string name; // may be empty
+    std::optional<Colour> colour{};
+    bool stops = false; // *Stop here*: playing ends as it is reached (TLN-17)
+
+    friend bool operator==(const Place&, const Place&) = default;
+};
+
 // A clip and where it is: its track, its Scene or the Timeline, and itself, of one kind or
 // the other.
 struct ClipPlace {
@@ -867,8 +883,10 @@ private:
     TempoMap tempo_map_;
     LoopRange loop_range_;
     Crossfader crossfader_;
+    std::vector<Place> places_; // by their ticks
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
+    std::optional<Scale> scale_{}; // NOTE-9
     bool next_actions_ = true;
     Track main_;
     std::uint64_t next_id_ = 1;
@@ -954,6 +972,19 @@ public:
     void set_loop_range(const LoopRange& range);
     void set_loops(bool on) noexcept { loops_ = on; }
 
+    // The places of the Timeline (TLN-14), from its start on. To add or move one throws
+    // std::invalid_argument for a tick below 0 or one that has a place already, and each of the
+    // others std::out_of_range if there is no such place.
+    [[nodiscard]] const std::vector<Place>& places() const noexcept { return places_; }
+    [[nodiscard]] const Place* place(PlaceId id) const noexcept;
+    [[nodiscard]] const Place* place_at(Tick tick) const noexcept;
+    PlaceId add_place(Tick at, std::string name);
+    void move_place(PlaceId id, Tick to);
+    void rename_place(PlaceId id, std::string name);
+    void set_place_colour(PlaceId id, std::optional<Colour> colour);
+    void set_place_stops(PlaceId id, bool stops);
+    void remove_place(PlaceId id);
+
     // How it is recorded, which is saved and which an undo leaves as it is (PRJ-48).
     [[nodiscard]] const RecordSettings& record_settings() const noexcept
     {
@@ -974,6 +1005,10 @@ public:
     // set_cv_limit() throws std::invalid_argument.
     [[nodiscard]] double cv_limit() const noexcept { return cv_limit_; }
     void set_cv_limit(double volts);
+    // The scale that new clips of notes take over, or none (NOTE-9). Throws
+    // std::invalid_argument for one that is not valid().
+    [[nodiscard]] const std::optional<Scale>& scale() const noexcept { return scale_; }
+    void set_scale(const std::optional<Scale>& scale);
 
     // The global launch quantization (TR-10), one bar until set.
     [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
@@ -1456,6 +1491,16 @@ public:
     // place_notes(). Throws what it does, and for a clip that is not there as
     // add_midi_note() does; the clip is then unchanged.
     void place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy);
+    // Gives the clip other notes, as the tools for several make them (note_tools.hpp). Throws
+    // std::invalid_argument unless they satisfy valid_notes(), and for a clip that is not
+    // there as add_midi_note() does; the clip is then unchanged.
+    void set_midi_notes(ClipId id, std::vector<MidiNote> notes);
+    // The scale that its notes are edited by, or none. Throws as set_scale() does.
+    void set_midi_clip_scale(ClipId id, const std::optional<Scale>& scale);
+    // The clip turned round in time, and `times` / `parts` as long (NOTE-5): notes, the curves
+    // of controllers, and what plays and goes round (midi_clip_transforms.hpp).
+    void reverse_midi_clip(ClipId id);
+    void stretch_midi_clip(ClipId id, Tick times, Tick parts);
     // Removes the notes at `indices` in the clip's notes, all or none. Throws
     // std::out_of_range for an index past the last note and
     // std::invalid_argument for one given twice.
@@ -2189,8 +2234,10 @@ private:
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;
+    std::vector<Place> places_; // by their ticks
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
+    std::optional<Scale> scale_{}; // NOTE-9
     bool next_actions_ = true;
     Track main_;
     // A new id, never made before while the Project has been open.

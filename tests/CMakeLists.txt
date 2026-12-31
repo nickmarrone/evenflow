@@ -241,6 +241,10 @@ add_executable(evenflow_tests
     engine/media_search_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/note_makers_test.cpp
+    engine/note_odds_test.cpp
+    engine/note_tools_test.cpp
+    engine/note_transforms_test.cpp
     engine/missing_media_test.cpp
     engine/clock_source_test.cpp
     engine/clock_tempo_test.cpp
@@ -295,6 +299,7 @@ add_executable(evenflow_tests
     engine/locate_test.cpp
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
+    engine/places_test.cpp
     engine/timeline_playback_test.cpp
     engine/sound_memory_test.cpp
     engine/takes_test.cpp

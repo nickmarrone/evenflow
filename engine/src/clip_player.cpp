@@ -128,6 +128,13 @@ void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clip
             }
         };
     Tick from = block.first_tick();
+    if (!block.playing() || block.halts()) {
+        jumps_ = 0;
+    } else if (goes_on_at_ && *goes_on_at_ != from) {
+        ++jumps_;
+    }
+    goes_on_at_ = block.playing() ? std::optional(block.end_tick()) : std::nullopt;
+    midi_.set_jumps(jumps_);
     if (nudged_ && midi_.is_playing()) {
         start(midi_.playing_clip(), from, 0, *nudged_);
         nudged_.reset();

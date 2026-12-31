@@ -646,6 +646,7 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
         clip.length = length;
         clip.notes = std::move(there.notes);
         clip.controllers = std::move(controllers);
+        clip.scale = project.scale();
         TimelineClip placed;
         placed.position = from;
         placed.length = to - from;

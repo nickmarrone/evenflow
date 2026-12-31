@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace evenflow::engine {
@@ -245,6 +246,7 @@ TimelineClip consolidated_notes(const Project& project, const TrackSpan& span)
     // Joined where they go on from one to the next, so that notes over a cut stay whole.
     const std::vector<TimelineClip> clips =
         joined_clips(project.track(span.track).timeline, song);
+    std::map<std::tuple<std::size_t, Tick, std::uint16_t>, std::uint16_t> groups;
     for (std::size_t n = 0; n < clips.size(); ++n) {
         const TimelineClip& clip = clips[n];
         const Tick length = heard_until(clips, n, song) - clip.position;
@@ -252,15 +254,27 @@ TimelineClip consolidated_notes(const Project& project, const TrackSpan& span)
             const Tick start = std::max(from, span.from);
             const Tick end = std::min(to, span.to);
             if (start < end) {
-                made.notes.push_back({.pitch = note.pitch,
-                                      .start = start - span.from,
-                                      .length = end - start,
-                                      .velocity = note.velocity});
+                MidiNote& there = made.notes.emplace_back(note);
+                there.start = start - span.from;
+                there.length = end - start;
+                // Of one that is cut, as many repeats as are left.
+                there.repeats = static_cast<std::uint8_t>(
+                    std::max<Tick>((note.repeats * there.length + note.length - 1) / note.length, 1));
+                if (note.group != 0) {
+                    // Each pass still chooses for itself (NOTE-7).
+                    there.group = groups
+                                      .try_emplace({n, from - note.start, note.group},
+                                                   static_cast<std::uint16_t>(groups.size() + 1))
+                                      .first->second;
+                }
             }
         });
     }
     std::ranges::sort(made.notes, note_order);
     made.controllers = controllers_over(project, span);
+    if (const auto first = clips_in(project, span); !first.empty() && first.front().clip.is_midi()) {
+        made.scale = first.front().clip.midi()->scale;
+    }
     take_looks(made, project, span);
     TimelineClip placed;
     placed.length = made.length;

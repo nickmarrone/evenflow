@@ -169,7 +169,7 @@ std::vector<Heard> notes_in(const TimelineClip& clip, const TickSpan& span, cons
     std::vector<Heard> notes;
     for_each_note(clip, song, span.to - clip.position,
                   [&](const MidiNote& note, Tick from, Tick to) {
-                      if (from >= span.from) {
+                      if (from >= span.from && !note.off) {
                           notes.push_back(
                               {.from = from, .to = to, .pitch = note.pitch, .velocity = note.velocity});
                       }

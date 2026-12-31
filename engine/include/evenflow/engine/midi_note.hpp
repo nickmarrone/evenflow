@@ -16,19 +16,32 @@ struct MidiNote {
     static constexpr std::uint8_t max_pitch = 127;
     static constexpr std::uint8_t min_velocity = 1;
     static constexpr std::uint8_t max_velocity = 127;
+    static constexpr std::uint8_t max_chance = 100;
+    static constexpr std::uint8_t max_repeats = 16;
 
     std::uint8_t pitch = 60;
     Tick start = 0;
     Tick length = ticks_per_quarter_note;
     std::uint8_t velocity = 100;
+    // Switched off, it stays in the clip and makes no sound (NOTE-3).
+    bool off = false;
+    // With which it plays at each pass, in per cent (NOTE-6). In a group, its weight among them.
+    std::uint8_t chance = max_chance;
+    // The most that is added to its velocity at random, for each of its repeats anew.
+    std::uint8_t velocity_spread = 0;
+    // How often it is played within its length, each time as long as the others.
+    std::uint8_t repeats = 1;
+    // Of the notes of a clip with the same number one plays at each pass (NOTE-7); 0 is none.
+    std::uint16_t group = 0;
 
     // Whether the note's own values are in range (MID-3): the pitch and
     // velocity are MIDI values, it starts at tick 0 or later and lasts
-    // longer than nothing.
+    // longer than nothing, and its chance, spread and repeats are possible ones.
     [[nodiscard]] constexpr bool valid() const noexcept
     {
         return pitch <= max_pitch && velocity >= min_velocity && velocity <= max_velocity
-               && start >= 0 && length > 0;
+               && start >= 0 && length > 0 && chance <= max_chance
+               && velocity_spread <= max_velocity && repeats >= 1 && repeats <= max_repeats;
     }
     // The tick after the note's last.
     [[nodiscard]] constexpr Tick end() const noexcept { return start + length; }

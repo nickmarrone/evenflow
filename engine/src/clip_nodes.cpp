@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 #include <variant>
 
@@ -60,11 +61,16 @@ ClipNode recording_node(const std::shared_ptr<SlotRecording>& recording,
 
 MidiClipNode notes_of(const MidiClip& clip)
 {
-    return MidiClipNode{.notes = clip.notes,
+    const bool loops = clip.loop && clip.loop_end() > clip.loop_begin();
+    PlayedNotes played =
+        loops ? played_notes(clip.notes, std::min(clip.start, clip.loop_begin()), clip.loop_end())
+              : played_notes(clip.notes, clip.start, clip.region_end());
+    return MidiClipNode{.notes = std::move(played.notes),
+                        .odds = std::move(played.odds),
                         .controllers = clip.controllers,
                         .start = clip.start,
                         .region_end = clip.region_end(),
-                        .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
+                        .loop = loops,
                         .loop_begin = clip.loop_begin(),
                         .loop_end = clip.loop_end()};
 }

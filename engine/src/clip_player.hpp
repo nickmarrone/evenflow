@@ -268,6 +268,9 @@ private:
 
     AudioPlayer audio_; // idle on a MIDI Track
     MidiPlayer midi_;   // idle on an Audio Track
+    // Of the transport since it started, and the tick it is at next unless it jumps (NOTE-6).
+    std::uint64_t jumps_ = 0;
+    std::optional<Tick> goes_on_at_;
     ClipPlaces places_;
     std::optional<Reached> reached_{};
     std::optional<Into> nudged_{};

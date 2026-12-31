@@ -439,6 +439,12 @@ public:
     // The transport stops by itself where it comes to this tick, on the sample. Before
     // prepare(), for an export.
     void stop_at(Tick tick) noexcept { stop_at_ = tick; }
+    // Any thread: whether playing ends where a place says so (TLN-17), as it does at first. An
+    // export goes past them.
+    void set_stops_at_places(bool stops) noexcept
+    {
+        stops_at_places_.store(stops, std::memory_order_relaxed);
+    }
 
     // Holds the CV output `name` at the raw voltage `volts`, calibration not
     // applied, whatever the Project asks, for the calibration flow (CV-3); an
@@ -963,6 +969,7 @@ private:
     std::map<TrackId, std::vector<HeldBack>> held_back_; // of those that are played live
     std::map<TrackId, std::size_t> starts_late_; // how late the clips of each go into its chain
     std::optional<Tick> stop_at_;
+    std::atomic<bool> stops_at_places_{true};
     // The device's frames since the engine was made, before this block, and before the part of
     // it that is rendered.
     std::uint64_t device_frame_ = 0;

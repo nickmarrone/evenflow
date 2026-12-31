@@ -68,9 +68,24 @@ void MidiPlayer::rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept
     told_ = make_none_told();
 }
 
-std::uint8_t MidiPlayer::velocity_of(const MidiNote& note) const noexcept EVENFLOW_REALTIME
+void MidiPlayer::begin_pass(Tick began) noexcept EVENFLOW_REALTIME
 {
-    return static_cast<std::uint8_t>(std::max(std::lround(note.velocity * level_), 1L));
+    pass_ = ClipPass{.clip = static_cast<std::uint64_t>(clip_), .began = began, .jumps = jumps_}
+                .place();
+}
+
+std::uint8_t MidiPlayer::velocity_of(const MidiClipNode& clip, std::size_t n) const noexcept
+    EVENFLOW_REALTIME
+{
+    int velocity = clip.notes[n].velocity;
+    if (!clip.odds.empty()) {
+        if (!plays(clip.odds[n], pass_)) {
+            return 0;
+        }
+        velocity = std::min<int>(velocity + velocity_drawn(clip.odds[n], pass_),
+                                 MidiNote::max_velocity);
+    }
+    return static_cast<std::uint8_t>(std::max(std::lround(velocity * level_), 1L));
 }
 
 void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
@@ -93,6 +108,7 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     anchor_clip_ = from;
     anchor_transport_ = at;
     position_ = from;
+    begin_pass(at - (from - since));
     tell_controllers(clip, from, frame, out); // before its first note
     if (!resumes) {
         return;
@@ -101,11 +117,12 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     for (std::size_t n = first_note_from(clip.notes, since); n < end; ++n) {
         const MidiNote& note = clip.notes[n];
         const Tick ends = std::min(note.end(), clip.segment_end());
-        if (ends > from) {
+        const std::uint8_t velocity = velocity_of(clip, n);
+        if (ends > from && velocity > 0) {
             // Notes of one pitch do not overlap, so none sounds yet.
             ends_at_[note.pitch] = at + (ends - from);
             ++sounding_;
-            out.note_on(note.pitch, velocity_of(note), frame);
+            out.note_on(note.pitch, velocity, frame);
         }
     }
 }
@@ -185,6 +202,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             end_all(frame, out);
             anchor_clip_ = clip.loop_begin;
             anchor_transport_ = cursor;
+            begin_pass(cursor);
             next_note_ = first_note_from(clip.notes, clip.loop_begin);
         }
         tell_controllers(clip, anchor_clip_ + (cursor - anchor_transport_), frame, out);
@@ -195,14 +213,18 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
                 || anchor_transport_ + (note.start - anchor_clip_) > cursor) {
                 break;
             }
+            const std::uint8_t velocity = velocity_of(clip, next_note_);
             ++next_note_;
+            if (velocity == 0) {
+                continue;
+            }
             if (ends_at_[note.pitch] != not_sounding) {
                 end_note(note.pitch, frame, out);
             }
             ends_at_[note.pitch] =
                 anchor_transport_ + (std::min(note.end(), clip.segment_end()) - anchor_clip_);
             ++sounding_;
-            out.note_on(note.pitch, velocity_of(note), frame);
+            out.note_on(note.pitch, velocity, frame);
         }
     }
     position_ = anchor_clip_ + (to - anchor_transport_);

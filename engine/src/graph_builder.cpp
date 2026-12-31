@@ -93,6 +93,11 @@ void GraphBuilder::add_song()
     if (project_.loops()) {
         graph_.loop_ = graph_.range_;
     }
+    for (const Place& place : project_.places()) {
+        if (place.stops) {
+            graph_.stops_.push_back(place.at);
+        }
+    }
     for (const Scene& scene : project_.scenes()) {
         graph_.scenes_.push_back(SceneNode{.id = scene.id,
                                     .tempo = scene.tempo,

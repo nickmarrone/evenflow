@@ -14,6 +14,7 @@
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/media.hpp>
+#include <evenflow/engine/midi_clip_transforms.hpp>
 #include <evenflow/engine/midi_file.hpp>
 
 
@@ -219,6 +220,71 @@ void Project::set_loop_range(const LoopRange& range)
             "Project: the loop range is at least a 1/16 note long and starts at tick 0 or later");
     }
     loop_range_ = range;
+}
+
+namespace {
+
+Place& find_place(std::vector<Place>& places, PlaceId id)
+{
+    const auto found = std::ranges::find(places, id, &Place::id);
+    if (found == places.end()) {
+        throw std::out_of_range("Project: no such place");
+    }
+    return *found;
+}
+
+} // namespace
+
+const Place* Project::place(PlaceId id) const noexcept
+{
+    const auto found = std::ranges::find(places_, id, &Place::id);
+    return found == places_.end() ? nullptr : &*found;
+}
+
+const Place* Project::place_at(Tick tick) const noexcept
+{
+    const auto found = std::ranges::find(places_, tick, &Place::at);
+    return found == places_.end() ? nullptr : &*found;
+}
+
+PlaceId Project::add_place(Tick at, std::string name)
+{
+    if (at < 0 || place_at(at) != nullptr) {
+        throw std::invalid_argument("Project: a place is at tick 0 or later, where there is none");
+    }
+    const PlaceId id{new_id()};
+    places_.insert(std::ranges::upper_bound(places_, at, {}, &Place::at),
+                   Place{.id = id, .at = at, .name = std::move(name)});
+    return id;
+}
+
+void Project::move_place(PlaceId id, Tick to)
+{
+    Place& moved = find_place(places_, id);
+    const Place* const there = place_at(to);
+    if (to < 0 || (there != nullptr && there != &moved)) {
+        throw std::invalid_argument("Project: a place is at tick 0 or later, where there is none");
+    }
+    moved.at = to;
+    std::ranges::sort(places_, {}, &Place::at);
+}
+
+void Project::rename_place(PlaceId id, std::string name)
+{
+    find_place(places_, id).name = std::move(name);
+}
+
+void Project::set_place_colour(PlaceId id, std::optional<Colour> colour)
+{
+    find_place(places_, id).colour = colour;
+}
+
+void Project::set_place_stops(PlaceId id, bool stops) { find_place(places_, id).stops = stops; }
+
+void Project::remove_place(PlaceId id)
+{
+    (void)find_place(places_, id);
+    std::erase_if(places_, [id](const Place& place) { return place.id == id; });
 }
 
 void Project::set_track_volume(TrackId track, double volume_db)
@@ -3012,6 +3078,23 @@ void Project::set_cv_limit(double volts)
     cv_limit_ = volts;
 }
 
+namespace {
+
+void require_scale(const std::optional<Scale>& scale)
+{
+    if (scale && !scale->valid()) {
+        throw std::invalid_argument("Project: a scale has a root from C to B, and a pitch");
+    }
+}
+
+} // namespace
+
+void Project::set_scale(const std::optional<Scale>& scale)
+{
+    require_scale(scale);
+    scale_ = scale;
+}
+
 void Project::set_amount_curve(AmountId amount, double curve)
 {
     ModulationAmount& target = this->amount(amount);
@@ -4349,6 +4432,7 @@ ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
     MidiClip clip;
     clip.name = "MIDI clip";
     clip.length = length;
+    clip.scale = scale_;
     TimelineClip placed;
     placed.clip = std::move(clip);
     placed.length = length;
@@ -4589,6 +4673,9 @@ void Project::insert_time(Tick at, Tick length)
     for (Track& track : tracks_) {
         drop_loose_crossfades(track); // by the tempo there is where they are now
     }
+    for (Place& place : places_) {
+        place.at += place.at >= at ? length : 0;
+    }
     if (loop_range_.start >= at) {
         loop_range_.start += length;
     }
@@ -4617,6 +4704,11 @@ void Project::remove_time(Tick from, Tick to)
     const auto after = [&](Tick tick) {
         return tick <= from ? tick : std::max(tick - length, from);
     };
+    // Those in what is taken out go with it.
+    std::erase_if(places_, [&](const Place& place) { return place.at >= from && place.at < to; });
+    for (Place& place : places_) {
+        place.at = after(place.at);
+    }
     loop_range_.start = after(loop_range_.start);
     loop_range_.end = std::max(after(loop_range_.end), loop_range_.start + LoopRange::least);
 }
@@ -5454,6 +5546,7 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
     clip.id = ClipId{new_id()};
     clip.name = "MIDI clip";
     clip.length = time_signature().ticks_per_bar();
+    clip.scale = scale_;
     target.clip = std::move(clip);
     return *target.clip.midi();
 }
@@ -5490,6 +5583,7 @@ std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file)
     for (std::size_t n = 0; n < parts.size(); ++n) {
         MidiClip& clip = clips.emplace_back();
         clip.id = ClipId{new_id()};
+        clip.scale = scale_;
         clip.name = !parts[n].name.empty() ? std::move(parts[n].name)
                     : parts.size() > 1     ? utf8(file.stem()) + " " + std::to_string(n + 1)
                                            : utf8(file.stem());
@@ -5636,6 +5730,38 @@ void Project::move_transient(ClipId id, std::size_t from, std::size_t to)
 void Project::place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy)
 {
     place_notes(midi_clip_in(id).notes, placements, copy);
+}
+
+void Project::set_midi_notes(ClipId id, std::vector<MidiNote> notes)
+{
+    MidiClip& clip = midi_clip_in(id);
+    if (!valid_notes(notes)) {
+        throw std::invalid_argument("Project: a clip's notes are in order, and those of one "
+                                    "pitch do not overlap");
+    }
+    clip.notes = std::move(notes);
+}
+
+void Project::set_midi_clip_scale(ClipId id, const std::optional<Scale>& scale)
+{
+    require_scale(scale);
+    midi_clip_in(id).scale = scale;
+}
+
+void Project::reverse_midi_clip(ClipId id)
+{
+    MidiClip& clip = midi_clip_in(id);
+    const Tick before = placed_end(id);
+    clip = reversed_clip(clip);
+    settle(id, before);
+}
+
+void Project::stretch_midi_clip(ClipId id, Tick times, Tick parts)
+{
+    MidiClip& clip = midi_clip_in(id);
+    const Tick before = placed_end(id);
+    clip = stretched_clip(clip, times, parts);
+    settle(id, before);
 }
 
 void Project::remove_midi_notes(ClipId id, std::span<const std::size_t> indices)
@@ -5918,8 +6044,10 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.tempo_map_ = tempo_map_;
     shot.loop_range_ = loop_range_;
     shot.crossfader_ = crossfader_;
+    shot.places_ = places_;
     shot.launch_quantization_ = launch_quantization_;
     shot.cv_limit_ = cv_limit_;
+    shot.scale_ = scale_;
     shot.next_actions_ = next_actions_;
     shot.main_ = main_;
     shot.modulators_ = modulators_;
@@ -6043,8 +6171,10 @@ void Project::restore(const ProjectSnapshot& snapshot)
     tempo_map_ = snapshot.tempo_map_;
     loop_range_ = snapshot.loop_range_;
     crossfader_ = snapshot.crossfader_;
+    places_ = snapshot.places_;
     launch_quantization_ = snapshot.launch_quantization_;
     cv_limit_ = snapshot.cv_limit_;
+    scale_ = snapshot.scale_;
     next_actions_ = snapshot.next_actions_;
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
@@ -6061,7 +6191,9 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
+        || a.places_ != b.places_
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
+        || a.scale_ != b.scale_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
         || a.amounts_ != b.amounts_ || a.controller_mappings_ != b.controller_mappings_
