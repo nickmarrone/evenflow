@@ -24,7 +24,8 @@ constexpr int margin = 6;
 constexpr int padding = 12;
 constexpr int gap = 6;
 constexpr int column_gap = 16;
-constexpr int heading_height = 24;
+constexpr int usual_heading = 24;
+constexpr int narrow_heading = 20; // under the tabs of a MIDI clip
 constexpr int row_height = 28;
 constexpr int cell_height = 32;
 constexpr int button_height = 26;
@@ -580,8 +581,16 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
       curves_model_(curves),
       waveform_(*this),
       editor_(notes),
-      curves_(curves, [this] { return scale(); })
+      curves_(curves, [this] { return scale(); }),
+      tabs_(notes)
 {
+    tabs_.on_page = [this] {
+        refresh();
+        resized();
+        repaint();
+    };
+    tabs_.on_result = [this](const NoteEditorModel::Result& result) { editor_.show(result); };
+    addChildComponent(tabs_);
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {
             return model_.set_position(target, field, text);
@@ -961,20 +970,23 @@ void ClipView::refresh()
     const bool shown = view_.shown;
     const bool audio = shown && !view_.midi;
     const bool offline = audio && view_.offline;
+    // Of a MIDI clip another page may be in its place (UI-161).
+    const bool own_page = shows_own_page();
+    tabs_.setVisible(shown && view_.midi);
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &name_.row, &colour_row_, &signature_row_, &active_, &start_.row, &end_.row, &loop_,
              &loop_start_.row, &loop_length_.row}) {
-        component->setVisible(shown);
+        component->setVisible(own_page);
     }
     const bool placed = shown && view_.on_timeline.has_value();
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &launch_mode_row_, &quantization_row_, &velocity_.row, &legato_,
              &next_action_}) {
-        component->setVisible(shown && !placed);
+        component->setVisible(own_page && !placed);
     }
     for (juce::Component* component :
          std::initializer_list<juce::Component*>{&place_.row, &length_.row}) {
-        component->setVisible(placed);
+        component->setVisible(own_page && placed);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &fade_in_.row, &curve_in_.row, &fade_out_.row, &curve_out_.row, &crossfade_.row,
@@ -1018,6 +1030,7 @@ void ClipView::refresh()
     }
     if (view_.midi) {
         editor_.refresh();
+        tabs_.refresh();
     }
 
     show_text(name_, view_.name);
@@ -1240,14 +1253,25 @@ void ClipView::show_colour()
     colour_.setColour(juce::TextButton::textColourOffId, text);
 }
 
+bool ClipView::shows_own_page() const
+{
+    return view_.shown && (!view_.midi || tabs_.page() == NoteTabs::Page::clip);
+}
+
 void ClipView::resized()
 {
     auto area = getLocalBounds().reduced(margin, margin - 2);
     const bool midi = view_.shown && view_.midi;
     auto settings = area.removeFromLeft(settings_width(midi)).reduced(padding, 6);
     area.removeFromLeft(gap);
+    if (midi) {
+        // Its own page has the tabs over it, and shows through under them.
+        tabs_.setBounds(shows_own_page() ? settings.withHeight(NoteTabs::tabs_height) : settings);
+        settings.removeFromTop(NoteTabs::tabs_height);
+    }
+    const int heading_height = midi ? narrow_heading : usual_heading;
 
-    const auto next_column = [&settings](int width) {
+    const auto next_column = [&settings, heading_height](int width) {
         const auto column = settings.removeFromLeft(width);
         settings.removeFromLeft(column_gap);
         return column.withTrimmedTop(heading_height);
@@ -1308,7 +1332,9 @@ void ClipView::resized()
     // The curve is under the picture and has less of the height than that.
     const int part = std::clamp(right.getHeight() * 3 / 10, ClipCurves::least_curve, 120);
     const int curve = curves_.shows_curve() ? part : 0;
-    const bool velocities = midi && curves_.shows_velocities();
+    const bool velocities = midi && curves_.shows_bars();
+    notes_.set_lane(curves_.shows_chances() ? NoteEditorModel::Lane::chance
+                                            : NoteEditorModel::Lane::velocity);
     if (velocities) {
         // The editor has them, under the row that says so.
         curves_.setBounds(right.withTop(right.getBottom() - part - ClipCurves::row_height)
@@ -1373,13 +1399,16 @@ void ClipView::paint(juce::Graphics& g)
     g.setColour(parts::to_juce(look::ink));
     g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
     const auto heading = [&](const char* text, const juce::Component& first) {
-        g.drawText(text, first.getX(), settings.getY() + 6, first.getWidth(), heading_height,
+        const int height = view_.midi ? narrow_heading : usual_heading;
+        g.drawText(text, first.getX(), name_.row.getY() - height, first.getWidth(), height,
                    juce::Justification::centredLeft, true);
     };
-    heading("Clip", name_.row);
-    heading("Plays", start_.row);
-    view_.on_timeline ? heading("On the Timeline", place_.row)
-                      : heading("Launch", launch_mode_row_);
+    if (shows_own_page()) {
+        heading("Clip", name_.row);
+        heading("Plays", start_.row);
+        view_.on_timeline ? heading("On the Timeline", place_.row)
+                          : heading("Launch", launch_mode_row_);
+    }
     if (!view_.midi) {
         heading("Stretch", mode_);
         if (!view_.offline) {
@@ -1420,6 +1449,9 @@ juce::Rectangle<int> ClipView::chosen_area() const
 
 juce::Rectangle<int> ClipView::message_area() const
 {
+    if (view_.midi) {
+        return tabs_.message_area() + tabs_.getPosition();
+    }
     // Under the two columns that are the shortest.
     return {name_.row.getX(), loop_length_.row.getBottom() + 4,
             start_.row.getRight() - name_.row.getX(), message_height};

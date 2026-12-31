@@ -111,6 +111,7 @@ add_executable(evenflow_tests
     app/slot_notes_test.cpp
     app/slot_recording_test.cpp
     app/recording_survives_test.cpp
+    app/places_model_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
     app/takes_model_test.cpp
@@ -241,6 +242,10 @@ add_executable(evenflow_tests
     engine/media_search_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/note_makers_test.cpp
+    engine/note_odds_test.cpp
+    engine/note_tools_test.cpp
+    engine/note_transforms_test.cpp
     engine/missing_media_test.cpp
     engine/clock_source_test.cpp
     engine/clock_tempo_test.cpp
@@ -295,6 +300,7 @@ add_executable(evenflow_tests
     engine/locate_test.cpp
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
+    engine/places_test.cpp
     engine/timeline_playback_test.cpp
     engine/sound_memory_test.cpp
     engine/takes_test.cpp
@@ -481,6 +487,7 @@ if(EVENFLOW_WITH_JACK)
         ui/take_rows_test.cpp
     ui/record_test.cpp
     ui/recording_test.cpp
+    ui/place_flags_test.cpp
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp

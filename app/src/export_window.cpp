@@ -143,6 +143,10 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     as_loop_.onClick = [this] {
         change([this](ExportChoices& choices) { choices.as_loop = as_loop_.getToggleState(); });
     };
+    at_places_.setTooltip("Files of their own for each stretch from one place to the next");
+    at_places_.onClick = [this] {
+        change([this](ExportChoices& choices) { choices.at_places = at_places_.getToggleState(); });
+    };
     in_real_time_.setTooltip("Plays it once on the device, so that the sound of hardware is in it");
     in_real_time_.onClick = [this] {
         change([this](ExportChoices& choices) {
@@ -219,7 +223,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     for (juce::Component* const child : std::initializer_list<juce::Component*>{
              &format_, &bits_, &rate_, &dither_, &tail_, &as_loop_, &tail_note_, &inside_groups_,
              &folder_, &choose_folder_, &summary_, &percent_, &progress_note_, &list_, &notes_,
-             &in_real_time_, &cancel_, &export_, &open_folder_, &again_, &close_}) {
+             &at_places_, &in_real_time_, &cancel_, &export_, &open_folder_, &again_, &close_}) {
         add(*child);
     }
     addChildComponent(tail_seconds_);
@@ -286,6 +290,7 @@ void ExportPage::refresh()
     }
     captions_.back().setVisible(offers);
     in_real_time_.setVisible(offers);
+    at_places_.setVisible(choosing && model_.offers_places());
     for (std::array<juce::TextButton, 3>* const buttons : {&what_, &range_}) {
         for (juce::TextButton& button : *buttons) {
             button.setVisible(choosing);
@@ -338,6 +343,7 @@ void ExportPage::refresh_choices()
     const bool live = model_.in_real_time();
     (void)rate_.offer(rates, place_of(rate_values, model_.sample_rate()) + 1);
     rate_.setEnabled(!live); // it is the device's
+    at_places_.setToggleState(choices.at_places, juce::dontSendNotification);
     in_real_time_.setToggleState(live, juce::dontSendNotification);
     tail_note_.setText(live ? "s, all of it, since gear is never quite silent"
                             : "s at most, until it is below -90 dBFS",
@@ -364,7 +370,9 @@ void ExportPage::refresh_choices()
     const juce::String most = choices.kind == AudioFileKind::flac ? " at most" : "";
     const juce::String refusal = utf8(model_.refusal());
     summary_.setText(model_.range() ? files_of(files.size()) + ", " + minutes(model_.seconds())
-                                          + (files.size() == 1 ? ", " : " each, ")
+                                          + (files.size() == 1     ? ", "
+                                             : choices.at_places && model_.offers_places() ? " in all, "
+                                                                 : " each, ")
                                           + megabytes(bytes) + most
                                     : refusal,
                      juce::dontSendNotification);
@@ -551,7 +559,9 @@ void ExportPage::resized()
         auto tail = row();
         place(tail, tail_seconds_, 48);
         tail_note_.setBounds(tail);
-        inside_groups_.setBounds(row());
+        auto apart = row();
+        place(apart, inside_groups_, 190);
+        at_places_.setBounds(apart.removeFromLeft(200));
         auto folder = row();
         choose_folder_.setBounds(folder.removeFromRight(90));
         folder.removeFromRight(gap);

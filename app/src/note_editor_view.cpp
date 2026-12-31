@@ -8,6 +8,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -26,6 +31,25 @@ const juce::Colour step_line = parts::to_juce(look::field);
 const juce::Colour selection_colour = parts::to_juce(look::ink);
 
 // A note has its clip's colour, brighter the harder it is (MID-27).
+// What of a note is left to chance, in words.
+juce::String odds_of(const NoteEditorModel::NoteBox& note)
+{
+    juce::String odds;
+    if (note.chance < engine::MidiNote::max_chance) {
+        odds << ", " << int{note.chance} << " %";
+    }
+    if (note.velocity_spread > 0) {
+        odds << ", velocity +" << int{note.velocity_spread};
+    }
+    if (note.repeats > 1) {
+        odds << ", " << int{note.repeats} << " times";
+    }
+    if (note.group != 0) {
+        odds << ", group " << int{note.group};
+    }
+    return odds;
+}
+
 juce::Colour note_colour(std::optional<engine::Colour> clip, int velocity, bool silent)
 {
     const double level = 0.35 + 0.65 * velocity / 127.0;
@@ -81,10 +105,302 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
         grabKeyboardFocus();
     };
     addAndMakeVisible(velocity_field_);
+    fold_.setTitle("Fold");
+    fold_.setTooltip("Which pitches have a row: all, those of the clip's notes, or those of its "
+                     "scale.");
+    (void)fold_.offer({"All pitches", "Used", "Scale"}, 1);
+    fold_.on_choice = [this] {
+        model_.set_fold(static_cast<NoteEditorModel::Fold>(fold_.getSelectedId() - 1));
+        repaint();
+    };
+    addAndMakeVisible(fold_);
+    behind_.setTooltip("Show the notes of the clips that play at the same time, in grey behind "
+                       "these.");
+    behind_.onClick = [this] {
+        model_.show_behind(behind_.getToggleState());
+        refresh();
+    };
+    addAndMakeVisible(behind_);
     update_toolbar();
 }
 
 NoteEditorView::~NoteEditorView() = default;
+
+void NoteEditorView::add_edit(juce::PopupMenu& menu, const juce::String& name, bool enabled,
+                              bool ticked, Edit edit)
+{
+    menu.addItem(name, enabled, ticked,
+                 [self = juce::Component::SafePointer<NoteEditorView>(this),
+                  target = model_.view().target, edit = std::move(edit)] {
+                     if (self != nullptr) {
+                         self->apply(edit(self->model_, target));
+                     }
+                 });
+}
+
+void NoteEditorView::add_transforms(juce::PopupMenu& menu, juce::Point<int> at)
+{
+    using Model = NoteEditorModel;
+    using Target = Model::Target;
+    const auto add = [this](juce::PopupMenu& to, const juce::String& name, Edit edit) {
+        add_edit(to, name, true, false, std::move(edit));
+    };
+    add(menu, "An Octave Up", [](Model& m, const Target& t) { return m.transpose(t, 12); });
+    add(menu, "An Octave Down", [](Model& m, const Target& t) { return m.transpose(t, -12); });
+    const bool scale = model_.view().scale.has_value();
+    add_edit(menu, "A Step of the Scale Up", scale, false,
+             [](Model& m, const Target& t) { return m.transpose_in_scale(t, 1); });
+    add_edit(menu, "A Step of the Scale Down", scale, false,
+             [](Model& m, const Target& t) { return m.transpose_in_scale(t, -1); });
+    add_edit(menu, "Fit to Scale", scale, false,
+             [](Model& m, const Target& t) { return m.fit_to_scale(t); });
+    menu.addSeparator();
+    add(menu, "Upside Down", [](Model& m, const Target& t) { return m.turn_over(t); });
+    if (const auto pitch = model_.pitch_at(at.y)) {
+        add(menu, "Upside Down around " + juce::String(pitch_name(*pitch)),
+            [pitch](Model& m, const Target& t) { return m.turn_over(t, pitch); });
+    }
+    add(menu, "Reverse", [](Model& m, const Target& t) { return m.reverse(t); });
+    add(menu, "Twice as Long", [](Model& m, const Target& t) { return m.stretch(t, 2, 1); });
+    add(menu, "Half as Long", [](Model& m, const Target& t) { return m.stretch(t, 1, 2); });
+    menu.addSeparator();
+    add(menu, "Legato", [](Model& m, const Target& t) { return m.make_legato(t); });
+    juce::PopupMenu lengths;
+    for (const Model::Grid& grid : Model::grid_choices()) {
+        if (const engine::Tick length = Model::step_of(grid); length > 0) {
+            add(lengths, juce::String(Model::grid_name(grid)),
+                [length](Model& m, const Target& t) { return m.set_lengths(t, length); });
+        }
+    }
+    menu.addSubMenu("Lengths", lengths);
+    juce::PopupMenu velocities;
+    for (const int more : {10, -10}) {
+        add(velocities, more > 0 ? "Harder by 10" : "Softer by 10",
+            [more](Model& m, const Target& t) { return m.change_velocities(t, 100, more); });
+    }
+    for (const int percent : {50, 75, 125, 150, 200}) {
+        add(velocities, "To " + juce::String(percent) + " %", [percent](Model& m, const Target& t) {
+            return m.change_velocities(t, percent, 0);
+        });
+    }
+    add(velocities, "In a Line from the First to the Last",
+        [](Model& m, const Target& t) { return m.draw_velocities(t); });
+    menu.addSubMenu("Velocities", velocities);
+}
+
+void NoteEditorView::add_odds(juce::PopupMenu& menu)
+{
+    using Model = NoteEditorModel;
+    using Target = Model::Target;
+    const Model::Odds now = model_.odds();
+    menu.addSectionHeader("Plays at a Pass");
+    for (const int percent : {100, 90, 75, 50, 25, 10}) {
+        add_edit(menu, juce::String(percent) + " %", true, now.chance == percent,
+                 [percent](Model& m, const Target& t) { return m.set_chance(t, percent); });
+    }
+    menu.addSeparator();
+    juce::PopupMenu spread;
+    for (const int most : {0, 5, 10, 20, 40, 80, 127}) {
+        add_edit(spread, most == 0 ? juce::String("None") : "Up to " + juce::String(most), true,
+                 now.velocity_spread == most, [most](Model& m, const Target& t) {
+                     return m.set_velocity_spread(t, most);
+                 });
+    }
+    menu.addSubMenu("Velocity Spread", spread);
+    juce::PopupMenu repeats;
+    for (int times = 1; times <= engine::MidiNote::max_repeats; ++times) {
+        add_edit(repeats, times == 1 ? juce::String("Once") : juce::String(times) + " Times", true,
+                 now.repeats == times,
+                 [times](Model& m, const Target& t) { return m.set_repeats(t, times); });
+    }
+    menu.addSubMenu("Repeats", repeats);
+    menu.addSeparator();
+    add_edit(menu, "Make a Chance Group", true, false,
+             [](Model& m, const Target& t) { return m.group(t, true); });
+    add_edit(menu, "Leave the Chance Group", now.grouped, false,
+             [](Model& m, const Target& t) { return m.group(t, false); });
+}
+
+void NoteEditorView::add_scales(juce::PopupMenu& menu)
+{
+    using Model = NoteEditorModel;
+    using Target = Model::Target;
+    using engine::Scale;
+    const std::optional<Scale> now = model_.view().scale;
+    const auto offer = [&](juce::PopupMenu& to, const juce::String& name, bool ticked,
+                           std::optional<Scale> scale) {
+        add_edit(to, name, true, ticked,
+                 [scale](Model& m, const Target& t) { return m.set_scale(t, scale); });
+    };
+    offer(menu, "None", !now, std::nullopt);
+    const auto of_root = [&](std::uint8_t root) {
+        Scale scale = now.value_or(Scale{.steps = engine::named_scales().front().steps});
+        scale.root = root;
+        return scale;
+    };
+    juce::PopupMenu roots;
+    juce::PopupMenu own;
+    for (int semitone = 0; semitone < Scale::pitches; ++semitone) {
+        // Its name without the octave.
+        const auto name = juce::String(pitch_name(60 + semitone)).retainCharacters("ABCDEFG#");
+        const auto root = static_cast<std::uint8_t>(semitone);
+        offer(roots, name, now && now->root == root, of_root(root));
+        // Each pitch on its own; the last one of them stays.
+        Scale other = of_root(now ? now->root : std::uint8_t{0});
+        const int above = (semitone - other.root + Scale::pitches) % Scale::pitches;
+        other.steps = static_cast<std::uint16_t>(other.steps ^ (1U << above));
+        offer(own, name, now && now->has(semitone), other.valid() ? std::optional(other) : now);
+    }
+    menu.addSubMenu("Root", roots);
+    menu.addSeparator();
+    for (const engine::NamedScale& named : engine::named_scales()) {
+        offer(menu, juce::String(std::string(named.name)), now && now->steps == named.steps,
+              Scale{.root = now ? now->root : std::uint8_t{0}, .steps = named.steps});
+    }
+    menu.addSubMenu("Own Choice", own);
+    menu.addSeparator();
+    add_edit(menu, "For New Clips Too", true, now == model_.project_scale(),
+             [now](Model& m, const Target&) { return m.set_project_scale(now); });
+}
+
+void NoteEditorView::show_tools_menu(juce::Point<int> at)
+{
+    using Quantize = NoteEditorModel::Quantize;
+    using Humanize = NoteEditorModel::Humanize;
+    const juce::Component::SafePointer<NoteEditorView> self(this);
+    const auto target = model_.view().target;
+    const bool any = model_.view().note_count > 0;
+    // An item that does something with the notes.
+    const auto add = [&](juce::PopupMenu& menu, const juce::String& name, auto act) {
+        menu.addItem(name, any, false, [self, act] {
+            if (self != nullptr) {
+                self->apply(act(self->model_));
+            }
+        });
+    };
+    // One that says how that is done from now on.
+    const auto choose = [&](juce::PopupMenu& menu, const juce::String& name, bool ticked,
+                            auto act) {
+        menu.addItem(name, true, ticked, [self, act] {
+            if (self != nullptr) {
+                act(self->model_);
+            }
+        });
+    };
+    const Quantize quantizing = model_.quantizing();
+    const auto quantizes = [&](juce::PopupMenu& menu, const juce::String& name, Quantize how) {
+        choose(menu, name, how == quantizing,
+               [how](NoteEditorModel& model) { model.set_quantizing(how); });
+    };
+    // A menu of percentages, each of which is `value` of the settings.
+    const auto percentages = [&](juce::PopupMenu& menu, const juce::String& name, int Quantize::* value,
+                                 std::initializer_list<int> offered) {
+        juce::PopupMenu choices;
+        for (const int percent : offered) {
+            Quantize how = quantizing;
+            how.*value = percent;
+            quantizes(choices, juce::String(percent) + " %", how);
+        }
+        menu.addSubMenu(name, choices);
+    };
+
+    juce::PopupMenu menu;
+    const bool off = model_.all_off();
+    add(menu, off ? "Switch On" : "Switch Off", [target, off](NoteEditorModel& model) {
+        return model.switch_off(target, !off);
+    });
+    menu.addSeparator();
+    add(menu, "Quantize to " + juce::String(NoteEditorModel::grid_name(quantizing.to)),
+        [target](NoteEditorModel& model) { return model.quantize(target); });
+    juce::PopupMenu how_to;
+    juce::PopupMenu grids;
+    for (const NoteEditorModel::Grid& grid : NoteEditorModel::quantize_grids()) {
+        Quantize how = quantizing;
+        how.to = grid;
+        quantizes(grids, juce::String(NoteEditorModel::grid_name(grid)), how);
+    }
+    how_to.addSubMenu("Grid", grids);
+    juce::PopupMenu moves;
+    for (const auto& [name, starts, ends] :
+         {std::tuple("Starts", true, false), std::tuple("Ends", false, true),
+          std::tuple("Starts and Ends", true, true)}) {
+        Quantize how = quantizing;
+        how.starts = starts;
+        how.ends = ends;
+        quantizes(moves, name, how);
+    }
+    how_to.addSubMenu("Moves", moves);
+    percentages(how_to, "Strength", &Quantize::strength, {100, 90, 80, 70, 60, 50, 40, 30, 20, 10});
+    percentages(how_to, "Swing", &Quantize::swing, {50, 52, 54, 56, 58, 60, 62, 64, 67, 71, 75});
+    percentages(how_to, "Leave Those Nearer Than", &Quantize::leave, {0, 5, 10, 15, 20, 30, 40});
+    menu.addSubMenu("How to Quantize", how_to);
+
+    const Humanize humanizing = model_.humanizing();
+    add(menu, "Humanize", [target](NoteEditorModel& model) { return model.humanize(target); });
+    juce::PopupMenu loosely;
+    juce::PopupMenu starts;
+    juce::PopupMenu velocities;
+    for (const int most : {0, 2, 5, 10, 15, 20, 30}) {
+        const auto humanizes = [&](juce::PopupMenu& choices, const juce::String& name,
+                                   Humanize how) {
+            choose(choices, name, how == humanizing,
+                   [how](NoteEditorModel& model) { model.set_humanizing(how); });
+        };
+        humanizes(starts, juce::String(most) + " ms",
+                  {.milliseconds = most, .velocities = humanizing.velocities});
+        humanizes(velocities, juce::String(most),
+                  {.milliseconds = humanizing.milliseconds, .velocities = most});
+    }
+    loosely.addSubMenu("Starts by up to", starts);
+    loosely.addSubMenu("Velocities by up to", velocities);
+    menu.addSubMenu("How to Humanize", loosely);
+
+    menu.addSeparator();
+    add(menu, "Split Here", [target, x = at.x](NoteEditorModel& model) {
+        return model.split_at(target, x);
+    });
+    juce::PopupMenu parts;
+    for (int count = 2; count <= NoteEditorModel::most_parts; ++count) {
+        add(parts, juce::String(count) + " Parts", [target, count](NoteEditorModel& model) {
+            return model.split_into(target, count);
+        });
+    }
+    menu.addSubMenu("Split into", parts, any);
+    add(menu, "Join", [target](NoteEditorModel& model) { return model.join(target); });
+    juce::PopupMenu transform;
+    add_transforms(transform, at);
+    menu.addSubMenu("Transform", transform, any);
+    juce::PopupMenu chance;
+    add_odds(chance);
+    menu.addSubMenu("Chance", chance, any);
+    menu.addSeparator();
+    juce::PopupMenu scale;
+    add_scales(scale);
+    menu.addSubMenu("Scale", scale);
+    juce::PopupMenu fold;
+    using Fold = NoteEditorModel::Fold;
+    for (const auto& [name, rows] :
+         {std::pair("All Pitches", Fold::none), std::pair("Pitches of the Clip", Fold::used),
+          std::pair("Pitches of the Scale", Fold::scale)}) {
+        fold.addItem(name, rows != Fold::scale || model_.view().scale, model_.fold() == rows,
+                     [self, chosen = rows] {
+                         if (self != nullptr) {
+                             self->model_.set_fold(chosen);
+                             self->repaint();
+                         }
+                     });
+    }
+    menu.addSubMenu("Show", fold);
+    menu.addSeparator();
+    menu.addItem("Delete", model_.selected_count() > 0, false, [self, target] {
+        if (self != nullptr) {
+            self->apply(self->model_.delete_selected(target));
+        }
+    });
+    const auto there = localPointToGlobal(at + notes_area().getPosition());
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(
+        juce::Rectangle<int>(there.x, there.y, 1, 1)));
+}
 
 void NoteEditorView::show_grid_menu()
 {
@@ -134,6 +450,9 @@ void NoteEditorView::update_toolbar()
         selection_text_ = selection;
         repaint(selection_area());
     }
+    fold_.setItemEnabled(3, model_.view().scale.has_value());
+    fold_.follow(static_cast<int>(model_.fold()) + 1);
+    behind_.setToggleState(model_.shows_behind(), juce::dontSendNotification);
     const bool shown = model_.view().shown;
     velocity_field_.setVisible(shown);
     if (!velocity_field_.hasKeyboardFocus(true)) {
@@ -175,12 +494,18 @@ void NoteEditorView::resized()
     preview_button_.setBounds(snap_button_.getRight() + 12, 0, 84, toolbar_height - 4);
     velocity_field_.setBounds(preview_button_.getRight() + 12 + velocity_name_width, 0, 42,
                               toolbar_height - 4);
+    fold_.setBounds(velocity_field_.getRight() + 12, 0, 96, toolbar_height - 4);
+    behind_.setBounds(fold_.getRight() + 12, 0, 76, toolbar_height - 4);
     repaint();
 }
 
 void NoteEditorView::refresh()
 {
     if (model_.refresh()) {
+        repaint();
+    }
+    if (auto behind = model_.notes_behind(); behind != notes_behind_) {
+        notes_behind_ = std::move(behind);
         repaint();
     }
     const auto playing = model_.playing_x();
@@ -198,7 +523,7 @@ void NoteEditorView::refresh()
 
 juce::Rectangle<int> NoteEditorView::selection_area() const
 {
-    const int x = velocity_field_.getRight() + 12;
+    const int x = behind_.getRight() + 12;
     return {x, 0, std::max(0, getWidth() - x), toolbar_height - 4};
 }
 
@@ -241,8 +566,14 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
     for (const auto& row : model_.key_rows()) {
         const juce::Rectangle<int> rect(0, row.y, area.getWidth(), NoteEditorModel::row_height);
         if (rect.intersects(local)) {
-            g.setColour(row.black ? black_row : white_row);
+            // With a scale its pitches are the lighter rows, and the root is tinted.
+            const bool dark = model_.view().scale ? !row.in_scale : row.black;
+            g.setColour(dark ? black_row : white_row);
             g.fillRect(rect);
+            if (row.root) {
+                g.setColour(parts::to_juce(look::live).withAlpha(0.14F));
+                g.fillRect(rect);
+            }
             if (row.pitch % 12 == 0) {
                 g.setColour(step_line);
                 g.fillRect(0, row.y + NoteEditorModel::row_height - 1, area.getWidth(), 1);
@@ -269,6 +600,10 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
         }
     }
 
+    g.setColour(parts::to_juce(look::muted).withAlpha(0.45F));
+    for (const auto& behind : notes_behind_) { // of other clips (NOTE-11)
+        g.fillRect(to_juce(behind).withTrimmedBottom(1));
+    }
     for (const auto& note : model_.visible_notes()) {
         const auto rect = to_juce(note.rect);
         if (!rect.intersects(local)) {
@@ -281,11 +616,38 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
         } else if (note.selected) {
             colour = colour.brighter(0.4f);
         }
-        g.setColour(colour);
+        g.setColour(note.off ? parts::to_juce(look::ground) : colour);
         g.fillRect(drawn);
+        if (!note.off && note.chance < engine::MidiNote::max_chance) {
+            // As high as its chance; above that it is dark.
+            g.setColour(parts::to_juce(look::ground).withAlpha(0.6F));
+            g.fillRect(drawn.withTrimmedBottom(drawn.getHeight() * note.chance
+                                               / engine::MidiNote::max_chance));
+        }
+        g.setColour(parts::to_juce(look::well));
+        for (int n = 1; n < note.repeats; ++n) {
+            g.fillRect(drawn.getX() + drawn.getWidth() * n / note.repeats, drawn.getY(), 1,
+                       drawn.getHeight());
+        }
+        if (note.group != 0) { // a cut corner
+            const auto corner = drawn.toFloat();
+            const float size = corner.getHeight() / 2.0F;
+            juce::Path cut;
+            cut.addTriangle(corner.getTopRight(), corner.getTopRight().translated(-size, 0.0F),
+                            corner.getTopRight().translated(0.0F, size));
+            g.fillPath(cut);
+        }
         g.setColour(note.selected && !note.lifted ? selection_colour
+                    : note.off                    ? colour
                                                   : parts::to_juce(look::well));
         g.drawRect(drawn, 1);
+        if (note.off) { // struck through, as other things that are off are
+            g.setColour(parts::to_juce(look::muted));
+            const auto sign = drawn.withWidth(std::min(drawn.getWidth(), drawn.getHeight()))
+                                  .reduced(2)
+                                  .toFloat();
+            g.drawLine({sign.getBottomLeft(), sign.getTopRight()}, 1.6F);
+        }
     }
 
     // Where the notes of a drag would land.
@@ -330,7 +692,7 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
         if (x + width < visible.getX() || x > visible.getRight()) {
             continue;
         }
-        const int height = NoteEditorModel::velocity_bar_height(note.velocity, area.getHeight() - 2);
+        const int height = model_.lane_bar_height(note, area.getHeight() - 2);
         auto colour = note_colour(model_.view().colour, note.velocity, note.silent);
         g.setColour(note.lifted ? colour.withAlpha(0.25f)
                     : note.selected ? colour.brighter(0.4f)
@@ -340,7 +702,8 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
     // The strip at the left says what the lane is.
     g.setColour(parts::to_juce(look::muted));
     g.setFont(parts::font(look::smallest_text));
-    g.drawText("Velocity", 0, area.getY() + 1, keyboard_width - 4, 16,
+    g.drawText(model_.lane() == NoteEditorModel::Lane::chance ? "Chance" : "Velocity", 0,
+               area.getY() + 1, keyboard_width - 4, 16,
                juce::Justification::centredRight);
 }
 
@@ -360,7 +723,7 @@ void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
         g.setColour(row.black ? parts::to_juce(look::well) : parts::to_juce(look::ink));
         g.fillRect(key.withTrimmedBottom(1));
         if (!row.label.empty()) {
-            g.setColour(parts::to_juce(look::ink_on_light));
+            g.setColour(parts::to_juce(row.black ? look::ink : look::ink_on_light));
             g.drawText(juce::String(row.label), key.withTrimmedRight(3),
                        juce::Justification::centredRight);
         }
@@ -409,7 +772,8 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
         parts.push_back({.role = "key",
                          .name = juce::String(pitch_name(row.pitch)),
                          .value = juce::String(row.label),
-                         .bounds = key.getIntersection(keys)});
+                         .bounds = key.getIntersection(keys),
+                         .on = row.in_scale});
     }
     for (const auto& line : model_.grid_lines()) {
         if (!line.label.empty()) {
@@ -438,29 +802,42 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
                      .bounds = {notes.getX(), toolbar_height, notes.getWidth(), ruler_height}});
     parts.push_back({.role = "notes", .name = "Notes", .value = {}, .bounds = notes});
     if (!lane.isEmpty()) {
-        parts.push_back({.role = "lane", .name = "Velocities", .value = {}, .bounds = lane});
+        parts.push_back({.role = "lane", .name = model_.lane() == NoteEditorModel::Lane::chance ? "Chances" : "Velocities",
+                         .value = {},
+                         .bounds = lane});
     }
     const auto beats = [](engine::Tick ticks) {
         return juce::String(static_cast<double>(ticks)
                                 / static_cast<double>(engine::ticks_per_quarter_note),
                             2);
     };
+    for (const auto& behind : notes_behind_) {
+        const auto pitch = model_.pitch_at(std::max(behind.y, 0));
+        parts.push_back(
+            {.role = "behind",
+             .name = pitch ? juce::String(pitch_name(*pitch)) + " at " + beats(model_.tick_at(behind.x))
+                           : juce::String(),
+             .value = {},
+             .bounds = to_juce(behind).translated(notes.getX(), notes.getY()).getIntersection(notes)});
+    }
     for (const auto& note : model_.visible_notes()) {
         // What it plays, and where: "C4 at 1.00", in beats.
         const auto name =
             juce::String(pitch_name(note.pitch)) + " at " + beats(note.start);
         const juce::String velocity(int{note.velocity});
-        const int height = NoteEditorModel::velocity_bar_height(note.velocity, lane.getHeight() - 2);
+        const int height = model_.lane_bar_height(note, lane.getHeight() - 2);
         const int width = std::max(2, std::min(note.rect.width, 6));
         parts.push_back(
             {.role = "note",
              .name = name,
-             .value = velocity + " for " + beats(note.length),
+             .value = velocity + " for " + beats(note.length) + odds_of(note)
+                       + (note.off ? ", off" : ""),
              .bounds = to_juce(note.rect).translated(notes.getX(), notes.getY()).getIntersection(notes),
              .selected = note.selected});
-        parts.push_back({.role = "velocity",
+        const bool chances = model_.lane() == NoteEditorModel::Lane::chance;
+        parts.push_back({.role = chances ? "chance" : "velocity",
                          .name = name,
-                         .value = velocity,
+                         .value = chances ? juce::String(int{note.chance}) : velocity,
                          .bounds = juce::Rectangle<int>(notes.getX() + note.rect.x,
                                                         lane.getBottom() - height, width, height)
                                        .getIntersection(lane),
@@ -496,11 +873,20 @@ void NoteEditorView::apply(const NoteEditorModel::Result& result)
 void NoteEditorView::mouseDown(const juce::MouseEvent& event)
 {
     // The focus has gone to the editor by now: see the class comment.
-    if (event.mods.isPopupMenu()) {
-        return;
-    }
     const auto target = model_.view().target;
     const auto at = in_notes(event);
+    if (event.mods.isPopupMenu()) {
+        if (!model_.view().shown || !notes_area().contains(event.getPosition())) {
+            return;
+        }
+        // On a note that is not selected, the menu is for it alone.
+        if (model_.hit_at(at.x, at.y) != NoteEditorModel::Hit::none) {
+            apply(model_.press(target, at.x, at.y, false));
+            (void)model_.cancel();
+        }
+        show_tools_menu(at);
+        return;
+    }
     if (lane_area().contains(event.getPosition())) {
         // A press that takes no handle starts no gesture; the drag then does nothing.
         apply(model_.press_lane(target, at.x, at.y, lane_area().getHeight()));
@@ -572,6 +958,10 @@ bool NoteEditorView::keyPressed(const juce::KeyPress& key)
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
         // Always ours while the editor has the focus: the clip is the Grid's.
         apply(model_.delete_selected(target));
+        return true;
+    }
+    if (is_menu_key(key)) {
+        show_tools_menu(focus_within()->getCentre() - notes_area().getPosition());
         return true;
     }
     const auto way = arrow_of(key);

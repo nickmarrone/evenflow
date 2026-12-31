@@ -1,6 +1,6 @@
 # What checks each requirement of milestone 5
 
-As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11-acceptance.md#scenarios), with the files that test it, under `tests/`, or what does where no test can tell. What is not built yet names the [ticket](tickets.md) that will build it, and that ticket puts its tests here.
+As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11-acceptance.md#scenarios), with the files that test it, under ``, or what does where no test can tell. What is not built yet names the [ticket](tickets.md) that will build it, and that ticket puts its tests here.
 
 `cmake/check_requirement_coverage.cmake` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have. Milestone 5 is accepted once no row says *Not built yet*.
 
@@ -37,17 +37,17 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| NOTE-1 | Not built yet: T12 |
-| NOTE-2 | Not built yet: T12 |
-| NOTE-3 | Not built yet: T12 |
-| NOTE-4 | Not built yet: T12 |
-| NOTE-5 | Not built yet: T13 |
-| NOTE-6 | Not built yet: T14 |
-| NOTE-7 | Not built yet: T14 |
-| NOTE-8 | Not built yet: T13 |
-| NOTE-9 | Not built yet: T13 |
-| NOTE-10 | Not built yet: T15 |
-| NOTE-11 | Not built yet: T16 |
+| NOTE-1 | `engine/note_tools_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-2 | `engine/note_tools_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-3 | `engine/note_tools_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-4 | `engine/note_tools_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-5 | `engine/note_transforms_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-6 | `engine/note_odds_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-7 | `engine/note_odds_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-8 | `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-9 | `engine/note_transforms_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-10 | `engine/note_makers_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| NOTE-11 | `ui/note_editor_test.cpp`, `app/note_editor_model_test.cpp` |
 | GRV-1 | Not built yet: T17 |
 | GRV-2 | Not built yet: T17 |
 | GRV-3 | Not built yet: T17 |
@@ -164,10 +164,10 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | SYNC-21 | Not built yet: T37 |
 | SYNC-22 | Not built yet: T37 |
 | SYNC-23 | Not built yet: T37 |
-| TLN-14 | Not built yet: T11 |
-| TLN-15 | Not built yet: T11 |
-| TLN-16 | Not built yet: T11 |
-| TLN-17 | Not built yet: T11 |
+| TLN-14 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
+| TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp` |
+| TLN-16 | `app/places_model_test.cpp`, `app/export_model_test.cpp`, `ui/place_flags_test.cpp` |
+| TLN-17 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
 | REC-40 | Not built yet: T38 |
 | REC-41 | Not built yet: T38 |
 | REC-42 | Not built yet: T38 |
@@ -196,7 +196,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-158 | `ui/controller_map_test.cpp` |
 | UI-159 | `ui/controller_map_test.cpp` |
 | UI-160 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
-| UI-161 | Not built yet: T16 |
+| UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
 | UI-162 | Not built yet: T26 |
 | UI-163 | Not built yet: T22 |
 | UI-164 | Not built yet: T29 |

@@ -4,6 +4,7 @@
 // What a MIDI Track plays: its clips as compiled, and the notes sounding from
 // the one that plays (MID-10, MID-11).
 
+#include "note_odds.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/controller_curve.hpp>
@@ -25,6 +26,7 @@ namespace evenflow::engine {
 // plays, in ticks from the clip's start.
 struct MidiClipNode {
     std::vector<MidiNote> notes; // valid_notes()
+    std::vector<NoteOdds> odds{}; // of each note, or empty (NOTE-6)
     std::vector<ControllerCurve> controllers{}; // at most one for each (MID-43)
     // Where playback begins, and, without a loop, where it ends.
     Tick start = 0;
@@ -78,6 +80,10 @@ public:
     void render(const TransportBlock& block, Tick from, Tick to, const MidiClipNode& clip,
                 BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    // How often the transport has jumped since it started: with that, another time through the
+    // same ticks draws anew what is left to chance (NOTE-6).
+    void set_jumps(std::uint64_t jumps) noexcept EVENFLOW_REALTIME { jumps_ = jumps; }
+
     // How loud the notes are that start from now on: 1 as they are, and never silent.
     void set_level(double level) noexcept EVENFLOW_REALTIME { level_ = level; }
 
@@ -111,11 +117,17 @@ private:
     // The clip goes: those that rest go back to 0, and the others stay.
     void rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
-    [[nodiscard]] std::uint8_t velocity_of(const MidiNote& note) const noexcept EVENFLOW_REALTIME;
+    // Its next pass is as if it had begun on that tick.
+    void begin_pass(Tick began) noexcept EVENFLOW_REALTIME;
+    // How loud the clip's `n`th note is at this pass; 0 if it does not play.
+    [[nodiscard]] std::uint8_t velocity_of(const MidiClipNode& clip, std::size_t n) const noexcept
+        EVENFLOW_REALTIME;
 
     bool playing_ = false;
     double level_ = 1.0;
     ClipId clip_{};
+    std::uint64_t jumps_ = 0;
+    std::uint64_t pass_ = 0; // ClipPass::place()
     // Where it last put each controller (MidiController::place()), and how far into the clip
     // that was looked up.
     static constexpr std::int16_t not_told = std::numeric_limits<std::int16_t>::min();

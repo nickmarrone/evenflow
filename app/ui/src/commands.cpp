@@ -80,6 +80,18 @@ constexpr std::array commands{
     Command{show_all_command, "show_all"},
     Command{zoom_in_command, "zoom_in"},
     Command{zoom_out_command, "zoom_out"},
+    Command{add_place_command, "add_place"},
+    Command{next_place_command, "next_place"},
+    Command{previous_place_command, "previous_place"},
+    Command{static_cast<CommandId>(first_place_command + 0), "place_1"},
+    Command{static_cast<CommandId>(first_place_command + 1), "place_2"},
+    Command{static_cast<CommandId>(first_place_command + 2), "place_3"},
+    Command{static_cast<CommandId>(first_place_command + 3), "place_4"},
+    Command{static_cast<CommandId>(first_place_command + 4), "place_5"},
+    Command{static_cast<CommandId>(first_place_command + 5), "place_6"},
+    Command{static_cast<CommandId>(first_place_command + 6), "place_7"},
+    Command{static_cast<CommandId>(first_place_command + 7), "place_8"},
+    Command{static_cast<CommandId>(first_place_command + 8), "place_9"},
 };
 static_assert(commands.back().id - commands.front().id + 1 == commands.size(),
               "every command has its place in the list");

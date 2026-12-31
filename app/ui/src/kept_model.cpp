@@ -415,6 +415,7 @@ std::optional<engine::MidiClip> KeptModel::notes_of(engine::TrackId track, const
                                               / engine::frames_per_tick(rate(), tempo)));
     };
     engine::MidiClip clip;
+    clip.scale = editor_.project().scale();
     for (const Key& key : keys) {
         const Tick start = tick_of(key.from);
         clip.notes.push_back({.pitch = key.message.data1,

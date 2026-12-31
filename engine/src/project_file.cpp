@@ -242,6 +242,22 @@ void add_launching(Value& value, const Clip& clip)
     add_next_action(value, clip.next_action);
 }
 
+// The scale of a clip or the Project (NOTE-9), if it has one: its root and the semitones above.
+void add_scale(Value& value, const std::optional<Scale>& scale)
+{
+    if (!scale) {
+        return;
+    }
+    Value& there = value.add("scale", Value::object(true));
+    there.add("root", Value::integer(scale->root));
+    Value& steps = there.add("steps", Value::array(true));
+    for (int above = 0; above < Scale::pitches; ++above) {
+        if (((static_cast<unsigned>(scale->steps) >> above) & 1U) != 0) {
+            steps.push(Value::integer(static_cast<std::uint64_t>(above)));
+        }
+    }
+}
+
 Value clip_value(const AudioClip& clip, const Placed& placed)
 {
     Value value = Value::object();
@@ -339,7 +355,24 @@ Value midi_clip_value(const MidiClip& clip, const Placed& placed)
         item.add("start", Value::integer(static_cast<std::uint64_t>(note.start)));
         item.add("length", Value::integer(static_cast<std::uint64_t>(note.length)));
         item.add("velocity", Value::integer(note.velocity));
+        if (note.off) {
+            item.add("off", Value::boolean(true));
+        }
+        const MidiNote usual;
+        if (note.chance != usual.chance) {
+            item.add("chance", Value::integer(note.chance));
+        }
+        if (note.velocity_spread != usual.velocity_spread) {
+            item.add("velocity_spread", Value::integer(note.velocity_spread));
+        }
+        if (note.repeats != usual.repeats) {
+            item.add("repeats", Value::integer(note.repeats));
+        }
+        if (note.group != usual.group) {
+            item.add("group", Value::integer(note.group));
+        }
     }
+    add_scale(value, clip.scale);
     return value;
 }
 
@@ -1187,6 +1220,28 @@ const std::vector<Value>& array(const Value& object, std::string_view key)
     return value.items();
 }
 
+std::optional<Scale> scale_in(const Value& object)
+{
+    if (object.find("scale") == nullptr) {
+        return std::nullopt;
+    }
+    const Value& there = member(object, "scale");
+    const std::uint64_t root = whole_number(there, "root");
+    unsigned steps = 0;
+    for (const Value& each : array(there, "steps")) {
+        const std::uint64_t above = as_whole_number(each, "steps");
+        if (above >= Scale::pitches) {
+            invalid(each, "the \"steps\" of a scale are from 0 to 11");
+        }
+        steps |= 1U << above;
+    }
+    if (root >= Scale::pitches || steps == 0) {
+        invalid(there, "a scale has a \"root\" from 0 to 11, and at least one of its \"steps\"");
+    }
+    return Scale{.root = static_cast<std::uint8_t>(root),
+                 .steps = static_cast<std::uint16_t>(steps)};
+}
+
 // Decibels from -infinity up to `most`.
 double decibels(const Value& object, std::string_view key, double most)
 {
@@ -1824,6 +1879,7 @@ struct ProjectFileAccess {
             }
             project.cv_limit_ = limit;
         }
+        project.scale_ = scale_in(root);
         project.next_actions_ =
             root.find("next_actions") == nullptr || boolean(root, "next_actions");
         if (root.find("loop_range") != nullptr) {
@@ -1874,6 +1930,19 @@ struct ProjectFileAccess {
         read_devices(main, project.main_, ids);
         read_modulators(main, project.main_.modulators, ids);
 
+        if (root.find("places") != nullptr) {
+            for (const Value& value : array(root, "places")) {
+                const Place place{.id = PlaceId{ids.take(value)},
+                                  .at = tick(value, "tick"),
+                                  .name = text(value, "name"),
+                                  .colour = colour(value, "colour"),
+                                  .stops = boolean(value, "stops")};
+                if (!project.places_.empty() && place.at <= project.places_.back().at) {
+                    invalid(value, "the places are in the order of the Timeline, one on a tick");
+                }
+                project.places_.push_back(place);
+            }
+        }
         for (const Value& scene : array(root, "scenes")) {
             Scene& read = project.scenes_.emplace_back(Scene{.id = SceneId{ids.take(scene)},
                                                              .name = text(scene, "name"),
@@ -3359,10 +3428,32 @@ private:
             if (velocity < MidiNote::min_velocity || velocity > MidiNote::max_velocity) {
                 invalid(member(item, "velocity"), "\"velocity\" must be from 1 to 127");
             }
+            const auto within = [&item](std::string_view key, std::uint64_t least,
+                                        std::uint64_t most, std::uint64_t otherwise) {
+                if (item.find(key) == nullptr) {
+                    return otherwise;
+                }
+                const std::uint64_t given = whole_number(item, key);
+                if (given < least || given > most) {
+                    invalid(member(item, key), quoted(key) + " must be from "
+                                                   + std::to_string(least) + " to "
+                                                   + std::to_string(most));
+                }
+                return given;
+            };
             const MidiNote note{.pitch = static_cast<std::uint8_t>(pitch),
                                 .start = tick(item, "start"),
                                 .length = tick(item, "length"),
-                                .velocity = static_cast<std::uint8_t>(velocity)};
+                                .velocity = static_cast<std::uint8_t>(velocity),
+                                .off = item.find("off") != nullptr && boolean(item, "off"),
+                                .chance = static_cast<std::uint8_t>(
+                                    within("chance", 0, MidiNote::max_chance, MidiNote::max_chance)),
+                                .velocity_spread = static_cast<std::uint8_t>(
+                                    within("velocity_spread", 0, MidiNote::max_velocity, 0)),
+                                .repeats = static_cast<std::uint8_t>(
+                                    within("repeats", 1, MidiNote::max_repeats, 1)),
+                                .group = static_cast<std::uint16_t>(within(
+                                    "group", 0, std::numeric_limits<std::uint16_t>::max(), 0))};
             if (note.length <= 0) {
                 invalid(member(item, "length"), "a note's \"length\" must be above 0");
             }
@@ -3373,6 +3464,7 @@ private:
                     "notes must follow each other by start and pitch, and notes of one pitch "
                     "must not overlap");
         }
+        clip.scale = scale_in(value);
         return clip;
     }
 
@@ -3596,6 +3688,7 @@ std::string project_document(const Project& project)
     if (project.cv_limit() != cv_default_limit) {
         root.add("cv_limit", Value::number(project.cv_limit()));
     }
+    add_scale(root, project.scale());
     if (!project.next_actions()) {
         root.add("next_actions", Value::boolean(false));
     }
@@ -3605,6 +3698,17 @@ std::string project_document(const Project& project)
                   Value::integer(static_cast<std::uint64_t>(project.loop_range().start)));
         range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
         range.add("on", Value::boolean(project.loops()));
+    }
+    if (!project.places().empty()) {
+        Value& places = root.add("places", Value::array());
+        for (const Place& place : project.places()) {
+            Value& value = places.push(Value::object(true));
+            value.add("id", id_value(place.id));
+            value.add("tick", Value::integer(static_cast<std::uint64_t>(place.at)));
+            value.add("name", Value::string(place.name));
+            value.add("colour", colour_value(place.colour));
+            value.add("stops", Value::boolean(place.stops));
+        }
     }
     if (const RecordSettings& record = project.record_settings(); record != RecordSettings{}) {
         Value& settings = root.add("recording", Value::object(true));

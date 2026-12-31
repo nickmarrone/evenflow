@@ -169,8 +169,14 @@ public:
             held_ = Hold::none;
             const auto at = std::max<Tick>(owner_.tick_at_x(event.x), 0);
             juce::PopupMenu menu;
-            owner_.tempo_rows_->add_commands(
-                menu, event.mods.isAltDown() ? at : owner_.tempo_rows_->to_bar(at));
+            const Tick there = event.mods.isAltDown() ? at : owner_.tempo_rows_->to_bar(at);
+            menu.addItem("Add place here",
+                         [self = juce::Component::SafePointer<TimelineView>(&owner_), there] {
+                             if (self != nullptr) {
+                                 self->say(self->places_model_.add(there));
+                             }
+                         });
+            owner_.tempo_rows_->add_commands(menu, there);
             menu.showMenuAsync(
                 juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
             return;
@@ -1865,10 +1871,10 @@ public:
 // ---- The view ----------------------------------------------------------------------------
 
 TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                           InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo,
+                           InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo, PlacesModel& places,
                            std::function<std::vector<engine::CvOutput>()> cv_outputs)
     : model_(model), edits_(edits), grid_(grid), mixer_(mixer), inputs_(inputs), recorder_(recorder), modulation_(modulation),
-      lanes_model_(lanes), takes_model_(takes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
+      lanes_model_(lanes), takes_model_(takes), places_model_(places), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
       ruler_(std::make_unique<Ruler>(*this)), heads_(std::make_unique<Heads>(*this)),
       clips_(std::make_unique<Clips>(*this)), line_(std::make_unique<PositionLine>()),
       row_height_(row_height_control())
@@ -1884,6 +1890,16 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
                        },
                    .say = [this](const std::string& refused) { say(refused); }});
     addChildComponent(*tempo_rows_);
+    places_ = std::make_unique<PlaceFlags>(
+        places, PlaceFlags::Surroundings{
+                    .sight = [this] { return look_.sight; },
+                    .position_text =
+                        [this](Tick tick) {
+                            return clip_region::format_position(tick, model_.now().song);
+                        },
+                    .snapped = [this](Tick tick) { return snapped(tick); },
+                    .bar_at = [&tempo](Tick tick) { return tempo.bar_at(tick); },
+                    .say = [this](const std::string& refused) { say(refused); }});
     tempo_.setTooltip("Shows how tempo and time signature change along the Timeline");
     tempo_.onClick = [this] {
         look_.tempo = !look_.tempo;
@@ -1957,7 +1973,7 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
         addAndMakeVisible(*bar);
     }
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
-             &tempo_, &loop_, &follow_, &all_, &counts_, ruler_.get(), &heads_clip_, clips_.get(),
+             &tempo_, &loop_, &follow_, &all_, &counts_, ruler_.get(), places_.get(), &heads_clip_, clips_.get(),
              &row_height_, &step_, &draw_, &use_}) {
         addAndMakeVisible(part);
     }
@@ -2072,6 +2088,7 @@ void TimelineView::resized()
     tempo_rows_->setBounds(0, 0, time_x + wide, TempoRows::height);
     tempo_rows_->place(sizes_.head_width, time_x);
     ruler_->setBounds(time_x, ruler_y(), wide, sizes_.rows_y());
+    places_->setBounds(time_x, ruler_y() + sizes_.loop_height, wide, sizes_.ruler_height);
     // Those without a row have as much as they need, up to half of it all; then they scroll.
     const int all_pinned = large() ? 0 : lanes_->room_without_row();
     const int pinned = std::min(all_pinned, (bottom - top) / 2);
@@ -2402,6 +2419,16 @@ void TimelineView::go_to(engine::ClipId clip)
     }
 }
 
+void TimelineView::go_to_place(engine::PlaceId place)
+{
+    for (const PlacesModel::View& each : places_model_.places()) {
+        if (each.id == place) {
+            set_sight(layout::following(look_.sight, each.at, time_width()), true);
+            places_->go_to(place);
+        }
+    }
+}
+
 void TimelineView::go_to_take(engine::TrackId track, engine::ClipId take, Tick position)
 {
     const auto row = std::ranges::find(rows_, track, &Row::track);
@@ -2481,6 +2508,7 @@ void TimelineView::time_moved()
     place_time_bar();
     place_line();
     ruler_->repaint();
+    places_->repaint();
     tempo_rows_->repaint_times();
     clips_->repaint();
     lanes_->repaint_curves();
@@ -2736,6 +2764,7 @@ void TimelineView::timerCallback()
     place_time_bar();
     show_state();
     tempo_rows_->show_state();
+    places_->show_state();
     heads_->show_state();
     clips_->repaint_changed();
     const bool other_takes = takes_->show_state();

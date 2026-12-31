@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
 
@@ -66,6 +67,8 @@ public:
     [[nodiscard]] bool can_crop() const { return model_.selected_count() > 0; }
     void crop() { apply(model_.crop(model_.view().target)); }
     void refresh();
+    // What a tool beside the notes did.
+    void show(const NoteEditorModel::Result& result) { apply(result); }
 
     // Told what an edit said, when it was not done.
     std::function<void(std::string)> on_message;
@@ -98,6 +101,17 @@ private:
     [[nodiscard]] juce::Point<int> in_notes(const juce::MouseEvent& event) const;
 
     void show_grid_menu();
+    // The tools for the selected notes, or all (NOTE-1 to NOTE-4); at a place of the note area.
+    void show_tools_menu(juce::Point<int> at);
+    // The transforms (NOTE-5) and the scales (NOTE-9) of that menu.
+    void add_transforms(juce::PopupMenu& menu, juce::Point<int> at);
+    void add_scales(juce::PopupMenu& menu);
+    void add_odds(juce::PopupMenu& menu); // NOTE-6, NOTE-7
+    // An item that makes an edit of the clip shown now.
+    using Edit = std::function<NoteEditorModel::Result(NoteEditorModel&,
+                                                       const NoteEditorModel::Target&)>;
+    void add_edit(juce::PopupMenu& menu, const juce::String& name, bool enabled, bool ticked,
+                  Edit edit);
     void apply_velocity_text();
     void update_toolbar();
 
@@ -108,10 +122,13 @@ private:
     juce::ToggleButton snap_button_{"Snap"};
     juce::ToggleButton preview_button_{"Preview"};
     juce::TextEditor velocity_field_;
+    ChoiceBox fold_; // NOTE-8
+    juce::ToggleButton behind_{"Behind"}; // NOTE-11
     // What is painted beside them: what the button and the field are, and what is selected.
     [[nodiscard]] juce::Rectangle<int> selection_area() const;
     juce::String selection_text_;
     std::optional<int> playing_x_;
+    std::vector<NoteEditorModel::Rect> notes_behind_;
 };
 
 } // namespace evenflow::app

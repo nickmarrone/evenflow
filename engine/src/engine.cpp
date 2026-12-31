@@ -364,13 +364,13 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
     played_ = transport.playing();
-    std::optional<Tick> stops_at = stop_at_;
+    std::optional<Tick> stops_by_hand = stop_at_;
     if (presses.stops && transport.playing()) {
         const Tick tick = tick_from(transport, *presses.stops);
         if (tick >= transport.end_tick()) {
             transport_.stop_at_once(); // with the next block
-        } else if (!stops_at || tick < *stops_at) {
-            stops_at = tick;
+        } else if (!stops_by_hand || tick < *stops_by_hand) {
+            stops_by_hand = tick;
         }
     }
 
@@ -439,6 +439,32 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     for (int n = 0; n < max_turns;) {
         const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
         const std::optional<Tick> change = next_change(transport);
+        std::optional<Tick> stops_at = stops_by_hand;
+        if (current != nullptr && stops_at_places_.load(std::memory_order_relaxed)) {
+            const auto stop = current->next_stop(transport_.came_from());
+            if (stop && (!stops_at || *stop < *stops_at)) {
+                stops_at = stop;
+            }
+        }
+        // To a place, from the boundary on (TLN-15).
+        if (const auto leaves = transport_.leaves_in(transport);
+            leaves && (!turn || turn->tick >= *leaves) && (!change || *change >= *leaves)
+            && (!stops_at || !transport.contains(*stops_at) || *stops_at >= *leaves)) {
+            const bool sounds = transport.sample_offset(*leaves) > 0;
+            transport = transport_.end_before(transport, *leaves);
+            if (sounds) {
+                render();
+            }
+            transport_.arrive();
+            transport = transport_.process_rest(block.frames - from);
+            if (current != nullptr) {
+                for (TrackNode& track : current->tracks()) {
+                    track.playing.player.follow_transport(transport);
+                }
+            }
+            scenes_->follow(transport, scenes);
+            continue; // it goes only once
+        }
         // Where the loop range ends it goes on at its start (TR-19), whose tick sounds in
         // place of the end's.
         if (const auto& loop = transport.loop();
@@ -586,13 +612,19 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
     } else if (!transport.playing()) {
         at = transport.start();
         target = at->tick;
-    } else if (const auto& loop = transport.loop()) {
-        const std::int64_t left = rate.samples_until(transport.start(), loop->end);
-        lead = std::max<std::int64_t>(left - transport.frames(), 0);
-        if (lead < most_frames) {
-            target = loop->start;
-            at = rate.advance(transport.start(), left);
-            at->tick -= loop->end - loop->start;
+    } else {
+        const auto leaves = transport_.leaves_at();
+        const auto& loop = transport.loop();
+        if (leaves || loop) {
+            const Tick end = leaves ? *leaves : loop->end;
+            const Tick start = leaves ? *transport_.goes_to() : loop->start;
+            const std::int64_t left = rate.samples_until(transport.start(), end);
+            lead = std::max<std::int64_t>(left - transport.frames(), 0);
+            if (lead < most_frames) {
+                target = start;
+                at = rate.advance(transport.start(), left);
+                at->tick += start - end;
+            }
         }
     }
     const Tempo tempo = transport.rate().tempo();

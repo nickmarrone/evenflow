@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/incoming_clock.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
@@ -133,15 +134,19 @@ struct TransportState {
     // Held against the changes of the song (TMP-11).
     bool tempo_held = false;
     bool time_signature_held = false;
+    // Where it is to go from a boundary on, and that boundary (TLN-15); none if nowhere.
+    std::optional<Tick> goes_to{};
+    Tick leaves_at = 0;
     // How many bars of the count-in are left, the one that is counted too; 0 without one.
     int count_in = 0;
 };
 
 // What the UI thread asks of a Transport.
 struct TransportCommand {
-    enum class Kind : std::uint8_t { play, play_for_launch, stop, locate };
+    enum class Kind : std::uint8_t { play, play_for_launch, stop, locate, go, stay };
     Kind kind = Kind::play;
-    Tick tick = 0; // to locate to
+    Tick tick = 0; // to locate or go to
+    LaunchQuantization quantization{}; // of when it goes
 };
 
 // The one transport that drives the Project (TR-1): play, stop, the musical
@@ -184,6 +189,12 @@ public:
     // plays when the audio thread says so (jump_now()). A later one takes its place. Returns
     // false as play() does.
     bool locate(Tick tick) noexcept;
+    // The same, but while it plays on the next boundary of `quantization` (TLN-15): that sample
+    // is the first of the new place, whatever is ready there. The end of the loop range is a
+    // boundary too, or the transport might never come to one. With None it locates.
+    bool go(Tick tick, const LaunchQuantization& quantization) noexcept;
+    // It does not go anywhere after all.
+    bool stay() noexcept;
     // Sets the tempo (TR-4). Only the latest value set before a block counts.
     void set_tempo(Tempo tempo) noexcept;
     // Sets the time signature (TR-5), in the same way. One that differs starts a new bar
@@ -290,6 +301,20 @@ public:
         return bars_of_song() ? std::nullopt : std::optional(meter_.signature);
     }
 
+    // Where in `block`, which it has just returned, it goes to another place (TLN-15); there
+    // the block is to end, with end_before(), arrive() and process_rest(). leaves_at() is the
+    // same whether in the block or after it.
+    [[nodiscard]] std::optional<Tick> leaves_in(const TransportBlock& block) const noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Tick> leaves_at() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Tick> goes_to() const noexcept EVENFLOW_REALTIME
+    {
+        return going_ ? std::optional(going_->to) : std::nullopt;
+    }
+    void arrive() noexcept EVENFLOW_REALTIME;
+    // The tick it has played from without a jump or a round of the loop.
+    [[nodiscard]] Tick came_from() const noexcept EVENFLOW_REALTIME { return came_from_; }
+
     // Where it is to go while it plays, until jump_now().
     [[nodiscard]] std::optional<Tick> jump_waits() const noexcept { return jump_to_; }
     // Before process(): the block it starts plays from there, its first sample on that tick.
@@ -321,6 +346,9 @@ private:
     void begin_playing() noexcept EVENFLOW_REALTIME;
     void halt() noexcept EVENFLOW_REALTIME;
     void jump() noexcept EVENFLOW_REALTIME;
+    // The boundary from which it goes elsewhere, `first_tick` being the next one to sound.
+    [[nodiscard]] Tick boundary_from(Tick first_tick, const Meter& meter) const noexcept
+        EVENFLOW_REALTIME;
     // From `position`, with its ticks yet to sound.
     void place(TickPosition position) noexcept EVENFLOW_REALTIME;
     // What the clock source did in this block.
@@ -388,6 +416,8 @@ private:
     std::atomic<Tick> published_origin_{0};
     std::atomic<int> published_count_in_{0};
     std::atomic<std::int64_t> published_bars_{0};
+    std::atomic<Tick> published_goes_to_{-1}; // below 0 for nowhere
+    std::atomic<Tick> published_leaves_at_{0};
     static_assert(std::atomic<Tick>::is_always_lock_free);
     static_assert(std::atomic<std::int32_t>::is_always_lock_free);
 
@@ -404,6 +434,11 @@ private:
     TickPosition home_;
     std::optional<Tick> jump_to_{};
     bool jumps_now_ = false;
+    struct Going {
+        Tick to = 0;
+        LaunchQuantization quantization{};
+    };
+    std::optional<Going> going_{};
     std::optional<LoopRange> loop_{};
     const TempoMap* song_ = nullptr;
     // The tick it has played on from since it was last somewhere else.

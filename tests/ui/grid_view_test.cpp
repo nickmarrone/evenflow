@@ -271,6 +271,7 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     app.wait_for({"menu item:Ungroup tracks"});
     CHECK_FALSE(app.part({"menu item:Ungroup tracks"}).enabled);
     app.press("escape");
+    app.wait_gone({"menu:"});
     app.click({"Grid", "track:Group 1"});
     app.pick_from_menu({"Edit", "Ungroup"});
     wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});

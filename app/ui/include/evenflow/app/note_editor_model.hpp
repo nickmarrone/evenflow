@@ -6,11 +6,17 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/note_makers.hpp>
+#include <evenflow/engine/note_tools.hpp>
+#include <evenflow/engine/scales.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <random>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -120,6 +126,7 @@ public:
         engine::TimeSignature signature;
         std::size_t note_count = 0;
         std::optional<engine::Colour> colour; // the clip's, or its track's
+        std::optional<engine::Scale> scale; // NOTE-9
         friend bool operator==(const View&, const View&) noexcept = default;
     };
     [[nodiscard]] const View& view() const noexcept { return view_; }
@@ -213,9 +220,18 @@ public:
         bool black = false;
         // Where an octave starts ("C4" is middle C); else empty.
         std::string label;
+        bool in_scale = false; // of a clip that has one
+        bool root = false;
     };
     [[nodiscard]] std::vector<KeyRow> key_rows() const;
     [[nodiscard]] static bool black_key(int pitch) noexcept;
+
+    // Which pitches have a row (NOTE-8): all, those of the clip's notes, or those of its scale.
+    // A note beside the scale keeps its row all the same. Where there would be none, all have
+    // one. Kept while the app runs.
+    enum class Fold : std::uint8_t { none, used, scale };
+    [[nodiscard]] Fold fold() const noexcept { return fold_; }
+    void set_fold(Fold fold);
 
     // Where the clip, and the part of it that plays, end on the time axis.
     [[nodiscard]] int clip_end_x() const { return x_of(view_.length); }
@@ -234,6 +250,11 @@ public:
         // Outside the part that plays, so it is drawn dimmed.
         bool silent = false;
         bool selected = false;
+        bool off = false; // switched off (NOTE-3)
+        std::uint8_t chance = 100; // NOTE-6
+        std::uint8_t velocity_spread = 0;
+        std::uint8_t repeats = 1;
+        std::uint16_t group = 0; // NOTE-7
         // Being moved by a drag, so it will not be here when it ends (its
         // landing_notes() are): drawn faint.
         bool lifted = false;
@@ -245,6 +266,18 @@ public:
     // How tall a velocity's bar is in a lane `lane_height` high: from a
     // couple of pixels to the lane's height.
     [[nodiscard]] static int velocity_bar_height(int velocity, int lane_height) noexcept;
+    // What the bars under the notes are (UI-161). A drag of one changes that.
+    enum class Lane : std::uint8_t { velocity, chance };
+    void set_lane(Lane lane) { lane_ = lane; }
+    [[nodiscard]] Lane lane() const noexcept { return lane_; }
+    [[nodiscard]] int lane_bar_height(const NoteBox& note, int lane_height) const noexcept;
+
+    // The notes of other clips behind these (NOTE-11): of those of the Scene, or that the
+    // Timeline plays at the same time, as they are heard while this one goes through once.
+    void show_behind(bool shown) { behind_ = shown; }
+    [[nodiscard]] bool shows_behind() const noexcept { return behind_; }
+    // Those in the note area. They cannot be clicked.
+    [[nodiscard]] std::vector<Rect> notes_behind() const;
 
     // Which part of a note a point is on (MID-24): its left or right edge,
     // a few pixels wide each (less on a very short note), or the rest of it.
@@ -312,6 +345,109 @@ public:
     // Sets the clip's start and end around the selected notes, to lines of the grid (TED-8).
     Result crop(const Target& target);
 
+    // ---- Tools for several notes (NOTE-1 to NOTE-4) ------------------------------
+    //
+    // On the selected notes, or all of the clip where none is; each is one undo step, and what
+    // it made is then selected if something was. How they work is the editor's, kept while the
+    // app runs.
+
+    struct Quantize {
+        Grid to{.division = 16, .triplet = false}; // one of quantize_grids()
+        bool starts = true;
+        bool ends = false;
+        int strength = 100; // in percent
+        int swing = 50; // in percent, to 75
+        int leave = 0; // what is so near to a step stays, in percent of one, to 50
+        friend bool operator==(const Quantize&, const Quantize&) = default;
+    };
+    // From 1/4 to 1/64, each straight and then triplet.
+    [[nodiscard]] static std::vector<Grid> quantize_grids();
+    [[nodiscard]] const Quantize& quantizing() const noexcept { return quantize_; }
+    // Held to what each can be; a grid that is none of quantize_grids() is not taken.
+    void set_quantizing(const Quantize& how);
+    Result quantize(const Target& target);
+
+    struct Humanize {
+        int milliseconds = 10; // at most, to 30
+        int velocities = 10; // at most, to 30
+        friend bool operator==(const Humanize&, const Humanize&) = default;
+    };
+    [[nodiscard]] const Humanize& humanizing() const noexcept { return humanize_; }
+    void set_humanizing(const Humanize& how);
+    // At random, each time otherwise.
+    Result humanize(const Target& target);
+
+    // Whether all of them are off. Switched, they all are, or none is.
+    [[nodiscard]] bool all_off() const;
+    Result switch_off(const Target& target, bool off);
+    // What is left to chance (NOTE-6, NOTE-7).
+    // A drag of a slider is one undo step.
+    Result set_chance(const Target& target, int percent, app::Gesture drag = {});
+    Result set_velocity_spread(const Target& target, int spread, app::Gesture drag = {});
+    Result set_repeats(const Target& target, int repeats, app::Gesture drag = {});
+    Result group(const Target& target, bool together);
+    // What all that the tools work on have, if they have the same.
+    struct Odds {
+        std::optional<int> chance;
+        std::optional<int> velocity_spread;
+        std::optional<int> repeats;
+        bool grouped = false; // at least one of them
+    };
+    [[nodiscard]] Odds odds() const;
+    // Cuts those that sound at x of the note area, on the nearest line of the grid while
+    // snapping is on.
+    Result split_at(const Target& target, int x, bool free = false);
+    static constexpr int most_parts = 16;
+    Result split_into(const Target& target, int parts);
+    // Over gaps too if the notes were selected.
+    Result join(const Target& target);
+
+    // ---- Scale and transforms (NOTE-5, NOTE-9) -----------------------------------
+    //
+    // As the tools. Where a note would leave the pitches there are, nothing is done.
+
+    Result set_scale(const Target& target, const std::optional<engine::Scale>& scale);
+    // What new clips take over.
+    [[nodiscard]] std::optional<engine::Scale> project_scale() const;
+    Result set_project_scale(const std::optional<engine::Scale>& scale);
+    Result fit_to_scale(const Target& target);
+
+    Result transpose(const Target& target, int semitones);
+    Result transpose_in_scale(const Target& target, int steps);
+    // Around a pitch, or without one so that they keep their highest and lowest pitch.
+    Result turn_over(const Target& target, std::optional<int> pitch = std::nullopt);
+    // The selected notes within the time they take; or the whole clip, with its controllers
+    // and what of it plays.
+    Result reverse(const Target& target);
+    // `times` / `parts` as long, from the first of the selected notes on; or the whole clip.
+    Result stretch(const Target& target, int times, int parts);
+    Result make_legato(const Target& target);
+    Result set_lengths(const Target& target, Tick length);
+    Result change_velocities(const Target& target, int percent, int more);
+    // Along a line from one value to another; without them from the first note's to the last's.
+    struct Line {
+        int first = engine::MidiNote::min_velocity;
+        int last = engine::MidiNote::max_velocity;
+    };
+    Result draw_velocities(const Target& target, std::optional<Line> line = std::nullopt);
+
+    // ---- Making notes (NOTE-10) ----------------------------------------------------
+    //
+    // In the time that the selected notes take, in whole steps of the grid that is made on, or
+    // without any in all that the clip plays. The made notes are then the selected ones. Made
+    // again before anything else is done with them, others take their place, in the same time
+    // and as the same undo step.
+    //
+    // The scale is the clip's, or the Project's; a line without either has every pitch.
+
+    // The settings of the next one, kept while the app runs.
+    engine::MakeRhythm rhythm_settings;
+    engine::MakeLine line_settings;
+    engine::MakeChords chord_settings;
+    Result make_rhythm(const Target& target);
+    Result make_line(const Target& target); // another one each time
+    Result make_chords(const Target& target);
+
     // ---- Edits -------------------------------------------------------------
 
 
@@ -377,6 +513,7 @@ private:
         bool free = false;
         // For a velocity gesture: the velocity the pointer's pixels are worth.
         double velocity_per_pixel = 1.0;
+        bool chance = false; // it changes that instead
         // A press on a selected note: if it does not drag, selects only it.
         std::optional<Key> collapse_to;
         std::set<Key> before;
@@ -395,13 +532,31 @@ private:
                                                                     const Change& change) const;
     [[nodiscard]] Result apply(const Place& place, const Change& change, bool copy);
     [[nodiscard]] std::optional<Place> usable(const Target& target) const;
+    [[nodiscard]] std::optional<engine::Scale> scale_to_make_in() const;
+    [[nodiscard]] Result
+    make(const Target& target, const char* step_name, Tick step,
+         const std::function<std::vector<engine::MidiNote>(Tick from, Tick to)>& maker);
+    // The rows from the top down, as fold() has them.
+    void place_rows();
+    [[nodiscard]] int row_of(int pitch) const;
+    // What `change` does to the Project, as one undo step on the clip.
+    [[nodiscard]] Result work_on_clip(const Target& target, const char* step,
+                                      const std::function<void(engine::Project&)>& change);
+    // The indices of those that the tools work on.
+    [[nodiscard]] std::vector<std::size_t> worked_on(const engine::MidiClip& clip) const;
+    // One undo step with what `change` makes of the clip and those.
+    [[nodiscard]] Result
+    work(const Target& target, const char* step,
+         const std::function<engine::ChangedNotes(const engine::MidiClip& clip,
+                                                  std::span<const std::size_t> chosen)>& change,
+         app::Gesture drag = {});
     [[nodiscard]] Result whole_area() const;
     void select_in_rectangle(const engine::MidiClip& clip);
     [[nodiscard]] Rect rubber_rect() const;
     [[nodiscard]] int velocity_change(const Gesture& gesture) const;
     [[nodiscard]] Result begin_velocity(const Target& target, const Key& key, int y,
                                         double velocity_per_pixel);
-    [[nodiscard]] Result finish_velocity(const Place& place, int delta);
+    [[nodiscard]] Result finish_velocity(const Place& place, int delta, bool chance);
     void audition(engine::TrackId track, const engine::MidiNote& note) const noexcept;
     void audition(engine::TrackId track,
                   const std::vector<engine::NotePlacement>& placements) const noexcept;
@@ -441,6 +596,24 @@ private:
     std::optional<double> centre_pitch_;
     std::set<Key> selection_;
     Grid grid_;
+    Quantize quantize_;
+    Fold fold_ = Fold::none;
+    Lane lane_ = Lane::velocity;
+    bool behind_ = false;
+    // The notes made last, for another try.
+    struct Made {
+        Target target;
+        std::vector<engine::MidiNote> before; // of the clip
+        engine::ChangedNotes after{};
+        Tick from = 0;
+        Tick to = 0;
+        app::Gesture step = app::Gesture::start();
+    };
+    std::optional<Made> made_;
+    std::uint64_t lines_ = 0; // made so far
+    std::vector<std::uint8_t> rows_; // the pitches that have one
+    Humanize humanize_;
+    std::mt19937_64 random_{std::random_device{}()};
     bool snap_ = true;
     bool preview_ = false;
     Gesture gesture_;

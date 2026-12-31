@@ -101,6 +101,15 @@ public:
             add({.kind = Found::Kind::scene, .name = scene.name, .what = "Scene",
                  .where = "Scene " + std::to_string(n + 1), .scene = scene.id});
         }
+        for (std::size_t n = 0; n < project_.places().size(); ++n) {
+            const engine::Place& place = project_.places()[n];
+            add({.kind = Found::Kind::place,
+                 .name = place.name.empty() ? "Place " + std::to_string(n + 1) : place.name,
+                 .what = "Place",
+                 .where = bar_of(place.at),
+                 .place = place.id,
+                 .position = place.at});
+        }
         for (const engine::Track& track : project_.tracks()) {
             for (std::size_t n = 0; n < track.slots.size(); ++n) {
                 if (const engine::AnyClip& clip = track.slots[n].clip; !clip.empty()) {
@@ -193,7 +202,12 @@ private:
 
     [[nodiscard]] std::string at_bar(const engine::Track& track, engine::Tick position) const
     {
-        return track.name + ", bar "
+        return track.name + ", " + bar_of(position);
+    }
+
+    [[nodiscard]] std::string bar_of(engine::Tick position) const
+    {
+        return "bar "
                + std::to_string(engine::bar_beat_tick(position,
                                                       project_.tempo_map().meter_at(position))
                                     .bar);

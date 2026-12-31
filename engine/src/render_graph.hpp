@@ -966,6 +966,12 @@ public:
     [[nodiscard]] const LoopRange& range() const noexcept { return range_; }
     // The same, if it is on.
     [[nodiscard]] const std::optional<LoopRange>& loop() const noexcept { return loop_; }
+    // The first place that ends playing (TLN-17) after `from`; none if there is none.
+    [[nodiscard]] std::optional<Tick> next_stop(Tick from) const noexcept EVENFLOW_REALTIME
+    {
+        const auto next = std::ranges::upper_bound(stops_, from);
+        return next == stops_.end() ? std::nullopt : std::optional(*next);
+    }
     // The song's tempos and time signatures (TMP-1, TMP-8).
     [[nodiscard]] const TempoMap& song() const noexcept { return song_; }
     [[nodiscard]] std::span<const SceneNode> scenes() const noexcept EVENFLOW_REALTIME
@@ -1427,6 +1433,7 @@ private:
     std::vector<SceneNode> scenes_;
     LoopRange range_;
     std::optional<LoopRange> loop_;
+    std::vector<Tick> stops_; // upwards
     TempoMap song_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;

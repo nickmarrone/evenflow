@@ -289,3 +289,43 @@ TEST_CASE("With hardware in it an export is offered in real time, and plays it o
     CHECK(rig.engine.transport().state().tick == bar); // it stands where it stood
     device.stop();
 }
+
+TEST_CASE("Each stretch between places gets its file", "[app][TLN-16][TLN-17][EXP-3]")
+{
+    Rig rig;
+    (void)rig.session.editor().edit("Places", [&] {
+        Project& project = rig.session.project();
+        project.set_place_stops(project.add_place(bar, "Verse"), true);
+        project.add_place(2 * bar, {});
+        project.add_place(9 * bar, "After the end");
+    });
+    CHECK(rig.model.offers_places());
+    CHECK(rig.names() == std::vector<std::string>{"Untitled Main.wav"});
+    rig.change([](ExportChoices& choices) {
+        choices.at_places = true;
+        choices.tail = false;
+    });
+    CHECK(export_choices_from_text(to_text(rig.model.choices())) == rig.model.choices());
+    CHECK(rig.names()
+          == std::vector<std::string>{"Untitled 1 Start Main.wav", "Untitled 2 Verse Main.wav",
+                                      "Untitled 3 Place 2 Main.wav"});
+    REQUIRE(rig.model.start().empty());
+    rig.finish();
+    REQUIRE(rig.model.result());
+    CHECK(rig.model.result()->state == TimelineExport::State::done);
+    REQUIRE(rig.model.result()->files.size() == 3);
+    for (const std::string& name : rig.names()) {
+        INFO(name);
+        const auto read = read_audio_file(rig.out.path() / name);
+        CHECK(read.frames() == 96'000); // a bar
+    }
+
+    // Within the loop range only those that are in it.
+    (void)rig.session.editor().edit("Range", [&] {
+        rig.session.project().set_loop_range({.start = bar + bar / 2, .end = 3 * bar});
+    });
+    rig.change([](ExportChoices& choices) { choices.range = ExportChoices::Range::loop; });
+    CHECK(rig.model.stretches()
+          == std::vector<ExportModel::Stretch>{{bar + bar / 2, 2 * bar, "Verse"},
+                                               {2 * bar, 3 * bar, "Place 2"}});
+}

@@ -51,6 +51,21 @@ bool Transport::locate(Tick tick) noexcept
     return commands_.try_push({.kind = Command::Kind::locate, .tick = std::max<Tick>(tick, 0)});
 }
 
+bool Transport::go(Tick tick, const LaunchQuantization& quantization) noexcept
+{
+    if (quantization == LaunchQuantization::none()) {
+        return locate(tick);
+    }
+    return commands_.try_push({.kind = Command::Kind::go,
+                               .tick = std::max<Tick>(tick, 0),
+                               .quantization = quantization});
+}
+
+bool Transport::stay() noexcept
+{
+    return commands_.try_push({.kind = Command::Kind::stay});
+}
+
 void Transport::set_tempo(Tempo tempo) noexcept
 {
     requested_tempo_.store(tempo.hundredths_of_bpm(), std::memory_order_relaxed);
@@ -73,6 +88,7 @@ void Transport::hold_time_signature(const TimeSignature& signature) noexcept
 
 TransportState Transport::state() const noexcept
 {
+    const Tick goes_to = published_goes_to_.load(std::memory_order_relaxed);
     return TransportState{
         .playing = published_playing_.load(std::memory_order_relaxed),
         .tick = published_tick_.load(std::memory_order_relaxed),
@@ -83,6 +99,8 @@ TransportState Transport::state() const noexcept
         .clock_lost = published_clock_lost_.load(std::memory_order_relaxed),
         .tempo_held = held_tempo_.load(std::memory_order_relaxed) != 0,
         .time_signature_held = held_signature_.load(std::memory_order_relaxed) != 0,
+        .goes_to = goes_to < 0 ? std::nullopt : std::optional(goes_to),
+        .leaves_at = published_leaves_at_.load(std::memory_order_relaxed),
         .count_in = published_count_in_.load(std::memory_order_relaxed),
     };
 }
@@ -390,7 +408,21 @@ void Transport::apply(const Command& command, const IncomingClock* clock) noexce
             place(home_);
         }
         break;
+    case Command::Kind::go:
+        if (playing_) {
+            jump_to_.reset();
+            going_ = Going{.to = command.tick, .quantization = command.quantization};
+        } else {
+            home_ = {.tick = command.tick};
+            place(home_);
+        }
+        break;
+    case Command::Kind::stay:
+        jump_to_.reset();
+        going_.reset();
+        break;
     case Command::Kind::locate:
+        going_.reset();
         home_ = {.tick = command.tick};
         if (playing_) {
             jump_to_ = command.tick;
@@ -450,6 +482,10 @@ void Transport::halt() noexcept EVENFLOW_REALTIME
     if (jump_to_) {
         place({.tick = *std::exchange(jump_to_, std::nullopt)}); // now it can
     }
+    if (const auto going = std::exchange(going_, std::nullopt)) {
+        home_ = {.tick = going->to};
+        place(home_);
+    }
 }
 
 void Transport::jump() noexcept EVENFLOW_REALTIME
@@ -462,6 +498,46 @@ void Transport::jump() noexcept EVENFLOW_REALTIME
     place({.tick = to});
     starts_ = true;
     in_time_ = false; // with a clock source, only its clocks count from here
+}
+
+Tick Transport::boundary_from(Tick first_tick, const Meter& meter) const noexcept EVENFLOW_REALTIME
+{
+    const Tick boundary = next_launch_boundary(first_tick, going_->quantization, meter);
+    const auto loop = loop_from(first_tick);
+    return loop ? std::min(boundary, loop->end) : boundary;
+}
+
+std::optional<Tick> Transport::leaves_at() const noexcept EVENFLOW_REALTIME
+{
+    return going_ ? std::optional(boundary_from(next_tick_, meter_)) : std::nullopt;
+}
+
+std::optional<Tick> Transport::leaves_in(const TransportBlock& block) const noexcept
+    EVENFLOW_REALTIME
+{
+    if (!going_ || !block.playing()) {
+        return std::nullopt;
+    }
+    const Tick boundary = boundary_from(block.first_tick(), block.meter());
+    return block.contains(boundary) ? std::optional(boundary) : std::nullopt;
+}
+
+void Transport::arrive() noexcept EVENFLOW_REALTIME
+{
+    const auto going = std::exchange(going_, std::nullopt);
+    if (!going) {
+        return;
+    }
+    // As where the loop goes round, what is left over of the tick is carried along.
+    const Tick way = going->to - next_tick_;
+    position_.tick += way;
+    next_tick_ = going->to;
+    came_from_ = next_tick_;
+    home_ = {.tick = going->to};
+    place_bars();
+    events_.moved += way;
+    events_.starts = true;
+    in_time_ = false; // as after a jump
 }
 
 void Transport::place(TickPosition position) noexcept EVENFLOW_REALTIME
@@ -511,6 +587,7 @@ void Transport::start_within(std::uint32_t frame, Tick tick) noexcept EVENFLOW_R
 void Transport::move_by(Tick ticks) noexcept EVENFLOW_REALTIME
 {
     jump_to_.reset();
+    going_.reset();
     events_.moved += ticks;
     position_.tick += ticks;
     next_tick_ += ticks;
@@ -618,6 +695,8 @@ void Transport::publish(Tempo tempo) noexcept EVENFLOW_REALTIME
     published_signature_.store(packed(meter_.signature), std::memory_order_relaxed);
     published_origin_.store(meter_.origin, std::memory_order_relaxed);
     published_bars_.store(meter_.bars_before, std::memory_order_relaxed);
+    published_goes_to_.store(going_ ? going_->to : -1, std::memory_order_relaxed);
+    published_leaves_at_.store(leaves_at().value_or(0), std::memory_order_relaxed);
 }
 
 } // namespace evenflow::engine

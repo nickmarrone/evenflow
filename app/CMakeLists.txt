@@ -82,6 +82,7 @@ add_library(evenflow_app_ui
     ui/src/kept_model.cpp
     ui/src/unused_files_model.cpp
     ui/src/slot_recorder.cpp
+    ui/src/places_model.cpp
     ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp
     ui/src/point_editor.cpp
@@ -215,6 +216,7 @@ if(EVENFLOW_WITH_JACK)
         src/scene_view.cpp
     src/tab_head.cpp
         src/note_editor_view.cpp
+        src/note_tabs.cpp
         src/parameter_panel.cpp
         src/parts.cpp
         src/report_window.cpp
@@ -246,6 +248,7 @@ if(EVENFLOW_WITH_JACK)
         src/clip_curves.cpp
         src/lane_rows.cpp
         src/take_rows.cpp
+        src/place_flags.cpp
         src/tempo_rows.cpp
         src/timeline_view.cpp
         src/modulation_view.cpp

@@ -436,7 +436,7 @@ TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID
     app.click({"Grid", "track:Audio 1"});
     app.press("ctrl+shift+right");
     between(played, 50.0, 70.0);
-    app.pick_from_menu({"Edit", "Nudge Clip Back"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Nudge Clip Back"});
     between(played, 25.0, 49.0);
 
     // A MIDI clip, on its ruler: a bar is 12 s at 20 BPM.

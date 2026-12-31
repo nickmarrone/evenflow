@@ -34,7 +34,7 @@ public:
     using Target = ClipModel::Target;
     using Curve = std::variant<engine::ModulationDestination, engine::ModulatorId,
                                engine::MidiController>;
-    enum class Below : std::uint8_t { velocities, controller, curve };
+    enum class Below : std::uint8_t { velocities, chances, controller, curve };
 
     ClipCurvesModel(ProjectSession& session, LanesModel& lanes);
 

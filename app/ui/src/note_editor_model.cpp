@@ -5,10 +5,17 @@
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/pitch_names.hpp>
 
+#include <evenflow/engine/heard_notes.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <functional>
+#include <iterator>
+#include <stdexcept>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -19,6 +26,18 @@ using engine::MidiNote;
 using engine::Tick;
 
 constexpr Tick whole_note = 4 * engine::ticks_per_quarter_note;
+
+// From where the first of these notes starts to where the last one ends.
+std::pair<Tick, Tick> time_of(const MidiClip& clip, std::span<const std::size_t> chosen)
+{
+    Tick from = clip.length;
+    Tick to = 0;
+    for (const std::size_t index : chosen) {
+        from = std::min(from, clip.notes[index].start);
+        to = std::max(to, clip.notes[index].end());
+    }
+    return {from, to};
+}
 // The finest grid step, a sixty-fourth, and how wide it may be drawn at most.
 constexpr int finest_division = 64;
 constexpr double finest_step_pixels = 64.0;
@@ -61,6 +80,7 @@ std::uint64_t mix(std::uint64_t hash, std::uint64_t value)
 NoteEditorModel::NoteEditorModel(ProjectSession& session, engine::Engine& engine)
     : session_(session), engine_(engine)
 {
+    place_rows();
 }
 
 // ---- What is shown -------------------------------------------------------------
@@ -94,6 +114,11 @@ std::uint64_t NoteEditorModel::fingerprint(const MidiClip& clip) noexcept
         hash = mix(hash, static_cast<std::uint64_t>(note.start));
         hash = mix(hash, static_cast<std::uint64_t>(note.length));
         hash = mix(hash, note.velocity);
+        hash = mix(hash, note.off ? 1U : 0U);
+        hash = mix(hash, note.chance);
+        hash = mix(hash, note.velocity_spread);
+        hash = mix(hash, note.repeats);
+        hash = mix(hash, note.group);
     }
     return mix(hash, clip.notes.size());
 }
@@ -115,11 +140,13 @@ bool NoteEditorModel::refresh()
         view.signature = clip.time_signature.value_or(session_.project().time_signature());
         view.note_count = clip.notes.size();
         view.colour = clip.colour ? clip.colour : session_.project().track(place->track).colour;
+        view.scale = clip.scale;
         print = fingerprint(clip);
         if (!view_.shown || view_.target != view.target) {
             view_ = view; // the area is for the new clip from here
             selection_.clear();
             gesture_ = {};
+            place_rows();
             reset_for_new_clip(clip);
             fingerprint_ = print;
             return true;
@@ -144,6 +171,7 @@ bool NoteEditorModel::refresh()
         changed = changed || selection_.size() != before;
     }
     if (changed && view_.shown) {
+        place_rows();
         clamp_view();
     }
     return changed;
@@ -171,7 +199,7 @@ void NoteEditorModel::centre_on_pitch()
         return;
     }
     // The middle of the pitch's row in the middle of the area.
-    scroll_y_ = (pitch_count - 1 - *centre_pitch_) * row_height + row_height / 2.0 - height_ / 2.0;
+    scroll_y_ = row_of(round_to_int(*centre_pitch_)) * row_height + row_height / 2.0 - height_ / 2.0;
     centre_pitch_.reset();
 }
 
@@ -194,7 +222,7 @@ double NoteEditorModel::max_scroll_x() const
 
 double NoteEditorModel::max_scroll_y() const
 {
-    return std::max(0.0, static_cast<double>(pitch_count * row_height - height_));
+    return std::max(0.0, static_cast<double>(std::ssize(rows_) * row_height - height_));
 }
 
 void NoteEditorModel::clamp_view()
@@ -301,7 +329,7 @@ NoteEditorModel::Result NoteEditorModel::play_from(const Target& target, int x, 
 
 int NoteEditorModel::y_of(int pitch) const
 {
-    return (pitch_count - 1 - pitch) * row_height - round_to_int(scroll_y_);
+    return row_of(pitch) * row_height - round_to_int(scroll_y_);
 }
 
 std::optional<int> NoteEditorModel::pitch_at(int y) const
@@ -310,10 +338,10 @@ std::optional<int> NoteEditorModel::pitch_at(int y) const
         return std::nullopt;
     }
     const int row = static_cast<int>(std::floor((y + std::round(scroll_y_)) / row_height));
-    if (row < 0 || row >= pitch_count) {
+    if (row < 0 || row >= std::ssize(rows_)) {
         return std::nullopt;
     }
-    return pitch_count - 1 - row;
+    return rows_[static_cast<std::size_t>(row)];
 }
 
 Tick NoteEditorModel::step_for(double ticks_per_pixel)
@@ -444,7 +472,7 @@ std::vector<NoteEditorModel::KeyRow> NoteEditorModel::key_rows() const
     if (!view_.shown) {
         return rows;
     }
-    for (int pitch = pitch_count - 1; pitch >= 0; --pitch) {
+    for (const int pitch : rows_) {
         const int y = y_of(pitch);
         if (y >= height_) {
             break; // the rest are lower still
@@ -455,7 +483,11 @@ std::vector<NoteEditorModel::KeyRow> NoteEditorModel::key_rows() const
         rows.push_back({.pitch = pitch,
                         .y = y,
                         .black = black_key(pitch),
-                        .label = pitch % 12 == 0 ? pitch_name(pitch) : std::string()});
+                        // With rows left out, no octave shows where it starts.
+                        .label = pitch % 12 == 0 || fold_ != Fold::none ? pitch_name(pitch)
+                                                                        : std::string(),
+                        .in_scale = view_.scale && view_.scale->has(pitch),
+                        .root = view_.scale && pitch % 12 == view_.scale->root});
     }
     return rows;
 }
@@ -465,7 +497,11 @@ NoteEditorModel::NoteBox NoteEditorModel::box_of(const MidiNote& note) const
     const int x = x_of(note.start);
     const bool selected = selection_.contains(key_of(note));
     int velocity = note.velocity;
-    if (selected && gesture_.started && gesture_.kind == Gesture::Kind::velocity) {
+    int chance = note.chance;
+    if (selected && gesture_.started && gesture_.kind == Gesture::Kind::velocity
+        && gesture_.chance) {
+        chance = std::clamp<int>(chance + velocity_change(gesture_), 0, MidiNote::max_chance);
+    } else if (selected && gesture_.started && gesture_.kind == Gesture::Kind::velocity) {
         velocity = std::clamp(velocity + velocity_change(gesture_),
                               static_cast<int>(MidiNote::min_velocity),
                               static_cast<int>(MidiNote::max_velocity));
@@ -480,6 +516,11 @@ NoteEditorModel::NoteBox NoteEditorModel::box_of(const MidiNote& note) const
                    .length = note.length,
                    .silent = note.end() <= view_.region_start || note.start >= view_.region_end,
                    .selected = selected,
+                   .off = note.off,
+                   .chance = static_cast<std::uint8_t>(chance),
+                   .velocity_spread = note.velocity_spread,
+                   .repeats = note.repeats,
+                   .group = note.group,
                    .lifted = selected && gesture_.started
                              && gesture_.kind == Gesture::Kind::move && !gesture_.copy};
 }
@@ -709,7 +750,7 @@ void NoteEditorModel::reveal(const MidiNote& note)
     };
     scroll_x_ = into(scroll_x_, width_ * ticks_per_pixel_, static_cast<double>(note.start),
                      static_cast<double>(note.end()));
-    const double top = (127 - note.pitch) * row_height;
+    const double top = row_of(note.pitch) * row_height;
     scroll_y_ = into(scroll_y_, height_, top, top + row_height);
     clamp_view();
 }
@@ -1091,7 +1132,7 @@ NoteEditorModel::Result NoteEditorModel::release(int x, int y, bool copy, bool f
             return whole_area(); // takes the rectangle off
         }
         if (gesture.kind == Gesture::Kind::velocity) {
-            return finish_velocity(*place, velocity_change(gesture));
+            return finish_velocity(*place, velocity_change(gesture), gesture.chance);
         }
         const bool copying = copy && gesture.kind == Gesture::Kind::move;
         const Result result = apply(*place, change_of(*place->clip, gesture), copying);
@@ -1158,7 +1199,7 @@ NoteEditorModel::Result NoteEditorModel::press_lane(const Target& target, int x,
         if (x < box.rect.x - slack || x >= box.rect.x + width + slack) {
             continue;
         }
-        const int top = height_ + lane_height - velocity_bar_height(note.velocity, bar_room);
+        const int top = height_ + lane_height - lane_bar_height(box, bar_room);
         if (y < top - handle_reach || y >= height_ + lane_height) {
             continue;
         }
@@ -1171,8 +1212,70 @@ NoteEditorModel::Result NoteEditorModel::press_lane(const Target& target, int x,
     if (!found) {
         return {};
     }
-    return begin_velocity(target, *found, y,
-                          static_cast<double>(MidiNote::max_velocity) / bar_room);
+    const bool chance = lane_ == Lane::chance;
+    const Result begun = begin_velocity(
+        target, *found, y,
+        static_cast<double>(chance ? MidiNote::max_chance : MidiNote::max_velocity) / bar_room);
+    gesture_.chance = chance;
+    return begun;
+}
+
+int NoteEditorModel::lane_bar_height(const NoteBox& note, int lane_height) const noexcept
+{
+    return lane_ == Lane::velocity
+               ? velocity_bar_height(note.velocity, lane_height)
+               : velocity_bar_height(note.chance * MidiNote::max_velocity / MidiNote::max_chance,
+                                     lane_height);
+}
+
+std::vector<NoteEditorModel::Rect> NoteEditorModel::notes_behind() const
+{
+    std::vector<Rect> behind;
+    const engine::Project& project = session_.project();
+    const auto place = behind_ && view_.shown ? project.find_clip(view_.target.clip) : std::nullopt;
+    if (!place || place->midi == nullptr) {
+        return behind;
+    }
+    const MidiClip& mine = *place->midi;
+    const Tick once =
+        (mine.loop && mine.loop_end() > mine.loop_begin() ? mine.loop_end() : mine.region_end())
+        - mine.start;
+    // `from`: where in this one the other clip begins.
+    const auto add = [&](const engine::TimelineClip& other, Tick from, Tick lasts) {
+        for (const MidiNote& note :
+             engine::heard_notes(other, project.tempo_map(), std::min(lasts, once - from))) {
+            const Tick start = mine.start + from + note.start;
+            const Rect rect{.x = x_of(start),
+                            .y = y_of(note.pitch),
+                            .width = std::max(1, x_of(start + note.length) - x_of(start)),
+                            .height = row_height};
+            if (start + note.length > mine.start && rect.x < width_ && rect.x + rect.width > 0
+                && rect.y < height_ && rect.y + rect.height > 0
+                && std::ranges::binary_search(rows_, note.pitch, std::greater{})) {
+                behind.push_back(rect);
+            }
+        }
+    };
+    for (const engine::Track& track : project.tracks()) {
+        if (track.kind != engine::TrackKind::midi || track.id == place->track) {
+            continue;
+        }
+        if (place->timeline != nullptr) {
+            const Tick begins = place->timeline->position;
+            for (const engine::TimelineClip& other : track.timeline) {
+                if (other.position < begins + once
+                    && other.position + other.length > begins) {
+                    add(other, other.position - begins, other.length);
+                }
+            }
+        } else if (place->scene < track.slots.size()) {
+            const auto& clip = track.slots[place->scene].clip;
+            if (clip.midi() != nullptr) {
+                add(project.as_on_timeline(clip->id), 0, once);
+            }
+        }
+    }
+    return behind;
 }
 
 NoteEditorModel::Result NoteEditorModel::press_note_velocity(const Target& target, int x, int y)
@@ -1189,12 +1292,22 @@ NoteEditorModel::Result NoteEditorModel::press_note_velocity(const Target& targe
     return begin_velocity(target, key_of(place->clip->notes[*index]), y, 1.0);
 }
 
-NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int delta)
+NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int delta,
+                                                          bool chance)
 {
     std::vector<engine::NotePlacement> placements;
     for (std::size_t index = 0; index < place.clip->notes.size(); ++index) {
         MidiNote note = place.clip->notes[index];
         if (!selection_.contains(key_of(note))) {
+            continue;
+        }
+        if (chance) {
+            const auto before = note.chance;
+            note.chance = static_cast<std::uint8_t>(
+                std::clamp<int>(note.chance + delta, 0, MidiNote::max_chance));
+            if (note.chance != before) {
+                placements.push_back({.index = index, .note = note});
+            }
             continue;
         }
         const int velocity = std::clamp(note.velocity + delta,
@@ -1209,7 +1322,7 @@ NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int
     if (placements.empty()) {
         return whole_area(); // nothing changed; the preview goes
     }
-    session_.editor().edit("Change Velocity", [&] {
+    session_.editor().edit(chance ? "Change Chance" : "Change Velocity", [&] {
         session_.project().place_midi_notes(place.clip->id, placements, false);
     });
     audition(place.track, placements);
@@ -1339,6 +1452,473 @@ NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
     } catch (const std::exception&) {
         return refused("That cannot be done to this clip.");
     }
+}
+
+std::vector<std::size_t> NoteEditorModel::worked_on(const MidiClip& clip) const
+{
+    std::vector<std::size_t> indices;
+    for (std::size_t index = 0; index < clip.notes.size(); ++index) {
+        if (selection_.empty() || selection_.contains(key_of(clip.notes[index]))) {
+            indices.push_back(index);
+        }
+    }
+    return indices;
+}
+
+NoteEditorModel::Result NoteEditorModel::work(
+    const Target& target, const char* step,
+    const std::function<engine::ChangedNotes(const MidiClip&, std::span<const std::size_t>)>&
+        change,
+    app::Gesture drag)
+{
+    const auto place = usable(target);
+    if (!place) {
+        return refused("That clip is no longer in the Project.");
+    }
+    gesture_ = {};
+    try {
+        engine::ChangedNotes changed = change(*place->clip, worked_on(*place->clip));
+        if (changed.notes == place->clip->notes) {
+            return {};
+        }
+        session_.editor().edit(step, [&] {
+            session_.project().set_midi_notes(place->clip->id, std::move(changed.notes));
+        }, drag);
+        if (!selection_.empty()) {
+            selection_.clear();
+            for (const MidiNote& note : changed.chosen) {
+                selection_.insert(key_of(note));
+            }
+        }
+        return whole_area();
+    } catch (const std::out_of_range&) {
+        return refused("A note would leave the pitches there are.");
+    } catch (const std::length_error&) {
+        return refused("The clip is too short for that.");
+    } catch (const std::exception&) {
+        return refused("That cannot be done to this clip.");
+    }
+}
+
+NoteEditorModel::Result
+NoteEditorModel::work_on_clip(const Target& target, const char* step,
+                              const std::function<void(engine::Project&)>& change)
+{
+    if (!usable(target)) {
+        return refused("That clip is no longer in the Project.");
+    }
+    gesture_ = {};
+    try {
+        session_.editor().edit(step, [&] { change(session_.project()); });
+        return whole_area();
+    } catch (const std::exception&) {
+        return refused("That cannot be done to this clip.");
+    }
+}
+
+// ---- Rows (NOTE-8) ---------------------------------------------------------------
+
+void NoteEditorModel::place_rows()
+{
+    std::array<bool, static_cast<std::size_t>(pitch_count)> shown{};
+    const MidiClip* const clip = clip_now();
+    if (fold_ == Fold::scale && view_.scale) {
+        for (int pitch = 0; pitch < pitch_count; ++pitch) {
+            shown[static_cast<std::size_t>(pitch)] = view_.scale->has(pitch);
+        }
+    }
+    if (clip != nullptr && (fold_ == Fold::used || (fold_ == Fold::scale && view_.scale))) {
+        for (const MidiNote& note : clip->notes) {
+            shown[note.pitch] = true;
+        }
+    }
+    const bool all = std::ranges::none_of(shown, std::identity{});
+    rows_.clear();
+    for (int pitch = pitch_count - 1; pitch >= 0; --pitch) {
+        if (all || shown[static_cast<std::size_t>(pitch)]) {
+            rows_.push_back(static_cast<std::uint8_t>(pitch));
+        }
+    }
+}
+
+int NoteEditorModel::row_of(int pitch) const
+{
+    // One without a row is where the next lower one is.
+    const auto row = std::ranges::lower_bound(rows_, pitch, std::greater{},
+                                              [](std::uint8_t each) { return int{each}; });
+    return static_cast<int>(std::min(row - rows_.begin(), std::ssize(rows_) - 1));
+}
+
+void NoteEditorModel::set_fold(Fold fold)
+{
+    if (fold == fold_) {
+        return;
+    }
+    // What is in the middle stays there.
+    // Where the rows do not reach it, all of them are in sight.
+    const int middle = pitch_at(height_ / 2).value_or(rows_[rows_.size() / 2]);
+    fold_ = fold;
+    place_rows();
+    centre_pitch_ = middle;
+    centre_on_pitch();
+    clamp_view();
+}
+
+// ---- Scale and transforms (NOTE-5, NOTE-9) -----------------------------------------
+
+NoteEditorModel::Result NoteEditorModel::set_scale(const Target& target,
+                                                   const std::optional<engine::Scale>& scale)
+{
+    return work_on_clip(target, "Change Scale", [&](engine::Project& project) {
+        project.set_midi_clip_scale(target.clip, scale);
+    });
+}
+
+std::optional<engine::Scale> NoteEditorModel::project_scale() const
+{
+    return session_.project().scale();
+}
+
+NoteEditorModel::Result
+NoteEditorModel::set_project_scale(const std::optional<engine::Scale>& scale)
+{
+    session_.editor().edit("Change Scale of New Clips",
+                           [&] { session_.project().set_scale(scale); });
+    return {};
+}
+
+NoteEditorModel::Result NoteEditorModel::fit_to_scale(const Target& target)
+{
+    return work(target, "Fit Notes to Scale", [](const MidiClip& clip, auto chosen) {
+        return engine::fit_notes(clip.scale.value_or(engine::Scale{}), clip.notes, chosen);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::transpose(const Target& target, int semitones)
+{
+    return work(target, "Transpose Notes", [semitones](const MidiClip& clip, auto chosen) {
+        return engine::transpose_notes(clip.notes, chosen, semitones);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::transpose_in_scale(const Target& target, int steps)
+{
+    return work(target, "Transpose Notes", [steps](const MidiClip& clip, auto chosen) {
+        return engine::transpose_notes_in(clip.scale.value_or(engine::Scale{}), clip.notes, chosen,
+                                          steps);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::turn_over(const Target& target, std::optional<int> pitch)
+{
+    return work(target, "Turn Notes Upside Down", [pitch](const MidiClip& clip, auto chosen) {
+        int low = MidiNote::max_pitch;
+        int high = 0;
+        for (const std::size_t index : chosen) {
+            low = std::min<int>(low, clip.notes[index].pitch);
+            high = std::max<int>(high, clip.notes[index].pitch);
+        }
+        return engine::invert_notes(clip.notes, chosen, pitch.value_or(low), pitch.value_or(high));
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::reverse(const Target& target)
+{
+    if (selection_.empty()) {
+        return work_on_clip(target, "Reverse Clip", [&](engine::Project& project) {
+            project.reverse_midi_clip(target.clip);
+        });
+    }
+    return work(target, "Reverse Notes", [](const MidiClip& clip, auto chosen) {
+        const auto [from, to] = time_of(clip, chosen);
+        return engine::reverse_notes(clip.notes, chosen, from, to);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::stretch(const Target& target, int times, int parts)
+{
+    const char* const step = times > parts ? "Make Notes Longer" : "Make Notes Shorter";
+    if (selection_.empty()) {
+        return work_on_clip(target, step, [&](engine::Project& project) {
+            project.stretch_midi_clip(target.clip, times, parts);
+        });
+    }
+    return work(target, step, [times, parts](const MidiClip& clip, auto chosen) {
+        const auto [from, to] = time_of(clip, chosen);
+        if (times > parts && from + (to - from) * times / parts > clip.length) {
+            throw std::length_error("they would go on behind the clip's end");
+        }
+        return engine::stretch_notes(clip.notes, chosen, from, times, parts);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::make_legato(const Target& target)
+{
+    return work(target, "Make Notes Legato", [](const MidiClip& clip, auto chosen) {
+        return engine::make_legato(clip.notes, chosen);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::set_lengths(const Target& target, Tick length)
+{
+    return work(target, "Set Lengths", [length](const MidiClip& clip, auto chosen) {
+        return engine::set_lengths(clip.notes, chosen, std::max<Tick>(length, 1));
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::change_velocities(const Target& target, int percent,
+                                                           int more)
+{
+    return work(target, "Change Velocity", [percent, more](const MidiClip& clip, auto chosen) {
+        return engine::change_velocities(clip.notes, chosen, percent, more);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::draw_velocities(const Target& target,
+                                                         std::optional<Line> line)
+{
+    return work(target, "Change Velocity", [line](const MidiClip& clip, auto chosen) {
+        Line drawn = line.value_or(Line{});
+        if (!line && !chosen.empty()) {
+            drawn = {.first = clip.notes[chosen.front()].velocity,
+                     .last = clip.notes[chosen.back()].velocity};
+        }
+        return engine::draw_velocities(clip.notes, chosen, drawn.first, drawn.last);
+    });
+}
+
+// ---- Making notes (NOTE-10) --------------------------------------------------------
+
+std::optional<engine::Scale> NoteEditorModel::scale_to_make_in() const
+{
+    return view_.scale ? view_.scale : session_.project().scale();
+}
+
+NoteEditorModel::Result
+NoteEditorModel::make(const Target& target, const char* step_name, Tick step,
+                      const std::function<std::vector<MidiNote>(Tick from, Tick to)>& maker)
+{
+    const auto place = usable(target);
+    if (!place) {
+        return refused("That clip is no longer in the Project.");
+    }
+    const MidiClip& clip = *place->clip;
+    gesture_ = {};
+    const bool again =
+        made_ && made_->target == target && made_->after.notes == clip.notes
+        && selection_.size() == made_->after.chosen.size()
+        && std::ranges::all_of(made_->after.chosen, [this](const MidiNote& note) {
+               return selection_.contains(key_of(note));
+           });
+    if (!again) {
+        Made next;
+        next.target = target;
+        next.before = clip.notes;
+        next.from = clip.start;
+        next.to = clip.region_end();
+        if (!selection_.empty()) {
+            const auto [from, to] = time_of(clip, worked_on(clip));
+            next.from = from / step * step;
+            next.to = std::min((to + step - 1) / step * step, clip.length);
+        } else if (clip.loop && clip.loop_end() > clip.loop_begin()) {
+            next.from = std::min(clip.start, clip.loop_begin());
+            next.to = clip.loop_end();
+        }
+        made_ = std::move(next);
+    }
+    try {
+        engine::ChangedNotes changed =
+            engine::with_made(made_->before, maker(made_->from, made_->to));
+        if (changed.notes != clip.notes) {
+            session_.editor().edit(
+                step_name,
+                [&] { session_.project().set_midi_notes(target.clip, changed.notes); },
+                made_->step);
+        }
+        selection_.clear();
+        for (const MidiNote& note : changed.chosen) {
+            selection_.insert(key_of(note));
+        }
+        made_->after = std::move(changed);
+        return whole_area();
+    } catch (const std::out_of_range&) {
+        return refused("A note would leave the pitches there are.");
+    } catch (const std::exception&) {
+        return refused("No notes can be made with these settings.");
+    }
+}
+
+NoteEditorModel::Result NoteEditorModel::make_rhythm(const Target& target)
+{
+    return make(target, "Make Rhythm", rhythm_settings.step, [this](Tick from, Tick to) {
+        return engine::make_rhythm(rhythm_settings, from, to);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::make_line(const Target& target)
+{
+    return make(target, "Make Line", line_settings.step, [this](Tick from, Tick to) {
+        return engine::make_line(line_settings, scale_to_make_in().value_or(engine::Scale{}), from, to,
+                                 lines_++);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::make_chords(const Target& target)
+{
+    const auto scale = scale_to_make_in();
+    if (!scale) {
+        return refused("Choose a scale for the clip first.");
+    }
+    return make(target, "Make Chords", chord_settings.step, [this, &scale](Tick from, Tick to) {
+        return engine::make_chords(chord_settings, *scale, from, to);
+    });
+}
+
+std::vector<NoteEditorModel::Grid> NoteEditorModel::quantize_grids()
+{
+    std::vector<Grid> grids = grid_choices();
+    std::erase_if(grids, [](const Grid& grid) { return grid.division < 4; });
+    return grids;
+}
+
+void NoteEditorModel::set_quantizing(const Quantize& how)
+{
+    const std::vector<Grid> grids = quantize_grids();
+    const Grid to = std::ranges::find(grids, how.to) != grids.end() ? how.to : quantize_.to;
+    quantize_ = how;
+    quantize_.to = to;
+    quantize_.strength = std::clamp(how.strength, 0, 100);
+    quantize_.swing = std::clamp(how.swing, 50, 75);
+    quantize_.leave = std::clamp(how.leave, 0, 50);
+}
+
+NoteEditorModel::Result NoteEditorModel::quantize(const Target& target)
+{
+    const engine::QuantizeNotes how{.step = step_of(quantize_.to),
+                                    .starts = quantize_.starts,
+                                    .ends = quantize_.ends,
+                                    .strength = quantize_.strength / 100.0,
+                                    .swing = quantize_.swing / 100.0,
+                                    .leave = quantize_.leave / 100.0};
+    return work(target, "Quantize Notes", [&](const MidiClip& clip, auto chosen) {
+        return engine::quantize_notes(clip.notes, chosen, how, clip.length);
+    });
+}
+
+void NoteEditorModel::set_humanizing(const Humanize& how)
+{
+    humanize_ = {.milliseconds = std::clamp(how.milliseconds, 0, 30),
+                 .velocities = std::clamp(how.velocities, 0, 30)};
+}
+
+NoteEditorModel::Result NoteEditorModel::humanize(const Target& target)
+{
+    const double quarters = humanize_.milliseconds / 1000.0 * session_.project().tempo().bpm() / 60.0;
+    const engine::HumanizeNotes how{
+        .starts = std::llround(quarters * static_cast<double>(engine::ticks_per_quarter_note)),
+        .velocities = humanize_.velocities};
+    return work(target, "Humanize Notes", [&](const MidiClip& clip, auto chosen) {
+        return engine::humanize_notes(clip.notes, chosen, how, clip.length, random_());
+    });
+}
+
+bool NoteEditorModel::all_off() const
+{
+    const MidiClip* const clip = clip_now();
+    if (clip == nullptr || clip->notes.empty()) {
+        return false;
+    }
+    return std::ranges::all_of(worked_on(*clip),
+                               [clip](std::size_t index) { return clip->notes[index].off; });
+}
+
+NoteEditorModel::Result NoteEditorModel::switch_off(const Target& target, bool off)
+{
+    return work(target, off ? "Switch Notes Off" : "Switch Notes On",
+                [off](const MidiClip& clip, auto chosen) {
+                    return engine::switch_notes(clip.notes, chosen, off);
+                });
+}
+
+NoteEditorModel::Result NoteEditorModel::set_chance(const Target& target, int percent,
+                                                     app::Gesture drag)
+{
+    return work(target, "Change Chance", [percent](const MidiClip& clip, auto chosen) {
+        return engine::set_chance(clip.notes, chosen, percent);
+    }, drag);
+}
+
+NoteEditorModel::Result NoteEditorModel::set_velocity_spread(const Target& target, int spread,
+                                                     app::Gesture drag)
+{
+    return work(target, "Change Velocity Spread", [spread](const MidiClip& clip, auto chosen) {
+        return engine::set_velocity_spread(clip.notes, chosen, spread);
+    }, drag);
+}
+
+NoteEditorModel::Result NoteEditorModel::set_repeats(const Target& target, int repeats,
+                                                     app::Gesture drag)
+{
+    return work(target, "Change Repeats", [repeats](const MidiClip& clip, auto chosen) {
+        return engine::set_repeats(clip.notes, chosen, repeats);
+    }, drag);
+}
+
+NoteEditorModel::Result NoteEditorModel::group(const Target& target, bool together)
+{
+    return work(target, together ? "Make Chance Group" : "Leave Chance Group",
+                [together](const MidiClip& clip, auto chosen) {
+                    return engine::group_notes(clip.notes, chosen, together);
+                });
+}
+
+NoteEditorModel::Odds NoteEditorModel::odds() const
+{
+    Odds odds;
+    const MidiClip* const clip = clip_now();
+    if (clip == nullptr) {
+        return odds;
+    }
+    bool first = true;
+    const auto agree = [&first](std::optional<int>& all, int value) {
+        all = first || all == value ? std::optional(value) : std::nullopt;
+    };
+    for (const MidiNote& note : clip->notes) {
+        if (!selection_.empty() && !selection_.contains(key_of(note))) {
+            continue;
+        }
+        agree(odds.chance, note.chance);
+        agree(odds.velocity_spread, note.velocity_spread);
+        agree(odds.repeats, note.repeats);
+        odds.grouped = odds.grouped || note.group != 0;
+        first = false;
+    }
+    return odds;
+}
+
+NoteEditorModel::Result NoteEditorModel::split_at(const Target& target, int x, bool free)
+{
+    const Tick step = grid_step();
+    const Tick there = tick_at(x);
+    const Tick tick = snap_ && !free ? (there + step / 2) / step * step : there;
+    return work(target, "Split Notes", [tick](const MidiClip& clip, auto chosen) {
+        return engine::split_notes_at(clip.notes, chosen, tick);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::split_into(const Target& target, int parts)
+{
+    const auto count = static_cast<std::size_t>(std::clamp(parts, 2, most_parts));
+    return work(target, "Split Notes", [count](const MidiClip& clip, auto chosen) {
+        return engine::split_notes_into(clip.notes, chosen, count);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::join(const Target& target)
+{
+    return work(target, "Join Notes", [this](const MidiClip& clip, auto chosen) {
+        return engine::join_notes(clip.notes, chosen, !selection_.empty());
+    });
 }
 
 NoteEditorModel::Result NoteEditorModel::crop(const Target& target)

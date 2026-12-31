@@ -369,6 +369,7 @@ TimelineExport::State TimelineExport::render()
     }
     engine->set_track_outputs(std::move(tracks));
     set_up(*engine);
+    engine->set_stops_at_places(false);
 
     OfflineRenderer renderer(*engine, {.sample_rate = static_cast<double>(settings_.sample_rate),
                                        .max_block_frames = settings_.block_frames,

@@ -5,6 +5,7 @@
 #include "choice_box.hpp"
 #include "lane_rows.hpp"
 #include "take_rows.hpp"
+#include "place_flags.hpp"
 #include "tempo_rows.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
@@ -78,7 +79,7 @@ class TimelineView final : public juce::Component,
                            private juce::ScrollBar::Listener {
 public:
     TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                 InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo,
+                 InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo, PlacesModel& places,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
 
@@ -97,6 +98,8 @@ public:
     // The whole Timeline at once (UI-125).
     void show_all();
     void zoom(double factor);
+    // Brings the place into sight and selects its flag.
+    void go_to_place(engine::PlaceId place);
     // Shows the open lanes of the selected tracks, or hides them (AUT-11).
     void switch_lanes();
     // The same for their takes.
@@ -195,6 +198,7 @@ private:
     ModulationModel& modulation_;
     LanesModel& lanes_model_;
     TakesModel& takes_model_;
+    PlacesModel& places_model_;
     std::function<std::vector<engine::CvOutput>()> cv_outputs_;
     TimelineLook look_;
     timeline_layout::Sizes sizes_ = timeline_layout::build_sizes;
@@ -222,6 +226,7 @@ private:
     std::unique_ptr<LaneRows> lanes_; // in the components before
     std::unique_ptr<PositionLine> line_;
     std::unique_ptr<TempoRows> tempo_rows_;
+    std::unique_ptr<PlaceFlags> places_;
     juce::TextButton tempo_{"Tempo"};
     juce::TextButton loop_{"Loop"};
     juce::TextButton follow_{"Follow"};

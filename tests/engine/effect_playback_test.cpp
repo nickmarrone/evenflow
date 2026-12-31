@@ -118,11 +118,11 @@ struct Song {
 };
 
 // Where an effect can be, and how to make the place in a Song.
-struct Place {
+struct Spot {
     const char* name;
     std::function<TrackId(Song&)> make;
 };
-const std::vector<Place> places{
+const std::vector<Spot> places{
     {"an Audio Track", [](Song& song) { return song.track; }},
     {"a Group", [](Song& song) { return song.project.group_tracks({song.track}, "Group"); }},
     {"a Return",
@@ -144,7 +144,7 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
         if (type.instrument) {
             continue;
         }
-        for (const Place& place : places) {
+        for (const Spot& place : places) {
             INFO(place.name);
             RenderedChannels heard[2];
             for (const bool with : {false, true}) {
@@ -171,7 +171,7 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
 
 TEST_CASE("An effect works on the sound of where it is", "[engine][FX-1][TRK-1][MIX-7]")
 {
-    for (const Place& place : places) {
+    for (const Spot& place : places) {
         INFO(place.name);
         Song song(steady(0.4f, 0.1f));
         const TrackId at = place.make(song);

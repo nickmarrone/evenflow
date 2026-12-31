@@ -75,6 +75,7 @@ private:
     juce::ToggleButton dither_{"Dither"};
     juce::ToggleButton tail_{"Tail"};
     juce::ToggleButton as_loop_{"As a loop"};
+    juce::ToggleButton at_places_{"Files for each place"}; // where there is one in the range
     juce::ToggleButton in_real_time_{"In real time"}; // where hardware is in it (EXP-17)
     juce::TextEditor tail_seconds_;
     juce::Label tail_note_;
