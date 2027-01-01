@@ -78,7 +78,7 @@ void ArpeggiatorEffect::reset() noexcept EVENFLOW_REALTIME
     clock_ = Clock::none;
     last_tick_ = -never;
     step_ = played_ = place_ = 0;
-    random_ = seed;
+    chance_.start();
 }
 
 // ---- The keys ---------------------------------------------------------------
@@ -258,14 +258,6 @@ void ArpeggiatorEffect::run_until(std::uint32_t frame, const Settings& s, const 
     }
 }
 
-std::size_t ArpeggiatorEffect::draw(std::size_t count) noexcept EVENFLOW_REALTIME
-{
-    random_ ^= random_ << 13U;
-    random_ ^= random_ >> 7U;
-    random_ ^= random_ << 17U;
-    return static_cast<std::size_t>((random_ >> 32U) * count >> 32U);
-}
-
 std::size_t ArpeggiatorEffect::next_place(std::size_t count, const Settings& s) noexcept
     EVENFLOW_REALTIME
 {
@@ -285,7 +277,7 @@ std::size_t ArpeggiatorEffect::next_place(std::size_t count, const Settings& s) 
     case S::random:
         if (!again) {
             const std::size_t last = std::min(place_, count - 1);
-            const std::size_t drawn = draw(first || count == 1 ? count : count - 1);
+            const std::size_t drawn = chance_.one_of(first || count == 1 ? count : count - 1);
             place_ = drawn + (!first && count > 1 && drawn >= last ? 1 : 0);
         }
         break;
@@ -294,7 +286,7 @@ std::size_t ArpeggiatorEffect::next_place(std::size_t count, const Settings& s) 
             place_ = 0;
         } else if (!again && count > 1) {
             const std::size_t last = std::min(place_, count - 1);
-            const bool up = last == 0 || (last + 1 < count && draw(2) == 1);
+            const bool up = last == 0 || (last + 1 < count && chance_.one_of(2) == 1);
             place_ = up ? last + 1 : last - 1;
         }
         break;
@@ -383,7 +375,7 @@ void ArpeggiatorEffect::process(std::span<const LiveMidiEvent> in, const NoteTim
         for (std::size_t pitch = 0; pitch < pitches; ++pitch) {
             end(pitch, 0, out);
         }
-        random_ = seed; // the same from there every time (NEXT-14)
+        chance_.start(); // the same from there every time (NEXT-14)
     }
     if (time.halts || !s.hold) {
         // Those that only Hold keeps go with it, and as the transport stops.

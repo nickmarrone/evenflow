@@ -445,6 +445,83 @@ constexpr std::array arpeggiator_presets{
     BuiltInPreset{"Wandering", wandering},
 };
 
+constexpr std::array open_fifths{
+    Value{ChordSetting::of_note(0, ChordSetting::note_interval), 7.0},
+    Value{ChordSetting::of_note(1, ChordSetting::note_interval), 12.0},
+};
+constexpr std::array strummed_ninth{
+    Value{ChordSetting::strum, 60.0},
+    Value{ChordSetting::of_note(2, ChordSetting::note_on), 1.0},
+    Value{ChordSetting::of_note(2, ChordSetting::note_interval), 11.0},
+    Value{ChordSetting::of_note(3, ChordSetting::note_on), 1.0},
+    Value{ChordSetting::of_note(3, ChordSetting::note_interval), 14.0},
+};
+constexpr std::array sevenths_in_key{
+    Value{ChordSetting::in_scale, 1.0},
+    Value{ChordSetting::of_note(0, ChordSetting::note_interval), 2.0},
+    Value{ChordSetting::of_note(1, ChordSetting::note_interval), 4.0},
+    Value{ChordSetting::of_note(2, ChordSetting::note_on), 1.0},
+    Value{ChordSetting::of_note(2, ChordSetting::note_interval), 6.0},
+    Value{ChordSetting::scale + EffectScaleSetting::name, 1.0},
+};
+constexpr std::array chord_presets{
+    BuiltInPreset{"Open Fifths", open_fifths},
+    BuiltInPreset{"Strummed Ninth", strummed_ninth},
+    BuiltInPreset{"Sevenths in Minor", sevenths_in_key},
+};
+
+constexpr std::array only_pentatonic{
+    Value{ScaleSetting::others, 1.0},
+    Value{ScaleSetting::scale + EffectScaleSetting::name, 10.0},
+};
+constexpr std::array white_keys_minor{
+    Value{ScaleSetting::scale + EffectScaleSetting::name, 1.0},
+};
+constexpr std::array octave_down{
+    Value{ScaleSetting::transpose, -12.0},
+    Value{ScaleSetting::scale + EffectScaleSetting::name, 18.0},
+};
+constexpr std::array scale_presets{
+    BuiltInPreset{"Minor", white_keys_minor},
+    BuiltInPreset{"Only the Pentatonic", only_pentatonic},
+    BuiltInPreset{"An Octave Down", octave_down},
+};
+
+constexpr std::array human{
+    Value{NoteRandomSetting::velocity, 12.0},
+};
+constexpr std::array octave_leaps{
+    Value{NoteRandomSetting::pitch, 7.0},
+    Value{NoteRandomSetting::pitch_chance, 25.0},
+    Value{NoteRandomSetting::in_scale, 1.0},
+    Value{NoteRandomSetting::pitch_direction, NoteRandomSetting::upward},
+};
+constexpr std::array sparse{
+    Value{NoteRandomSetting::velocity, 20.0},
+    Value{NoteRandomSetting::drop, 35.0},
+};
+constexpr std::array random_presets{
+    BuiltInPreset{"Uneven Hand", human},
+    BuiltInPreset{"Leaps in the Scale", octave_leaps},
+    BuiltInPreset{"Sparse", sparse},
+};
+
+constexpr std::array softer{
+    Value{VelocitySetting::high, 90.0},
+};
+constexpr std::array harder{
+    Value{VelocitySetting::low, 40.0},
+    Value{VelocitySetting::curve, 50.0},
+};
+constexpr std::array organ{
+    Value{VelocitySetting::mode, 1.0},
+};
+constexpr std::array velocity_presets{
+    BuiltInPreset{"Softer", softer},
+    BuiltInPreset{"Light Touch", harder},
+    BuiltInPreset{"All Alike", organ},
+};
+
 } // namespace
 
 std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
@@ -485,6 +562,14 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return note_length_presets;
     case EffectKind::arpeggiator:
         return arpeggiator_presets;
+    case EffectKind::chord:
+        return chord_presets;
+    case EffectKind::scale:
+        return scale_presets;
+    case EffectKind::random:
+        return random_presets;
+    case EffectKind::velocity:
+        return velocity_presets;
     }
     return {};
 }

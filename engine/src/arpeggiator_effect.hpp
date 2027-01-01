@@ -7,6 +7,7 @@
 // between two waits for the next. Otherwise they are counted from the first key, or from where
 // they start again.
 
+#include "note_chance.hpp"
 #include "note_effect.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -98,7 +99,6 @@ private:
     // Which of `count` places the next note is at.
     [[nodiscard]] std::size_t next_place(std::size_t count, const Settings& s) noexcept
         EVENFLOW_REALTIME;
-    [[nodiscard]] std::size_t draw(std::size_t count) noexcept EVENFLOW_REALTIME;
 
     void end(std::size_t pitch, std::uint32_t frame, NoteWriter& out) noexcept EVENFLOW_REALTIME;
     void end_open(std::uint32_t frame, NoteWriter& out) noexcept EVENFLOW_REALTIME;
@@ -120,8 +120,7 @@ private:
     std::size_t step_ = 0;   // of the pattern, since it started again
     std::size_t played_ = 0; // notes since then
     std::size_t place_ = 0;  // of the last of them
-    std::uint64_t random_ = seed;
-    static constexpr std::uint64_t seed = 0x9E37'79B9'7F4A'7C15;
+    NoteChance chance_;
 };
 
 } // namespace evenflow::engine

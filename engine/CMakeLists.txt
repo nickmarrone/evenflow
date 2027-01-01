@@ -108,7 +108,9 @@ add_library(evenflow_engine
     src/halfband_iir.cpp
     src/heard_notes.cpp
     src/arpeggiator_effect.cpp
+    src/chord_effect.cpp
     src/midi_effect_clip.cpp
+    src/note_changers.cpp
     src/note_makers.cpp
     src/note_odds.cpp
     src/note_tools.cpp

@@ -55,6 +55,9 @@ TEST_CASE("Every preset that comes with an effect plays finite sound", "[engine]
     std::vector<double> sound = noise(3, static_cast<std::size_t>(rate) * 2);
     sound.resize(static_cast<std::size_t>(rate) * 3, 0.0);
     for (const EffectType& type : effect_types()) {
+        if (type.notes) {
+            continue; // it has none
+        }
         for (const BuiltInPreset& preset : built_in_presets(type.kind)) {
             CAPTURE(type.name, preset.name);
             MeasuredEffect effect(type.kind, rate);

@@ -20,7 +20,7 @@ Devices that change notes on their way to the Instrument. They stand first in th
 
 ## Chord, scale, length and random
 
-- **CHD-1** *Chord* adds up to 6 notes to each, at −36 to +36 semitones or, with *In scale*, steps of the scale, each with a velocity of 1–200 %, and a *Strum* of 0–400 ms upward or downward. A pitch that is there twice sounds once.
+- **CHD-1** *Chord* adds up to 6 notes to each, at −36 to +36 semitones or, with *In scale*, steps of the scale, each with a velocity of 1–200 %, and a *Strum* of 0–400 ms upward or downward, which is the time from the first note to the last; those that have not come as the key is let go do not. A pitch that is there twice sounds once *(proposed)*.
 - **SCA-1** *Scale* moves each note to the nearest pitch of a scale as [NOTE-9](02-notes-and-grooves.md) has them, or leaves out those beside it; with *Transpose* of ±36 semitones, before or after.
 - **LEN-1** *Note length* gives each note a length from 1/64 to 4 bars or from 1 ms to 10 s, or a share of its own; or starts notes at the release of the key. A share below 100 % shortens only the notes of clips, whose length is known as they start *(proposed)*.
 - **NRN-1** *Random* changes the pitch by up to 24 semitones or steps of the scale with a chance, and the velocity by a spread, upward, downward or both; and drops notes with a chance.

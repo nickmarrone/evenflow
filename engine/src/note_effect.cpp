@@ -3,6 +3,8 @@
 #include "note_effect.hpp"
 
 #include "arpeggiator_effect.hpp"
+#include "chord_effect.hpp"
+#include "note_changers.hpp"
 #include "note_length_effect.hpp"
 
 #include <limits>
@@ -47,6 +49,14 @@ std::unique_ptr<NoteEffect> make_note_effect(EffectKind kind)
         return std::make_unique<NoteLengthEffect>();
     case EffectKind::arpeggiator:
         return std::make_unique<ArpeggiatorEffect>();
+    case EffectKind::chord:
+        return std::make_unique<ChordEffect>();
+    case EffectKind::scale:
+        return std::make_unique<ScaleEffect>();
+    case EffectKind::random:
+        return std::make_unique<RandomEffect>();
+    case EffectKind::velocity:
+        return std::make_unique<VelocityEffect>();
     default:
         return nullptr;
     }

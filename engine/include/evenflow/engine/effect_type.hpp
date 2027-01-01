@@ -36,7 +36,11 @@ enum class EffectKind : std::uint8_t {
     hardware_instrument,
     hardware_effect,
     note_length,
-    arpeggiator
+    arpeggiator,
+    chord,
+    scale,
+    random,
+    velocity
 };
 
 // One value of a list: how the document writes it, and how the panel shows it.

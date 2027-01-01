@@ -6,6 +6,7 @@
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
 
+#include "scale_table.hpp"
 #include "json.hpp"
 
 #include <algorithm>
@@ -579,6 +580,166 @@ constexpr std::array<EffectSetting, ArpeggiatorSetting::count> arpeggiator_setti
     }
     return all;
 }();
+
+// The scale of Chord, Scale and Random: the first of the table, or the user's own.
+constexpr std::array<EffectSettingChoice, Scale::pitches> root_choices = [] {
+    std::array<EffectSettingChoice, Scale::pitches> all{};
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        all[n] = {.word = scale_roots[n], .name = scale_roots[n]};
+    }
+    return all;
+}();
+constexpr std::array<EffectSettingChoice, scale_table.size() + 1> scale_choices = [] {
+    std::array<EffectSettingChoice, scale_table.size() + 1> all{};
+    for (std::size_t n = 0; n < scale_table.size(); ++n) {
+        all[n] = {.word = scale_table[n].name, .name = scale_table[n].name};
+    }
+    all.back() = {.word = "own", .name = "Own choice"};
+    return all;
+}();
+constexpr std::array<std::string_view, Scale::pitches> own_keys{
+    "own_0", "own_1", "own_2", "own_3", "own_4", "own_5",
+    "own_6", "own_7", "own_8", "own_9", "own_10", "own_11"};
+constexpr std::array<std::string_view, Scale::pitches> own_names{
+    "Own Root", "Own +1", "Own +2", "Own +3", "Own +4", "Own +5",
+    "Own +6",   "Own +7", "Own +8", "Own +9", "Own +10", "Own +11"};
+
+template <std::size_t Size>
+constexpr void add_scale(std::array<EffectSetting, Size>& all, std::size_t from)
+{
+    all[from + EffectScaleSetting::root] = {.key = "root",
+                                            .name = "Root",
+                                            .type = EffectSetting::Type::list,
+                                            .max = static_cast<double>(root_choices.size() - 1),
+                                            .choices = root_choices};
+    all[from + EffectScaleSetting::name] = {.key = "scale",
+                                            .name = "Scale",
+                                            .type = EffectSetting::Type::list,
+                                            .max = static_cast<double>(scale_choices.size() - 1),
+                                            .choices = scale_choices};
+    for (std::size_t n = 0; n < own_keys.size(); ++n) {
+        all[from + EffectScaleSetting::own + n] = {
+            .key = own_keys[n],
+            .name = own_names[n],
+            .type = EffectSetting::Type::flag,
+            .initial = (static_cast<unsigned>(scale_table[0].steps) >> n & 1U) != 0 ? 1.0 : 0.0,
+            .modulated = false};
+    }
+}
+
+constexpr std::array<EffectSettingChoice, 2> strum_directions{{
+    {.word = "upward", .name = "Upward"},
+    {.word = "downward", .name = "Downward"},
+}};
+constexpr auto chord_keys =
+    step_texts("note_", std::array<std::string_view, 3>{"_on", "_interval", "_velocity"});
+constexpr auto chord_names =
+    step_texts("Note ", std::array<std::string_view, 3>{"", " Interval", " Velocity"});
+
+constexpr std::array<EffectSetting, ChordSetting::count> chord_settings = [] {
+    using C = ChordSetting;
+    using Type = EffectSetting::Type;
+    std::array<EffectSetting, C::count> all{};
+    all[C::in_scale] = {.key = "in_scale", .name = "In Scale", .type = Type::flag};
+    all[C::strum] = {.key = "strum", .name = "Strum", .max = 400.0, .unit = "ms"};
+    all[C::direction] = {.key = "direction",
+                         .name = "Strum Direction",
+                         .type = Type::list,
+                         .max = 1.0,
+                         .choices = strum_directions};
+    for (std::size_t n = 0; n < C::most_notes; ++n) {
+        const auto text = [n](const auto& of, std::size_t value) {
+            return of[n * C::note_values + value].view();
+        };
+        // A major triad at first.
+        all[C::of_note(n, C::note_on)] = {.key = text(chord_keys, C::note_on),
+                                          .name = text(chord_names, C::note_on),
+                                          .type = Type::flag,
+                                          .initial = n < 2 ? 1.0 : 0.0,
+                                          .starts_group = true};
+        all[C::of_note(n, C::note_interval)] = {
+            .key = text(chord_keys, C::note_interval),
+            .name = text(chord_names, C::note_interval),
+            .min = -36.0,
+            .max = 36.0,
+            .initial = n == 0 ? 4.0 : n == 1 ? 7.0 : 12.0};
+        all[C::of_note(n, C::note_velocity)] = {.key = text(chord_keys, C::note_velocity),
+                                                .name = text(chord_names, C::note_velocity),
+                                                .min = 1.0,
+                                                .max = 200.0,
+                                                .initial = 100.0,
+                                                .unit = "%"};
+    }
+    add_scale(all, C::scale);
+    return all;
+}();
+
+constexpr std::array<EffectSettingChoice, 2> beside_scale{{
+    {.word = "moved", .name = "Moved"},
+    {.word = "left_out", .name = "Left out"},
+}};
+constexpr std::array<EffectSetting, ScaleSetting::count> scale_settings = [] {
+    using S = ScaleSetting;
+    std::array<EffectSetting, S::count> all{};
+    all[S::others] = {.key = "others",
+                      .name = "Other Notes",
+                      .type = EffectSetting::Type::list,
+                      .max = 1.0,
+                      .choices = beside_scale};
+    all[S::transpose] = {
+        .key = "transpose", .name = "Transpose", .min = -36.0, .max = 36.0, .unit = "st"};
+    all[S::transpose_first] = {.key = "transpose_first",
+                               .name = "Transpose First",
+                               .type = EffectSetting::Type::flag};
+    add_scale(all, S::scale);
+    return all;
+}();
+
+constexpr std::array<EffectSettingChoice, 3> random_directions{{
+    {.word = "upward", .name = "Upward"},
+    {.word = "downward", .name = "Downward"},
+    {.word = "both", .name = "Both"},
+}};
+constexpr std::array<EffectSetting, NoteRandomSetting::count> random_settings = [] {
+    using R = NoteRandomSetting;
+    using Type = EffectSetting::Type;
+    std::array<EffectSetting, R::count> all{};
+    all[R::pitch] = {.key = "pitch", .name = "Pitch", .max = 24.0, .initial = 12.0};
+    all[R::pitch_chance] = {.key = "pitch_chance", .name = "Pitch Chance", .max = 100.0, .unit = "%"};
+    all[R::pitch_direction] = {.key = "pitch_direction",
+                               .name = "Pitch Direction",
+                               .type = Type::list,
+                               .max = 2.0,
+                               .initial = static_cast<double>(R::both),
+                               .choices = random_directions};
+    all[R::in_scale] = {.key = "in_scale", .name = "In Scale", .type = Type::flag};
+    all[R::velocity] = {.key = "velocity", .name = "Velocity", .max = 127.0};
+    all[R::velocity_direction] = {.key = "velocity_direction",
+                                  .name = "Velocity Direction",
+                                  .type = Type::list,
+                                  .max = 2.0,
+                                  .initial = static_cast<double>(R::both),
+                                  .choices = random_directions};
+    all[R::drop] = {.key = "drop", .name = "Drop", .max = 100.0, .unit = "%"};
+    add_scale(all, R::scale);
+    return all;
+}();
+
+constexpr std::array<EffectSettingChoice, 2> velocity_modes{{
+    {.word = "curve", .name = "Curve"},
+    {.word = "fixed", .name = "Fixed"},
+}};
+constexpr std::array<EffectSetting, VelocitySetting::count> velocity_settings{{
+    {.key = "mode",
+     .name = "Mode",
+     .type = EffectSetting::Type::list,
+     .max = 1.0,
+     .choices = velocity_modes},
+    {.key = "low", .name = "Low", .min = 1.0, .max = 127.0, .initial = 1.0},
+    {.key = "high", .name = "High", .min = 1.0, .max = 127.0, .initial = 127.0},
+    {.key = "curve", .name = "Curve", .min = -100.0, .max = 100.0, .unit = "%"},
+    {.key = "value", .name = "Value", .min = 1.0, .max = 127.0, .initial = 100.0},
+}};
 
 // 1 bar is the default cycle (LFO-3).
 constexpr double default_cycle = 18.0;
@@ -1257,7 +1418,7 @@ constexpr std::array<EffectSetting, HardwareEffectSetting::count> hardware_effec
 }};
 
 // In the order of EffectKind.
-constexpr std::array<EffectType, 18> types{{
+constexpr std::array<EffectType, 22> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -1333,6 +1494,26 @@ constexpr std::array<EffectType, 18> types{{
      .name = "Arpeggiator",
      .settings = arpeggiator_settings,
      .notes = true},
+    {.kind = EffectKind::chord,
+     .key = "chord",
+     .name = "Chord",
+     .settings = chord_settings,
+     .notes = true},
+    {.kind = EffectKind::scale,
+     .key = "scale",
+     .name = "Scale",
+     .settings = scale_settings,
+     .notes = true},
+    {.kind = EffectKind::random,
+     .key = "random",
+     .name = "Random",
+     .settings = random_settings,
+     .notes = true},
+    {.kind = EffectKind::velocity,
+     .key = "velocity",
+     .name = "Velocity",
+     .settings = velocity_settings,
+     .notes = true},
 }};
 
 std::string shown(double value)
@@ -1346,6 +1527,25 @@ std::string must_be(std::string_view key)
 }
 
 } // namespace
+
+Scale scale_of(std::span<const double> settings) noexcept
+{
+    const auto whole = [&settings](std::size_t setting) {
+        return static_cast<std::size_t>(std::lround(std::max(0.0, settings[setting])));
+    };
+    Scale scale{.root = static_cast<std::uint8_t>(
+                    std::min<std::size_t>(whole(EffectScaleSetting::root), Scale::pitches - 1))};
+    if (const std::size_t name = whole(EffectScaleSetting::name); name < scale_table.size()) {
+        scale.steps = scale_table[name].steps;
+        return scale;
+    }
+    unsigned steps = 0;
+    for (std::size_t n = 0; n < Scale::pitches; ++n) {
+        steps |= settings[EffectScaleSetting::own + n] >= 0.5 ? 1U << n : 0U;
+    }
+    scale.steps = steps != 0 ? static_cast<std::uint16_t>(steps) : Scale::all_steps;
+    return scale;
+}
 
 DestinationRange EffectSetting::range() const noexcept
 {
