@@ -78,6 +78,14 @@ std::string effects_refused(const engine::Track& track)
                : "Audio effects follow the Instrument: give this MIDI Track one first.";
 }
 
+// The same for a built-in one, which may be a MIDI effect: `takes_notes` is then why it can be
+// none, or empty.
+std::string effect_refused(const engine::Track& track, engine::EffectKind kind,
+                           const std::string& takes_notes)
+{
+    return engine::effect_type(kind).notes ? takes_notes : effects_refused(track);
+}
+
 const char* const no_pitch_gate = "That track has no pitch and gate device.";
 
 std::string quoted(const std::string& name)
@@ -588,6 +596,7 @@ ChainModel::View ChainModel::view() const
         if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
             view.effects.push_back(view_of(*own));
             view.effects.back().in_b = own->in_b;
+            view.midi_effects += engine::is_midi_effect(device) ? 1U : 0U;
         } else if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
             EffectView shown{.id = stack->id,
                              .status = {.state = InstrumentStatus::State::ready,
@@ -670,8 +679,7 @@ const std::vector<engine::Device>& ChainModel::chain_of(const engine::Track& tra
 
 const engine::Device* ChainModel::instrument_of(const engine::Track& track, engine::LayerId layer)
 {
-    const std::vector<engine::Device>& chain = chain_of(track, layer);
-    return engine::instrument_position_taken(chain) ? &chain.front() : nullptr;
+    return engine::instrument_in(chain_of(track, layer));
 }
 
 std::string ChainModel::instrument_refused(const engine::Track& track, engine::LayerId layer)
@@ -683,6 +691,14 @@ std::string ChainModel::instrument_refused(const engine::Track& track, engine::L
     return path.empty() || path.back().first->role == engine::StackRole::instrument
                ? std::string{}
                : "An Effect Stack holds no Instrument.";
+}
+
+std::string ChainModel::midi_effects_refused(const engine::Track& track, engine::LayerId layer)
+{
+    return instrument_refused(track, layer).empty()
+               ? std::string{}
+               : "MIDI effects stand before an Instrument: on a MIDI Track, or in a Layer of its "
+                 "Instrument Stack.";
 }
 
 template <class Make>
@@ -1239,7 +1255,9 @@ std::string ChainModel::add_effect(const Target& target, const EffectChoice& cho
 std::string ChainModel::add_effect(const Target& target, engine::EffectKind kind)
 {
     return edit(target, "Add Effect", [&](const engine::Track& track) -> std::string {
-        if (std::string refused = effects_refused(track); !refused.empty()) {
+        if (std::string refused =
+                effect_refused(track, kind, midi_effects_refused(track, target.layer));
+            !refused.empty()) {
             return refused;
         }
         (void)add_to_chain(
@@ -1433,7 +1451,8 @@ std::string ChainModel::remove_effect(const Target& target, engine::DeviceId dev
 {
     return edit(target, "Remove Effect", [&](const engine::Track& track) -> std::string {
         const engine::Device* const effect = track.device(device);
-        if (effect == nullptr || !engine::is_audio_effect(*effect)) {
+        if (effect == nullptr
+            || !(engine::is_audio_effect(*effect) || engine::is_midi_effect(*effect))) {
             return effect_gone;
         }
         session_.project().remove_device(target.track, device);
@@ -1450,7 +1469,7 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
             path.empty() ? track.devices : path.back().second->devices;
         std::vector<engine::DeviceId> effects;
         for (const engine::Device& one : chain) {
-            if (engine::is_audio_effect(one)) {
+            if (engine::is_audio_effect(one) || engine::is_midi_effect(one)) {
                 effects.push_back(engine::id_of(one));
             }
         }
@@ -1515,7 +1534,9 @@ std::string ChainModel::add_built_in_preset(const Target& target, engine::Effect
                                             const engine::BuiltInPreset& preset)
 {
     return edit(target, "Add From Preset", [&](const engine::Track& track) -> std::string {
-        if (std::string refused = effects_refused(track); !refused.empty()) {
+        if (std::string refused =
+                effect_refused(track, kind, midi_effects_refused(track, target.layer));
+            !refused.empty()) {
             return refused;
         }
         engine::EffectDevice effect =
@@ -1640,7 +1661,9 @@ std::string ChainModel::duplicate_selected(const Target& target)
         if (devices.empty()) {
             return "Select the devices to duplicate first: click one, then Shift-click another.";
         }
-        if (engine::takes_instrument_position(*track.device(devices.front()))) {
+        if (std::ranges::any_of(devices, [&track](engine::DeviceId device) {
+                return engine::takes_instrument_position(*track.device(device));
+            })) {
             return one_instrument;
         }
         return put_copies(target, session_.project(), devices, devices.back(),
@@ -2575,6 +2598,18 @@ std::vector<TrackChoice> ChainModel::midi_input_tracks(const Target& target) con
         }
     }
     return choices;
+}
+
+std::string ChainModel::set_midi_input_before_effects(const Target& target, bool before)
+{
+    return change_midi_input(target, "Change MIDI Input Track",
+                             [&](engine::MidiInputSource& input) -> std::string {
+                                 if (!input.track) {
+                                     return "Only another track's notes have MIDI effects.";
+                                 }
+                                 input.before_effects = before;
+                                 return {};
+                             });
 }
 
 std::string ChainModel::set_midi_monitor(const Target& target, engine::InputMonitor monitor)

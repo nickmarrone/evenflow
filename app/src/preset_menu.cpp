@@ -102,11 +102,11 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
 }
 
 void add_preset_menu(juce::PopupMenu& menu, juce::Component& owner, PresetsModel& model,
-                     const ChainModel::Target& target, bool instruments, PresetDone done)
+                     const ChainModel::Target& target, PresetsModel::Of which, PresetDone done)
 {
     const Owner safe(&owner);
     juce::PopupMenu all;
-    for (const PresetsModel::Group& group : model.groups(instruments)) {
+    for (const PresetsModel::Group& group : model.groups(which)) {
         juce::PopupMenu names;
         juce::PopupMenu built_in;
         for (const std::string& name : group.built_in) {

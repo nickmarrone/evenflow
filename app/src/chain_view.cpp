@@ -93,8 +93,11 @@ juce::String added_card(const ChainModel::View& before, const ChainModel::View& 
     if (after.instrument_stack && !before.instrument_stack) {
         return "Instrument";
     }
+    if (after.midi_effects > before.midi_effects) {
+        return numbered("MIDI effect", after.midi_effects - 1);
+    }
     if (after.effects.size() > before.effects.size()) {
-        return numbered("Effect", after.effects.size() - 1);
+        return numbered("Effect", after.effects.size() - after.midi_effects - 1);
     }
     if (after.cv_devices.size() > before.cv_devices.size()) {
         return numbered("CV level", after.cv_devices.size() - 1);
@@ -753,6 +756,16 @@ public:
                                                                               wanted));
                              }
                          });
+            if (current_.track) {
+                menu.addItem("Before its MIDI effects", true, current_.before_effects,
+                             [self = juce::Component::SafePointer<MidiInCard>(this),
+                              wanted = !current_.before_effects] {
+                                 if (self != nullptr) {
+                                     self->done(self->model().set_midi_input_before_effects(
+                                         self->target_, wanted));
+                                 }
+                             });
+            }
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(monitor_));
         };
     }
@@ -2264,7 +2277,7 @@ public:
             in_b_ = view.instrument_in_b;
             status = view.instrument ? &*view.instrument : nullptr;
             outputs = &view.instrument_outputs;
-            position_ = 0;
+            position_ = first_ = 0;
             count_ = 1;
             if (cables_ && view.hardware) {
                 cables_->update(view);
@@ -2282,7 +2295,10 @@ public:
             status = &found->status;
             outputs = &found->outputs;
             position_ = static_cast<std::size_t>(found - view.effects.begin());
-            count_ = view.effects.size();
+            // MIDI effects change places among themselves, and so do the others.
+            const bool notes = position_ < view.midi_effects;
+            first_ = notes ? 0 : view.midi_effects;
+            count_ = notes ? view.midi_effects : view.effects.size();
             if (own_) {
                 show_settings(*found);
             }
@@ -2505,7 +2521,7 @@ private:
             return box.model().copy_to_other_state(box.target_, box.device_);
         });
         if (!instrument_) {
-            add("Move left", position_ > 0, [](DeviceBox& box) {
+            add("Move left", position_ > first_, [](DeviceBox& box) {
                 return box.model().move_effect(box.target_, box.device_, box.position_ - 1);
             });
             add("Move right", position_ + 1 < count_, [](DeviceBox& box) {
@@ -2568,6 +2584,7 @@ private:
     look::CardState state_ = look::CardState::on;
     std::size_t band_ = 0;
     std::size_t position_ = 0;
+    std::size_t first_ = 0; // of those it can change places with
     std::size_t count_ = 1;
     bool enabled_ = true;
     bool in_b_ = false;
@@ -3328,6 +3345,7 @@ public:
         enabled_ = found->enabled;
         layers_ = found->layers;
         position_ = static_cast<std::size_t>(among - view.effects.begin());
+        first_ = view.midi_effects;
         effects_ = view.effects.size();
         name_ = utf8(found->status.text);
         const auto count = static_cast<int>(layers_.size());
@@ -3414,7 +3432,7 @@ private:
             return box.model().unstack(box.target_, box.device_);
         });
         if (!instrument_) {
-            add("Move left", position_ > 0, [](StackBox& box) {
+            add("Move left", position_ > first_, [](StackBox& box) {
                 return box.model().move_effect(box.target_, box.device_, box.position_ - 1);
             });
             add("Move right", position_ + 1 < effects_, [](StackBox& box) {
@@ -3446,6 +3464,7 @@ private:
     juce::TextButton menu_{"..."};
     juce::TextButton open_{"Open"};
     std::size_t position_ = 0;
+    std::size_t first_ = 0; // of those it can change places with
     std::size_t effects_ = 0;
     bool enabled_ = true;
     bool folded_ = false;
@@ -3462,6 +3481,15 @@ public:
             if (view.midi_input.shown || view.midi_output.shown) {
                 add<NotesCard>("Notes", owner, view.target);
             }
+            const auto add_effect = [&](const juce::String& title,
+                                        const ChainModel::EffectView& effect) {
+                add_card(title, std::make_unique<DeviceBox>(
+                                    owner, view.target, effect.id, &effect, effect.sidechain.shown,
+                                    effect.hardware ? &*effect.hardware : nullptr));
+            };
+            for (std::size_t n = 0; n < view.midi_effects; ++n) {
+                add_effect(numbered("MIDI effect", n), view.effects[n]);
+            }
             if (view.instrument_stack) {
                 add<StackBox>("Instrument", owner, view.target, *view.instrument_stack, true);
             } else if (view.pitch_gate) {
@@ -3473,18 +3501,13 @@ public:
                                                                   view.hardware ? &*view.hardware
                                                                                 : nullptr));
             }
-            for (std::size_t n = 0; n < view.effects.size(); ++n) {
-                const auto title = numbered("Effect", n);
+            for (std::size_t n = view.midi_effects; n < view.effects.size(); ++n) {
+                const auto title = numbered("Effect", n - view.midi_effects);
                 if (view.effects[n].stack) {
                     add<StackBox>(title, owner, view.target, view.effects[n], false);
                     continue;
                 }
-                add_card(title, std::make_unique<DeviceBox>(owner, view.target, view.effects[n].id,
-                                                           &view.effects[n],
-                                                           view.effects[n].sidechain.shown,
-                                                           view.effects[n].hardware
-                                                               ? &*view.effects[n].hardware
-                                                               : nullptr));
+                add_effect(title, view.effects[n]);
             }
             for (std::size_t n = 0; n < view.cv_devices.size(); ++n) {
                 add<CvLevelBox>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
@@ -3566,14 +3589,20 @@ public:
         return all;
     }
 
-    // Where among the effects one dropped here goes, and the line that says so.
+    // Where among those of its kind one dropped here goes, and the line that says so.
     [[nodiscard]] std::size_t drop_place(juce::Point<int> at, engine::DeviceId dragged)
     {
         std::size_t place = 0;
         drop_line_ = {};
         const Card* last = nullptr;
+        const auto is = std::ranges::find(cards_, dragged, [](const auto& card) {
+            return card->device();
+        });
+        const juce::String kind = is != cards_.end() && (*is)->getTitle().startsWith("MIDI effect ")
+                                      ? "MIDI effect "
+                                      : "Effect ";
         for (const auto& card : cards_) {
-            if (!card->getTitle().startsWith("Effect ") || card->device() == engine::DeviceId{}) {
+            if (!card->getTitle().startsWith(kind) || card->device() == engine::DeviceId{}) {
                 continue;
             }
             const auto area = card->getBounds();
@@ -3887,7 +3916,9 @@ void ChainView::go_to(engine::DeviceId device)
             show_card(numbered(title, static_cast<std::size_t>(at - devices.begin())));
         }
     };
-    show(view_.effects, "Effect");
+    const std::span<const ChainModel::EffectView> effects(view_.effects);
+    show(effects.first(view_.midi_effects), "MIDI effect");
+    show(effects.subspan(view_.midi_effects), "Effect");
     show(view_.cv_devices, "CV level");
     show(view_.clock_devices, "Clock");
     if (view_.instrument_device == device || (view_.pitch_gate && view_.pitch_gate->id == device)
@@ -4025,7 +4056,12 @@ juce::Component& ChainView::tools()
 void ChainView::drag_device(const ChainModel::Target& target, engine::DeviceId device,
                             juce::Point<int> at, bool dropped)
 {
-    const std::size_t place = strip_->drop_place(strip_->getLocalPoint(nullptr, at), device);
+    const auto among = std::ranges::find(view_.effects, device, &ChainModel::EffectView::id);
+    const bool notes = among - view_.effects.begin() < std::ssize(view_.effects)
+                       && static_cast<std::size_t>(among - view_.effects.begin())
+                              < view_.midi_effects;
+    const std::size_t place = strip_->drop_place(strip_->getLocalPoint(nullptr, at), device)
+                              + (notes ? 0 : view_.midi_effects);
     if (dropped) {
         strip_->end_drop();
         done(model_.move_effect(target, device, place));
@@ -4103,7 +4139,7 @@ void ChainView::show_instruments(juce::Component& under)
                          chosen = view_.pitch_gate.has_value(),
                          hardware = view_.hardware && view_.hardware->sends_midi,
                          stacked = view_.instrument_stack.has_value()](juce::PopupMenu& menu) {
-        add_preset_menu(menu, *self, self->presets_, target, true,
+        add_preset_menu(menu, *self, self->presets_, target, PresetsModel::Of::instruments,
                         [self](const std::string& message) { self->done(message); });
         menu.addItem("Instrument Stack", true, stacked, [self, target] {
             if (self != nullptr) {
@@ -4121,6 +4157,7 @@ void ChainView::show_instruments(juce::Component& under)
             }
         });
         if (self != nullptr && &*under == &self->add_) {
+            self->add_midi_effect_items(menu);
             self->add_cv_items(menu);
         }
         menu.addSeparator();
@@ -4148,6 +4185,28 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
     } catch (const std::exception& problem) {
         juce::Logger::writeToLog(juce::String("Parameters: ") + problem.what());
     }
+}
+
+void ChainView::add_midi_effect_items(juce::PopupMenu& menu)
+{
+    if (!view_.takes_instrument) {
+        return;
+    }
+    juce::Component::SafePointer<ChainView> self(this);
+    juce::PopupMenu all;
+    add_preset_menu(all, *this, presets_, view_.target, PresetsModel::Of::midi_effects,
+                    [self](const std::string& message) { self->done(message); });
+    for (const engine::EffectType& type : engine::effect_types()) {
+        if (type.notes) {
+            all.addItem(juce::String(std::string(type.name)),
+                        [self, target = view_.target, kind = type.kind] {
+                            if (self != nullptr) {
+                                self->done(self->model_.add_effect(target, kind));
+                            }
+                        });
+        }
+    }
+    menu.addSubMenu("MIDI effects", all);
 }
 
 void ChainView::add_cv_items(juce::PopupMenu& menu)
@@ -4185,6 +4244,7 @@ void ChainView::show_effects(juce::Component& under)
     }
     if (!view_.takes_effects) { // after a pitch and gate device
         juce::PopupMenu menu;
+        add_midi_effect_items(menu);
         add_cv_items(menu);
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
         return;
@@ -4192,7 +4252,7 @@ void ChainView::show_effects(juce::Component& under)
     // The effects that come with Evenflow (FX-1), ahead of the plugins.
     juce::Component::SafePointer<ChainView> self(this);
     const auto own = [self, target = view_.target](juce::PopupMenu& menu) {
-        add_preset_menu(menu, *self, self->presets_, target, false,
+        add_preset_menu(menu, *self, self->presets_, target, PresetsModel::Of::effects,
                         [self](const std::string& message) { self->done(message); });
         // A Stack of chains side by side (STK-1), first.
         menu.addItem("Effect Stack", [self, target] {
@@ -4201,7 +4261,7 @@ void ChainView::show_effects(juce::Component& under)
             }
         });
         for (const engine::EffectType& type : engine::effect_types()) {
-            if (type.instrument) {
+            if (type.instrument || type.notes) {
                 continue;
             }
             menu.addItem(juce::String(std::string(type.name)), [self, target, kind = type.kind] {
@@ -4211,6 +4271,7 @@ void ChainView::show_effects(juce::Component& under)
             });
         }
         if (self != nullptr) {
+            self->add_midi_effect_items(menu);
             self->add_cv_items(menu);
         }
         menu.addSeparator();

@@ -1003,6 +1003,9 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         Value& input = value.add("midi_input", Value::object(true));
         if (track.midi_input.track) {
             input.add("track", id_value(*track.midi_input.track));
+            if (track.midi_input.before_effects) {
+                input.add("before_effects", Value::boolean(true));
+            }
         }
         if (track.midi_input.port) {
             input.add("port", Value::string(*track.midi_input.port));
@@ -2331,6 +2334,8 @@ private:
                     invalid(input, "a track's notes have no port and no channel");
                 }
                 track.midi_input.track = TrackId{whole_number(input, "track")};
+                track.midi_input.before_effects = input.find("before_effects") != nullptr
+                                                  && boolean(input, "before_effects");
             }
             track.midi_input.monitor = read_monitor(input);
         }
@@ -2656,9 +2661,20 @@ private:
             if (track.kind != TrackKind::midi || track.id == main_track) {
                 invalid(entry, "only a MIDI Track has an Instrument");
             }
-            if (!chain.empty()) {
-                invalid(entry, in != nullptr ? "a Layer has one Instrument, first in its chain"
-                                             : "a track has one Instrument, first in its chain");
+            if (instrument_place(chain) != chain.size()) {
+                invalid(entry, in != nullptr ? "a Layer has one Instrument, before its effects"
+                                             : "a track has one Instrument, before its effects");
+            }
+        }
+        if (is_midi_effect(device)) {
+            if (in != nullptr && in->role == StackRole::effect) {
+                invalid(entry, "an Effect Stack holds no MIDI effects");
+            }
+            if (track.kind != TrackKind::midi || track.id == main_track) {
+                invalid(entry, "only a MIDI Track has MIDI effects");
+            }
+            if (instrument_place(chain) != chain.size()) {
+                invalid(entry, "MIDI effects stand first in their chain");
             }
         }
         if (auto* const effect = std::get_if<EffectDevice>(&device);

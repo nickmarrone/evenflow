@@ -35,6 +35,9 @@ using AudioSelector = std::function<SelectedAudio(const AudioClip&)>;
 using StretcherSelector =
     std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
+// The notes of a clip as they play. `begins`: where in it a groove begins (GRV-7).
+[[nodiscard]] MidiClipNode notes_node(const Project& project, const MidiClip& clip, Tick begins);
+
 class ClipCompiler {
 public:
     // Each clip plays the audio `select` returns for its own, and one in Smooth plays through

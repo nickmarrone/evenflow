@@ -108,6 +108,7 @@ private:
     void show_effects(juce::Component& under);
     // Everything the chain takes (UI-82).
     void show_devices(juce::Component& under);
+    void add_midi_effect_items(juce::PopupMenu& menu);
     void add_cv_items(juce::PopupMenu& menu);
     void show_whole_chain();
     // A card is dragged to another place among the effects.

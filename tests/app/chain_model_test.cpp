@@ -622,3 +622,37 @@ TEST_CASE("The filter's settings are shown with their choices and curves",
     CHECK(effect.settings[Setting::mix].value == 100.0);
     CHECK(effect.settings[Setting::mix].control.unit == "%");
 }
+
+TEST_CASE("MIDI effects are added before the Instrument, with one or without", "[app][MFX-1][MFX-6]")
+{
+    using evenflow::engine::EffectKind;
+    UtilityRig rig;
+    CHECK_FALSE(rig.chain.add_effect(rig.chain.view().target, EffectKind::note_length).empty());
+    CHECK(rig.chain.view().midi_effects == 0);
+
+    rig.session.grid().select_track(rig.midi);
+    const auto midi = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(midi, EffectKind::note_length).empty());
+    CHECK(rig.chain.choose_instrument(midi, choice_of(Kind::recorder_instrument)).empty());
+    CHECK(rig.chain.add_effect(midi, EffectKind::utility).empty());
+    CHECK(rig.chain.add_effect(midi, EffectKind::note_length).empty());
+    auto view = rig.chain.view();
+    REQUIRE(view.effects.size() == 3);
+    CHECK(view.midi_effects == 2);
+    CHECK(view.effects[0].status.text == "Note length");
+    CHECK(view.effects[2].status.text == "Utility");
+    CHECK(view.instrument);
+
+    const auto first = view.effects[0].id;
+    CHECK(rig.chain.move_effect(midi, first, 1).empty());
+    CHECK(rig.chain.view().effects[1].id == first);
+    CHECK(rig.chain.remove_effect(midi, first).empty());
+    CHECK(rig.chain.view().midi_effects == 1);
+
+    // Another track's notes, before or after them.
+    CHECK_FALSE(rig.chain.set_midi_input_before_effects(midi, true).empty());
+    const auto other = rig.session.project().add_midi_track("Other");
+    CHECK(rig.chain.set_midi_input_track(midi, other).empty());
+    CHECK(rig.chain.set_midi_input_before_effects(midi, true).empty());
+    CHECK(rig.chain.view().midi_input.source.before_effects);
+}

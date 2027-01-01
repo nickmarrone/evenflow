@@ -1968,6 +1968,9 @@ DeviceId Project::add_device_to_layer(LayerId layer, Device device)
     if (takes_instrument_position(device) && stack_of(layer)->role == StackRole::effect) {
         throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
     }
+    if (is_midi_effect(device) && stack_of(layer)->role == StackRole::effect) {
+        throw std::invalid_argument("Project: an Effect Stack holds no MIDI effects");
+    }
     RenewedIds renewed;
     renew_ids(device, renewed);
     const DeviceId id = id_of(device);
@@ -1986,8 +1989,12 @@ DeviceId Project::stack_devices(TrackId track, DeviceId first, DeviceId last)
     }
     const auto begin = chain.begin() + static_cast<std::ptrdiff_t>(from);
     const auto end = chain.begin() + static_cast<std::ptrdiff_t>(to) + 1;
-    StackDevice stack = StackDevice::of(takes_instrument_position(*begin) ? StackRole::instrument
-                                                                          : StackRole::effect);
+    const bool as_instrument = std::any_of(begin, end, takes_instrument_position);
+    if (!as_instrument && std::any_of(begin, end, is_midi_effect)) {
+        throw std::invalid_argument("Project: MIDI effects are stacked with their Instrument");
+    }
+    StackDevice stack =
+        StackDevice::of(as_instrument ? StackRole::instrument : StackRole::effect);
     stack.id = DeviceId{new_id()};
     for (Macro& macro : stack.macros) {
         macro.id = MacroId{new_id()};
@@ -2064,8 +2071,12 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
         copies.push_back(*holds->device(original));
         const Device& copy = copies.back();
         check_place(track, copy);
-        if (takes_instrument_position(copy)
-            && (copies.size() > 1 || (layer && stack_of(*layer)->role == StackRole::effect))) {
+        const bool of_notes = takes_instrument_position(copy) || is_midi_effect(copy);
+        if (of_notes && layer && stack_of(*layer)->role == StackRole::effect) {
+            throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+        }
+        // As they stood in their chain: MIDI effects, an Instrument, effects.
+        if (of_notes && copies.size() > 1 && !is_midi_effect(copies[copies.size() - 2])) {
             throw std::invalid_argument("Project: an Instrument goes first in its chain");
         }
     }
@@ -2088,16 +2099,23 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     }
     copy_amounts(renewed, from);
     auto first = copies.begin();
+    for (std::size_t at = std::min(place, instrument_place(chain));
+         first != copies.end() && is_midi_effect(*first); ++first) {
+        chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(at++), std::move(*first));
+        ++place;
+    }
     if (first != copies.end() && takes_instrument_position(*first)) {
+        const std::size_t at = instrument_place(chain);
         if (instrument_position_taken(chain)) {
-            chain.front() = std::move(*first);
+            chain[at] = std::move(*first);
         } else {
-            chain.insert(chain.begin(), std::move(*first));
+            chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(at), std::move(*first));
             ++place;
         }
         ++first;
-        place = std::max<std::size_t>(place, 1);
     }
+    // Effects come after both.
+    place = std::max(place, instrument_place(chain) + (instrument_position_taken(chain) ? 1U : 0U));
     chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place),
                  std::make_move_iterator(first), std::make_move_iterator(copies.end()));
     make_whole();
@@ -3308,7 +3326,8 @@ bool is_audio_effect(const Device& device) noexcept
                && std::ranges::all_of(stack->layers, holds_effects);
     }
     const auto* const effect = std::get_if<EffectDevice>(&device);
-    return effect != nullptr && !effect_type(effect->effect).instrument;
+    return effect != nullptr && !effect_type(effect->effect).instrument
+           && !effect_type(effect->effect).notes;
 }
 
 const Device* Track::device(DeviceId wanted) const noexcept
@@ -3318,20 +3337,17 @@ const Device* Track::device(DeviceId wanted) const noexcept
 
 const PluginDevice* Track::instrument() const noexcept
 {
-    return instrument_position_taken(devices) ? std::get_if<PluginDevice>(&devices.front())
-                                              : nullptr;
+    return std::get_if<PluginDevice>(instrument_in(devices));
 }
 
 const PitchGateDevice* Track::pitch_gate() const noexcept
 {
-    return instrument_position_taken(devices) ? std::get_if<PitchGateDevice>(&devices.front())
-                                              : nullptr;
+    return std::get_if<PitchGateDevice>(instrument_in(devices));
 }
 
 const StackDevice* Track::instrument_stack() const noexcept
 {
-    return instrument_position_taken(devices) ? std::get_if<StackDevice>(&devices.front())
-                                              : nullptr;
+    return std::get_if<StackDevice>(instrument_in(devices));
 }
 
 bool Track::has_sound() const noexcept
@@ -3446,6 +3462,8 @@ void Project::check_place(TrackId track, const Device& device) const
         }
     } else if (as_instrument && find_track(tracks_, track).kind != TrackKind::midi) {
         throw std::invalid_argument("Project: only a MIDI Track has an Instrument");
+    } else if (is_midi_effect(device) && find_track(tracks_, track).kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only a MIDI Track has MIDI effects");
     }
 }
 
@@ -3623,12 +3641,15 @@ DeviceId Project::add_device(TrackId track, Device device)
 
 void Project::put_in(std::vector<Device>& chain, Device device)
 {
-    if (!takes_instrument_position(device)) {
+    const auto place = chain.begin() + static_cast<std::ptrdiff_t>(instrument_place(chain));
+    if (is_midi_effect(device)) {
+        chain.insert(place, std::move(device));
+    } else if (!takes_instrument_position(device)) {
         chain.push_back(std::move(device));
     } else if (instrument_position_taken(chain)) {
-        chain.front() = std::move(device);
+        *place = std::move(device);
     } else {
-        chain.insert(chain.begin(), std::move(device));
+        chain.insert(place, std::move(device));
     }
 }
 
@@ -3665,7 +3686,7 @@ void Project::remove_instrument(TrackId track)
 {
     auto& devices = devices_on(track);
     if (instrument_position_taken(devices)) {
-        devices.erase(devices.begin());
+        devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(instrument_place(devices)));
         make_whole();
     }
 }
@@ -3677,8 +3698,13 @@ void Project::move_device(TrackId track, DeviceId device, std::size_t index)
     if (takes_instrument_position(devices[from])) {
         return;
     }
+    const std::size_t place = instrument_place(devices);
+    if (is_midi_effect(devices[from])) {
+        move_within(devices, from, std::min(index, place - 1));
+        return;
+    }
     move_within(devices, from,
-                instrument_position_taken(devices) ? std::max<std::size_t>(index, 1) : index);
+                std::max(index, instrument_position_taken(devices) ? place + 1 : place));
 }
 
 void Project::replace_device(TrackId track, DeviceId device, Device changed)
@@ -3686,7 +3712,8 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
     auto& devices = chain_of(track, device);
     Device& now = devices[place_of(devices, device)];
     if (id_of(changed) != device
-        || takes_instrument_position(changed) != takes_instrument_position(now)) {
+        || takes_instrument_position(changed) != takes_instrument_position(now)
+        || is_midi_effect(changed) != is_midi_effect(now)) {
         throw std::invalid_argument("Project: a Device keeps its id and its position");
     }
     check_place(track, changed);

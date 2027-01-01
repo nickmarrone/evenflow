@@ -105,19 +105,19 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| MFX-1 | Not built yet: T23 |
-| MFX-2 | Not built yet: T23 |
-| MFX-3 | Not built yet: T23 |
-| MFX-4 | Not built yet: T23 |
-| MFX-5 | Not built yet: T23 |
-| MFX-6 | Not built yet: T23 |
+| MFX-1 | `engine/midi_effect_document_test.cpp`, `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
+| MFX-2 | `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp` |
+| MFX-3 | `engine/note_effects_test.cpp` |
+| MFX-4 | `engine/midi_effect_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/chain_view_test.cpp` |
+| MFX-5 | Not built yet: T25, T35 |
+| MFX-6 | `engine/midi_effect_playback_test.cpp`, `engine/midi_effect_document_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | ARP-1 | Not built yet: T24 |
 | ARP-2 | Not built yet: T24 |
 | ARP-3 | Not built yet: T24 |
 | ARP-4 | Not built yet: T24 |
 | CHD-1 | Not built yet: T25 |
 | SCA-1 | Not built yet: T25 |
-| LEN-1 | Not built yet: T23 |
+| LEN-1 | `engine/note_effects_test.cpp`, `engine/midi_effect_playback_test.cpp` |
 | NRN-1 | Not built yet: T25 |
 | NRN-2 | Not built yet: T25 |
 

@@ -142,27 +142,117 @@ void GraphBuilder::link_heard_notes()
     }
 }
 
+namespace {
+
+// How many of the Layers it is in a note has to get past the MIDI effects of: with those of a
+// Layer themselves, not their own.
+std::size_t ways_in(const TrackInstrument& to)
+{
+    return to.layers.size() - (to.taken != nullptr ? 1U : 0U);
+}
+std::size_t ways_in(const TrackVoices& to)
+{
+    return to.layers.size();
+}
+
+} // namespace
+
+bool GraphBuilder::past_effects(const std::vector<LayerId>& layers, std::size_t from,
+                                std::size_t to) const
+{
+    for (std::size_t n = from; n < to; ++n) {
+        if (std::ranges::any_of(graph_.layer_notes_, [&](const auto& each) {
+                return each->layer == layers[n];
+            })) {
+            return true;
+        }
+    }
+    return false;
+}
+
+LayerNotes& GraphBuilder::layer_notes(TrackNode& node, const std::vector<NoteZones>& through,
+                                      const std::vector<LayerId>& layers, LayerNotes* outside)
+{
+    LayerNotes& made = *graph_.layer_notes_.emplace_back(
+        std::make_unique<LayerNotes>(graph_, node, layers.back()));
+    made.through = through;
+    made.layers = layers;
+    // Whoever plays it may do so late: the track, others that send to it, and cables.
+    const auto wait_for = [&made](SourceFeed& late, const DestinationValues::Needs& needs) {
+        if (!needs.empty()) {
+            made.late.push_back(&late);
+            made.needs.add(needs);
+        }
+    };
+    for (std::size_t n = 0; n < graph_.tracks_.size(); ++n) {
+        TrackNode& each = graph_.tracks_[n];
+        const std::optional<MidiOutputTarget>& output = project_.tracks()[n].midi_output;
+        if (each.late_notes && (&each == &node || (output && output->track == node.id))) {
+            wait_for(*each.late_notes, each.late_notes->needs);
+        }
+    }
+    for (const auto& heard : graph_.heard_notes_) {
+        const auto* const layer = std::get_if<LayerId>(&heard->input);
+        if (layer != nullptr && std::ranges::count(layers, *layer) > 0) {
+            wait_for(*heard, heard->needs);
+        }
+    }
+    if (outside != nullptr) {
+        wait_for(*outside, outside->needs);
+    }
+    return made;
+}
+
+void GraphBuilder::link_layer_notes()
+{
+    for (const auto& effects : graph_.layer_notes_) {
+        const std::size_t inside = effects->layers.size();
+        const auto add = [&](auto& to, const auto& from, bool ends_too) {
+            for (const auto& each : from) {
+                const bool within =
+                    each.layers.size() >= inside && each.layers[inside - 1] == effects->layer;
+                if (!within || (inside > ways_in(each))) {
+                    continue;
+                }
+                auto own = each;
+                own.through.erase(own.through.begin(),
+                                  own.through.begin() + static_cast<std::ptrdiff_t>(inside));
+                own.behind_effects = past_effects(each.layers, inside, ways_in(each));
+                if (!own.behind_effects || ends_too) {
+                    to.push_back(std::move(own));
+                }
+            }
+        };
+        add(effects->instruments, graph_.instruments_, true);
+        add(effects->voices, effects->track.pitch_gate_voices, false);
+    }
+}
+
 void GraphBuilder::link_layers(HeardNotes& notes)
 {
     const auto* const layer = std::get_if<LayerId>(&notes.input);
     if (layer == nullptr) {
         return;
     }
-    const auto add = [layer](auto& to, const auto& from) {
+    const auto add = [this, layer](auto& to, const auto& from, bool ends_too) {
         for (const auto& each : from) {
             const auto found = std::ranges::find(each.layers, *layer);
             if (found == each.layers.end()) {
                 continue;
             }
+            const auto place = static_cast<std::size_t>(found - each.layers.begin());
             auto own = each;
             own.through.erase(own.through.begin(),
                               own.through.begin() + (found - each.layers.begin()));
-            to.push_back(std::move(own));
+            own.behind_effects = past_effects(each.layers, place, ways_in(each));
+            if (!own.behind_effects || ends_too) {
+                to.push_back(std::move(own));
+            }
         }
     };
-    add(notes.instruments, graph_.instruments_);
+    add(notes.instruments, graph_.instruments_, true);
     for (const TrackNode& track : graph_.tracks_) {
-        add(notes.voices, track.pitch_gate_voices);
+        add(notes.voices, track.pitch_gate_voices, false);
     }
 }
 
@@ -173,9 +263,25 @@ void GraphBuilder::route_notes()
                                                const std::vector<NoteZones>& through,
                                                const std::vector<LayerId>& layers) {
             graph_.instruments_.push_back(
-                {.track = node.id, .notes = &notes, .through = through, .layers = layers});
+                {.track = node.id,
+                 .notes = &notes,
+                 .behind_effects = past_effects(layers, 0, layers.size()),
+                 .through = through,
+                 .layers = layers});
         });
+        for (TrackVoices& voices : node.pitch_gate_voices) {
+            voices.behind_effects = past_effects(voices.layers, 0, voices.layers.size());
+        }
     }
+    for (const auto& effects : graph_.layer_notes_) {
+        graph_.instruments_.push_back(
+            {.track = effects->track.id,
+             .taken = &effects->taken,
+             .behind_effects = past_effects(effects->layers, 0, effects->layers.size() - 1),
+             .through = effects->through,
+             .layers = effects->layers});
+    }
+    link_layer_notes();
     for (const auto& heard : graph_.heard_notes_) {
         link_layers(*heard);
     }
@@ -184,6 +290,7 @@ void GraphBuilder::route_notes()
         TrackNode& node = graph_.tracks_[n];
         if (track.midi_input.track) {
             node.notes_from = graph_.find(*track.midi_input.track);
+            node.takes_before = track.midi_input.before_effects;
             node.notes_from->notes_sent.prepare();
             node.midi_input = HeardMidi{.ports = 1, .track = node.notes_from->id};
         }

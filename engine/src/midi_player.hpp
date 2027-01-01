@@ -127,8 +127,8 @@ private:
     // it plays from.
     void settle(const MidiClipNode& clip, std::size_t n, Tick from, bool resumes, Tick cursor,
                 std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
-    void sound(std::uint8_t pitch, std::uint8_t velocity, Tick ends, std::uint32_t frame,
-               BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    void sound(std::uint8_t pitch, std::uint8_t velocity, Tick now, Tick ends,
+               std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
     // Its next pass is as if it had begun on that tick.
     void begin_pass(Tick began) noexcept EVENFLOW_REALTIME;
     // How loud the clip's `n`th note is at this pass; 0 if it does not play.

@@ -59,8 +59,9 @@ ClipNode recording_node(const std::shared_ptr<SlotRecording>& recording,
     return node;
 }
 
-// `begins`: where in it a groove begins (GRV-7).
-MidiClipNode notes_of(const Project& project, const MidiClip& clip, Tick begins)
+} // namespace
+
+MidiClipNode notes_node(const Project& project, const MidiClip& clip, Tick begins)
 {
     const bool loops = clip.loop && clip.loop_end() > clip.loop_begin();
     PlayedNotes played =
@@ -83,8 +84,6 @@ MidiClipNode notes_of(const Project& project, const MidiClip& clip, Tick begins)
                         .loop_begin = clip.loop_begin(),
                         .loop_end = clip.loop_end()};
 }
-
-} // namespace
 
 AudioClipNode ClipCompiler::sound_of(const Track& track, const AudioClip& clip,
                                      Tick groove_begins) const
@@ -160,7 +159,7 @@ ClipCompiler::grid(const Track& track,
     };
     for (const Slot& slot : track.slots) {
         if (slot.clip.midi()) {
-            add(*slot.clip.midi(), notes_of(project_, *slot.clip.midi(), slot.clip.midi()->start));
+            add(*slot.clip.midi(), notes_node(project_, *slot.clip.midi(), slot.clip.midi()->start));
         }
         if (slot.clip.audio() && slot.clip.audio()->offline()) {
             // A clip whose media is away plays silence (AUD-50): a clip like any other, so it
@@ -211,7 +210,7 @@ TimelineRuns ClipCompiler::timeline(const Track& track) const
         run.clip.id = placed.id();
         run.start = placed.position;
         if (placed.clip.midi()) {
-            run.clip.content = notes_of(project_, *placed.clip.midi(),
+            run.clip.content = notes_node(project_, *placed.clip.midi(),
                                         placed.clip.midi()->start - placed.position);
         } else {
             AudioClipNode audio = sound_of(

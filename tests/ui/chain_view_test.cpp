@@ -2002,3 +2002,46 @@ TEST_CASE("The presets that come with an effect are in its menus", "[ui][DEV-7][
     app.pick_from_menu({"Edit", "Undo Load Preset"});
     app.wait_value(sides, "Mono");
 }
+
+TEST_CASE("MIDI effects are added, moved and written into a clip", "[ui][MFX-1][MFX-4][MFX-6]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    const auto add = [&app](const std::vector<std::string>& items) {
+        app.click({"Chain", "+ Device"});
+        app.pick(items);
+    };
+    add({"MIDI effects", "Note length"});
+    app.wait_value({"Chain", "component:MIDI effect 1", "Caption"}, "Note length");
+    add({"MIDI effects", "From Preset", "Note length", "Evenflow", "Staccato"});
+    app.wait_for({"Chain", "component:MIDI effect 2"});
+    add({"Hardware Instrument"});
+    app.wait_for({"Chain", "component:Instrument"});
+    add({"Utility"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Utility");
+    CHECK(app.part({"Chain", "component:MIDI effect 2"}).x
+          < app.part({"Chain", "component:Instrument"}).x);
+    app.keep_picture("midi-effects");
+    app.click({"Chain", "component:MIDI effect 2", "Device menu"});
+    app.wait_for({"menu item:Move right"});
+    CHECK_FALSE(app.part({"menu item:Move right"}).enabled); // the Instrument is there
+    app.pick({"Move left"});
+    app.pick_from_menu({"Edit", "Undo Move Effect"});
+    pick_from_card(app, "MIDI effect 2", "Remove");
+    app.wait_gone({"Chain", "component:MIDI effect 2"});
+
+    // Another track takes its notes before them.
+    add_midi_track(app, "MIDI 2");
+    pick_for(app, {"Chain", "component:MIDI in", "Port"}, "MIDI 1", "MIDI 1");
+    app.click({"Chain", "component:MIDI in", "Monitor"});
+    app.pick({"Before its MIDI effects"});
+    app.wait_for({"menu bar"});
+    app.pick_from_menu({"Edit", "Undo Change MIDI Input Track"});
+
+    app.double_click({"Grid", "slot:MIDI 1, 1"});
+    const Path notes{"component:Clip", "component:Notes"};
+    app.wait_for(notes);
+    app.right_click(notes);
+    app.pick({"Transform", "Notes to Clip"});
+    app.pick_from_menu({"Edit", "Undo Notes to Clip"});
+}

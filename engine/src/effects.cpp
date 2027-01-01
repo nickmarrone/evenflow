@@ -400,6 +400,50 @@ constexpr auto filter_cycle_choices()
 constexpr std::array<EffectSettingChoice, lfo_cycle_words.size()> filter_cycles =
     filter_cycle_choices();
 
+constexpr auto length_choices()
+{
+    std::array<EffectSettingChoice, NoteLengthSetting::notes> choices{};
+    for (std::size_t n = 0; n < choices.size(); ++n) {
+        choices[n] = filter_cycles[n + NoteLengthSetting::first_note];
+    }
+    return choices;
+}
+constexpr std::array<EffectSettingChoice, NoteLengthSetting::notes> note_lengths =
+    length_choices();
+constexpr std::array<EffectSettingChoice, 3> length_units{{
+    {.word = "note", .name = "Note"},
+    {.word = "time", .name = "Time"},
+    {.word = "share", .name = "Share"},
+}};
+
+constexpr std::array<EffectSetting, NoteLengthSetting::count> note_length_settings{{
+    {.key = "unit",
+     .name = "Length",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(length_units.size() - 1),
+     .choices = length_units},
+    {.key = "note",
+     .name = "Note",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(note_lengths.size() - 1),
+     .initial = 6.0, // 1/16
+     .choices = note_lengths},
+    {.key = "time",
+     .name = "Time",
+     .min = 1.0,
+     .max = 10000.0,
+     .initial = 100.0,
+     .unit = "ms",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "share",
+     .name = "Share",
+     .min = 1.0,
+     .max = 400.0,
+     .initial = 100.0,
+     .unit = "%"},
+    {.key = "at_release", .name = "At Release", .type = EffectSetting::Type::flag},
+}};
+
 // 1 bar is the default cycle (LFO-3).
 constexpr double default_cycle = 18.0;
 
@@ -1077,7 +1121,7 @@ constexpr std::array<EffectSetting, HardwareEffectSetting::count> hardware_effec
 }};
 
 // In the order of EffectKind.
-constexpr std::array<EffectType, 16> types{{
+constexpr std::array<EffectType, 17> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -1143,6 +1187,11 @@ constexpr std::array<EffectType, 16> types{{
      .name = "Hardware Effect",
      .settings = hardware_effect_settings,
      .hardware = true},
+    {.kind = EffectKind::note_length,
+     .key = "note_length",
+     .name = "Note Length",
+     .settings = note_length_settings,
+     .notes = true},
 }};
 
 std::string shown(double value)

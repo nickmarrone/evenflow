@@ -67,7 +67,8 @@ public:
         std::vector<engine::PresetEntry> presets; // those that can be read
         std::vector<std::string> built_in; // those that come with the effect, by name
     };
-    [[nodiscard]] std::vector<Group> groups(bool instruments) const;
+    enum class Of { instruments, effects, midi_effects };
+    [[nodiscard]] std::vector<Group> groups(Of which) const;
     // Adds an effect from one of the presets that come with it, as one undo step.
     std::string add_built_in(const ChainModel::Target& target, const std::string& kind,
                              const std::string& name);

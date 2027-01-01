@@ -122,15 +122,15 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     settled_to_ = to;
 }
 
-void MidiPlayer::sound(std::uint8_t pitch, std::uint8_t velocity, Tick ends, std::uint32_t frame,
-                       BlockNotes& out) noexcept EVENFLOW_REALTIME
+void MidiPlayer::sound(std::uint8_t pitch, std::uint8_t velocity, Tick now, Tick ends,
+                       std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
     if (ends_at_[pitch] != not_sounding) {
         end_note(pitch, frame, out);
     }
     ends_at_[pitch] = ends;
     ++sounding_;
-    out.note_on(pitch, velocity, frame);
+    out.note_on(pitch, velocity, frame, static_cast<double>(ends - now));
 }
 
 void MidiPlayer::settle(const MidiClipNode& clip, std::size_t n, Tick from, bool resumes,
@@ -160,7 +160,8 @@ void MidiPlayer::settle(const MidiClipNode& clip, std::size_t n, Tick from, bool
         return anchor_transport_ + (place - anchor_clip_);
     };
     if (on_transport(at) <= cursor || waits_ == waiting_.size()) {
-        sound(note.pitch, velocity, std::max(on_transport(end), cursor + 1), frame, out);
+        sound(note.pitch, velocity, std::min(on_transport(at), cursor),
+              std::max(on_transport(end), cursor + 1), frame, out);
     } else {
         waiting_[waits_++] = {.at = on_transport(at),
                               .ends = on_transport(end),
@@ -267,7 +268,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             }
             const Waiting due = waiting_[n];
             waiting_[n] = waiting_[--waits_];
-            sound(due.pitch, due.velocity, due.ends, frame, out);
+            sound(due.pitch, due.velocity, due.at, due.ends, frame, out);
         }
         const Tick place = anchor_clip_ + (cursor - anchor_transport_);
         while (next_note_ < clip.notes.size()) {

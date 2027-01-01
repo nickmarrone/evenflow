@@ -142,7 +142,7 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
 {
     for (const EffectType& type : effect_types()) {
         INFO(type.name);
-        if (type.instrument) {
+        if (type.instrument || type.notes) {
             continue;
         }
         for (const Spot& place : places) {

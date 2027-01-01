@@ -5,6 +5,7 @@
 #include "instrument_notes.hpp"
 #include "note_zones.hpp"
 #include "pitch_gate_voices.hpp"
+#include "taken_notes.hpp"
 
 #include <algorithm>
 
@@ -32,16 +33,22 @@ void NoteTape::add(const LiveMidiEvent& event, NoteVoices::Place voice) noexcept
     voices_[place] = voice;
 }
 
-void NoteTape::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                       NoteVoices::Place voice) noexcept EVENFLOW_REALTIME
+bool NoteTape::has_room() const noexcept EVENFLOW_REALTIME
 {
     // With this start, every note that sounds has room to end.
     constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
-    if (size_ + 1 + pitches <= events_.size()) {
+    return size_ + 1 + pitches <= events_.size();
+}
+
+void NoteTape::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                       NoteVoices::Place voice, double ticks) noexcept EVENFLOW_REALTIME
+{
+    if (has_room()) {
         add({.frame = frame,
              .port = 0,
              .message = MidiMessage::note_on(0, pitch, velocity),
-             .tune = voice.tune},
+             .tune = voice.tune,
+             .ticks = ticks},
             voice);
     }
 }
@@ -55,9 +62,40 @@ void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFL
 
 void NoteTape::control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
-    constexpr std::size_t pitches = MidiNote::max_pitch + 1U; // as for a note's start
-    if (size_ + 1 + pitches <= events_.size()) {
+    if (has_room()) {
         add({.frame = frame, .port = 0, .message = message.on_channel(0)}, {});
+    }
+}
+
+// ---- TrackInstrument ----------------------------------------------------------
+
+bool TrackInstrument::note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                              std::uint8_t velocity, std::uint32_t frame,
+                              std::optional<NoteVoices::Place> voice, double tune,
+                              double ticks) const noexcept EVENFLOW_REALTIME
+{
+    return taken != nullptr
+               ? taken->note_on(from, pitch, velocity, frame, tune, ticks)
+               : notes->note_on(from, channel, pitch, velocity, frame, voice, tune);
+}
+
+void TrackInstrument::note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                               std::uint32_t frame) const noexcept EVENFLOW_REALTIME
+{
+    if (taken != nullptr) {
+        taken->note_off(from, pitch, frame);
+    } else {
+        notes->note_off(from, channel, pitch, frame);
+    }
+}
+
+void TrackInstrument::control(const MidiMessage& message, std::uint32_t frame) const noexcept
+    EVENFLOW_REALTIME
+{
+    if (taken != nullptr) {
+        taken->control(message, frame);
+    } else {
+        notes->control(message, frame);
     }
 }
 
@@ -113,7 +151,7 @@ void TrackNotes::begin_block(const MidiDestination& to, const NoteOutputs& out) 
 
 void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity,
                          std::uint32_t frame, const NoteOutputs& out,
-                         double tune) noexcept EVENFLOW_REALTIME
+                         double tune, double ticks) noexcept EVENFLOW_REALTIME
 {
     if (played_by_[pitch] != 0) {
         send_off(pitch, frame, out);
@@ -122,7 +160,7 @@ void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t vel
     const std::optional<NoteVoices::Place> voice =
         out.voices != nullptr ? out.voices->note_on(bit_of(source), pitch, velocity, frame, tune)
                               : std::nullopt;
-    if (!send_on(pitch, velocity, frame, voice, out)) {
+    if (!send_on(pitch, velocity, frame, voice, tune, ticks, out)) {
         played_by_[pitch] = 0; // left out whole: its end goes nowhere either
         if (out.voices != nullptr) {
             out.voices->end_pitch(pitch, frame);
@@ -165,11 +203,13 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
     }
     if (sent_to_.instruments) {
         for (const TrackVoices& each : out.pitch_gates) {
-            each.control(message, frame);
+            if (!each.behind_effects) {
+                each.control(message, frame);
+            }
         }
         for (const TrackInstrument& each : out.instruments) {
-            if (each.track == *sent_to_.instruments) {
-                each.notes->control(message.on_channel(sent_to_.channel), frame);
+            if (each.track == *sent_to_.instruments && each.plays()) {
+                each.control(message.on_channel(sent_to_.channel), frame);
             }
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
@@ -219,25 +259,29 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 }
 
 bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                         std::optional<NoteVoices::Place> voice, const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
+                         std::optional<NoteVoices::Place> voice, double tune, double ticks,
+                         const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instruments) {
         bool taken = false;
         bool refused = false;
         for (const TrackVoices& each : out.pitch_gates) {
+            if (each.behind_effects) {
+                continue;
+            }
             if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
                 each.note_on(pitch, passed, frame, voice.value_or(NoteVoices::Place{}));
                 taken = true;
             }
         }
         for (const TrackInstrument& each : out.instruments) {
-            if (each.track != *sent_to_.instruments) {
+            if (each.track != *sent_to_.instruments || !each.plays()) {
                 continue;
             }
             if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
-                const bool took = each.notes->note_on(sent_to_.source, sent_to_.channel, pitch,
-                                                      passed, frame, voice,
-                                                      voice ? voice->tune : 0.0);
+                const bool took =
+                    each.note_on(sent_to_.source, sent_to_.channel, pitch, passed, frame, voice,
+                                 voice ? voice->tune : 0.0, ticks);
                 taken = taken || took;
                 refused = refused || !took;
             }
@@ -251,7 +295,8 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
             static_cast<std::uint32_t>(sent_to_.source));
     }
     if (out.tape != nullptr) {
-        out.tape->note_on(pitch, velocity, frame, voice.value_or(NoteVoices::Place{}));
+        out.tape->note_on(pitch, velocity, frame, voice.value_or(NoteVoices::Place{.tune = tune}),
+                          ticks);
     }
     return true;
 }
@@ -264,11 +309,13 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
         // start does nothing (STK-23).
         for (const TrackInstrument& each : out.instruments) {
             if (each.track == *sent_to_.instruments) {
-                each.notes->note_off(sent_to_.source, sent_to_.channel, pitch, frame);
+                each.note_off(sent_to_.source, sent_to_.channel, pitch, frame);
             }
         }
         for (const TrackVoices& each : out.pitch_gates) {
-            each.note_off(pitch, frame);
+            if (!each.behind_effects) {
+                each.note_off(pitch, frame);
+            }
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
@@ -375,24 +422,24 @@ BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNote
     previews_.start(notes_, out_);
 }
 
-bool BlockNotes::waits(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+bool BlockNotes::waits(const MidiMessage& message, std::uint32_t frame,
+                       double ticks) noexcept EVENFLOW_REALTIME
 {
     if (clips_rest_ || !waiting_.holds()) {
         return false;
     }
-    waiting_.add(message, frame,
-                 [this](const MidiMessage& oldest, std::uint32_t now) noexcept EVENFLOW_REALTIME {
-                     leave(oldest, now);
-                 });
+    waiting_.add(message, frame, ticks,
+                 [this](const MidiMessage& oldest, std::uint32_t now, double its) noexcept
+                 EVENFLOW_REALTIME { leave(oldest, now, its); });
     return true;
 }
 
-void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
-    EVENFLOW_REALTIME
+void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                         double ticks) noexcept EVENFLOW_REALTIME
 {
     const MidiMessage message = MidiMessage::note_on(0, pitch, velocity);
-    if (!waits(message, frame)) {
-        leave(message, frame);
+    if (!waits(message, frame, ticks)) {
+        leave(message, frame, ticks);
     }
 }
 
@@ -400,7 +447,7 @@ void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVEN
 {
     const MidiMessage message = MidiMessage::note_off(0, pitch);
     if (!waits(message, frame)) {
-        leave(message, frame);
+        leave(message, frame, 0.0);
     }
 }
 
@@ -408,11 +455,12 @@ void BlockNotes::control(const MidiMessage& message, std::uint32_t frame) noexce
     EVENFLOW_REALTIME
 {
     if (!waits(message, frame)) {
-        leave(message, frame);
+        leave(message, frame, 0.0);
     }
 }
 
-void BlockNotes::leave(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void BlockNotes::leave(const MidiMessage& message, std::uint32_t frame,
+                       double ticks) noexcept EVENFLOW_REALTIME
 {
     others_up_to(frame);
     if (message.is_controller()) {
@@ -422,14 +470,16 @@ void BlockNotes::leave(const MidiMessage& message, std::uint32_t frame) noexcept
     } else if (!message.is_note_on()) {
         notes_.note_off(NoteSource::clips, message.data1, frame, out_);
     } else if (!clips_rest_) {
-        notes_.note_on(NoteSource::clips, message.data1, message.data2, frame, out_);
+        notes_.note_on(NoteSource::clips, message.data1, message.data2, frame, out_, 0.0, ticks);
     }
 }
 
 void BlockNotes::finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
-    waiting_.leave_until(frames, [this](const MidiMessage& message, std::uint32_t frame) noexcept
-                                     EVENFLOW_REALTIME { leave(message, frame); });
+    waiting_.leave_until(frames, [this](const MidiMessage& message, std::uint32_t frame,
+                                        double ticks) noexcept EVENFLOW_REALTIME {
+        leave(message, frame, ticks);
+    });
     if (frames == 0) {
         return;
     }
@@ -445,7 +495,8 @@ void BlockNotes::play(NoteSource source, const LiveMidiEvent& event) noexcept EV
     if (message.is_controller()) {
         notes_.control(source, message, event.frame, out_);
     } else if (message.is_note_on() && message.data2 != 0) {
-        notes_.note_on(source, message.data1, message.data2, event.frame, out_, event.tune);
+        notes_.note_on(source, message.data1, message.data2, event.frame, out_, event.tune,
+                       event.ticks);
     } else {
         notes_.note_off(source, message.data1, event.frame, out_);
     }

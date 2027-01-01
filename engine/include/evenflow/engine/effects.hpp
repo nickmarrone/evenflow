@@ -341,6 +341,22 @@ struct DistortionSpeaker {
     static constexpr std::size_t count = 4;
 };
 
+// The settings of Note Length (LEN-1).
+struct NoteLengthSetting {
+    static constexpr std::size_t unit = 0;         // what gives the length: one of these
+    static constexpr std::size_t by_note = 0;
+    static constexpr std::size_t by_time = 1;
+    static constexpr std::size_t by_share = 2;
+    static constexpr std::size_t note = 1;         // the place in the list, from 1/64
+    static constexpr std::size_t milliseconds = 2;
+    static constexpr std::size_t share = 3;        // percent of its own
+    static constexpr std::size_t at_release = 4;
+    static constexpr std::size_t count = 5;
+    // Which of lfo_cycle_words the first of the list is, and how many there are.
+    static constexpr std::size_t first_note = 1;
+    static constexpr std::size_t notes = 20;
+};
+
 // The chorus's settings (CHO-1, FX-4, FX-10).
 struct ChorusSetting {
     static constexpr std::size_t voices = 0; // a side: 0 is one of them

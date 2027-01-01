@@ -275,12 +275,14 @@ std::optional<engine::Preset> PresetsModel::default_for(const std::string& kind)
     }
 }
 
-std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
+std::vector<PresetsModel::Group> PresetsModel::groups(Of which) const
 {
+    const bool instruments = which == Of::instruments;
+    const bool notes = which == Of::midi_effects;
     std::vector<Group> groups;
     if (!instruments) {
         for (const engine::EffectType& type : engine::effect_types()) {
-            if (type.instrument) {
+            if (type.instrument || type.notes != notes) {
                 continue;
             }
             groups.push_back({.name = std::string(type.name),
@@ -307,7 +309,8 @@ std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
             }
             const engine::Preset one = engine::read_preset(group.presets.front().folder);
             const engine::Device& device = *one.device();
-            if (engine::takes_instrument_position(device) != instruments) {
+            if (engine::takes_instrument_position(device) != instruments
+                || engine::is_midi_effect(device) != notes) {
                 continue;
             }
             if (const auto known = std::ranges::find(groups, group.kind, &Group::kind);

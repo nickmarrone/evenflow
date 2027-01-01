@@ -22,6 +22,7 @@ struct LiveMidiEvent {
     std::uint8_t port = 0;
     MidiMessage message;
     double tune = 0.0; // of a note that starts: how far above its pitch, in semitones (TOOL-53)
+    double ticks = 0.0; // of a clip's note that starts: how long it is; 0 for one played live
 };
 
 // What a MIDI Track hears of the input ports: a bit for each port it listens

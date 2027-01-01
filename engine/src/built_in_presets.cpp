@@ -391,6 +391,25 @@ constexpr std::array reverb_presets{
     BuiltInPreset{"Large and Dark", dark_space},
 };
 
+// ---- Note Length --------------------------------------------------------------
+
+constexpr std::array staccato{
+    Value{NoteLengthSetting::unit, NoteLengthSetting::by_share},
+    Value{NoteLengthSetting::share, 50.0},
+};
+constexpr std::array triggers{
+    Value{NoteLengthSetting::unit, NoteLengthSetting::by_time},
+    Value{NoteLengthSetting::milliseconds, 10.0},
+};
+constexpr std::array long_tones{
+    Value{NoteLengthSetting::note, 17.0}, // 1 bar
+};
+constexpr std::array note_length_presets{
+    BuiltInPreset{"Staccato", staccato},
+    BuiltInPreset{"Short Triggers", triggers},
+    BuiltInPreset{"One Bar", long_tones},
+};
+
 } // namespace
 
 std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
@@ -427,6 +446,8 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return flanger_presets;
     case EffectKind::reverb:
         return reverb_presets;
+    case EffectKind::note_length:
+        return note_length_presets;
     }
     return {};
 }

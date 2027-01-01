@@ -21,6 +21,6 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
 
 // Adds the submenu "From Preset", with the presets of Instruments or of effects, if any.
 void add_preset_menu(juce::PopupMenu& menu, juce::Component& owner, PresetsModel& model,
-                     const ChainModel::Target& target, bool instruments, PresetDone done);
+                     const ChainModel::Target& target, PresetsModel::Of which, PresetDone done);
 
 } // namespace evenflow::app

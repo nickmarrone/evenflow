@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "note_effect.hpp"
+
+#include "note_length_effect.hpp"
+
+#include <limits>
+
+namespace evenflow::engine {
+
+bool NoteWriter::start(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                       double tune, double ticks) noexcept EVENFLOW_REALTIME
+{
+    std::uint16_t& holds = holds_[pitch];
+    if (holds == std::numeric_limits<std::uint16_t>::max()) {
+        return false;
+    }
+    if (holds != 0 && started_at_[pitch] == frame) {
+        ++holds; // together with the one that is there
+        return true;
+    }
+    if (!tape_.has_room()) {
+        return false;
+    }
+    if (holds != 0) {
+        tape_.note_off(pitch, frame);
+    }
+    tape_.note_on(pitch, velocity, frame, {.tune = tune}, ticks);
+    ++holds;
+    started_at_[pitch] = frame;
+    return true;
+}
+
+void NoteWriter::end(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    std::uint16_t& holds = holds_[pitch];
+    if (holds != 0 && --holds == 0) {
+        tape_.note_off(pitch, frame);
+    }
+}
+
+std::unique_ptr<NoteEffect> make_note_effect(EffectKind kind)
+{
+    switch (kind) {
+    case EffectKind::note_length:
+        return std::make_unique<NoteLengthEffect>();
+    default:
+        return nullptr;
+    }
+}
+
+} // namespace evenflow::engine
