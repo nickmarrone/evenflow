@@ -30,6 +30,7 @@ bool NoteWriter::start(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t 
     }
     tape_.note_on(pitch, velocity, frame, {.tune = tune}, ticks);
     ++holds;
+    sounding_.add(pitch);
     started_at_[pitch] = frame;
     made_from_[pitch] = key;
     keys_[key].tell(pitch, [&](const MidiMessage& message) noexcept EVENFLOW_REALTIME {
@@ -48,12 +49,12 @@ void NoteWriter::control(const MidiMessage& message, std::uint32_t frame) noexce
     NoteExpression now = message.note_expression();
     const std::uint8_t key = now.pitch;
     keys_[key].take(now);
-    for (std::size_t pitch = 0; pitch < pitches; ++pitch) {
-        if (holds_[pitch] != 0 && made_from_[pitch] == key) {
-            now.pitch = static_cast<std::uint8_t>(pitch);
+    sounding_.for_each([&](std::uint8_t pitch) noexcept EVENFLOW_REALTIME {
+        if (made_from_[pitch] == key) {
+            now.pitch = pitch;
             tape_.control(MidiMessage::note_expression(0, now), frame);
         }
-    }
+    });
 }
 
 void NoteWriter::end(std::uint8_t pitch, std::uint32_t frame,
@@ -61,6 +62,7 @@ void NoteWriter::end(std::uint8_t pitch, std::uint32_t frame,
 {
     std::uint16_t& holds = holds_[pitch];
     if (holds != 0 && --holds == 0) {
+        sounding_.remove(pitch);
         tape_.note_off(pitch, frame, release);
     }
 }

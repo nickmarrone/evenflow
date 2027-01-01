@@ -24,6 +24,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/tuning.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -160,6 +161,30 @@ struct NoteOutputs {
     std::optional<double> bend_range{};
     // Or has them go as MPE, in tune too.
     std::optional<MpeOutput> mpe{};
+    // The part of `instruments` that has all of this track's, for those that send to it.
+    std::optional<TrackId> sends_to{};
+    std::span<const TrackInstrument> its_part{};
+
+    // Looks for that part, as every note and every value of its expression goes there.
+    void keep_near(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME
+    {
+        sends_to = track;
+        const auto is_its = [&](const TrackInstrument& each) noexcept EVENFLOW_REALTIME {
+            return each.track == track;
+        };
+        const auto first = std::ranges::find_if(instruments, is_its);
+        auto end = instruments.end();
+        while (end != first && !is_its(*(end - 1))) {
+            --end;
+        }
+        its_part = {first, end};
+    }
+    // Those of this track, and maybe others.
+    [[nodiscard]] std::span<const TrackInstrument>
+    instruments_near(TrackId track) const noexcept EVENFLOW_REALTIME
+    {
+        return sends_to == track ? its_part : instruments;
+    }
 
     // Each note goes on a channel of its own then, with this range.
     [[nodiscard]] std::optional<double> own_channels() const noexcept EVENFLOW_REALTIME

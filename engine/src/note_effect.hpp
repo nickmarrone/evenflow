@@ -10,6 +10,7 @@
 
 #include "key_expression.hpp"
 #include "live_midi.hpp"
+#include "pitch_set.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/effect_type.hpp>
@@ -74,10 +75,15 @@ public:
         return tape_.events();
     }
     // Forgets all that sounds.
-    void forget() noexcept EVENFLOW_REALTIME { holds_ = {}; }
+    void forget() noexcept EVENFLOW_REALTIME
+    {
+        holds_ = {};
+        sounding_ = {};
+    }
     void take_over_from(const NoteWriter& old) noexcept EVENFLOW_REALTIME
     {
         holds_ = old.holds_;
+        sounding_ = old.sounding_;
         made_from_ = old.made_from_;
         keys_ = old.keys_;
     }
@@ -88,6 +94,7 @@ private:
 
     NoteTape tape_;
     std::array<std::uint16_t, pitches> holds_{};
+    PitchSet sounding_; // that holds_ has any of
     std::array<std::uint8_t, pitches> made_from_{}; // of each that sounds
     std::array<KeyExpression, pitches> keys_{};     // of those that go in
     std::array<std::uint32_t, pitches> started_at_{};

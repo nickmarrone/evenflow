@@ -161,6 +161,7 @@ add_executable(evenflow_tests
     engine/clip_modulation_test.cpp
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
+    engine/pitch_set_test.cpp
     engine/pitch_gate_device_test.cpp
     engine/heard_pitch_test.cpp
     engine/pitch_gate_output_test.cpp

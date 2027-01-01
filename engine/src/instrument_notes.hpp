@@ -270,6 +270,9 @@ private:
     std::size_t owed_control_count_ = 0;
     std::int32_t next_id_ = 0;
     std::array<Sounding, max_sounding> sounding_{};
+    std::size_t sounds_ = 0; // those of them in use
+    // The track that they are all from, or none if they are from several.
+    std::optional<TrackId> sounds_from_{};
     bool tells_ends_ = false;
 };
 
