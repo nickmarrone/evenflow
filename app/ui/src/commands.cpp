@@ -96,7 +96,8 @@ constexpr std::array commands{
     Command{static_cast<CommandId>(first_place_command + 7), "place_8"},
     Command{static_cast<CommandId>(first_place_command + 8), "place_9"},
 };
-static_assert(commands.back().id - commands.front().id + 1 == commands.size(),
+static_assert(static_cast<std::size_t>(commands.back().id - commands.front().id + 1)
+                  == commands.size(),
               "every command has its place in the list");
 
 } // namespace
