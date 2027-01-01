@@ -43,12 +43,20 @@ ChordEffect::Chord ChordEffect::made(const LiveMidiEvent& event,
     }
     const double strum = settings[S::strum] / 1000.0;
     if (count > 1 && strum > 0.0) {
-        const auto end = chord.notes.begin() + static_cast<std::ptrdiff_t>(count);
         const bool downward = settings[S::direction] >= 0.5;
-        std::sort(chord.notes.begin(), end,
-                  [downward](const Note& a, const Note& b) noexcept EVENFLOW_REALTIME {
-                      return downward ? a.pitch > b.pitch : a.pitch < b.pitch;
-                  });
+        // Seven at most, each put where it belongs among those before it.
+        for (std::size_t n = 1; n < count; ++n) {
+            const Note note = chord.notes[n];
+            std::size_t at = n;
+            for (; at > 0; --at) {
+                const Note& before = chord.notes[at - 1];
+                if (downward ? before.pitch >= note.pitch : before.pitch <= note.pitch) {
+                    break;
+                }
+                chord.notes[at] = before;
+            }
+            chord.notes[at] = note;
+        }
         for (std::size_t n = 0; n < count; ++n) {
             chord.notes[n].wait = strum * static_cast<double>(n) / static_cast<double>(count - 1);
         }
