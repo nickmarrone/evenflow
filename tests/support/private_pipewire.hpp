@@ -22,11 +22,19 @@ enum class Pace {
     unbounded, // each block as soon as every client is done with the last
 };
 
+// Whether its JACK clients ask the computer for real-time priority, as they do outside of
+// tests. Only what judges time needs it, where PipeWire is 1.2.7 or newer: see client_config.
+enum class ClientPriority {
+    ordinary,
+    real_time,
+};
+
 class PipeWireDaemon {
 public:
     // Returns once the daemon listens. Throws Unavailable if pipewire or pw-jack
     // is not there.
-    explicit PipeWireDaemon(Pace pace = Pace::real_time);
+    explicit PipeWireDaemon(Pace pace = Pace::real_time,
+                            ClientPriority priority = ClientPriority::ordinary);
 
     // The whole environment of a client of this daemon's, without the folders and
     // the screen of the user's.

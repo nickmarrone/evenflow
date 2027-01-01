@@ -51,8 +51,7 @@ struct Rig {
             }
             std::this_thread::sleep_for(1ms);
         }
-        FAIL("nothing was made ready");
-        return {};
+        return "nothing was made ready";
     }
     float heard() { return renderer.render(1280)[0].back(); }
 };

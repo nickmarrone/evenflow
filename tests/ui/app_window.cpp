@@ -295,7 +295,9 @@ AppWindow::AppWindow(Options options)
     try {
         desktop_ = std::make_unique<Desktop>(options_.scale);
         if (options_.sound) {
-            sound_ = std::make_unique<support::PipeWireDaemon>();
+            sound_ = std::make_unique<support::PipeWireDaemon>(
+                support::Pace::real_time, options_.real_time ? support::ClientPriority::real_time
+                                                             : support::ClientPriority::ordinary);
         }
     } catch (const Unavailable& reason) {
         skipped = true;
@@ -758,10 +760,9 @@ void AppWindow::click_point(Point at, Button button, int times, const std::strin
     hold(held, true);
     handled();
     for (int n = 0; n < times; ++n) {
+        // Together, however slow the app: a button that is down for 300 ms is no click to JUCE,
+        // and opens no field.
         desktop_->press(button);
-        if (times == 1) { // the clicks of a double-click come together, however slow the app
-            handled();
-        }
         desktop_->release(button);
     }
     handled(); // before the keys go: the app may ask what is held now
@@ -1092,6 +1093,7 @@ void AppWindow::pick(const std::vector<std::string>& items)
     const Point opener = last_click_;
     const Button button = last_button_;
     int opened_again = 0;
+    int missed = 0;
     const auto open_again = [&](const Path& path) {
         if (++opened_again > 3) {
             FAIL(words(path) << " kept going before it could be clicked");
@@ -1145,8 +1147,10 @@ void AppWindow::pick(const std::vector<std::string>& items)
                 if (nudge > 1) {
                     std::this_thread::sleep_for(50ms); // it may look at the pointer only now and then
                 }
+                // A menu too long for the screen scrolls while the pointer is near its end.
                 const auto now = offered(n);
-                return now.size() == 1 && now.front().selected;
+                return now.size() == 1 && now.front().selected
+                       && now.front().centre() == found.front().centre();
             },
             options_.patience);
         if (!lit || !at || offered(n).empty()) {
@@ -1155,6 +1159,14 @@ void AppWindow::pick(const std::vector<std::string>& items)
             continue;
         }
         click_point(*at, Button::left, 1, {});
+        // One that scrolled away from under the click is still open.
+        if (n + 1 == items.size()
+            && !support::wait_until([&] { return offered(n).empty(); }, 2s)) {
+            if (++missed > 3) {
+                FAIL(words(path) << " was clicked, and its menu stays open");
+            }
+            continue;
+        }
         ++n;
     }
 }

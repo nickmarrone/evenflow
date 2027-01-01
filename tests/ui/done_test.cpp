@@ -8,9 +8,37 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <stop_token>
 #include <string>
+#include <thread>
+
+#include <signal.h>
 
 using namespace evenflow::test::ui;
+using namespace std::chrono_literals;
+
+namespace {
+
+// Lets the app run for only a part of the time, as a sanitizer on a busy machine does.
+class SlowedDown {
+public:
+    explicit SlowedDown(AppWindow& app)
+        : thread_([pid = app.process().pid()](const std::stop_token& stop) {
+              while (!stop.stop_requested()) {
+                  (void)::kill(pid, SIGSTOP);
+                  std::this_thread::sleep_for(400ms);
+                  (void)::kill(pid, SIGCONT);
+                  std::this_thread::sleep_for(10ms);
+              }
+          })
+    {
+    }
+
+private:
+    std::jthread thread_; // ends with the app running
+};
+
+} // namespace
 
 TEST_CASE("What a step changes shows at the next look", "[ui]")
 {
@@ -48,5 +76,17 @@ TEST_CASE("A step waits for an app that is held up, and for the keys to come bac
             keys_nowhere = keys_nowhere || part.keys_nowhere;
         }
         CHECK_FALSE(keys_nowhere);
+    }
+}
+
+TEST_CASE("A click is a click however slow the app is", "[ui]")
+{
+    AppWindow app;
+    const Path tempo{"Transport", "slider:Tempo"};
+    const SlowedDown slowed(app);
+    // A button that is down for long opens no field, and what is typed then goes elsewhere.
+    for (const std::string value : {"97", "140", "63"}) {
+        app.enter(tempo, value);
+        app.wait_value(tempo, value + ".00 BPM");
     }
 }

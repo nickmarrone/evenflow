@@ -29,7 +29,7 @@ TEST_CASE("The targets hold with the window open", "[.][benchmark][ui][TEST-12][
     const char* const chosen = std::getenv("EVENFLOW_BENCHMARK_SECONDS");
     const std::chrono::seconds lasts(chosen != nullptr ? std::atoi(chosen) : 60);
     const std::string name = GENERATE("stretched-tracks", "grouped-mix");
-    AppWindow app({.sound = true, .prepare = [&](const AppWindow& window) {
+    AppWindow app({.sound = true, .real_time = true, .prepare = [&](const AppWindow& window) {
                        std::filesystem::copy(std::filesystem::path(folder) / name,
                                              window.home() / name,
                                              std::filesystem::copy_options::recursive);
