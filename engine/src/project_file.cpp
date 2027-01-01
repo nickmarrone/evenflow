@@ -240,6 +240,19 @@ void add_launching(Value& value, const Clip& clip)
         value.add("velocity_to_volume", Value::number(clip.velocity_to_volume));
     }
     add_next_action(value, clip.next_action);
+    if (clip.frozen) { // FRZ-9
+        const FrozenSound& sound = *clip.frozen;
+        Value& frozen = value.add("frozen", Value::object());
+        frozen.add("file", path_value(sound.file));
+        frozen.add("tempo", tempo_value(sound.tempo));
+        frozen.add("begin", Value::integer(static_cast<std::uint64_t>(sound.begin)));
+        frozen.add("end", Value::integer(static_cast<std::uint64_t>(sound.end)));
+        frozen.add("tail", Value::integer(static_cast<std::uint64_t>(sound.tail)));
+        if (sound.loop_begin) {
+            frozen.add("loop_begin", Value::integer(static_cast<std::uint64_t>(*sound.loop_begin)));
+        }
+        add_anchors(frozen, sound.anchors);
+    }
     if (clip.groove) { // GRV-3
         Value& groove = value.add("groove", Value::object());
         groove.add("groove", Value::integer(static_cast<std::uint64_t>(clip.groove->groove)));
@@ -1061,6 +1074,9 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         } else {
             delay.add("samples", Value::number(track.delay.amount));
         }
+    }
+    if (track.frozen) {
+        value.add("frozen", Value::boolean(true));
     }
     if (track.placed_as_heard) { // REC-13
         value.add("placed_as_heard", Value::boolean(true));
@@ -2084,6 +2100,7 @@ struct ProjectFileAccess {
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
         for_each_audio_clip(project.tracks_, [&](AudioClip& clip) { load(project, clip); });
+        project.load_frozen();
         return project;
     }
 
@@ -2406,6 +2423,12 @@ private:
             }
             track.delay = {.amount = amount,
                            .unit = in_ms ? TrackDelay::Unit::ms : TrackDelay::Unit::samples};
+        }
+        if (value.find("frozen") != nullptr) {
+            track.frozen = boolean(value, "frozen");
+            if (track.frozen && track.kind != TrackKind::audio && track.kind != TrackKind::midi) {
+                invalid(member(value, "frozen"), "only a track with clips is frozen");
+            }
         }
         if (value.find("placed_as_heard") != nullptr) {
             track.placed_as_heard = boolean(value, "placed_as_heard");
@@ -3439,6 +3462,16 @@ private:
         return amount;
     }
 
+    static Tempo frozen_tempo(const Value& value)
+    {
+        const double bpm = number(value, "tempo");
+        if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0
+              && bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
+            invalid(member(value, "tempo"), "the tempo must be from 20 to 999 BPM");
+        }
+        return Tempo::from_bpm(bpm);
+    }
+
     // The reverse of add_launching().
     template <class Clip>
     static void read_launching(const Value& value, Clip& clip)
@@ -3456,6 +3489,23 @@ private:
             }
         }
         clip.next_action = next_action(value);
+        if (value.find("frozen") != nullptr) {
+            const Value& frozen = member(value, "frozen");
+            FrozenSound sound{.file = path(frozen, "file"),
+                              .audio = nullptr,
+                              .anchors = anchors(frozen),
+                              .tempo = frozen_tempo(frozen),
+                              .begin = tick(frozen, "begin"),
+                              .end = tick(frozen, "end"),
+                              .tail = tick(frozen, "tail"),
+                              .loop_begin = optional_tick(frozen, "loop_begin")};
+            if (sound.anchors.empty() || sound.end <= sound.begin
+                || (sound.loop_begin
+                    && (*sound.loop_begin < sound.begin || *sound.loop_begin >= sound.end))) {
+                invalid(frozen, "what was rendered of a clip has a length, and a loop inside it");
+            }
+            clip.frozen = std::move(sound);
+        }
         if (value.find("groove") != nullptr) {
             const Value& groove = member(value, "groove");
             const auto percent = [&](const char* key) {

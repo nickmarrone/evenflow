@@ -31,6 +31,11 @@ struct TrackSpan {
 // The clips that are in the part, if only with a piece of them.
 [[nodiscard]] std::vector<TimelineClip> clips_in(const Project& project, const TrackSpan& span);
 
+// The Anchors of a file at `rate` with that part of the song from its first frame on: it plays
+// directly where the tempo is what it was and does not ramp (AUD-32).
+[[nodiscard]] std::vector<Anchor> anchors_of_part(const TempoMap& song, Tick from, Tick to,
+                                                  std::uint32_t rate, std::size_t frames);
+
 // Of a MIDI Track: a clip with the notes that are heard there. One that began before the part
 // and still sounds begins with it.
 [[nodiscard]] TimelineClip consolidated_notes(const Project& project, const TrackSpan& span);

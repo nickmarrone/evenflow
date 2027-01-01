@@ -151,6 +151,9 @@ says "None:" and why.
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
 | `Clear sound` | Clear sound ends what goes round in the effects of a track and of Main |
+| `Freeze`, `Unfreeze`, `Freeze again`, `Bounce...` in a track's menu | A Group is frozen, and one track of it unfrozen; Clips are bounced to a new track and in place |
+| `Cancel ` and how far freezing is, in a track's menu | None: rendering is over before a test can reach the menu; the tests of the app without its window cancel it |
+| `Bounce...` in a clip's menu | Clips are bounced to a new track and in place |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
@@ -689,6 +692,19 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured; What a cable brings back is measured, and an Outboard is heard over it |
+
+## Frozen tracks (`frozen_parts`)
+
+| Control | Test |
+| --- | --- |
+| `Frozen`, the card before the Devices, with `Unfreeze`, `Freeze again` and `About the frozen sound`; `<Track>: Frozen` in a row and a strip | A Group is frozen, and one track of it unfrozen |
+
+## Bounce (`bounce_window`)
+
+| Control | Test |
+| --- | --- |
+| `What`, `Taken`, `Goes`, `Tail: let it ring out`, `About the bounce`, `Bounce`, `Cancel` | Clips are bounced to a new track and in place |
+| `Loop` (`With the tail of the time before`, `The first time round`) | None: it only sets what the test "The loop of a bounced Slot has no seam" goes through |
 
 ## Remove unused files (`unused_files_window`)
 

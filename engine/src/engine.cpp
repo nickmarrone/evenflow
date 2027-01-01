@@ -1402,6 +1402,10 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 
 void Engine::update(const Project& project)
 {
+    if (project.any_frozen()) {
+        update(project.as_played());
+        return;
+    }
     compiled_project_ = project;
     let_go_of_gone(project);
     live_ = live_now();
@@ -1753,8 +1757,8 @@ void Engine::update_mixer(const Project& project)
     // A setting that fixes a compiled graph's latency (FX-7) needs a new graph
     // rather than a new value on the one playing.
     if (compiled_project_ && latency_setting_changed(*compiled_project_, project)) {
-        compiled_project_ = project;
-        compile(project);
+        compiled_project_ = project.any_frozen() ? project.as_played() : project;
+        compile(*compiled_project_);
         return;
     }
     // The copy a new device rate recompiles from (prepare()) keeps up too.

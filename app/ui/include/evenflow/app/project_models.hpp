@@ -6,6 +6,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/consolidator.hpp>
+#include <evenflow/app/freeze_model.hpp>
 #include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
@@ -50,6 +51,7 @@ struct OpenProjectModels {
     TimelineEditor timeline_editor;
     TakesModel takes;
     Consolidator consolidator;
+    FreezeModel freezing;
     TempoModel tempo;
     PlacesModel places;
 };

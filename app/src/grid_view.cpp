@@ -581,6 +581,9 @@ public:
                     if (slot.reversed) {
                         part.value << ", reversed";
                     }
+                    if (slot.frozen) {
+                        part.value << ", frozen";
+                    }
                     if (slot.next_action) {
                         part.value << ", Next Action";
                     }
@@ -1942,6 +1945,44 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
     }
 }
 
+void GridView::add_freezing(juce::PopupMenu& menu)
+{
+    if (freezing_ == nullptr) {
+        return;
+    }
+    menu.addSeparator();
+    const auto tracks = model_.selected_track_ids();
+    juce::Component::SafePointer<GridView> self(this);
+    using Action = std::string (FreezeModel::*)(const std::vector<engine::TrackId>&);
+    const auto act = [self, tracks](Action action) {
+        return [self, tracks, action] {
+            if (self != nullptr) {
+                self->show_message((self->freezing_->*action)(tracks));
+            }
+        };
+    };
+    if (freezing_->busy()) {
+        menu.addItem(utf8("Cancel " + freezing_->progress_words()), [self] {
+            if (self != nullptr) {
+                self->freezing_->cancel();
+                self->show_message("Cancelled. Nothing was changed.");
+            }
+        });
+    } else {
+        menu.addItem("Freeze", freezing_->can_freeze(tracks), false, act(&FreezeModel::freeze));
+    }
+    if (freezing_->can_unfreeze(tracks)) {
+        menu.addItem("Unfreeze", act(&FreezeModel::unfreeze));
+        menu.addItem("Freeze again", !freezing_->busy(), false, act(&FreezeModel::freeze_again));
+    }
+    menu.addItem("Bounce...", on_bounce != nullptr, false, [self] {
+        if (self != nullptr) {
+            self->on_bounce(std::nullopt);
+        }
+    });
+    menu.addSeparator();
+}
+
 void GridView::show_selection_menu()
 {
     juce::PopupMenu menu;
@@ -2028,6 +2069,7 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                      with_selection(&GridView::group_selected));
         menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
                      with_selection(&GridView::ungroup_selected));
+        add_freezing(menu);
         if (const auto group = selected.track;
             model_.is_group(group) && model_.selected_tracks().size() == 1) {
             menu.addItem(model_.is_folded(group) ? "Unfold Group" : "Fold Group",
@@ -2216,6 +2258,10 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             }
             menu.addItem("Duplicate clip", with_slot(track, scene, [](GridView& view, Cell) {
                              view.duplicate_selected();
+                         }));
+            menu.addItem("Bounce...", on_bounce != nullptr, false,
+                         with_slot(track, scene, [](GridView& view, Cell cell) {
+                             view.on_bounce(view.model_.clip_in(cell.track, cell.scene));
                          }));
             menu.addItem("Delete clip", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.model_.remove_clip(cell.track, cell.scene);

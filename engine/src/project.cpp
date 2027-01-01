@@ -964,6 +964,59 @@ TrackId Project::add_track(TrackKind kind, std::string name)
     return id;
 }
 
+TrackId Project::add_track_for_bounce(TrackId of, std::string name, bool as_loud)
+{
+    const TrackId id = add_track(TrackKind::audio, std::move(name));
+    Track made = std::move(tracks_[position_of(id)]);
+    tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(position_of(id)));
+    const std::size_t place = position_of(of);
+    const Track& from = tracks_[place];
+    made.group = from.group;
+    made.colour = from.colour;
+    made.audio_output = from.audio_output;
+    if (as_loud) {
+        made.mixer.volume_db = from.mixer.volume_db;
+        made.mixer.pan = from.mixer.pan;
+        made.sends = from.sends;
+    }
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(place)), std::move(made));
+    make_whole();
+    return id;
+}
+
+void Project::leave_out_bounced(TrackId id, bool effects_too)
+{
+    if (track(id).frozen) {
+        unfreeze(id);
+    }
+    const std::vector<Device> devices = track(id).devices;
+    for (const Device& device : devices) {
+        if (effects_too || !is_audio_effect(device)) {
+            remove_device(id, id_of(device));
+        }
+    }
+    Track& left = tracks_[position_of(id)];
+    if (left.kind == TrackKind::midi) {
+        left.kind = TrackKind::audio;
+        left.timeline.clear();
+        left.takes.clear();
+        for (Slot& slot : left.slots) {
+            slot.clip = {};
+        }
+        left.midi_output.reset();
+        left.midi_input = {};
+        for (Track& other : tracks_) {
+            if (other.midi_input.track == id) {
+                other.midi_input.track.reset();
+            }
+            if (other.midi_output && other.midi_output->track == id) {
+                other.midi_output.reset();
+            }
+        }
+    }
+    make_whole();
+}
+
 namespace {
 
 // The track's Timeline and each row of its takes.
@@ -3378,7 +3431,14 @@ std::vector<const PluginDevice*> Track::effects() const
 
 std::vector<Device>& Project::devices_on(TrackId track)
 {
-    return track == main_track ? main_.devices : find_track(tracks_, track).devices;
+    if (track == main_track) {
+        return main_.devices;
+    }
+    Track& on = find_track(tracks_, track);
+    if (on.frozen) { // FRZ-4
+        throw FrozenTrack("Project: the Devices of a frozen track stay as they are");
+    }
+    return on.devices;
 }
 
 const std::vector<Device>& Project::devices_on(TrackId track) const
@@ -3893,7 +3953,7 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
 const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_scene,
                                         TrackId to_track, std::size_t to_scene)
 {
-    const MidiClip& source = midi_clip_in(clip_at(from_track, from_scene));
+    const MidiClip& source = notes_clip_in(clip_at(from_track, from_scene));
     Slot& to = slot(to_track, to_scene);
     require_midi_track(find_track(tracks_, to_track));
     MidiClip copy = copy_of(source);
@@ -4354,7 +4414,34 @@ ClipPlace Project::where_is(ClipId id) const
     return *place;
 }
 
+// For a change of what the clip plays: on a frozen track that would not be heard (FRZ-4), and on
+// another it is no longer what was rendered of it before it was moved there.
+ClipBasics& Project::sound_of_clip(ClipId id)
+{
+    const ClipPlace place = where_is(id);
+    if (find_track(tracks_, place.track).frozen) {
+        throw FrozenTrack("Project: what a clip of a frozen track plays stays as it is");
+    }
+    TimelineClip* const there = placed(id);
+    ClipBasics& clip =
+        there != nullptr ? *there->clip.operator->() : *slot(place.track, place.scene).clip.operator->();
+    clip.frozen.reset();
+    return clip;
+}
+
 AudioClip& Project::clip_in(ClipId id)
+{
+    (void)sound_of_clip(id);
+    return audio_clip_in(id);
+}
+
+MidiClip& Project::midi_clip_in(ClipId id)
+{
+    (void)sound_of_clip(id);
+    return notes_clip_in(id);
+}
+
+AudioClip& Project::audio_clip_in(ClipId id)
 {
     const ClipPlace place = where_is(id);
     if (place.audio == nullptr) {
@@ -5054,9 +5141,9 @@ void Project::change_clip(ClipId id, Change change)
 {
     const ClipPlace place = where_is(id);
     if (place.midi != nullptr) {
-        change(midi_clip_in(id));
+        change(notes_clip_in(id));
     } else {
-        change(clip_in(id));
+        change(audio_clip_in(id));
     }
 }
 
@@ -5428,7 +5515,7 @@ void Project::set_clip_groove(ClipId id, const std::optional<GrooveUse>& use)
         throw std::invalid_argument("Project: a clip has a groove of the Project, with amounts "
                                     "in their ranges");
     }
-    change_clip(id, [&](auto& clip) { clip.groove = use; });
+    sound_of_clip(id).groove = use;
 }
 
 Tick Project::groove_begins(ClipId id) const
@@ -5745,7 +5832,7 @@ std::vector<TrackId> Project::loop_of_midi_input(TrackId track, TrackId from) co
     return loop;
 }
 
-MidiClip& Project::midi_clip_in(ClipId id)
+MidiClip& Project::notes_clip_in(ClipId id)
 {
     const ClipPlace place = where_is(id);
     if (place.midi == nullptr) {
@@ -5822,7 +5909,7 @@ void Project::add_midi_note(ClipId id, const MidiNote& note)
 
 void Project::dismiss_gaps(ClipId id)
 {
-    clip_in(id).gaps.clear();
+    audio_clip_in(id).gaps.clear();
 }
 
 namespace {
@@ -6199,7 +6286,7 @@ Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, timeline, takes, mixer, devices, midi_output,
                  midi_input, modulators, sends, audio_output, audio_input, delay,
-                 placed_as_heard, perform_controls] = track;
+                 placed_as_heard, frozen, perform_controls] = track;
     (void)slots;
     (void)timeline;
     (void)takes;
@@ -6221,6 +6308,7 @@ Track head_of(const Track& track)
                  .audio_input = audio_input,
                  .delay = delay,
                  .placed_as_heard = placed_as_heard,
+                 .frozen = frozen,
                  .perform_controls = perform_controls};
 }
 

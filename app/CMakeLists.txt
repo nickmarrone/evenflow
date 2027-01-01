@@ -28,6 +28,10 @@ add_library(evenflow_app_ui
     ui/src/history_model.cpp
     ui/src/export_model.cpp
     ui/src/consolidator.cpp
+    ui/src/bouncer.cpp
+    ui/src/freeze_model.cpp
+    ui/src/freezer.cpp
+    ui/src/render_queue.cpp
     ui/src/look.cpp
     ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
@@ -222,6 +226,8 @@ if(EVENFLOW_WITH_JACK)
         src/parts.cpp
         src/report_window.cpp
         src/round_trip_window.cpp
+        src/frozen_parts.cpp
+        src/bounce_window.cpp
         src/tuner_window.cpp
         src/unused_files_window.cpp
         src/midi_port_settings_page.cpp

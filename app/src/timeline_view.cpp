@@ -2,6 +2,7 @@
 
 #include "timeline_view.hpp"
 
+#include "frozen_parts.hpp"
 #include "back_button.hpp"
 #include "juce_text.hpp"
 #include "parts.hpp"
@@ -350,6 +351,7 @@ public:
         BackButton back{"Back"};
         LanesButton lanes;
         TakesButton takes;
+        FrozenBadge frozen;
         GridModel::Side side{};
         engine::TrackId track;
         LevelControls level;
@@ -400,6 +402,7 @@ public:
                 owner_.place_rows();
             };
             addChildComponent(head.takes);
+            addChildComponent(head.frozen);
         }
         all_ = std::move(heads);
     }
@@ -423,6 +426,10 @@ public:
                             owner_.lanes_model_.unfolded(head.track));
             head.takes.show(owner_.rows_[n].name, owner_.takes_model_.rows(head.track),
                             owner_.takes_model_.open(head.track));
+            if (owner_.freezing_ != nullptr) {
+                (void)head.frozen.show(owner_.rows_[n].name, owner_.freezing_->state(head.track),
+                                       owner_.freezing_->words(head.track));
+            }
             if (side != head.side || before != under_name(head)) {
                 head.side = std::move(side);
                 place_lanes_button(n);
@@ -467,7 +474,6 @@ public:
             level.place_buttons(mute, solo, arm, input);
             const int back = input.getRight() + 6;
             all_[n]->back.setBounds(back, solo.getY(), getWidth() - back - 4, tall);
-            all_[n]->lanes.setVisible(!large); // Perform has none (UI-131)
             place_lanes_button(n);
         }
     }
@@ -608,15 +614,25 @@ private:
         const auto name = name_bounds(n);
         LanesButton& lanes = all_[n]->lanes;
         TakesButton& takes = all_[n]->takes;
-        lanes.setBounds(name.getX() + 4, name.getBottom() + 2, lanes.wanted_width(), 20);
+        // What is frozen comes first, and the others if they find room.
+        FrozenBadge& frozen = all_[n]->frozen;
+        const int badge = owner_.large() ? 0 : frozen.wanted_width();
+        frozen.setBounds(name.getX() + 4, name.getBottom() + 2, badge, 19);
+        frozen.setVisible(badge > 0);
+        const int before = badge > 0 ? badge + 4 : 0;
+        lanes.setBounds(name.getX() + 4 + before, name.getBottom() + 2, lanes.wanted_width(), 20);
+        lanes.setVisible(!owner_.large()
+                         && (before == 0 || lanes.getRight() <= name_width() + 4));
         takes.setBounds(lanes.getRight() + 4, lanes.getY(), takes.wanted_width(), 20);
-        takes.setVisible(takes.wanted_width() > 0 && !owner_.large());
+        takes.setVisible(takes.wanted_width() > 0 && !owner_.large()
+                         && (before == 0 || takes.getRight() <= name_width() + 4));
     }
     // So much of the line there the two buttons take.
     [[nodiscard]] static int under_name(const Head& head)
     {
         const int takes = head.takes.wanted_width();
-        return head.lanes.wanted_width() + (takes > 0 ? takes + 4 : 0);
+        const int frozen = head.frozen.wanted_width();
+        return (frozen > 0 ? frozen + 4 : 0) + head.lanes.wanted_width() + (takes > 0 ? takes + 4 : 0);
     }
     [[nodiscard]] int name_width() const { return owner_.large() ? 130 : 112; }
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t n) const
@@ -818,6 +834,9 @@ public:
                 }
                 if (clip.offline) {
                     says.add("missing");
+                }
+                if (clip.frozen) {
+                    says.add("frozen");
                 }
                 if (clip.reversed) {
                     says.add("reversed");

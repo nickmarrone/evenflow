@@ -248,6 +248,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     view.launch_mode = holds.clip->launch_mode;
     view.next_action = holds.clip->next_action.on;
     view.active = holds.clip->active;
+    view.frozen = column.frozen && holds.clip->frozen.has_value();
     if (notes_ != nullptr && notes_->can_add(column.id, scene)) {
         view.adds_notes = notes_->adds(column.id, scene);
     }
@@ -1167,6 +1168,12 @@ void GridModel::rename_scene(std::size_t scene, const std::string& name)
 void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour)
 {
     editor_.edit("Change Scene Colour", [&] { project_.set_scene_colour(scene, colour); });
+}
+
+std::optional<engine::ClipId> GridModel::clip_in(std::size_t track, std::size_t scene) const
+{
+    const engine::Slot& slot = project_.tracks().at(track).slots.at(scene);
+    return slot.empty() ? std::nullopt : std::optional(slot.clip->id);
 }
 
 std::optional<std::size_t> GridModel::scene_of(std::size_t track, engine::ClipId clip) const

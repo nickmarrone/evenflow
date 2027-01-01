@@ -19,6 +19,8 @@ add_library(evenflow_engine
     src/clip_places.cpp
     src/clip_player.cpp
     src/consolidate.cpp
+    src/bounce.cpp
+    src/freeze.cpp
     src/controller_curve.cpp
     src/controller_mapping.cpp
     src/pick_up.cpp

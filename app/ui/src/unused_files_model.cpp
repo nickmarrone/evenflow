@@ -67,6 +67,11 @@ void UnusedFilesModel::look()
         message_ = "Clips are being consolidated. Look again once that has ended.";
         return;
     }
+    if (const OpenProjectModels* const open = models_.opened();
+        open != nullptr && open->freezing.busy()) {
+        message_ = "Tracks are being frozen or bounced. Look again once that has ended.";
+        return;
+    }
     try {
         for (engine::UnusedMedia& file : in_use().unused()) {
             const bool was = ticked.contains(file.stored);

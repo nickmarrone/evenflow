@@ -43,6 +43,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/export_model_test.cpp
     app/consolidator_test.cpp
+    app/freezer_test.cpp
     app/history_model_test.cpp
     app/look_test.cpp
     app/window_frame_test.cpp
@@ -321,6 +322,8 @@ add_executable(evenflow_tests
     engine/real_time_export_test.cpp
     engine/timeline_export_test.cpp
     engine/consolidate_test.cpp
+    engine/bounce_test.cpp
+    engine/freeze_test.cpp
     engine/controller_curve_test.cpp
     engine/controller_mapping_test.cpp
     engine/controller_playback_test.cpp
@@ -481,6 +484,7 @@ if(EVENFLOW_WITH_JACK)
         ui/desktop.cpp
         ui/explore.cpp
         ui/export_window_test.cpp
+        ui/freeze_test.cpp
         ui/find_test.cpp
         ui/controller_map_test.cpp
         ui/grid_view_test.cpp

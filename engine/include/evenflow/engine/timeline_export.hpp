@@ -47,6 +47,12 @@ struct ExportSettings {
     // As long as the device's blocks, which is what a loop of Sends takes (EXP-13).
     std::uint32_t block_frames = 512;
     std::size_t render_threads = 0; // Engine::set_render_threads()
+    // Launches this clip of a Slot as it begins. `from` is then where that is in time.
+    struct Launch {
+        TrackId track{};
+        ClipId clip{};
+    };
+    std::optional<Launch> launch = {};
     // The outputs the tracks may go to instead of Main; their channels do not matter.
     std::vector<HardwareOutput> hardware = {};
     // The plugins as they are now: those without a state here have that of their file.
@@ -138,6 +144,7 @@ private:
     [[nodiscard]] State play_on_device();
     // Has an engine load the plugins as they are, and end where the range does.
     void set_up(Engine& engine);
+    void begin_playing(Engine& engine) const;
     // Once it has been given the Project. False if it was cancelled.
     [[nodiscard]] bool wait_for_plugins(Engine& engine);
     // How many frames of an engine's sound come before the first of each file.

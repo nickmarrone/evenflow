@@ -10,6 +10,7 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/freeze.hpp>
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/timeline_export.hpp>
 
@@ -23,6 +24,7 @@
 #include <filesystem>
 #include <iterator>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -137,6 +139,46 @@ TEST_CASE("In real time the gear is in the files, and the rest is as in a fast e
             > 0.1F);
     CHECK(farthest(song.read("live through"), song.read("fast through")) < 1e-6F);
     CHECK(farthest(song.read("live main"), song.read("fast main")) < 1e-5F);
+}
+
+TEST_CASE("A track with gear is frozen in real time, its Timeline and its Slots",
+          "[engine][FRZ-8]")
+{
+    Song song;
+    (void)song.project.put_in_slot(song.through, 0, song.clip);
+    song.engine.update(song.project);
+    const auto render = [&song](bool live) {
+        std::vector<std::vector<float>> files;
+        std::vector<RenderedPart> parts;
+        FreezePlan plan = freeze_plan(song.project, song.through,
+                                      {.sample_rate = static_cast<std::uint32_t>(rate),
+                                       .block_frames = block,
+                                       .tail = 0.5});
+        for (FreezeJob& job : plan.jobs) {
+            job.settings.on_device = live ? &song.engine : nullptr;
+            (void)song.engine.transport().locate(job.settings.from);
+            TimelineExport made(job.project, job.settings);
+            song.play(made);
+            INFO(made.failure());
+            REQUIRE(made.state() == TimelineExport::State::done);
+            const AudioData data = read_audio_file(job.part.file);
+            files.emplace_back(data.channel(0).begin(), data.channel(0).end());
+            parts.push_back(job.part);
+        }
+        return std::pair{files, parts};
+    };
+    const auto [fast, unused] = render(false);
+    const auto [live, parts] = render(true);
+    REQUIRE(live.size() == 2);
+    for (std::size_t n = 0; n < 2; ++n) {
+        const std::size_t both = std::min(live[n].size(), fast[n].size());
+        const std::vector<float> heard(live[n].begin(), live[n].begin() + static_cast<std::ptrdiff_t>(both));
+        CHECK(farthest(heard, std::vector<float>(both)) > 0.1F);
+        CHECK(farthest(heard, {fast[n].begin(), fast[n].begin() + static_cast<std::ptrdiff_t>(both)})
+              < 1e-6F);
+    }
+    song.project.freeze(song.through, parts);
+    CHECK(song.project.track(song.through).frozen);
 }
 
 TEST_CASE("The tail in real time is as long as it says, and a loop goes round twice",

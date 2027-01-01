@@ -15,6 +15,7 @@
 #include "detail_area.hpp"
 #include "grid_view.hpp"
 #include "export_window.hpp"
+#include "bounce_window.hpp"
 #include "find_panel.hpp"
 #include "focus_keeper.hpp"
 #include "history_window.hpp"
@@ -143,7 +144,7 @@ public:
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline), places_(open.places),
           timeline_editor_(open.timeline_editor),
-          consolidator_(open.consolidator),
+          consolidator_(open.consolidator), freezing_(open.freezing), grid_tracks_(open.grid),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
@@ -264,6 +265,12 @@ public:
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         timeline_.on_copy = [this] { edits_.copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
+        grid_.show_freezing(freezing_);
+        timeline_.show_freezing(freezing_);
+        mixer_.show_freezing(freezing_);
+        chain_.show_freezing(freezing_);
+        grid_.on_bounce = [this](std::optional<engine::ClipId> clip) { show_bounce(clip); };
+        grid_.show_message(freezing_.make_missing());
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
         grid_.on_carry = [this](Carry what, juce::Point<int> screen,
@@ -828,6 +835,35 @@ public:
         if (ran && !consolidator_.running()) {
             grid_.show_message(failure.empty() ? "The clips are consolidated." : failure);
         }
+        if (const std::string said = freezing_.poll(); !said.empty()) {
+            grid_.show_message(said);
+        }
+    }
+    // Of a clip in a Slot; or of what is selected on the Timeline, or else the tracks.
+    void show_bounce(std::optional<engine::ClipId> clip)
+    {
+        const engine::Project& project = session_.project();
+        std::vector<engine::TrackSpan> spans;
+        if (const auto& time = timeline_editor_.time()) {
+            for (const engine::TrackId track : time->tracks) {
+                spans.push_back({.track = track, .from = time->from, .to = time->to});
+            }
+        } else {
+            for (const engine::Track& track : project.tracks()) {
+                if (const auto span =
+                        engine::span_of(project, track.id, timeline_editor_.clips())) {
+                    spans.push_back(*span);
+                }
+            }
+        }
+        if (bounce_window_ == nullptr) {
+            bounce_window_ = std::make_unique<BounceWindow>("Bounce", *this, keys_, freezing_);
+        }
+        bounce_window_->page().begin(
+            clip                                     ? offer_of_clip(project, *clip)
+            : !spans.empty() && timeline_.isVisible() ? offer_of_spans(project, std::move(spans))
+                                                      : offer_of_tracks(project, grid_tracks_.selected_track_ids()));
+        bounce_window_->bring_forward();
     }
     // What a recording has come to (UI-130).
     void show_recorded(const RecordModel::Result& result)
@@ -1114,6 +1150,9 @@ private:
     PlacesModel& places_;
     TimelineEditor& timeline_editor_;
     Consolidator& consolidator_;
+    FreezeModel& freezing_;
+    GridModel& grid_tracks_;
+    std::unique_ptr<BounceWindow> bounce_window_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
     TransportBar transport_bar_;

@@ -2,6 +2,7 @@
 
 #include "slot_painter.hpp"
 
+#include "frozen_parts.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -307,6 +308,10 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
         g.drawText(left, text.removeFromRight(width_of(left, small) + 1.0F),
                    juce::Justification::centredRight, false);
         text.removeFromRight(4.0F);
+    }
+    if (slot.frozen && text.getWidth() > 28.0F) {
+        paint_frozen_sign(g, {text.getRight() - 5.0F, middle});
+        text.removeFromRight(14.0F);
     }
     if (slot.reversed && text.getWidth() > 28.0F) {
         paint_reversed_sign(g, {text.getX(), middle});

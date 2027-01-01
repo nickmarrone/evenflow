@@ -521,6 +521,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     make_sides(s, track);
     s.pan_modulation.map.onClick = [this, track] { told(modulation_.click_track_pan(track)); };
     s.add_to(*s.pane->strips);
+    s.pane->strips->addChildComponent(s.frozen);
     s.pane->rows.addAndMakeVisible(s.pan);
     s.pane->rows.addChildComponent(s.pan_modulation.tag);
     s.pane->rows.addChildComponent(s.pan_modulation.map);
@@ -726,6 +727,7 @@ void MixerView::layout_level(Strip& strip, juce::Rectangle<int> area)
     area.removeFromTop(2);
     area.removeFromBottom(5);
     strip.place_level(area);
+    strip.frozen.setBounds(strip.meter.getBounds().translated(-17, 0).withWidth(16));
 }
 
 void MixerView::layout(Strip& strip, int x, int width)
@@ -1098,6 +1100,9 @@ void MixerView::show_state()
         show_input(strip, view.input);
         show_delay(strip, view.delay);
         show_sides(strip, view);
+        if (freezing_ != nullptr) {
+            strip.frozen.show(utf8(view.name), freezing_->state(ids_[n]));
+        }
         content.input = content.input || view.input;
         content.tap = content.tap || (view.input && view.input->chosen.is_chosen());
         // MOD-6: the mark, and the value moving.

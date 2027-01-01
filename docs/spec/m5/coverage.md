@@ -125,19 +125,19 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| FRZ-1 | Not built yet: T27 |
-| FRZ-2 | Not built yet: T27 |
-| FRZ-3 | Not built yet: T27 |
-| FRZ-4 | Not built yet: T27 |
-| FRZ-5 | Not built yet: T27 |
-| FRZ-6 | Not built yet: T27 |
-| FRZ-7 | Not built yet: T27 |
-| FRZ-8 | Not built yet: T27 |
-| FRZ-9 | Not built yet: T27 |
-| BNC-1 | Not built yet: T28 |
-| BNC-2 | Not built yet: T28 |
-| BNC-3 | Not built yet: T28 |
-| BNC-4 | Not built yet: T28 |
+| FRZ-1 | `engine/freeze_test.cpp` |
+| FRZ-2 | `engine/freeze_test.cpp` |
+| FRZ-3 | `engine/freeze_test.cpp` |
+| FRZ-4 | `engine/freeze_test.cpp` |
+| FRZ-5 | `engine/freeze_test.cpp` |
+| FRZ-6 | `app/freezer_test.cpp` |
+| FRZ-7 | `app/freezer_test.cpp` |
+| FRZ-8 | `engine/real_time_export_test.cpp` |
+| FRZ-9 | `engine/freeze_test.cpp`, `app/freezer_test.cpp` |
+| BNC-1 | `engine/bounce_test.cpp`, `app/freezer_test.cpp`, `ui/freeze_test.cpp` |
+| BNC-2 | `engine/bounce_test.cpp`, `ui/freeze_test.cpp` |
+| BNC-3 | `engine/bounce_test.cpp` |
+| BNC-4 | `engine/bounce_test.cpp` |
 
 ## The browser
 
@@ -199,7 +199,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
 | UI-162 | `app/chain_model_test.cpp`, `engine/midi_effect_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
-| UI-164 | Not built yet: T29 |
+| UI-164 | `ui/freeze_test.cpp` |
 | UI-165 | Not built yet: T32 |
 | UI-166 | Not built yet: T39 |
 | UI-167 | Not built yet: T37 |

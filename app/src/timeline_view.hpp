@@ -11,6 +11,7 @@
 #include "part_keys.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/freeze_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/input_model.hpp>
@@ -135,6 +136,8 @@ public:
     // selected by then. The window sets them.
     std::function<void(const std::string&)> on_message;
     std::function<void()> on_track_menu;
+    // It must outlive this.
+    void show_freezing(const FreezeModel& freezing) { freezing_ = &freezing; }
     std::function<void(engine::TrackId)> on_fold;
 
     void paint(juce::Graphics& g) override;
@@ -191,6 +194,7 @@ private:
 
     TimelineModel& model_;
     TimelineEditor& edits_;
+    const FreezeModel* freezing_ = nullptr;
     GridModel& grid_;
     MixerModel& mixer_;
     InputModel& inputs_;

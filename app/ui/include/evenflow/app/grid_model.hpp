@@ -75,6 +75,7 @@ public:
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
         bool next_action = false; // the clip has one that is on (UI-35)
         bool reversed = false;    // the clip plays backwards (TED-10)
+        bool frozen = false;      // it plays what was rendered of it (FRZ-1)
         // While it plays, how long until that is due, as bars and beats: "1.2".
         std::string next_left{};
         // The clip's own colour, else its track's (AUD-45); empty for neither.
@@ -214,6 +215,7 @@ public:
     [[nodiscard]] std::optional<std::size_t> scene_position(engine::SceneId scene) const;
     // The Scene whose Slot on this track holds the clip; none if it has gone.
     [[nodiscard]] std::optional<std::size_t> scene_of(std::size_t track, engine::ClipId clip) const;
+    [[nodiscard]] std::optional<engine::ClipId> clip_in(std::size_t track, std::size_t scene) const;
     // Throw std::out_of_range for a position that does not exist.
     [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
     [[nodiscard]] engine::SceneId scene_id(std::size_t scene) const;
