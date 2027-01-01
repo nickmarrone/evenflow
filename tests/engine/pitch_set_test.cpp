@@ -10,9 +10,17 @@ using evenflow::engine::PitchSet;
 
 namespace {
 
-std::vector<int> all_of(const PitchSet& set)
+// for_each() is real-time code, so what it calls may not allocate.
+std::vector<int> room_for_all()
 {
     std::vector<int> all;
+    all.reserve(128);
+    return all;
+}
+
+std::vector<int> all_of(const PitchSet& set)
+{
+    std::vector<int> all = room_for_all();
     set.for_each([&all](std::uint8_t pitch) { all.push_back(pitch); });
     return all;
 }
@@ -34,7 +42,7 @@ TEST_CASE("A set of pitches goes through those in it from the lowest up", "[engi
     set.remove(62); // which is not in it
     CHECK(all_of(set) == std::vector{0, 60, 64, 127});
 
-    std::vector<int> seen;
+    std::vector<int> seen = room_for_all();
     set.for_each([&](std::uint8_t pitch) {
         seen.push_back(pitch);
         set.remove(pitch);
