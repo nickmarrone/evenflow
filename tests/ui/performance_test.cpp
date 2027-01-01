@@ -50,7 +50,7 @@ TEST_CASE("The targets hold with the window open", "[.][benchmark][ui][TEST-12][
         const auto end = std::chrono::steady_clock::now() + lasts;
         while (std::chrono::steady_clock::now() < end) {
             const auto asked = std::chrono::steady_clock::now();
-            REQUIRE_FALSE(app.look().parts().empty());
+            REQUIRE_FALSE(app.look_now().parts().empty());
             waits.push_back(std::chrono::duration<double, std::milli>(
                                 std::chrono::steady_clock::now() - asked)
                                 .count());
