@@ -90,6 +90,107 @@ AudioClip rendered_clip(const AnyClip& clip, const ClipPath& path)
     return made;
 }
 
+// The track that a Source is on, perhaps Main; none for what is the Project's.
+std::optional<TrackId> owner_of(const Project& project, const ModulationSource& source)
+{
+    struct Owner {
+        const Project& project;
+        std::optional<TrackId> operator()(const ModuleOutput& from) const
+        {
+            return project.modulator_owner(from.module).track;
+        }
+        std::optional<TrackId> operator()(const VoiceSource& from) const
+        {
+            return holding(project, [&](const Track& each) {
+                return each.device(from.device) != nullptr;
+            });
+        }
+        std::optional<TrackId> operator()(const OpenGateSource& from) const
+        {
+            return holding(project, [&](const Track& each) {
+                return each.device(from.device) != nullptr;
+            });
+        }
+        std::optional<TrackId> operator()(MacroId from) const
+        {
+            return holding(project, [&](const Track& each) {
+                return find_macro(each.devices, from) != nullptr;
+            });
+        }
+        std::optional<TrackId> operator()(const NoteValueSource& from) const { return from.track; }
+        std::optional<TrackId> operator()(const LaunchSource& from) const { return from.track; }
+        std::optional<TrackId> operator()(const TransportSource&) const { return std::nullopt; }
+    };
+    return std::visit(Owner{project}, source);
+}
+
+// The Project without the clips on the Timeline that nothing of this track can hear: each track
+// is rendered by itself, and 64 of them would otherwise play 64 tracks each. Where that is not
+// certain they all stay.
+Project with_what_it_hears(const Project& project, TrackId id)
+{
+    bool certain = project.notes_cables().empty();
+    std::vector<std::pair<TrackId, TrackId>> ways; // from one that plays to one that hears it
+    const auto add = [&](std::optional<TrackId> from, std::optional<TrackId> to) {
+        if (!from || from == to) {
+            return;
+        }
+        if (!to || *from == main_track || *to == main_track) {
+            certain = false; // it may come from there to any
+        } else {
+            ways.emplace_back(*from, *to);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        certain = certain && !track.audio_input.main;
+        add(track.audio_input.track, track.id);
+        add(track.midi_input.track, track.id);
+        if (track.group) {
+            add(track.id, track.group);
+        }
+        for (const Send& send : track.sends) {
+            add(track.id, send.to);
+        }
+        if (track.audio_output.kind == AudioOutput::Kind::track) {
+            add(track.id, track.audio_output.track);
+        }
+        if (track.midi_output && track.midi_output->track) {
+            add(track.id, track.midi_output->track);
+        }
+        for_each_device(track.devices, [&](const Device& device) {
+            if (const Sidechain* const sidechain = sidechain_of(device)) {
+                add(sidechain->source, track.id);
+            }
+        });
+        for (const TimelineClip& clip : track.timeline) {
+            for (const ClipAutomation& automation : clip.clip->automation) {
+                add(track.id, project.track_of(automation.curve.destination));
+            }
+        }
+    }
+    for (const ModulationAmount& amount : project.amounts()) {
+        add(owner_of(project, amount.source), project.track_of(amount.destination));
+    }
+    Project alone = project;
+    if (!certain) {
+        return alone;
+    }
+    std::vector<TrackId> heard{id};
+    for (std::size_t n = 0; n < heard.size(); ++n) {
+        for (const auto& [from, to] : ways) {
+            if (to == heard[n] && std::ranges::count(heard, from) == 0) {
+                heard.push_back(from);
+            }
+        }
+    }
+    for (const Track& track : project.tracks()) {
+        if (!track.timeline.empty() && std::ranges::count(heard, track.id) == 0) {
+            alone.clear_timeline(track.id, 0, far_away);
+        }
+    }
+    return alone;
+}
+
 } // namespace
 
 bool can_play(const AnyClip& clip)
@@ -196,34 +297,6 @@ std::string freeze_doubt(const Project& project, TrackId id)
             add(sidechain->source);
         }
     });
-    struct Owner {
-        const Project& project;
-        std::optional<TrackId> operator()(const ModuleOutput& from) const
-        {
-            return project.modulator_owner(from.module).track;
-        }
-        std::optional<TrackId> operator()(const VoiceSource& from) const
-        {
-            return holding(project, [&](const Track& each) {
-                return each.device(from.device) != nullptr;
-            });
-        }
-        std::optional<TrackId> operator()(const OpenGateSource& from) const
-        {
-            return holding(project, [&](const Track& each) {
-                return each.device(from.device) != nullptr;
-            });
-        }
-        std::optional<TrackId> operator()(MacroId from) const
-        {
-            return holding(project, [&](const Track& each) {
-                return find_macro(each.devices, from) != nullptr;
-            });
-        }
-        std::optional<TrackId> operator()(const NoteValueSource& from) const { return from.track; }
-        std::optional<TrackId> operator()(const LaunchSource& from) const { return from.track; }
-        std::optional<TrackId> operator()(const TransportSource&) const { return std::nullopt; }
-    };
     for (const ModulationAmount& amount : project.amounts()) {
         // Its strip goes on working.
         if (project.track_of(amount.destination) == id
@@ -231,7 +304,7 @@ std::string freeze_doubt(const Project& project, TrackId id)
             && !std::holds_alternative<TrackPanDestination>(amount.destination)
             && !std::holds_alternative<TrackMuteDestination>(amount.destination)
             && !std::holds_alternative<SendLevelDestination>(amount.destination)) {
-            add(std::visit(Owner{project}, amount.source));
+            add(owner_of(project, amount.source));
         }
     }
     std::string names;
@@ -324,7 +397,7 @@ FreezePlan freeze_plan(const Project& project, TrackId id, const FreezeSettings&
         }
     }
     if (end > 0) {
-        add(project, {.file = {}, .length = end}, end);
+        add(with_what_it_hears(project, id), {.file = {}, .length = end}, end);
     }
 
     // A clip in a Slot is played at the tempo that the Project begins with, and nothing else.
