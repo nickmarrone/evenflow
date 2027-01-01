@@ -12,6 +12,7 @@ add_library(evenflow_engine
     src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp
+    src/audio_file_info.cpp
     src/audio_player.cpp
     src/block_renderer.cpp
     src/built_in_effect.cpp
@@ -19,6 +20,8 @@ add_library(evenflow_engine
     src/clip_places.cpp
     src/clip_player.cpp
     src/consolidate.cpp
+    src/bounce.cpp
+    src/freeze.cpp
     src/controller_curve.cpp
     src/controller_mapping.cpp
     src/pick_up.cpp
@@ -144,13 +147,17 @@ add_library(evenflow_engine
     src/crossfader.cpp
     src/cue_output.cpp
     src/metronome.cpp
+    src/tuning.cpp
+    src/sound_preview.cpp
     src/musical_time.cpp
     src/tempo_map.cpp
+    src/tempo_sync.cpp
     src/pace.cpp
     src/ipc.cpp
     src/offline_renderer.cpp
     src/parametric_eq_effect.cpp
     src/performance_monitor.cpp
+    src/plugin_presets.cpp
     src/plugin_scan.cpp
     src/process.cpp
     src/reverb_effect.cpp
@@ -163,6 +170,8 @@ add_library(evenflow_engine
     src/render_graph.cpp
     src/scene_player.cpp
     src/scope_feed.cpp
+    src/voltage_tape.cpp
+    src/recorded_voltage.cpp
     src/resample.cpp
     src/heard_pitch.cpp
     src/answer_test.cpp
@@ -230,6 +239,7 @@ target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
     evenflow::third_party::rubberband
     evenflow::third_party::samplerate
+    evenflow::third_party::link
     ${CMAKE_DL_LIBS}
 )
 

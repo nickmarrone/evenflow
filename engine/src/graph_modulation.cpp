@@ -26,7 +26,7 @@ void GraphBuilder::add_modulator(const Modulator& modulator, std::optional<Track
     const auto heard = std::ranges::find_if(graph_.heard_notes_, [&modulator](const auto& each) {
         return each->input == NotesInput{modulator.id};
     });
-    if (heard != graph_.heard_notes_.end()) {
+    if (heard != graph_.heard_notes_.end() && !project_.per_voice(modulator.id)) {
         (*heard)->module = source;
         if (!(*heard)->needs.empty()) {
             graph_.destinations_.set_feed(source, (*heard)->needs, **heard);

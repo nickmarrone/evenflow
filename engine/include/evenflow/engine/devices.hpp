@@ -58,13 +58,19 @@ struct CvLevelDevice {
     // The level parameter's Base Value, in volts across the output's span: a
     // voltage beyond what the output can produce is clamped there (CV-4).
     double level_volts = 0.0;
+    // Whether the sound of its track goes out here as a voltage, on top of the level, and not
+    // into the mix (REC-42).
+    bool plays_sound = false;
 
     static constexpr std::string_view kind = "cv_level";
+    // What full scale in such a sound is. Another span of the output does not change it.
+    static constexpr double sound_volts = 10.0;
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
         settings.output("output", device.output);
         settings.number("level_volts", device.level_volts);
+        settings.flag("plays_sound", device.plays_sound, false);
     }
 
     friend bool operator==(const CvLevelDevice&, const CvLevelDevice&) = default;

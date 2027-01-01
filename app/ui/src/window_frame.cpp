@@ -13,18 +13,30 @@ namespace {
 constexpr SettingsFormat file_format{"evenflow-window", 1, "window sizes"};
 } // namespace
 
+int browser_most(int width)
+{
+    // The Scenes, four tracks, the Returns and Main.
+    constexpr int beside = 860;
+    return std::clamp(width - beside, frame_left_least, frame_left_most);
+}
+
 Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNeeds& needs)
 {
     Frame frame;
     const bool perform = choices.layout == WindowLayout::perform;
     const int grid_wanted = perform ? frame_grid_wanted_in_perform : frame_grid_wanted;
-    frame.left_open = choices.left_open.value_or(width >= frame_left_folds_below);
+    frame.left_open = perform && choices.browser
+                          ? choices.browser_in_perform
+                          : choices.left_open.value_or(width >= frame_left_folds_below);
+    const int open = choices.browser ? std::clamp(choices.browser_width.value_or(frame_left_open),
+                                                  frame_left_least, browser_most(width))
+                                     : frame_left_open;
     frame.transport = {0, 0, width, frame_transport_height};
     frame.status = {0, height - frame_status_height, width, frame_status_height};
     const int top = frame.transport.bottom();
     const int body = std::max(0, frame.status.y - top);
     frame.left = {0, top,
-                  frame.left_open      ? frame_left_open
+                  frame.left_open      ? open
                   : perform            ? frame_left_folded_in_perform
                   : choices.patch_view ? frame_left_folded_with_jacks
                                        : frame_left_folded,
@@ -67,6 +79,10 @@ std::string to_text(const FrameChoices& choices)
     if (choices.left_open) {
         out << "left_panel\t" << (*choices.left_open ? "open" : "folded") << '\n';
     }
+    out << "browser\t" << (choices.browser ? "true" : "false") << '\n';
+    if (choices.browser_width) {
+        out << "browser_width\t" << *choices.browser_width << '\n';
+    }
     if (choices.lower_height) {
         out << "lower_height\t" << *choices.lower_height << '\n';
     }
@@ -101,6 +117,13 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
             choices.layout = word == "perform" ? WindowLayout::perform : WindowLayout::build;
         } else if (key == "left_panel" && (word == "open" || word == "folded")) {
             choices.left_open = word == "open";
+        } else if (key == "browser" && (word == "true" || word == "false")) {
+            choices.browser = word == "true";
+        } else if (key == "browser_width") {
+            int value = 0;
+            if (whole_int(word, value) && value > 0) {
+                choices.browser_width = value;
+            }
         } else if (key == "lower_height" || key == "lower_height_in_perform") {
             int value = 0;
             if (whole_int(word, value) && value > 0) {

@@ -1341,7 +1341,7 @@ bool Chain::take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
             shared = old.effect_node(effect->id) != nullptr || shared;
             if (InstrumentNotes* const notes =
                     notes_ != nullptr ? old.notes_of(effect->id) : nullptr) {
-                *notes_ = *notes;
+                notes_->take_over_from(*notes);
                 notes_->wake(0);
             }
         }
@@ -1360,7 +1360,7 @@ bool Chain::take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
             shared = true;
             if (InstrumentNotes* const notes =
                     plugin->is_instrument ? old.notes_of(*plugin->hosted) : nullptr) {
-                *notes_ = *notes;
+                notes_->take_over_from(*notes);
                 notes_->wake(0); // it may rest again once it has played a block here
             }
         }

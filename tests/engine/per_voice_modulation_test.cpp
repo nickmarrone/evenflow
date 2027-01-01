@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -340,6 +341,121 @@ TEST_CASE("The copies go on across an edit, and one that becomes per voice does 
     CHECK(after.mono[0] == Approx(after.last[0][0]).margin(1e-9));
 }
 
+namespace {
+
+constexpr ModulatorId first_module{11};
+constexpr ModulatorId second_module{12};
+
+// Modules per voice with cables between them, from the notes of a track.
+struct Patch {
+    explicit Patch(const std::vector<std::pair<ModulatorId, ModulatorKind>>& modules)
+    {
+        for (const auto& [id, kind] : modules) {
+            sources.push_back(
+                values.add_modulator({.id = id, .kind = kind, .per_voice = true}));
+            values.set_voices(sources.back(), voices);
+        }
+        for (const NoteValue value : {NoteValue::gate, NoteValue::pitch}) {
+            values.set_voices(values.add_note_value({.track = TrackId{1}, .value = value}),
+                              voices);
+        }
+    }
+    void plug(const ModulationSource& from, ModulatorId to, std::size_t setting)
+    {
+        amounts.push_back({.id = AmountId{100 + amounts.size()},
+                           .source = from,
+                           .destination = ModulatorSettingDestination{to, setting},
+                           .strength = 1.0});
+    }
+    void start()
+    {
+        values.connect(amounts);
+        values.reserve_block(block);
+    }
+    template <typename Notes>
+    void next(const Notes& notes)
+    {
+        voices.end_block(block * frame_seconds, values.sounding(voices));
+        voices.begin_block();
+        notes(voices);
+        values.run(block, playing, 0, 0);
+    }
+    // In volts, of an output that goes from -5 V to +5 V.
+    [[nodiscard]] double volts(std::size_t module, std::size_t voice, std::size_t frame) const
+    {
+        return 5.0 * values.voice_output(sources[module], voice, frame);
+    }
+
+    NoteVoices voices;
+    DestinationValues values;
+    std::vector<DestinationValues::SourceIndex> sources;
+    std::vector<ModulationAmount> amounts;
+};
+
+const NoteValueSource note_gate{.track = TrackId{1}, .value = NoteValue::gate};
+const NoteValueSource note_pitch{.track = TrackId{1}, .value = NoteValue::pitch};
+
+} // namespace
+
+TEST_CASE("A cable between two modules per voice carries each voice for itself",
+          "[engine][TOOL-73][TOOL-74]")
+{
+    Attenuverter half;
+    half.channels.at(0).level = 0.5;
+    Patch rig({{first_module, Hold{}}, {second_module, half}});
+    rig.plug(note_pitch, first_module, Hold::signal);
+    rig.plug(note_gate, first_module, Hold::gates);
+    rig.plug(ModuleOutput{first_module}, second_module, Attenuverter::channel);
+    rig.start();
+    rig.next([](NoteVoices& voices) {
+        voices.note_on(0, 72, 100, 0);
+        voices.note_on(0, 48, 100, 100);
+        voices.note_on(0, 84, 100, 200);
+    });
+    CHECK(rig.volts(0, 0, 400) == Approx(1.0));
+    CHECK(rig.volts(0, 1, 400) == Approx(-1.0));
+    CHECK(rig.volts(0, 2, 400) == Approx(2.0));
+    CHECK(rig.volts(1, 0, 400) == Approx(0.5));
+    CHECK(rig.volts(1, 1, 400) == Approx(-0.5));
+    CHECK(rig.volts(1, 2, 400) == Approx(1.0));
+}
+
+TEST_CASE("A copy begins as a new one with each note, whichever voice that takes",
+          "[engine][TOOL-75][RT-1]")
+{
+    // It takes a second for a volt, but a new one begins where its input is.
+    Slew slew;
+    slew.rise_s = slew.fall_s = 10.0;
+    // And the first gate that a new one gets is the one that it lets through.
+    DivMult every_fourth;
+    every_fourth.by = 4;
+    Patch rig({{first_module, slew}, {second_module, every_fourth}});
+    rig.plug(note_pitch, first_module, Slew::signal);
+    rig.plug(note_gate, second_module, DivMult::gates);
+    rig.start();
+    std::size_t wrong = 0;
+    std::bitset<NoteVoices::count> taken;
+    // More than there are voices, so that notes also take those that still sound.
+    for (std::size_t n = 0; n < 200; ++n) {
+        const auto pitch = static_cast<std::uint8_t>(36 + n % 49);
+        const auto frame = static_cast<std::uint32_t>(n % block);
+        rig.next([&](NoteVoices& voices) {
+            voices.note_on(static_cast<std::uint8_t>(n % 3), pitch, 100, frame);
+        });
+        std::size_t voice = 0;
+        for (const NoteVoices::Event& event : rig.voices.events()) {
+            voice = event.starts ? event.voice : voice;
+        }
+        taken.set(voice);
+        const double wanted = (pitch - 60) / 12.0;
+        wrong += std::abs(rig.volts(0, voice, frame) - wanted) > 1e-9 ? 1U : 0U;
+        wrong += std::abs(rig.volts(0, voice, block - 1) - wanted) > 1e-9 ? 1U : 0U;
+        wrong += rig.values.voice_output(rig.sources[1], voice, block - 1) > 0.5 ? 0U : 1U;
+    }
+    CHECK(wrong == 0);
+    CHECK(taken.all());
+}
+
 // ---- Through the engine --------------------------------------------------------
 
 namespace {
@@ -454,8 +570,63 @@ TEST_CASE("Per voice is only for what has notes, and never for a follower",
     CHECK_FALSE(project.per_voice(switched_on(project.add_lfo(audio))));
     CHECK_FALSE(project.per_voice(switched_on(project.add_lfo())));
 
+    // All the others too (TOOL-73), but for those of which there is only one.
+    CHECK(project.per_voice(switched_on(project.add_module(Slew{}, keys))));
+    CHECK(project.per_voice(switched_on(project.add_module(Vca{}, keys))));
+    CHECK_FALSE(project.per_voice(switched_on(project.add_module(Keyframes{}, keys))));
+    CHECK_FALSE(project.per_voice(switched_on(project.add_module(HardwareCvIn{}, keys))));
+    CHECK_FALSE(project.per_voice(switched_on(project.add_module(Slew{}, audio))));
+
     CHECK(project.has(NoteValueSource{.track = keys}));
     CHECK_FALSE(project.has(NoteValueSource{.track = audio}));
+}
+
+TEST_CASE("A module is per voice only while all that it hears is", "[engine][document][TOOL-73]")
+{
+    evenflow::test::TempFolder folder;
+    Project project(folder.path(), 1);
+    const TrackId keys = project.add_midi_track("Keys");
+    const TrackId others = project.add_midi_track("Others");
+    const ModulatorId lfo = project.add_lfo(keys);
+    const ModulatorId slew = project.add_module(Slew{}, keys);
+    const ModulatorId vca = project.add_module(Vca{}, keys);
+    project.set_per_voice(slew, true);
+    project.set_per_voice(vca, true);
+    const auto into = [](ModulatorId module, std::size_t setting) {
+        return ModulationDestination{ModulatorSettingDestination{module, setting}};
+    };
+    project.add_offset(slew, into(vca, Vca::Channel::signal), 1.0);
+    CHECK(project.per_voice(vca));
+
+    // One value for all comes in to the first, so neither has copies; until it has them too.
+    project.add_offset(lfo, into(slew, Slew::signal), 1.0);
+    CHECK_FALSE(project.per_voice(slew));
+    CHECK_FALSE(project.per_voice(vca));
+    CHECK(project.can_be_per_voice(vca));
+    REQUIRE(project.per_voice_refusal(vca));
+    CHECK(project.per_voice_refusal(vca)->starts_with("LFO 1 "));
+    CHECK_THROWS(project.set_per_voice(vca, true));
+    project.set_per_voice(lfo, true);
+    CHECK(project.per_voice(slew));
+    CHECK(project.per_voice(vca));
+
+    // A loop of those that can be is no reason against it.
+    project.add_offset(vca, into(slew, Slew::rise), 0.1);
+    CHECK(project.per_voice(slew));
+
+    const AmountId other =
+        project.add_offset(NoteValueSource{.track = others, .value = NoteValue::gate},
+                           into(vca, Vca::Channel::signal), 1.0);
+    CHECK_FALSE(project.per_voice(vca));
+    project.remove_amount(other);
+    CHECK(project.per_voice(vca));
+
+    // What comes as notes comes to the module, and not to a voice.
+    const ModulatorId quantizer = project.add_module(Quantizer{}, keys);
+    project.set_per_voice(quantizer, true);
+    CHECK(project.per_voice(quantizer));
+    (void)project.add_notes_cable(keys, quantizer);
+    CHECK_FALSE(project.per_voice(quantizer));
 }
 
 TEST_CASE("A copy hears the notes of the track it is on", "[engine][document][VOX-2]")

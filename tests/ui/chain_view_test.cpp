@@ -1153,7 +1153,7 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
     app.wait_gone({"Chain", "component:Instrument"});
 }
 
-TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][CV-32][UI-21]")
+TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][CV-32][REC-42][UI-21]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};
     app.click({"Grid", "track:Audio 1"});
@@ -1167,6 +1167,9 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
     app.set(level, "50");
     app.wait_value(level, "10.00 V"); // the output's span
     pick_for(app, {"Chain", "component:CV level 1", "Output"}, "CV 3", "CV 3");
+    const Path sound{"Chain", "component:CV level 1", "Sound as a voltage"};
+    app.click(sound);
+    app.wait_until(sound, "is on", [](const Part& part) { return part.on; });
 
     app.click({"Chain", "+ Device"});
     app.pick({"Clock"});

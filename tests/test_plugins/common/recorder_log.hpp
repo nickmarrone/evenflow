@@ -114,6 +114,8 @@ inline constexpr const char* edits_env = "EVENFLOW_TEST_PLUGIN_EDITS";
 inline constexpr const char* editor_env = "EVENFLOW_TEST_PLUGIN_EDITOR";
 // Set to anything: a plugin offers no state extension, as some plugins do not.
 inline constexpr const char* no_state_env = "EVENFLOW_TEST_PLUGIN_NO_STATE";
+// A folder with presets for the CLAP plugins, which then offer them, and one within themselves.
+inline constexpr const char* presets_env = "EVENFLOW_TEST_PLUGIN_PRESETS";
 
 // The value of an environment variable; empty if it is not set.
 inline std::string environment(const char* name)

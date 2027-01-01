@@ -4,6 +4,8 @@
 // recorder effect in the real Sandbox (DEV-3 to DEV-6).
 
 #include "../plugins/plugin_state_support.hpp"
+#include "common/recorder_log.hpp"
+#include "host/scoped_log.hpp"
 #include "plugin_test_support.hpp"
 
 #include "module_views.hpp"
@@ -11,10 +13,12 @@
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/cv_patch_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/plugin_preset_service.hpp>
 #include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -23,7 +27,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 using namespace evenflow::app;
@@ -330,4 +337,163 @@ TEST_CASE("The presets that come with an effect are loaded and added, and stay a
     CHECK(effect(added).values[engine::DelaySetting::left_time] == 95.0);
     CHECK(effect(added).values[engine::DelaySetting::freeze] == 0.0);
     CHECK(effect(added).values[engine::DelaySetting::mix] == 30.0);
+}
+
+namespace {
+
+// The CLAP test plugins offer presets while this is there: one within themselves, and a file.
+struct OwnPresets {
+    explicit OwnPresets(const std::filesystem::path& folder)
+    {
+        std::filesystem::create_directories(folder / "More");
+        std::ofstream(folder / "More" / "Loud.testpreset") << "4.5";
+        std::ofstream(folder / "Other.txt") << "1";
+        tp::set_environment(tp::presets_env, folder.string());
+    }
+    ~OwnPresets() { tp::clear_environment(tp::presets_env); }
+    OwnPresets(const OwnPresets&) = delete;
+    OwnPresets& operator=(const OwnPresets&) = delete;
+};
+
+// A .vstpreset with that as the plugin's state.
+void write_vst3_preset(const std::filesystem::path& file, const std::string& plugin,
+                       std::string_view state)
+{
+    const auto number = [](std::uint64_t value, int bytes) {
+        std::string text;
+        for (int n = 0; n < bytes; ++n) {
+            text += static_cast<char>(value >> (8 * n) & 0xffU);
+        }
+        return text;
+    };
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary)
+        << "VST3" << number(1, 4) << plugin << number(48 + state.size(), 8) << state << "List"
+        << number(1, 4) << "Comp" << number(48, 8) << number(state.size(), 8);
+}
+
+PluginPresetService::Result found_presets(const std::vector<std::filesystem::path>& clap,
+                                          const std::vector<std::filesystem::path>& vst3)
+{
+    PluginPresetService service;
+    service.start({.clap_files = clap,
+                   .vst3_folders = vst3,
+                   .options = {.scanner = EVENFLOW_PLUGIN_SCANNER}});
+    for (;;) {
+        if (auto result = service.take_result()) {
+            return std::move(*result);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+} // namespace
+
+TEST_CASE("The presets that a CLAP plugin keeps itself are found, loaded and added",
+          "[app][plugins][BRW-9][acceptance]")
+{
+    Rig rig;
+    const OwnPresets own(rig.files.path() / "Own");
+    const engine::PluginInfo plugin = found_plugin(Kind::recorder_effect);
+    const auto result = found_presets({plugin.file}, {});
+    CHECK(result.failures.empty());
+    REQUIRE(result.presets.size() == 2);
+    const engine::PluginPreset& inside = result.presets[0];
+    const engine::PluginPreset& file = result.presets[1];
+    CHECK(inside.name == "Inside");
+    CHECK(inside.plugin == plugin.id);
+    CHECK(inside.maker == "Somebody");
+    CHECK(inside.features == std::vector<std::string>{"warm"});
+    CHECK(inside.file.empty());
+    CHECK(file.name == "Loud");
+    CHECK(file.plugin == plugin.id);
+
+    const engine::DeviceId device = rig.add_plugin();
+    rig.set_gain(device, 2.0);
+    CHECK(rig.gain(device) == 2.0);
+    const std::size_t steps = rig.session.history().size();
+    REQUIRE(rig.presets.load(rig.presets.of(device), inside) == "");
+    CHECK(rig.gain(device) == -6.5);
+    CHECK(rig.session.history().size() == steps + 1);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.gain(device) == 2.0);
+    REQUIRE(rig.presets.load(rig.presets.of(device), file) == "");
+    CHECK(rig.gain(device) == 4.5);
+
+    REQUIRE(rig.presets.add(rig.target(), plugin, inside) == "");
+    REQUIRE(rig.chain.view().effects.size() == 2);
+    CHECK(rig.gain(rig.chain.view().effects.back().id) == -6.5);
+    // What is saved is what the plugin made of it, not where the preset was.
+    const auto state = rig.engine.plugins().state(rig.chain.view().effects.back().id).state;
+    REQUIRE(state);
+    CHECK_FALSE(engine::clap_preset_place(*state));
+
+    engine::PluginPreset other = inside;
+    other.plugin = "org.evenflow.other";
+    CHECK_FALSE(rig.presets.load(rig.presets.of(device), other).empty());
+    CHECK_FALSE(rig.presets.add(rig.target(), plugin, other).empty());
+}
+
+TEST_CASE("A plugin that crashes as it is asked for presets is named, and the rest are there",
+          "[app][plugins][BRW-9][acceptance]")
+{
+    const TempFolder files;
+    const OwnPresets own(files.path() / "Own");
+    const std::string id(32, 'A');
+    write_vst3_preset(files.path() / "Vst3" / "Maker" / "Plugin" / "Bright.vstpreset", id, "abc");
+    std::ofstream(files.path() / "Vst3" / "Broken.vstpreset") << "VST3 but no more";
+    const auto crash = found_plugin(Kind::crash).file;
+    const auto result = found_presets({crash, found_plugin(Kind::recorder_effect).file},
+                                      {files.path() / "Vst3", files.path() / "None"});
+    REQUIRE(result.failures.size() == 1);
+    CHECK(result.failures[0].file == crash);
+    CHECK(result.failures[0].kind == engine::ScanFailureKind::crashed);
+    REQUIRE(result.presets.size() == 3);
+    CHECK(result.presets[2].format == engine::PluginFormat::vst3);
+    CHECK(result.presets[2].name == "Bright");
+    CHECK(result.presets[2].plugin == id);
+}
+
+TEST_CASE("A preset file of VST3 loads into its plugin, and one that is damaged says so",
+          "[app][plugins][BRW-9][acceptance]")
+{
+    Rig rig;
+    const engine::PluginInfo plugin =
+        found_plugin(Kind::recorder_effect, tp::Format::vst3);
+    engine::PluginHosting hosting{.sandbox = EVENFLOW_SANDBOX,
+                                  .plugins = {plugin},
+                                  .wait = std::chrono::seconds(10),
+                                  .loading = engine::PluginLoading::blocking};
+    rig.engine.plugins().set_hosting(hosting);
+    PluginScanResult found;
+    found.report.plugins = {plugin};
+    rig.catalog.scan_done(found);
+    // What the plugin itself saves, with its gain somewhere: VST3 has them all from 0 to 1.
+    REQUIRE(rig.chain.add_effect(rig.target(), {.format = plugin.format, .id = plugin.id,
+                                                .name = plugin.name, .vendor = plugin.vendor})
+            == "");
+    const engine::DeviceId device = rig.chain.view().effects.back().id;
+    rig.set_gain(device, 0.25);
+    CHECK(rig.gain(device) == Catch::Approx(0.25));
+    const auto state = rig.engine.plugins().state(device).state;
+    REQUIRE(state);
+    const auto file = rig.files.path() / "Presets" / "Low.vstpreset";
+    write_vst3_preset(file, plugin.id, *state);
+    const auto result = found_presets({}, {rig.files.path() / "Presets"});
+    REQUIRE(result.presets.size() == 1);
+
+    rig.set_gain(device, 1.0);
+    CHECK(rig.gain(device) == Catch::Approx(1.0));
+    REQUIRE(rig.presets.load(rig.presets.of(device), result.presets[0]) == "");
+    CHECK(rig.gain(device) == Catch::Approx(0.25));
+
+    for (const std::uintmax_t size : {std::uintmax_t{60}, std::uintmax_t{47}, std::uintmax_t{0}}) {
+        std::filesystem::resize_file(file, size);
+        CHECK_THAT(rig.presets.load(rig.presets.of(device), result.presets[0]),
+                   ContainsSubstring("is damaged"));
+    }
+    std::filesystem::remove(file);
+    CHECK_THAT(rig.presets.load(rig.presets.of(device), result.presets[0]),
+               ContainsSubstring("cannot be read"));
+    CHECK(rig.gain(device) == Catch::Approx(0.25));
 }

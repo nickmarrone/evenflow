@@ -94,7 +94,8 @@ LatencyRouting GraphBuilder::latency_routing() const
         for (const TrackNode::CvLane& lane : track.cv_lanes) {
             way.voltages.push_back({.ahead = graph_.cv_lines_[lane.line].ahead,
                                     .of_notes = lane.of_notes,
-                                    .at_once = lane.at_once});
+                                    .at_once = lane.at_once,
+                                    .of_sound = lane.of_sound});
         }
         for (const SendNode& send : track.sends) {
             LatencyRouting::Send& sent = way.sends.emplace_back();

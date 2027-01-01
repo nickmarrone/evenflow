@@ -143,10 +143,11 @@ struct Built {
     // As it runs in a Project.
     template <ModuleKind Kind>
     void add_tool(const Kind& tool, std::uint64_t seed = 1,
-                  const std::vector<CvInput>& device_inputs = {})
+                  const std::vector<CvInput>& device_inputs = {}, const Tuning* tuning = nullptr)
     {
         patch.modules.push_back({.id = patch.modules.size() + 1,
-                                 .module = tool.module({.seed = seed, .device_inputs = &device_inputs}),
+                                 .module = tool.module({.seed = seed, .device_inputs = &device_inputs,
+                                                        .tuning = tuning}),
                                  .settings = cv_inputs_of(tool)});
     }
     // By their places in the patch.

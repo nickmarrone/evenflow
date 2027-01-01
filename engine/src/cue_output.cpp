@@ -26,8 +26,8 @@ void CueOutput::set_mix(double mix) noexcept
 }
 
 void CueOutput::render(double* left, double* right, const double* main_left,
-                       const double* main_right, const double* click, std::size_t frames,
-                       std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+                       const double* main_right, const double* beside_left,
+                       const double* beside_right, std::size_t frames, std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     const double mix = mix_.load(std::memory_order_relaxed);
     cued_.set_target(1.0 - mix, ramp_frames);
@@ -37,9 +37,8 @@ void CueOutput::render(double* left, double* right, const double* main_left,
         const double of_cued = cued_.next();
         const double of_main = main_.next();
         const double volume = volume_.next();
-        const double clicked = click != nullptr ? click[n] : 0.0;
-        left[n] = volume * (of_cued * left[n] + of_main * main_left[n] + clicked);
-        right[n] = volume * (of_cued * right[n] + of_main * main_right[n] + clicked);
+        left[n] = volume * (of_cued * left[n] + of_main * main_left[n] + beside_left[n]);
+        right[n] = volume * (of_cued * right[n] + of_main * main_right[n] + beside_right[n]);
     }
 }
 

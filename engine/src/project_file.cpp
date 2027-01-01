@@ -240,6 +240,19 @@ void add_launching(Value& value, const Clip& clip)
         value.add("velocity_to_volume", Value::number(clip.velocity_to_volume));
     }
     add_next_action(value, clip.next_action);
+    if (clip.frozen) { // FRZ-9
+        const FrozenSound& sound = *clip.frozen;
+        Value& frozen = value.add("frozen", Value::object());
+        frozen.add("file", path_value(sound.file));
+        frozen.add("tempo", tempo_value(sound.tempo));
+        frozen.add("begin", Value::integer(static_cast<std::uint64_t>(sound.begin)));
+        frozen.add("end", Value::integer(static_cast<std::uint64_t>(sound.end)));
+        frozen.add("tail", Value::integer(static_cast<std::uint64_t>(sound.tail)));
+        if (sound.loop_begin) {
+            frozen.add("loop_begin", Value::integer(static_cast<std::uint64_t>(*sound.loop_begin)));
+        }
+        add_anchors(frozen, sound.anchors);
+    }
     if (clip.groove) { // GRV-3
         Value& groove = value.add("groove", Value::object());
         groove.add("groove", Value::integer(static_cast<std::uint64_t>(clip.groove->groove)));
@@ -969,6 +982,23 @@ constexpr std::string_view kind_name(TrackKind kind) noexcept
     return {};
 }
 
+// The files whole, so that the Project needs no other (SCL-3).
+void add_tuning(Value& to, const ChosenTuning& chosen)
+{
+    const TuningSettings& settings = chosen.settings();
+    Value& value = to.add("tuning", Value::object());
+    value.add("reference", Value::number(settings.reference_hz));
+    const auto add = [&value](const char* key, const std::optional<TuningSettings::File>& file) {
+        if (file) {
+            Value& there = value.add(key, Value::object());
+            there.add("name", Value::string(file->name));
+            there.add("text", Value::string(file->text));
+        }
+    };
+    add("scale", settings.scale);
+    add("mapping", settings.mapping);
+}
+
 Value track_value(const Track& track, bool folded, const std::vector<Scene>& scenes)
 {
     Value value = Value::object();
@@ -1061,6 +1091,15 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         } else {
             delay.add("samples", Value::number(track.delay.amount));
         }
+    }
+    if (track.tuning) { // SCL-3
+        add_tuning(value, *track.tuning);
+    }
+    if (track.bend_range) { // SCL-6
+        value.add("tuned_by_bend", Value::number(*track.bend_range));
+    }
+    if (track.frozen) {
+        value.add("frozen", Value::boolean(true));
     }
     if (track.placed_as_heard) { // REC-13
         value.add("placed_as_heard", Value::boolean(true));
@@ -1947,6 +1986,9 @@ struct ProjectFileAccess {
         read_devices(main, project.main_, ids);
         read_modulators(main, project.main_.modulators, ids);
 
+        if (root.find("tuning") != nullptr) {
+            project.tuning_ = tuning(member(root, "tuning"));
+        }
         if (root.find("groove_amount") != nullptr) {
             const double amount = number(root, "groove_amount");
             if (!(amount >= groove_least_amount && amount <= groove_most_amount)) {
@@ -2084,6 +2126,7 @@ struct ProjectFileAccess {
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
         for_each_audio_clip(project.tracks_, [&](AudioClip& clip) { load(project, clip); });
+        project.load_frozen();
         return project;
     }
 
@@ -2406,6 +2449,27 @@ private:
             }
             track.delay = {.amount = amount,
                            .unit = in_ms ? TrackDelay::Unit::ms : TrackDelay::Unit::samples};
+        }
+        if (value.find("frozen") != nullptr) {
+            track.frozen = boolean(value, "frozen");
+            if (track.frozen && track.kind != TrackKind::audio && track.kind != TrackKind::midi) {
+                invalid(member(value, "frozen"), "only a track with clips is frozen");
+            }
+        }
+        if (value.find("tuning") != nullptr) {
+            if (track.kind != TrackKind::midi) {
+                invalid(member(value, "tuning"), "only a MIDI Track has a tuning of its own");
+            }
+            track.tuning = tuning(member(value, "tuning"));
+        }
+        if (value.find("tuned_by_bend") != nullptr) {
+            const double range = number(value, "tuned_by_bend");
+            if (track.kind != TrackKind::midi
+                || !(range >= Track::least_bend_range && range <= Track::most_bend_range)) {
+                invalid(member(value, "tuned_by_bend"),
+                        "a MIDI Track is tuned by a bend of 1 to 96 semitones");
+            }
+            track.bend_range = range;
         }
         if (value.find("placed_as_heard") != nullptr) {
             track.placed_as_heard = boolean(value, "placed_as_heard");
@@ -3439,6 +3503,16 @@ private:
         return amount;
     }
 
+    static Tempo frozen_tempo(const Value& value)
+    {
+        const double bpm = number(value, "tempo");
+        if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0
+              && bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
+            invalid(member(value, "tempo"), "the tempo must be from 20 to 999 BPM");
+        }
+        return Tempo::from_bpm(bpm);
+    }
+
     // The reverse of add_launching().
     template <class Clip>
     static void read_launching(const Value& value, Clip& clip)
@@ -3456,6 +3530,25 @@ private:
             }
         }
         clip.next_action = next_action(value);
+        if (value.find("frozen") != nullptr) {
+            const Value& frozen = member(value, "frozen");
+            FrozenSound sound{.file = path(frozen, "file"),
+                              .audio = nullptr,
+                              .anchors = anchors(frozen),
+                              .tempo = frozen_tempo(frozen),
+                              .begin = tick(frozen, "begin"),
+                              .end = tick(frozen, "end"),
+                              .tail = tick(frozen, "tail"),
+                              .loop_begin = frozen.find("loop_begin") != nullptr
+                                                ? optional_tick(frozen, "loop_begin")
+                                                : std::nullopt};
+            if (sound.anchors.empty() || sound.end <= sound.begin
+                || (sound.loop_begin
+                    && (*sound.loop_begin < sound.begin || *sound.loop_begin >= sound.end))) {
+                invalid(frozen, "what was rendered of a clip has a length, and a loop inside it");
+            }
+            clip.frozen = std::move(sound);
+        }
         if (value.find("groove") != nullptr) {
             const Value& groove = member(value, "groove");
             const auto percent = [&](const char* key) {
@@ -3473,6 +3566,26 @@ private:
             if (!clip.groove->valid()) {
                 invalid(groove, "its amounts are in their ranges");
             }
+        }
+    }
+
+    static ChosenTuning tuning(const Value& value)
+    {
+        const auto file = [&value](const char* key) {
+            std::optional<TuningSettings::File> found;
+            if (value.find(key) != nullptr) {
+                const Value& there = member(value, key);
+                found = {.name = text(there, "name"), .text = text(there, "text")};
+            }
+            return found;
+        };
+        TuningSettings settings{.scale = file("scale"),
+                                .mapping = file("mapping"),
+                                .reference_hz = number(value, "reference")};
+        try {
+            return ChosenTuning(std::move(settings));
+        } catch (const std::exception& refused) {
+            invalid(value, refused.what());
         }
     }
 
@@ -3799,6 +3912,9 @@ std::string project_document(const Project& project)
                   Value::integer(static_cast<std::uint64_t>(project.loop_range().start)));
         range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
         range.add("on", Value::boolean(project.loops()));
+    }
+    if (!(project.tuning() == ChosenTuning())) { // SCL-3
+        add_tuning(root, project.tuning());
     }
     if (project.groove_amount() != 1.0) {
         root.add("groove_amount", Value::number(project.groove_amount()));

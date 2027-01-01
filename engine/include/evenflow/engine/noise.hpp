@@ -33,6 +33,7 @@ inline constexpr std::array<SettingWord<NoiseColour>, 4> noise_colour_words{
 struct Noise {
     // Z for the hiss
     static constexpr ModuleWords words{"noise", "Noise", "NOI", 'Z'};
+    static constexpr bool runs_per_voice = true;
     enum Setting : std::size_t { of_colour, count };
 
     NoiseColour colour = NoiseColour::white;

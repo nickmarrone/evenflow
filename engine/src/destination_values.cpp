@@ -975,7 +975,8 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
     ModuleMaking making{.seed = seed,
                         .range = source.range,
                         .clips = &source.clips,
-                        .device_inputs = &cv_inputs_};
+                        .device_inputs = &cv_inputs_,
+                        .tuning = tuning_};
     for (std::size_t n = 0; n < source.settings.size(); ++n) {
         making.rate_moves = making.rate_moves
                             || ((settings[n].key == "rate_hz" || settings[n].key == "synced"
@@ -1016,6 +1017,9 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
     std::unique_ptr<CvModule> module = std::visit(
         [&making](const auto& kind) { return kind.module(making); }, source.modulator->kind);
     source.links = module->links();
+    if (voice != no_voice) { // there is none to show, and no cable that takes notes to or from it
+        source.links = {.envelope = source.links.envelope};
+    }
     if (source.links.envelope != nullptr) {
         source.envelopes.push_back(source.links.envelope);
     }
@@ -1211,9 +1215,15 @@ void DestinationValues::patch_cable(Building& building, const Connection& connec
     const bool own = of.notes != nullptr && source.notes == of.notes;
     std::size_t from = own ? source.node + voice : source.heard;
     std::size_t output = own ? source.output : source.heard_output();
-    // What a note brings is there with the note, wherever something may play by it.
+    // What a note brings is there with the note, wherever something may play by it; and a gate
+    // has no way between on and off.
+    const auto* const module = std::get_if<ModuleOutput>(&source.id);
+    const bool is_gate =
+        module != nullptr && sources_[source.first.value_or(connection.source)].modulator
+        && is_gate_output(sources_[source.first.value_or(connection.source)].modulator->kind,
+                          module->output);
     if (!own && source.followed != nullptr && input.range.volts
-        && std::holds_alternative<NoteValueSource>(source.id)) {
+        && (is_gate || std::holds_alternative<NoteValueSource>(source.id))) {
         output = CvFollowedVoice::at_once;
     }
     // A Macro is on its travel, which counts as 0 to 10 V.
@@ -1271,13 +1281,60 @@ void DestinationValues::watch(std::span<const std::optional<ScopeSignal>> signal
     }
 }
 
+void DestinationValues::tape(std::span<const TapedSignal> signals)
+{
+    taped_.clear();
+    for (const TapedSignal& signal : signals) {
+        taped_.push_back({.signal = signal});
+    }
+}
+
+void DestinationValues::find_taped() noexcept
+{
+    for (Taped& taped : taped_) {
+        taped.node = none;
+        if (const auto* const output = std::get_if<ModulationSource>(&taped.signal)) {
+            if (has(*output)) {
+                const Source& source = sources_[source_of(*output)];
+                taped.node = source.heard;
+                taped.output = source.heard_output();
+                taped.scale = source.macro ? cv_unipolar.high : 1.0;
+                taped.lateness = source.tap_lateness;
+            }
+            continue;
+        }
+        const Index place = find_reading(std::get<ModulationDestination>(taped.signal), 0);
+        if (place < destinations_.size()) {
+            taped.node = destinations_[place].node;
+            taped.output = CvControl::value;
+            taped.lateness = destinations_[place].lateness;
+        }
+    }
+}
+
+bool DestinationValues::read_taped(std::size_t place, std::span<double> values) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Taped& taped = taped_[place];
+    if (taped.node == none) {
+        return false;
+    }
+    graph_->read(taped.node, taped.output, values);
+    for (double& each : values) {
+        each *= taped.scale;
+    }
+    return true;
+}
+
 // Of what has one value the window shows the last of each block.
 void DestinationValues::show_only(CvPatch& patch) const
 {
     const auto only = [&](std::size_t node, std::size_t output) {
-        const bool watched = std::ranges::any_of(watched_, [&](const Watched& each) {
+        const auto here = [&](const auto& each) {
             return each.node == node && each.output == output;
-        });
+        };
+        const bool watched = std::ranges::any_of(watched_, here)
+                             || std::ranges::any_of(taped_, here);
         if (node != none && !watched) {
             patch.modules[node].only_shown.push_back(output);
         }
@@ -1705,6 +1762,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     }
 
     build_watched(building);
+    find_taped();
     show_only(building.patch);
     graph_ = std::make_unique<CvGraph>(
         std::move(building.patch),
@@ -2057,6 +2115,11 @@ void DestinationValues::start_voices(Notes& notes) noexcept EVENFLOW_REALTIME
     }
     for (const NoteVoices::Event& event : events) {
         notes.notes[event.voice]->hear(events, block);
+        if (event.starts) {
+            for (const std::size_t node : notes.nodes[event.voice]) {
+                graph_->begin_anew(node, block + static_cast<std::int64_t>(event.frame));
+            }
+        }
     }
     for (Source& source : sources_) {
         if (source.notes == notes.voices && source.followed != nullptr) {

@@ -12,8 +12,8 @@
 // order of their frames, a pitch that two sources play sounds once, and a note
 // that started where the track no longer sends is ended there (MID-11).
 
+#include "bend_channels.hpp"
 #include "live_midi.hpp"
-
 #include "waiting_notes.hpp"
 
 #include <evenflow/engine/devices.hpp>
@@ -21,8 +21,10 @@
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/tuning.hpp>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -149,6 +151,10 @@ struct NoteOutputs {
     NoteTape* tape = nullptr;
     // The track's voices, for the per-voice Sources (VOX-1), if any hears them.
     NoteVoices* voices = nullptr;
+    // For the ports: what leaves keys out (SCL-2), and with a range, in semitones, has notes
+    // go by pitch bend (SCL-6).
+    const Tuning* tuning = nullptr;
+    std::optional<double> bend_range{};
 };
 
 enum class NoteSource : std::uint8_t { clips, preview, input, made };
@@ -192,8 +198,14 @@ private:
     // no more. False if it has no room for the note.
     [[nodiscard]] bool send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                                std::optional<NoteVoices::Place> voice, double tune, double ticks,
-                               const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
-    void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const noexcept
+                               const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
+        EVENFLOW_REALTIME;
+    // To the port the notes go to, if there is one.
+    [[nodiscard]] MidiBuffer* port_of(const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
+    void start_at_port(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame, double tune,
+                       const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    void end_at_port(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
         EVENFLOW_REALTIME;
 
     static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
@@ -205,6 +217,9 @@ private:
     std::uint8_t bent_by_ = 0;
     std::uint8_t pressed_by_ = 0;
     std::uint8_t pedal_by_ = 0;
+    // Of a port, by pitch.
+    std::bitset<pitches> at_port_;
+    BendChannels bends_;
 };
 
 // Previewed notes (MID-28): notes the user plays from the editor, apart from

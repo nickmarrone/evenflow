@@ -244,6 +244,8 @@ public:
                   bool sidechain = false);
     // Whether the plugin in `slot` has an input for a sidechain. No round trip.
     [[nodiscard]] bool takes_sidechain(SandboxSlot slot) const noexcept;
+    // Whether single notes of it can have a pitch between two keys (SCL-5).
+    [[nodiscard]] bool tunes_notes(SandboxSlot slot) const noexcept;
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
     // If another thread has a request in flight (a slow load), it does not wait
@@ -435,6 +437,7 @@ private:
     // edit by the plugin that had the slot before. Set under control_mutex_.
     std::array<std::atomic<std::uint32_t>, slot_capacity> loads_{};
     std::array<std::atomic<bool>, slot_capacity> takes_sidechain_{}; // set as it is loaded
+    std::array<std::atomic<bool>, slot_capacity> tunes_notes_{}; // the same
     std::uint32_t last_load_ = 0; // under control_mutex_
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over

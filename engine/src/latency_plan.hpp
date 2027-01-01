@@ -43,6 +43,7 @@ struct LatencyRouting {
         std::size_t ahead = 0;  // they leave so much before Main's sound (LAT-10)
         bool of_notes = false;  // which may have waited already
         bool at_once = false;   // the sound that they belong to is that much later (HWD-7)
+        bool of_sound = false;  // what comes out of the track's chain (REC-42)
     };
     struct Track {
         enum class To : std::uint8_t { main, track, hardware, nowhere };

@@ -14,6 +14,9 @@ namespace {
 // or waits, until it is as close as `close`.
 constexpr double too_far = 0.001;
 constexpr double close = 0.0001;
+// The same of the shared beat, whose place is known more finely.
+constexpr double too_far_from_others = 0.0003;
+constexpr double close_to_others = 0.00003;
 // It makes up what it is off in about this time, in seconds, playing no more than
 // so much faster or slower.
 constexpr double make_up_seconds = 0.25;
@@ -135,6 +138,7 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     tempo_ = followed.value_or(Tempo::from_hundredths_of_bpm(taken_tempo_));
     rate_ = TickRate(rate_.sample_rate(), tempo_);
     take_time_signature();
+    take_shared_tempo();
 
     const std::optional<Tick> ready = jump_to_;
     while (const auto command = commands_.try_pop()) {
@@ -143,7 +147,7 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     if (const auto frame = std::exchange(plays_at_, std::nullopt); frame && !runs()) {
         if (clock != nullptr && plays_for_launch_) {
             launch_waits_ = true;
-        } else if (clock != nullptr || count_in_bars_ > 0) {
+        } else if (clock != nullptr || shared_ != nullptr || count_in_bars_ > 0) {
             start_playing(clock);
         } else {
             start_within(*frame, next_tick_);
@@ -152,19 +156,25 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     if (std::exchange(jumps_now_, false) && jump_to_ == ready) {
         jump(); // or it is another one by now
     }
-    if (clock != nullptr && count_in_) {
+    if ((clock != nullptr || shared_ != nullptr) && count_in_) {
         count_in_.reset(); // now the clock says when the music starts
         start_playing(clock);
     }
     if (clock != nullptr && clock->is_modular()) {
         obey_modular(*clock);
     } else {
-        // It waited for the pulse of a clock that is no more.
-        if (std::exchange(waits_, Waits::no) == Waits::for_user) {
+        // It waited for the pulse of a clock, or the bar of others, that are no more.
+        if (waits_ == Waits::for_run) {
+            waits_ = Waits::no;
+        } else if (waits_ == Waits::for_user
+                   || (waits_ == Waits::for_others && shared_ == nullptr)) {
+            waits_ = Waits::no;
             start_playing(clock);
         }
         if (clock != nullptr) {
             obey(*clock);
+        } else if (shared_ != nullptr) {
+            obey_others(frames);
         }
     }
     if (std::exchange(stops_at_once_, false)) {
@@ -177,7 +187,10 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
         start_playing(clock);
     }
     follow_song();
-    rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo_, frames));
+    give_tempo();
+    rate_ = TickRate(rate_.sample_rate(), shared_ != nullptr && clock == nullptr
+                                              ? keep_with_others(tempo_, frames)
+                                              : keep_in_time(clock, tempo_, frames));
 
     events_.starts = playing_ && starts_;
     events_.launches_wait = launch_waits_ || count_in_ || waits_ != Waits::no;
@@ -290,6 +303,7 @@ void Transport::go_round() noexcept EVENFLOW_REALTIME
     position_.tick -= back;
     next_tick_ = loop_->start;
     came_from_ = loop_->start;
+    ahead_ -= static_cast<double>(back);
     place_bars();
     events_.moved -= back;
     events_.starts = true;
@@ -441,6 +455,18 @@ void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REAL
     }
     if (clock != nullptr && clock->is_modular() && clock->arriving()) {
         waits_ = Waits::for_user;
+        return;
+    }
+    if (clock == nullptr && shared_ != nullptr) {
+        if (waits_ == Waits::for_others) {
+            return;
+        }
+        if (!shared_->alone) {
+            wait_for_bar(shared_->ticks);
+            return;
+        }
+        gives_beat_ = SharedStart{.into_bar = into_shared_bar()};
+        begin_playing();
         return;
     }
     if (clock == nullptr && count_in_bars_ > 0) {
@@ -676,10 +702,116 @@ Tempo Transport::keep_in_time(const IncomingClock* clock, Tempo tempo,
     if (!catching_up_) {
         return tempo;
     }
+    return catch_up(tempo, seconds, frames);
+}
+
+Tempo Transport::catch_up(Tempo tempo, double seconds, std::uint32_t frames) const noexcept
+    EVENFLOW_REALTIME
+{
     // A long block does not go past what it makes up.
-    const double within = std::max(make_up_seconds, static_cast<double>(frames) / rate);
+    const double within =
+        std::max(make_up_seconds, static_cast<double>(frames) / rate_.sample_rate());
     return Tempo::from_bpm(tempo.bpm()
                            * (1.0 + std::clamp(seconds / within, -most_change, most_change)));
+}
+
+// ---- The beat shared with others (SYNC-20) ------------------------------------------------
+
+void Transport::take_shared_tempo() noexcept EVENFLOW_REALTIME
+{
+    gives_tempo_.reset();
+    gives_beat_.reset();
+    took_tempo_.reset();
+    if (shared_ == nullptr) {
+        agreed_tempo_ = 0;
+        return;
+    }
+    if (shared_->tempo.hundredths_of_bpm() != agreed_tempo_) {
+        agreed_tempo_ = shared_->tempo.hundredths_of_bpm();
+        // What the song has where it is, or has held, may be the same.
+        const bool song = song_ != nullptr && song_->changes_tempo();
+        const Tempo here = !song                    ? tempo_
+                           : taken_held_tempo_ != 0 ? Tempo::from_hundredths_of_bpm(taken_held_tempo_)
+                                                    : song_->tempo_at(position_.tick);
+        if (here != shared_->tempo && change(shared_->tempo, std::nullopt)) {
+            took_tempo_ = shared_->tempo;
+        }
+    }
+}
+
+void Transport::give_tempo() noexcept EVENFLOW_REALTIME
+{
+    if (shared_ != nullptr && tempo_.hundredths_of_bpm() != agreed_tempo_) {
+        agreed_tempo_ = tempo_.hundredths_of_bpm();
+        gives_tempo_ = tempo_;
+    }
+}
+
+Tick Transport::into_shared_bar() const noexcept EVENFLOW_REALTIME
+{
+    const Tick own = meter_.signature.ticks_per_bar();
+    const Tick into = std::max<Tick>(next_tick_ - meter_.origin, 0) % own;
+    return into % shared_->bar;
+}
+
+void Transport::wait_for_bar(double from) noexcept EVENFLOW_REALTIME
+{
+    const auto bar = static_cast<double>(shared_->bar);
+    const auto into = static_cast<double>(into_shared_bar());
+    waits_ = Waits::for_others;
+    starts_at_ = std::ceil((from - into) / bar) * bar + into;
+}
+
+void Transport::obey_others(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (shared_->stops) {
+        halt();
+    }
+    if (shared_->plays && !playing_) {
+        wait_for_bar(std::max(*shared_->plays, shared_->ticks));
+    }
+    if (waits_ != Waits::for_others) {
+        return;
+    }
+    const auto bar = static_cast<double>(shared_->bar);
+    double left = starts_at_ - shared_->ticks;
+    if (left > 2.0 * bar || left < -0.5 * bar) {
+        // It is among others now, who are elsewhere.
+        wait_for_bar(shared_->ticks);
+        left = starts_at_ - shared_->ticks;
+    }
+    const double samples = std::max(0.0, std::round(left / rate_.ticks_per_sample()));
+    if (samples < static_cast<double>(frames)) {
+        const Tick tick = next_tick_;
+        start_within(static_cast<std::uint32_t>(samples), tick);
+        waits_ = Waits::no;
+        ahead_ = static_cast<double>(tick) - starts_at_;
+    }
+}
+
+Tempo Transport::keep_with_others(Tempo tempo, std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    clock_lost_ = false;
+    if (!playing_ || gives_beat_) {
+        in_time_ = false; // from the next block on, for a beat that begins here
+        return tempo;
+    }
+    const double position = static_cast<double>(position_.tick)
+                            + static_cast<double>(position_.fraction)
+                                  / static_cast<double>(rate_.fraction_denominator());
+    double ticks = shared_->ticks + ahead_ - position;
+    if (!in_time_ || std::abs(ticks) > static_cast<double>(shared_->bar)) {
+        // With whichever beat is nearest.
+        ahead_ = -static_cast<double>(
+            nearest_clocks(shared_->ticks - position, ticks_per_quarter_note));
+        ticks = shared_->ticks + ahead_ - position;
+        in_time_ = true;
+        catching_up_ = false;
+    }
+    const double seconds =
+        ticks / (rate_.ticks_per_sample() * static_cast<double>(rate_.sample_rate()));
+    catching_up_ = std::abs(seconds) > (catching_up_ ? close_to_others : too_far_from_others);
+    return catching_up_ ? catch_up(tempo, seconds, frames) : tempo;
 }
 
 void Transport::publish(Tempo tempo) noexcept EVENFLOW_REALTIME

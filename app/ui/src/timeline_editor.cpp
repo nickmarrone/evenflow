@@ -1041,6 +1041,42 @@ std::string TimelineEditor::import(const std::vector<std::filesystem::path>& fil
     return messages;
 }
 
+std::string TimelineEditor::replace(ClipId old, const std::filesystem::path& file, Gesture gesture)
+{
+    std::optional<ClipId> made;
+    std::string refused = editor_.edit("Swap Sound", [&]() -> std::string {
+        const auto place = project_.find_clip(old);
+        if (!place || place->timeline == nullptr) {
+            return "The clip is no longer there.";
+        }
+        const bool midi = place->midi != nullptr;
+        const Tick from = place->timeline->position;
+        const Tick to = place->timeline->end(project_.tempo_map());
+        const TrackId track = place->track;
+        GridModel::ReadFile read = grid_.read_file(file);
+        if (read.clips.empty()) {
+            return read.message.empty() ? "There is nothing in this file." : read.message;
+        }
+        TimelineClip& clip = read.clips.front();
+        if (clip.clip.is_midi() != midi) {
+            return midi ? "A MIDI clip takes MIDI files only." : "An audio clip takes sounds only.";
+        }
+        if (clip.by_ticks()) {
+            clip.clip->loop = true;
+            clip.length = to - from;
+        }
+        project_.remove_clip(old);
+        made = project_.place_clip(track, clip, from);
+        return {};
+    }, gesture);
+    if (made && refused.empty()) {
+        time_.reset();
+        clips_ = {*made};
+        show_selected();
+    }
+    return refused;
+}
+
 std::string TimelineEditor::add_clip(TrackId id, Tick at, const std::optional<TimeSelection>& span,
                                      const timeline_layout::Sight& sight)
 {

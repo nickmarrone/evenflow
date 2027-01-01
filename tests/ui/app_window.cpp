@@ -426,9 +426,22 @@ void AppWindow::start()
     std::error_code ignored;
     fs::remove(probe_, ignored); // one that crashed leaves it
     const fs::path program = EVENFLOW_APP;
+    std::vector<std::string> command;
+    if (sound_) {
+        command.push_back(sound_->pw_jack().string());
+    }
+#ifdef EVENFLOW_TEMPO_SYNC_PEERS
+    if (options_.beside_peer) {
+        // --die-with-parent: nothing stays when the test ends the app.
+        command.insert(command.begin(),
+                       {"/usr/bin/bwrap", "--dev-bind", "/", "/", "--unshare-net",
+                        "--die-with-parent", EVENFLOW_TEMPO_SYNC_PEERS, "beside"});
+    }
+#endif
+    command.push_back(program.string());
     app_ = std::make_unique<support::ChildProcess>(support::ChildProcess::Spec{
-        .program = sound_ ? sound_->pw_jack() : program,
-        .args = sound_ ? std::vector<std::string>{program.string()} : std::vector<std::string>{},
+        .program = command.front(),
+        .args = {command.begin() + 1, command.end()},
         .working_folder = home_,
         .environment = environment,
         .log = log_,

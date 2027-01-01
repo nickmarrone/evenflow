@@ -19,6 +19,7 @@ namespace evenflow::engine {
 // stage of an envelope is, and takes as long as it would without.
 struct Slew {
     static constexpr ModuleWords words{"slew", "Slew", "SLW", 'S'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
     static constexpr double max_seconds = 60.0;
 

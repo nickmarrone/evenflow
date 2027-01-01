@@ -119,7 +119,9 @@ public:
         }
         g.setColour(to_juce(look::muted));
         g.setFont(parts::font());
-        g.drawText(unit, area.withTrimmedBottom(4), juce::Justification::bottomLeft, false);
+        if (slider == nullptr || !slider->getProperties().contains("unit_is_covered")) {
+            g.drawText(unit, area.withTrimmedBottom(4), juce::Justification::bottomLeft, false);
+        }
     }
 };
 

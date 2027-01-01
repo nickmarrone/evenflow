@@ -31,6 +31,7 @@ inline constexpr std::array<SettingWord<VcaResponse>, 3> vca_response_words{
 
 struct Vca {
     static constexpr ModuleWords words{"vca", "VCA", "VCA", 'V'};
+    static constexpr bool runs_per_voice = true;
     static constexpr std::size_t max_channels = 8;
     static constexpr double max_volts = 10.0; // of an input's own control
     static constexpr double range_db = 60.0;  // that Exponential goes through before silence

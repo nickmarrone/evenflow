@@ -75,6 +75,7 @@ public:
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
         bool next_action = false; // the clip has one that is on (UI-35)
         bool reversed = false;    // the clip plays backwards (TED-10)
+        bool frozen = false;      // it plays what was rendered of it (FRZ-1)
         // While it plays, how long until that is due, as bars and beats: "1.2".
         std::string next_left{};
         // The clip's own colour, else its track's (AUD-45); empty for neither.
@@ -214,6 +215,7 @@ public:
     [[nodiscard]] std::optional<std::size_t> scene_position(engine::SceneId scene) const;
     // The Scene whose Slot on this track holds the clip; none if it has gone.
     [[nodiscard]] std::optional<std::size_t> scene_of(std::size_t track, engine::ClipId clip) const;
+    [[nodiscard]] std::optional<engine::ClipId> clip_in(std::size_t track, std::size_t scene) const;
     // Throw std::out_of_range for a position that does not exist.
     [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
     [[nodiscard]] engine::SceneId scene_id(std::size_t scene) const;
@@ -222,8 +224,9 @@ public:
     // Audio Track, a Standard MIDI File on a MIDI Track (MID-2), where a file
     // with several tracks fills the Slots below as well. Returns an empty
     // string, or a message for the user saying why the file was not imported.
+    // With a gesture, one file after the other is one undo step (BRW-7).
     std::string import_file(std::size_t track, std::size_t scene,
-                            const std::filesystem::path& file);
+                            const std::filesystem::path& file, Gesture gesture = {});
     // Reads such a file into clips for the Timeline (TED-18), which kind by its name's ending:
     // a clip for each track of a MIDI file that has notes. Call it inside of an edit, for
     // audio is copied into the Project. Else it says why not.

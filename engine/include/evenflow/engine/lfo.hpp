@@ -123,6 +123,7 @@ struct Lfo {
     static constexpr ModuleWords words{"lfo", "LFO", "LFO", 'L'};
     static constexpr bool has_level_and_bias = true;
     static constexpr bool runs_per_voice = true;
+    static constexpr bool hears_any_per_voice = true;
     // LFO-3. The x10 range is ten times the other, at both ends.
     static constexpr double min_rate_hz = 0.01;
     static constexpr double max_rate_hz = 40.0;

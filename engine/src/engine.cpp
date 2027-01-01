@@ -17,6 +17,7 @@
 #include "stretch_engine.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -129,6 +130,8 @@ void Engine::prepare(const AudioFormat& format)
     click_.assign(capacity, 0.0);
     cue_left_.assign(capacity, 0.0);
     cue_right_.assign(capacity, 0.0);
+    preview_left_.assign(capacity, 0.0);
+    preview_right_.assign(capacity, 0.0);
     silence_ = {};
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
@@ -336,6 +339,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         silence_requested_.exchange(false, std::memory_order_acq_rel) || presses.silences;
     if (silences) {
         transport_.stop_at_once();
+        preview_.silence();
         silenced_ = true;
     }
     if (presses.plays) {
@@ -361,7 +365,19 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     transport_.set_count_in(
         recorder_.count_in(armed, current != nullptr && current->recording_waits()));
     // The transport runs whether or not anything plays (TR-1).
-    TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
+    const IncomingClock* const clock = follow_clock(block, current);
+    const SharedBeat* const shared =
+        clock == nullptr ? tempo_sync_.hear(block.frames, device_rate_, bar_) : nullptr;
+    transport_.share(shared);
+    TransportBlock transport = transport_.process(block.frames, clock);
+    bar_ = transport.meter().signature.ticks_per_bar();
+    if (shared != nullptr) {
+        tempo_sync_.tell(transport_);
+        if (const auto tempo = transport_.took_tempo()) {
+            // It becomes the Project's as a Scene's does.
+            (void)scene_changes_.try_push(SceneChange{.tempo = tempo, .time_signature = {}});
+        }
+    }
 
     played_ = transport.playing();
     std::optional<Tick> stops_by_hand = stop_at_;
@@ -553,9 +569,10 @@ bool Engine::any_armed() const noexcept EVENFLOW_REALTIME
 {
     RenderGraph* const graph = graphs_.playing();
     return graph != nullptr
-           && std::ranges::any_of(graph->tracks(), [](const TrackNode& track) {
-                  return track.armed.load(std::memory_order_relaxed);
-              });
+           && (graph->has_tapes()
+               || std::ranges::any_of(graph->tracks(), [](const TrackNode& track) {
+                      return track.armed.load(std::memory_order_relaxed);
+                  }));
 }
 
 std::optional<Tick> Engine::next_change(const TransportBlock& block) const noexcept
@@ -885,13 +902,25 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             }
             // Main's volume (MIX-7) scales what Main carries, the metronome
             // included when it goes there.
+            preview_.render(transport, done, count,
+                            current != nullptr ? current->latency() : 0, fade_frames_,
+                            preview_left_.data(), preview_right_.data());
             const bool clicks = click_channel == Metronome::main_output
                                 || (click_channel == Metronome::cue_output && !cues);
             if (current != nullptr) {
-                current->apply_main_volume(left_.data(), right_.data(),
-                                           clicks ? click_.data() : nullptr, count);
+                std::array<double*, 5> sounds{left_.data(), right_.data()};
+                std::size_t scaled = 2;
+                if (clicks) {
+                    sounds[scaled++] = click_.data();
+                }
+                if (!cues) {
+                    sounds[scaled++] = preview_left_.data();
+                    sounds[scaled++] = preview_right_.data();
+                }
+                current->apply_main_volume(std::span<double* const>(sounds).first(scaled), count);
             }
-            // A track that records Main has it without the metronome (TRK-33).
+            // A track that records Main has it without the metronome (TRK-33) and the preview
+            // (BRW-8).
             recorder_.sounds().take_main(left_.data(), right_.data(), part_from_ + done, count);
             if (clicks) {
                 for (std::size_t n = 0; n < count; ++n) {
@@ -900,11 +929,20 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                 }
             }
             if (cues) {
+                if (click_channel == Metronome::cue_output) {
+                    for (std::size_t n = 0; n < count; ++n) {
+                        preview_left_[n] += click_[n];
+                        preview_right_[n] += click_[n];
+                    }
+                }
                 cue_output_.render(cue_left_.data(), cue_right_.data(), left_.data(),
-                                   right_.data(),
-                                   click_channel == Metronome::cue_output ? click_.data()
-                                                                          : nullptr,
+                                   right_.data(), preview_left_.data(), preview_right_.data(),
                                    count, ramp_frames_);
+            } else {
+                for (std::size_t n = 0; n < count; ++n) {
+                    left_[n] += preview_left_[n];
+                    right_[n] += preview_right_[n];
+                }
             }
             // What modulation waited for Main's sound, and the CV levels, below.
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
@@ -978,6 +1016,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             if (capacity != 0) {
                 current->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
                 current->feed_scope(count);
+                current->feed_tapes(static_cast<std::int64_t>(recorded_part().frame() + done));
+                recorder_.sounds().take_voltages(*current, part_from_ + done, count);
             }
         }
         done += count;
@@ -1402,6 +1442,10 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 
 void Engine::update(const Project& project)
 {
+    if (project.any_frozen()) {
+        update(project.as_played());
+        return;
+    }
     compiled_project_ = project;
     let_go_of_gone(project);
     live_ = live_now();
@@ -1654,6 +1698,7 @@ void Engine::compile(const Project& project)
     if (watched_ != ScopeSignals{}) {
         graph->watch(watched_, watched_number_, scope_);
     }
+    graph->tape(recorder_.tapes_);
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     recorder_.follow_project(project, *graph);
@@ -1753,8 +1798,8 @@ void Engine::update_mixer(const Project& project)
     // A setting that fixes a compiled graph's latency (FX-7) needs a new graph
     // rather than a new value on the one playing.
     if (compiled_project_ && latency_setting_changed(*compiled_project_, project)) {
-        compiled_project_ = project;
-        compile(project);
+        compiled_project_ = project.any_frozen() ? project.as_played() : project;
+        compile(*compiled_project_);
         return;
     }
     // The copy a new device rate recompiles from (prepare()) keeps up too.

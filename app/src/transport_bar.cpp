@@ -92,7 +92,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     addAndMakeVisible(position_);
 
     addAndMakeVisible(menus_);
-    for (juce::Label* const caption : {&signature_caption_, &quantization_caption_,
+    for (juce::Label* const caption : {&sync_caption_, &signature_caption_, &quantization_caption_,
                                        &metronome_caption_, &next_actions_caption_,
                                        &cables_caption_}) {
         caption->setFont(parts::font(look::smallest_text));
@@ -133,6 +133,14 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     }
     release_tempo_.onClick = [this] { engine_.transport().release_tempo(); };
     release_signature_.onClick = [this] { engine_.transport().release_time_signature(); };
+
+    sync_button_.setTitle("Tempo sync");
+    sync_button_.onClick = [this] {
+        if (sync_ != nullptr && sync_->show_window) {
+            sync_->show_window();
+        }
+    };
+    addAndMakeVisible(sync_button_);
 
     // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
     numerator_.setSliderStyle(juce::Slider::LinearBarVertical);
@@ -315,7 +323,7 @@ void TransportBar::resized()
     const int record_room = RecordButton::with_words + RecordMenuButton::width;
     const auto fits = [&](bool roomy_there, bool words_there) {
         // Up to the end of Next Actions, and from Perform on.
-        const int left = area.getX() + record_room + KeepButton::width + (roomy_there ? 940 : 836);
+        const int left = area.getX() + record_room + KeepButton::width + (roomy_there ? 1014 : 907);
         const int cables = !patch_.on ? 0 : words_there && roomy_there ? 130 : 70;
         return left + (words_there ? 314 : 198) + MapControllersButton::width + 6 + cables <= getWidth();
     };
@@ -348,6 +356,12 @@ void TransportBar::resized()
         caption.setBounds(place_of.removeFromTop(20).withTrimmedTop(5));
         return place_of.withHeight(24);
     };
+    // At the least width there is no room: it is in the File menu.
+    sync_caption_.setVisible(volume);
+    sync_button_.setVisible(volume);
+    if (volume) {
+        sync_button_.setBounds(settings(sync_caption_, 66));
+    }
     auto signature = settings(signature_caption_, volume ? 84 : 74);
     release_signature_.setBounds(signature_caption_.getBounds().withWidth(volume ? 76 : 66).withHeight(17)
                                      .translated(0, -1));
@@ -418,6 +432,12 @@ void TransportBar::map_with(ControllerMapModel& controllers,
     add(keep_command, keep_, "Keep what was played");
     add(play_stop_command, play_, "Play");
     add(stop_all_sound_command, stop_all_sound_, "Stop all sound");
+}
+
+void TransportBar::share_tempo(TempoSyncModel& sync)
+{
+    sync_ = &sync;
+    show_state();
 }
 
 void TransportBar::timerCallback()
@@ -494,10 +514,23 @@ void TransportBar::show_state()
                                                                                  : project_.tempo())
                            .bpm();
     tempo_.follow(bpm);
+    if (sync_ != nullptr) {
+        sync_button_.setButtonText(utf8(sync_->state()));
+        sync_button_.setTooltip(utf8(sync_->about()));
+        sync_button_.setToggleState(sync_->on(), juce::dontSendNotification);
+    }
     const engine::TimeSignature signature = project_.tempo_map().changes_signature()
                                                 ? state.meter.signature
                                                 : project_.time_signature();
     release_tempo_.setVisible(state.tempo_held && !follows_clock_);
+    if (release_tempo_.isVisible() != tempo_.getProperties().contains("unit_is_covered")) {
+        if (release_tempo_.isVisible()) {
+            tempo_.getProperties().set("unit_is_covered", true);
+        } else {
+            tempo_.getProperties().remove("unit_is_covered");
+        }
+        tempo_.repaint();
+    }
     release_signature_.setVisible(state.time_signature_held);
     signature_caption_.setVisible(!state.time_signature_held);
     if (const bool drives = project_.tempo_map().changes_tempo() && !state.tempo_held

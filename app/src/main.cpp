@@ -15,6 +15,10 @@
 #include "detail_area.hpp"
 #include "grid_view.hpp"
 #include "export_window.hpp"
+#include "bounce_window.hpp"
+#include "browser_panel.hpp"
+#include "preview_controls.hpp"
+#include "drag_sign.hpp"
 #include "find_panel.hpp"
 #include "focus_keeper.hpp"
 #include "history_window.hpp"
@@ -34,6 +38,8 @@
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
+#include "tempo_sync_window.hpp"
+#include "tuning_window.hpp"
 #include "unused_files_window.hpp"
 #include "typing.hpp"
 #include "look_and_feel.hpp"
@@ -134,7 +140,7 @@ class MainView final : public juce::Component,
 public:
     // `open` is of `models`, and must outlive it.
     MainView(ProjectModels& models, OpenProjectModels& open, StatusModel& status,
-             AudioController& audio,
+             AudioController& audio, BrowserLibrary& library,
              juce::KeyListener& keys, juce::MenuBarModel& menus,
              std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices, const TimelineLooks& looks)
@@ -143,7 +149,7 @@ public:
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline), places_(open.places),
           timeline_editor_(open.timeline_editor),
-          consolidator_(open.consolidator),
+          consolidator_(open.consolidator), freezing_(open.freezing), grid_tracks_(open.grid),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
@@ -153,6 +159,8 @@ public:
           controllers_(open.controllers), mappings_(open.controllers),
           detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation,
                   mappings_, open.controllers),
+          browser_model_(library, models), browser_(browser_model_, library),
+          preview_(models.engine, path_of(settings_folder())), preview_controls_(preview_),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
@@ -180,6 +188,7 @@ public:
         transport_bar_.map_with(controllers_, [this](const std::string& message) {
             grid_.show_message(message);
         });
+        transport_bar_.share_tempo(models.tempo_sync);
         transport_bar_.on_map_controllers = [this] { map_controllers(!controllers_.on()); };
         cv_.is_over_scope = [this](juce::Point<int> at) {
             return scope_shows()
@@ -264,6 +273,12 @@ public:
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         timeline_.on_copy = [this] { edits_.copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
+        grid_.show_freezing(freezing_);
+        timeline_.show_freezing(freezing_);
+        mixer_.show_freezing(freezing_);
+        chain_.show_freezing(freezing_);
+        grid_.on_bounce = [this](std::optional<engine::ClipId> clip) { show_bounce(clip); };
+        grid_.show_message(freezing_.make_missing());
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
         grid_.on_carry = [this](Carry what, juce::Point<int> screen,
@@ -296,10 +311,45 @@ public:
                 go_to(source);
             }
         };
-        left_.on_fold = [this] {
-            choices_.left_open = !frame().left_open;
+        left_.on_fold = [this] { open_left(!frame().left_open, choices_.browser); };
+        browser_.setTitle("Browser");
+        left_.add_browser(browser_);
+        left_.on_browser = [this](bool shown) { open_left(true, shown); };
+        left_.on_width_dragged = [this](int width) {
+            choices_.browser_width = std::clamp(width, frame_left_least, browser_most(getWidth()));
             changed();
         };
+        browser_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        browser_.on_put = [this](const BrowserModel::Item& item) {
+            if (const auto use = browser_model_.next_use(item)) {
+                go_to(*use);
+                return;
+            }
+            grid_.show_message(
+                browser_model_.put(item, browser_model_.place_for(item, choices_.timeline)));
+        };
+        browser_.on_drag = [this](BrowserPanel::Drag what, const BrowserModel::Item& item,
+                                  juce::Point<int> screen) { drag_from_browser(what, item, screen); };
+        addChildComponent(drag_sign_);
+        const auto preview = [this](const BrowserModel::Item& item) {
+            const auto* const sound = std::get_if<BrowserModel::Sound>(&item.what);
+            if (sound == nullptr || sound->midi) {
+                preview_.stop();
+                return;
+            }
+            const engine::TransportState now = models_.engine.transport().state();
+            preview_.play(sound->file,
+                          {.tempo = now.tempo, .signature = now.meter.signature});
+        };
+        browser_.on_chosen = preview;
+        browser_.on_left = [this] { preview_.stop(); };
+        preview_controls_.on_again = [this, preview] {
+            if (const BrowserModel::Item* const item = browser_.chosen()) {
+                preview(*item);
+            }
+        };
+        preview_controls_.on_message = browser_.on_message;
+        browser_.set_footer(&preview_controls_, PreviewControls::height);
         detail_.on_height_dragged = [this](int height) {
             choices_.own_lower_height() = std::max(1, height);
             // What the window has room for, so that a drag back moves it at once.
@@ -828,6 +878,35 @@ public:
         if (ran && !consolidator_.running()) {
             grid_.show_message(failure.empty() ? "The clips are consolidated." : failure);
         }
+        if (const std::string said = freezing_.poll(); !said.empty()) {
+            grid_.show_message(said);
+        }
+    }
+    // Of a clip in a Slot; or of what is selected on the Timeline, or else the tracks.
+    void show_bounce(std::optional<engine::ClipId> clip)
+    {
+        const engine::Project& project = session_.project();
+        std::vector<engine::TrackSpan> spans;
+        if (const auto& time = timeline_editor_.time()) {
+            for (const engine::TrackId track : time->tracks) {
+                spans.push_back({.track = track, .from = time->from, .to = time->to});
+            }
+        } else {
+            for (const engine::Track& track : project.tracks()) {
+                if (const auto span =
+                        engine::span_of(project, track.id, timeline_editor_.clips())) {
+                    spans.push_back(*span);
+                }
+            }
+        }
+        if (bounce_window_ == nullptr) {
+            bounce_window_ = std::make_unique<BounceWindow>("Bounce", *this, keys_, freezing_);
+        }
+        bounce_window_->page().begin(
+            clip                                     ? offer_of_clip(project, *clip)
+            : !spans.empty() && timeline_.isVisible() ? offer_of_spans(project, std::move(spans))
+                                                      : offer_of_tracks(project, grid_tracks_.selected_track_ids()));
+        bounce_window_->bring_forward();
     }
     // What a recording has come to (UI-130).
     void show_recorded(const RecordModel::Result& result)
@@ -851,6 +930,7 @@ public:
         mixer_.show_layout(choices_.layout);
         detail_.show_layout(choices_.layout);
         left_.show_large(choices_.layout == WindowLayout::perform);
+        left_.show_browser(choices_.browser);
         left_.show_open(now.left_open);
         detail_.show_filled(choices_.lower_fills);
         grid_.setVisible(!choices_.lower_fills);
@@ -874,6 +954,69 @@ public:
         patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
         place_problems();
         place_find();
+    }
+
+    // ---- The browser (BRW-1) -------------------------------------------------------------
+
+    [[nodiscard]] bool browser_open() const { return choices_.browser && frame().left_open; }
+    void show_browser(bool shown) { open_left(shown, true); }
+    // The left panel, open or folded, and what is in it.
+    void open_left(bool open, bool browser)
+    {
+        const bool was = browser_open();
+        const bool had_keys = browser_.hasKeyboardFocus(true);
+        choices_.browser = browser;
+        if (browser && choices_.layout == WindowLayout::perform) {
+            choices_.browser_in_perform = open;
+        } else {
+            choices_.left_open = open;
+        }
+        changed();
+        if (browser_open() && !was) {
+            browser_.open();
+        } else if (was && !browser_open()) {
+            browser_.close();
+            if (had_keys) {
+                focus_on(choices_.timeline ? static_cast<juce::Component&>(timeline_) : grid_);
+            }
+        }
+    }
+    void drag_from_browser(BrowserPanel::Drag what, const BrowserModel::Item& item,
+                           juce::Point<int> screen)
+    {
+        if (what == BrowserPanel::Drag::end) {
+            drag_sign_.setVisible(false);
+            timeline_.fileDragExit({});
+            return;
+        }
+        using Place = BrowserModel::Place;
+        const auto within = [screen](const juce::Component& part) {
+            return part.isShowing() && part.getScreenBounds().contains(screen);
+        };
+        std::optional<Place> place;
+        if (within(detail_)) {
+            place = Place{.kind = Place::Kind::chain};
+        } else if (within(timeline_)) {
+            place = timeline_.place_at(screen);
+        } else if (within(grid_)) {
+            place = grid_.place_at(screen);
+        }
+        const Place to = place.value_or(Place{});
+        if (what == BrowserPanel::Drag::over) {
+            drag_sign_.show(utf8(item.name), utf8(browser_model_.refused(item, to)),
+                            getLocalPoint(nullptr, screen));
+            drag_sign_.toFront(false);
+            // Where a sound would be on the Timeline, a bar long until it is known.
+            const auto at = timeline_.getLocalPoint(nullptr, screen);
+            if (to.kind == Place::Kind::timeline
+                && std::holds_alternative<BrowserModel::Sound>(item.what)) {
+                timeline_.fileDragMove({}, at.x, at.y);
+            } else {
+                timeline_.fileDragExit({});
+            }
+        } else if (!within(browser_)) { // back where it came from is no mistake
+            grid_.show_message(browser_model_.put(item, to));
+        }
     }
 
     // Finds something by its name (UI-77).
@@ -1114,6 +1257,9 @@ private:
     PlacesModel& places_;
     TimelineEditor& timeline_editor_;
     Consolidator& consolidator_;
+    FreezeModel& freezing_;
+    GridModel& grid_tracks_;
+    std::unique_ptr<BounceWindow> bounce_window_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
     TransportBar transport_bar_;
@@ -1127,6 +1273,11 @@ private:
     ControllerMapModel& controllers_;
     ControllerMapView mappings_;
     DetailArea detail_; // shows the seven views above
+    BrowserModel browser_model_;
+    BrowserPanel browser_;
+    BrowserPreview preview_;
+    PreviewControls preview_controls_;
+    DragSign drag_sign_;
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
@@ -1169,14 +1320,19 @@ public:
             menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
-            menu.addSeparator();
-            menu.addCommandItem(&commands_, launch_command);
-            menu.addCommandItem(&commands_, stop_all_command);
-            menu.addCommandItem(&commands_, all_back_command);
             menu.addCommandItem(&commands_, stop_all_sound_command);
-            menu.addCommandItem(&commands_, cancel_launches_command);
-            menu.addCommandItem(&commands_, next_scene_command);
-            menu.addCommandItem(&commands_, previous_scene_command);
+            menu.addSeparator();
+            // With a Group selected there are its items too: a menu as tall as the screen opens over
+            // the pointer, and closes as the button is let go of.
+            juce::PopupMenu launching;
+            launching.addCommandItem(&commands_, launch_command);
+            launching.addCommandItem(&commands_, stop_all_command);
+            launching.addCommandItem(&commands_, all_back_command);
+            launching.addCommandItem(&commands_, cancel_launches_command);
+            launching.addCommandItem(&commands_, next_scene_command);
+            launching.addCommandItem(&commands_, previous_scene_command);
+            menu.addSubMenu("Launching", launching);
+            menu.addSeparator();
             menu.addCommandItem(&commands_, cut_command);
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
@@ -1251,6 +1407,7 @@ public:
             menu.addCommandItem(&commands_, zoom_out_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, patch_view_command);
+            menu.addCommandItem(&commands_, browser_command);
             menu.addCommandItem(&commands_, map_controllers_command);
             menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
@@ -1266,6 +1423,9 @@ public:
         menu.addSeparator();
         menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
+        // Not in Edit, which with what is selected is as tall as a screen.
+        menu.addCommandItem(&commands_, tuning_command);
+        menu.addCommandItem(&commands_, tempo_sync_command);
         project_items_(menu);
         menu.addCommandItem(&commands_, settings_command);
         menu.addCommandItem(&commands_, report_command);
@@ -1285,6 +1445,7 @@ private:
 class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(ProjectModels& models, StatusModel& status, AudioController& audio,
+               BrowserLibrary& library,
                juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_settings, FrameChoices& choices,
                std::function<void()> keep_choices, TimelineLooks looks)
@@ -1293,7 +1454,7 @@ public:
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           models_(models), status_(status), session_(models.session), audio_(audio),
-          keys_(*commands.getKeyMappings()), menu_(menu),
+          library_(library), keys_(*commands.getKeyMappings()), menu_(menu),
           show_settings_(std::move(show_settings)), choices_(choices),
           keep_choices_(std::move(keep_choices)), looks_(std::move(looks))
     {
@@ -1332,7 +1493,7 @@ public:
     {
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
-        setContentOwned(new MainView(models_, models_.open(), status_, audio_, keys_, menu_,
+        setContentOwned(new MainView(models_, models_.open(), status_, audio_, library_, keys_, menu_,
                                      show_settings_, choices_, keep_choices_,
                                      looks_),
                         false);
@@ -1372,6 +1533,7 @@ private:
     StatusModel& status_;
     ProjectSession& session_;
     AudioController& audio_;
+    BrowserLibrary& library_;
     juce::KeyListener& keys_; // the keys of the menu commands
     juce::MenuBarModel& menu_;
     std::function<void()> show_settings_;
@@ -1469,7 +1631,8 @@ public:
             menu.addSeparator();
         });
         start_plugin_scan();
-        window_ = std::make_unique<MainWindow>(*models_, status_, audio_, commands_, *menu_,
+        window_ = std::make_unique<MainWindow>(*models_, status_, audio_, *library_, commands_,
+                                               *menu_,
                                                [this] { show_settings(); }, choices_,
                                                [this] { keep_choices(); },
                                                TimelineLooks{
@@ -1493,6 +1656,11 @@ public:
         upkeep_timer_.start(upkeep_milliseconds, [this] {
             poll_plugin_scan();
             upkeep_->tick();
+            if (const std::string said =
+                    models_->tempo_sync.follow(audio_.output_latency_frames());
+                !said.empty() && window_ != nullptr && window_->grid() != nullptr) {
+                window_->grid()->show_message(said);
+            }
             models_->editors.follow();
         });
         edits_timer_.start(edits_milliseconds, [this] {
@@ -1565,6 +1733,8 @@ public:
         export_window_.reset();
         export_.reset();
         unused_files_window_.reset();
+        tuning_window_.reset();
+        tempo_sync_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1676,6 +1846,16 @@ public:
                          "File", 0);
             info.setActive(session_ != nullptr);
             break;
+        case tuning_command:
+            info.setInfo("Tuning...",
+                         "The tuning of the Project and of its MIDI Tracks", "File", 0);
+            info.setActive(session_ != nullptr);
+            break;
+        case tempo_sync_command:
+            info.setInfo("Tempo sync...",
+                         "Shares the tempo and the beat with others on the network", "File", 0);
+            info.setActive(session_ != nullptr);
+            break;
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::spaceKey, 0);
@@ -1725,6 +1905,14 @@ public:
         case find_command:
             info.setInfo("Find...", "Finds a track, Scene, clip or device by its name", "Edit", 0);
             info.addDefaultKeypress('f', command);
+            info.setActive(main_view() != nullptr);
+            break;
+        case browser_command:
+            info.setInfo("Browser",
+                         "Opens or closes the browser: sounds, Devices, plugins, presets and grooves",
+                         "View", 0);
+            info.addDefaultKeypress('b', command | juce::ModifierKeys::altModifier);
+            info.setTicked(main_view() != nullptr && main_view()->browser_open());
             info.setActive(main_view() != nullptr);
             break;
         case fill_command:
@@ -2157,6 +2345,12 @@ public:
         case remove_unused_command:
             show_unused_files();
             return true;
+        case tuning_command:
+            show_tuning();
+            return true;
+        case tempo_sync_command:
+            show_tempo_sync();
+            return true;
         case play_stop_command:
             if (const engine::TransportState state = engine_.transport().state();
                 state.playing || state.count_in > 0) {
@@ -2185,6 +2379,12 @@ public:
         case find_command:
             if (main_view() != nullptr) {
                 main_view()->find();
+            }
+            return true;
+        case browser_command:
+            if (main_view() != nullptr) {
+                main_view()->show_browser(!main_view()->browser_open());
+                commands_.commandStatusChanged();
             }
             return true;
         case fill_command:
@@ -2430,6 +2630,8 @@ private:
         models_ = std::make_unique<ProjectModels>(
             *session_, engine_, plugins_->catalog(), path_of(settings_folder()),
             [this] { return device_ports_of(audio_.settings()); });
+        models_->tempo_sync.show_window = [this] { show_tempo_sync(); };
+        models_->tempo_sync.clock_off = [this] { stop_following_clock(); };
         models_->controller_commands = {
             .mappings = &command_mappings_,
             .changed = [this] { keep_command_mappings(); },
@@ -2439,6 +2641,33 @@ private:
                 return info.shortName.toStdString();
             }};
         plugins_->start();
+        library_ = std::make_unique<BrowserLibrary>(path_of(settings_folder()));
+    }
+
+    void show_plugin_problems()
+    {
+        std::vector<std::string> problems = plugins_->catalog().problems();
+        for (std::string& problem : library_->preset_problems()) {
+            problems.push_back(std::move(problem));
+        }
+        status_.replace(engine::ProblemKind::plugin_scan, problems);
+    }
+    // The presets that the plugins keep themselves, for the browser (BRW-9).
+    void find_plugin_presets()
+    {
+        PluginPresetService::Setup setup;
+        for (const engine::PluginInfo& plugin : plugins_->catalog().plugins()) {
+            if (plugin.format == engine::PluginFormat::clap
+                && std::ranges::count(setup.clap_files, plugin.file) == 0) {
+                setup.clap_files.push_back(plugin.file);
+            }
+        }
+        setup.vst3_folders =
+            engine::standard_vst3_preset_folders(engine::scan_environment_from_process());
+        setup.options.scanner = plugin_programs_beside(path_of(juce::File::getSpecialLocation(
+                                                           juce::File::currentExecutableFile)))
+                                    .scanner;
+        library_->find_presets(std::move(setup));
     }
 
     // Takes a finished scan, sets the engine's hosting, and says in the status
@@ -2450,7 +2679,17 @@ private:
         try {
             if (plugins_->poll()) {
                 plugin_settings_->scan_landed();
-                status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
+                show_plugin_problems();
+                presets_asked_ = false;
+            }
+            if (library_->poll()) {
+                show_plugin_problems();
+            }
+            // Not before the browser is wanted: it starts a process for each plugin file.
+            if (!presets_asked_ && !plugins_->scanning() && plugins_->catalog().scanned()
+                && main_view() != nullptr && main_view()->browser_open()) {
+                presets_asked_ = true;
+                find_plugin_presets();
             }
         } catch (const std::exception& problem) {
             // A timer callback: nothing may escape into JUCE.
@@ -2678,6 +2917,40 @@ private:
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("History: ") + problem.what());
         }
+    }
+
+    // Tunings (SCL-3).
+    void show_tuning()
+    {
+        if (tuning_window_ == nullptr) {
+            tuning_window_ = std::make_unique<TuningWindow>(
+                "Tuning", *window_, *commands_.getKeyMappings(), models_->tunings);
+        } else {
+            tuning_window_->page().look();
+        }
+        tuning_window_->bring_forward();
+    }
+
+    // Tempo sync (SYNC-19).
+    void show_tempo_sync()
+    {
+        if (tempo_sync_window_ == nullptr) {
+            tempo_sync_window_ = std::make_unique<TempoSyncWindow>(
+                "Tempo sync", *window_, *commands_.getKeyMappings(), models_->tempo_sync);
+        }
+        tempo_sync_window_->bring_forward();
+    }
+    // Of a MIDI input or of the CV inputs, in the settings (SYNC-23).
+    void stop_following_clock()
+    {
+        const auto rows = midi_ports_->rows();
+        const auto source = std::ranges::find_if(rows, [](const MidiPortSettingsModel::Row& row) {
+            return row.direction == PortDirection::input && row.choice.sync;
+        }); // the only one
+        if (source != rows.end()) {
+            (void)midi_ports_->set_sync(static_cast<std::size_t>(source - rows.begin()), false);
+        }
+        audio_.stop_following_clock();
     }
 
     // Remove unused files (PRJ-51).
@@ -3227,6 +3500,8 @@ private:
     CommandMappings command_mappings_;
     ControllerAnswers answers_{engine_};
     std::unique_ptr<ProjectModels> models_;
+    std::unique_ptr<BrowserLibrary> library_;
+    bool presets_asked_ = false; // since the last scan
     // Polls the plugin scan and does the engine's and the status's upkeep.
     PollTimer upkeep_timer_;
     // Hands the engine the last of a drag (ProjectEditor::poll()).
@@ -3241,6 +3516,8 @@ private:
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<UnusedFilesWindow> unused_files_window_;
+    std::unique_ptr<TuningWindow> tuning_window_;
+    std::unique_ptr<TempoSyncWindow> tempo_sync_window_;
     const CrashReports reports_{path_of(settings_folder()) / "reports"};
     const std::string system_ = system_text();
     // How many steps there were and where in them it stood, when last looked at.

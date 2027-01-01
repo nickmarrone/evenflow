@@ -22,8 +22,11 @@ says "None:" and why.
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
+| `Browser` in the menu *View*, `Ctrl+Alt+B` | A loop is found in the browser and put into a Slot without the mouse |
+| `Tempo sync...` in the menu *File* | Tempo sync is switched on in its window, and says who is there |
+| `Tuning...` in the menu *File* | The Project and a track are tuned in the window Tuning |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
-| `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
+| `All Back to Timeline` in the menu *Edit* > *Launching*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
 | `Arm` in the menu *Edit* > *Timeline*, `Ctrl+J` | A Slot is recorded and looped, and a take chosen, without the mouse |
 | `Quantize` in the menu *Edit* > *Clips and Time*, `Ctrl+U` | Anchors are set on the transients, and the hits quantized, from the bar over the waveform |
 | `Punch` in the menu *Edit* > *Timeline*, `Ctrl+Shift+P` | Bars are counted in, and Punch records the loop range alone |
@@ -62,11 +65,11 @@ says "None:" and why.
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
-| `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Launch Selection`, `Return`, in *Edit > Launching* | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right`, in *Edit > Clips and Time* | A clip is played from a place in it, and nudged |
-| `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
+| `Launching` in the menu *Edit*; `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
-| `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
+| `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.`, in *Edit > Launching* | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Automation Follows Clips` in *Edit > Clips and Time* | Clips take their automation along until that is switched off |
@@ -80,6 +83,28 @@ says "None:" and why.
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted; The strip that was clicked is copied, duplicated and deleted, whatever its kind |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
+
+## The browser (`browser_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Browser` in the menu View, `Ctrl+Alt+B`, `Search the browser`, `+ Folder` (`Add a folder with sounds to the browser`), `How many are found`, `Where the browser looks`, `Found in the browser`, `Chosen in the browser` | A loop is found in the browser and put into a Slot without the mouse |
+| `Sounds`, `Devices`, `Plugins`, `Presets`, `Grooves`, `This Project` | Devices are dragged from the browser, which can be made wider |
+| `Tunings` | The Project and a track are tuned in the window Tuning |
+| `Put it in`, `Load`, `Apply`, `Go to it` | Sounds are swapped with the arrows, and have a star and tags; Devices are dragged from the browser, which can be made wider |
+| `About it`, `Swap with the arrows`, `Tags...`, `Tags`, `Favourite`, `Clear the search`, `Folders of the browser` (`...`, `Take it out of the browser`, `No folder yet`) | Sounds are swapped with the arrows, and have a star and tags |
+
+## What is dragged from the browser (`drag_sign`)
+
+| Control | Test |
+| --- | --- |
+| `Dragged from the browser` | Devices are dragged from the browser, which can be made wider |
+
+## The preview in the browser (`preview_controls`)
+
+| Control | Test |
+| --- | --- |
+| `Preview`, `In time`, `Preview volume` | A sound is heard as it is chosen in the browser |
 
 ## Finding something (`find_panel`)
 
@@ -124,6 +149,7 @@ says "None:" and why.
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
 | `Release` (`Release tempo`, `Release time signature`) | A tempo typed against the Timeline is held until its release |
 | `Tempo source` | A MIDI port's switches and offset are set |
+| `Tempo sync` (`Off`, `1 other`) | Tempo sync is switched on in its window, and says who is there |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
@@ -151,6 +177,9 @@ says "None:" and why.
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
 | `Clear sound` | Clear sound ends what goes round in the effects of a track and of Main |
+| `Freeze`, `Unfreeze`, `Freeze again`, `Bounce...` in a track's menu | A Group is frozen, and one track of it unfrozen; Clips are bounced to a new track and in place |
+| `Cancel ` and how far freezing is, in a track's menu | None: rendering is over before a test can reach the menu; the tests of the app without its window cancel it |
+| `Bounce...` in a clip's menu | Clips are bounced to a new track and in place |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
@@ -357,6 +386,8 @@ says "None:" and why.
 | `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
 | `Scope` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Add <part>`, `Remove Last <part>` in the menu of a module | Rows of gates are drawn |
+| `Record Voltage...` in the menu of an output's jack | A voltage is armed at its jack and recorded into the Lane of what it moves |
+| `Per Voice` in the menu of a module | A module gets a copy for each voice, and its cable into one without says mono |
 
 ## The mappings of controllers (`controller_map_view`)
 
@@ -409,6 +440,7 @@ says "None:" and why.
 | `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
 | `<module>`, `This track`, `Notes and voices`, `Project`, `Add to this track` (`+ Add`), `Add to the Project` | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
 | `Map` and `Remove` in a module's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `CV`, `Browser`, `Open the browser`, `Width of the browser` | Devices are dragged from the browser, which can be made wider |
 | `Hardware CV outs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
 
 ## Patch view (`patch_view`)
@@ -429,6 +461,12 @@ says "None:" and why.
 | `Scene`, `Sets the tempo` (`Tempo`), `Scene tempo`; `Sets the time signature` (`Time signature`), `Scene beats in a bar`, `Scene beat length`; `Scene shown` | A Scene sets the tempo and the time signature as it starts |
 | `Scene name`, `Scene colour` (`Default`), `Launch` (`Launch the Scene`), `Capture playing clips`; `Launching it does this` | The Scene tab sets a Scene, launches it and says what that does |
 | `Scene tempo ignored` | None: it needs a MIDI clock; "While a MIDI clock is followed a Scene's tempo is ignored" checks when it shows |
+
+## Recording a voltage (`voltage_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Recording a voltage`, `Voltage that is recorded`, `Armed`; `Lane`, `Clip Modulation`, `Audio`; `Record into`, `About this way to record`; `One`, `Per voice`, `About its cables` | A voltage is armed at its jack and recorded into the Lane of what it moves |
 
 ## The chain (`chain_view`)
 
@@ -469,7 +507,7 @@ says "None:" and why.
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
-| `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
+| `CV level` in the menu of `+ Device`: `Output`, `Sound as a voltage`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
@@ -689,6 +727,31 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured; What a cable brings back is measured, and an Outboard is heard over it |
+
+## Frozen tracks (`frozen_parts`)
+
+| Control | Test |
+| --- | --- |
+| `Frozen`, the card before the Devices, with `Unfreeze`, `Freeze again` and `About the frozen sound`; `<Track>: Frozen` in a row and a strip | A Group is frozen, and one track of it unfrozen |
+
+## Bounce (`bounce_window`)
+
+| Control | Test |
+| --- | --- |
+| `What`, `Taken` (`Before effects`, `After effects`, `After the strip`), `Goes` (`To a new track`, `In place`), `Tail: let it ring out`, `About the bounce`, `Bounce`, `Cancel` | Clips are bounced to a new track and in place |
+| `Loop` (`With the tail of the time before`, `The first time round`) | None: it only sets what the test "The loop of a bounced Slot has no seam" goes through |
+
+## Tuning (`tuning_window`)
+
+| Control | Test |
+| --- | --- |
+| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings` | The Project and a track are tuned in the window Tuning |
+
+## Tempo sync (`tempo_sync_window`)
+
+| Control | Test |
+| --- | --- |
+| `Tempo sync` (`On`), `Who is there`, `Start and stop together`, `Starts on every`, `Tempo from the others`, `Release the tempo` (`Release`), `About Tempo sync` | Tempo sync is switched on in its window, and says who is there |
 
 ## Remove unused files (`unused_files_window`)
 

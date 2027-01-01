@@ -163,6 +163,7 @@ public:
     }
 
     [[nodiscard]] bool takes_sidechain() const { return plugin_->takes_sidechain(); }
+    [[nodiscard]] bool tunes_notes() const { return plugin_->tunes_notes(); }
 
     // What the plugin reports (LAT-1); 0 if there is none, or none active.
     [[nodiscard]] std::uint32_t latency() { return active_ ? plugin_->latency() : 0; }
@@ -797,6 +798,7 @@ private:
                 throw std::runtime_error("unknown plugin format");
             }
             shared_.takes_sidechain = instance.takes_sidechain() ? 1u : 0u;
+            shared_.tunes_notes = instance.tunes_notes() ? 1u : 0u;
             return;
         }
         case protocol::Command::activate:

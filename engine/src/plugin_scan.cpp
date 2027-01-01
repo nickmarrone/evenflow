@@ -4,6 +4,8 @@
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 
+#include <evenflow/engine/plugin_presets.hpp>
+
 #include "process.hpp"
 
 #include <algorithm>
@@ -132,6 +134,37 @@ void append_plugin_line(std::string& out, const PluginInfo& plugin)
         append_field(out, feature);
     }
     out += '\n';
+}
+
+void append_preset_line(std::string& out, const PluginPreset& preset)
+{
+    out += "preset\t";
+    out += plugin_format_word(preset.format);
+    for (const std::string& field :
+         {preset.plugin, preset.name, preset.maker, utf8(preset.file), preset.key}) {
+        out += '\t';
+        append_field(out, field);
+    }
+    for (const std::string& feature : preset.features) {
+        out += '\t';
+        append_field(out, feature);
+    }
+    out += '\n';
+}
+
+std::optional<PluginPreset> preset_from_fields(const std::vector<std::string>& fields)
+{
+    const auto format = fields.size() >= 7 ? plugin_format_from_word(fields[1]) : std::nullopt;
+    if (!format) {
+        return std::nullopt;
+    }
+    return PluginPreset{.format = *format,
+                        .plugin = fields[2],
+                        .name = fields[3],
+                        .maker = fields[4],
+                        .features = {fields.begin() + 7, fields.end()},
+                        .file = path_from_utf8(fields[5]),
+                        .key = fields[6]};
 }
 
 // The fields of a "plugin" line, `file` left empty. Lines written before the
@@ -309,6 +342,9 @@ std::string encode_scanner_output(const ScannerOutput& output)
     for (const PluginInfo& plugin : output.plugins) {
         append_plugin_line(text, plugin);
     }
+    for (const PluginPreset& preset : output.presets) {
+        append_preset_line(text, preset);
+    }
     text += "end\n";
     return text;
 }
@@ -325,6 +361,13 @@ std::optional<ScannerOutput> decode_scanner_output(std::string_view text)
         if ((*fields)[0] == "error" && fields->size() == 2 && !output.error) {
             output.error = (*fields)[1];
             return true;
+        }
+        if ((*fields)[0] == "preset") {
+            auto preset = preset_from_fields(*fields);
+            if (preset) {
+                output.presets.push_back(std::move(*preset));
+            }
+            return preset.has_value();
         }
         auto plugin = plugin_from_fields(*fields);
         if (!plugin) {
@@ -544,13 +587,17 @@ std::vector<fs::path> find_plugin_files(std::span<const ScanFolder> folders)
 
 // ---- Asking one file --------------------------------------------------------
 
-FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
+namespace {
+
+// What a scanner's process tells of the file: its plugins, or its presets.
+struct Answer {
+    ScannerOutput output;
+    std::optional<ScanFailure> failure;
+};
+Answer ask_scanner(const fs::path& file, const ScanOptions& options, bool presets)
 {
-    FileScan scan;
     const auto fail = [&](ScanFailureKind kind, std::string detail) {
-        scan.plugins.clear();
-        scan.failure = failure_of(file, kind, std::move(detail));
-        return scan;
+        return Answer{.output = {}, .failure = failure_of(file, kind, std::move(detail))};
     };
 
     std::error_code error;
@@ -560,8 +607,12 @@ FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
                     "no temporary folder: " + error.message());
     }
 
-    const detail::ProcessOutcome outcome = detail::run_process(
-        options.scanner, {file, result_path, std::to_string(ipc::current_process_id())}, options.timeout, options.cancel);
+    std::vector<fs::path> arguments{file, result_path, std::to_string(ipc::current_process_id())};
+    if (presets) {
+        arguments.emplace_back(scanner_presets_word);
+    }
+    const detail::ProcessOutcome outcome =
+        detail::run_process(options.scanner, arguments, options.timeout, options.cancel);
     const std::optional<std::string> text = read_whole_file(result_path);
     fs::remove(result_path, error);
 
@@ -584,7 +635,7 @@ FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
         return fail(ScanFailureKind::crashed,
                     "the scan exited with code " + std::to_string(outcome.exit_code));
     }
-    const std::optional<ScannerOutput> output =
+    std::optional<ScannerOutput> output =
         text ? decode_scanner_output(*text) : std::nullopt;
     if (!output) {
         return fail(ScanFailureKind::bad_output, "the scan gave no readable answer");
@@ -594,11 +645,24 @@ FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
                     output->error ? *output->error : "cannot be loaded as a plugin");
     }
 
-    scan.plugins = output->plugins;
-    for (PluginInfo& plugin : scan.plugins) {
+    return {.output = std::move(*output), .failure = std::nullopt};
+}
+
+} // namespace
+
+FileScan scan_plugin_file(const fs::path& file, const ScanOptions& options)
+{
+    Answer answer = ask_scanner(file, options, false);
+    for (PluginInfo& plugin : answer.output.plugins) {
         plugin.file = file;
     }
-    return scan;
+    return {.plugins = std::move(answer.output.plugins), .failure = std::move(answer.failure)};
+}
+
+PresetScan ask_for_presets(const fs::path& file, const ScanOptions& options)
+{
+    Answer answer = ask_scanner(file, options, true);
+    return {.presets = std::move(answer.output.presets), .failure = std::move(answer.failure)};
 }
 
 // ---- The cache --------------------------------------------------------------

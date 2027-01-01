@@ -2,6 +2,7 @@
 #pragma once
 
 #include "fold_button.hpp"
+#include "look_and_feel.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/engine/cv.hpp>
@@ -57,6 +58,11 @@ public:
     void scroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel);
     std::function<void(const engine::ModulationSource&)> on_select;
     std::function<void()> on_fold;
+    // The browser stands in the same place, behind a tab (BRW-1). It must outlive the panel.
+    void add_browser(juce::Component& browser);
+    void show_browser(bool shown);
+    std::function<void(bool shown)> on_browser; // a tab, or the glass of the folded panel
+    std::function<void(int width)> on_width_dragged; // while the browser is open
     // What an edit said, if it was not made.
     std::function<void(const std::string& message)> on_message;
 
@@ -67,6 +73,8 @@ private:
     class SourceRow;
     class GroupHead;
     class CvList;
+    class Glass;
+    class Edge;
     using Kind = ModulationModel::SourceGroup::Kind;
 
     void timerCallback() override;
@@ -84,6 +92,12 @@ private:
     const engine::Engine& engine_;
     std::function<std::vector<engine::CvOutput>()> cv_outputs_;
     FoldButton fold_{"left panel"};
+    TabButton cv_tab_{"CV"};
+    TabButton browser_tab_{"Browser"};
+    std::unique_ptr<Glass> glass_;
+    std::unique_ptr<Edge> edge_;
+    juce::Component* browser_ = nullptr;
+    bool browser_shown_ = false;
     juce::Viewport viewport_;
     juce::Component list_;
     std::vector<ModulationModel::SourceGroup> groups_;

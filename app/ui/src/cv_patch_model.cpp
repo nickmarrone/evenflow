@@ -97,7 +97,7 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
 bool on_card(const engine::ModulatorKind& kind, std::size_t setting, std::size_t picked)
 {
     if (std::holds_alternative<engine::Quantizer>(kind)) {
-        return setting < engine::Quantizer::notes;
+        return setting < engine::Quantizer::notes || setting == engine::Quantizer::tuned;
     }
     if (std::holds_alternative<engine::Segments>(kind)) {
         using S = engine::Segments;
@@ -371,7 +371,10 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                                                   .tag = project.tag_of(first),
                                                   .kind = modulation_.kind_of(first),
                                                   .colour = module.colour,
-                                                  .on = module.on});
+                                                  .on = module.on,
+                                                  .can_be_per_voice =
+                                                      project.can_be_per_voice(module.id),
+                                                  .per_voice = project.per_voice(module.id)});
         const auto add = [&](const engine::ModulationDestination& to, std::string_view name,
                              Signal signal, bool always,
                              std::optional<std::size_t> of = {}) {
@@ -551,6 +554,10 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                 begins->card ? view.card(*begins->card)->tag : std::string());
         }
         view.cables.push_back({.id = id, .from = *begins, .to = *ends, .signal = signal});
+        if (const auto* const source = std::get_if<engine::ModulationSource>(&from)) {
+            const auto* const moved = std::get_if<engine::ModulationDestination>(&to);
+            view.cables.back().mono = moved != nullptr && modulation_.mono(*source, *moved);
+        }
     };
     for (const engine::ModulationAmount& amount : project.amounts()) {
         join(amount.id, amount.source, amount.destination, app::signal_of(project, amount.source),

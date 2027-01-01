@@ -13,6 +13,7 @@
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/cue_output.hpp>
+#include <evenflow/engine/sound_preview.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
@@ -27,6 +28,7 @@
 #include <evenflow/engine/recorder.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
+#include <evenflow/engine/tempo_sync.hpp>
 #include <evenflow/engine/transport.hpp>
 
 #include <array>
@@ -318,12 +320,17 @@ public:
 
     // The transport, for the UI to send commands to and read the state of.
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
+    // The tempo and the beat shared over the network (SYNC-19). It rests while a clock is
+    // followed.
+    [[nodiscard]] TempoSync& tempo_sync() noexcept { return tempo_sync_; }
 
     // The metronome (TR-7): its on/off, volume and output are set from any
     // thread. It follows the time signature of the Project last handed over
     // by update() (TR-5).
     [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
     [[nodiscard]] const Metronome& metronome() const noexcept { return metronome_; }
+    // The sound that the browser plays, on the cue output or else on Main (BRW-8).
+    [[nodiscard]] SoundPreview& sound_preview() noexcept { return preview_; }
     // The volume and the mix of the headphones (CUE-3), from any thread.
     [[nodiscard]] CueOutput& cue_output() noexcept { return cue_output_; }
     [[nodiscard]] const CueOutput& cue_output() const noexcept { return cue_output_; }
@@ -931,6 +938,7 @@ private:
     Transport transport_;
     Metronome metronome_;
     CueOutput cue_output_;
+    SoundPreview preview_;
     std::vector<TrackId> cued_; // UI thread
     PerformanceMonitor performance_;
     SpscQueue<Problem, problem_capacity> problems_;
@@ -1118,6 +1126,8 @@ private:
     // hears it.
     ClockSource clock_source_;
     IncomingClock incoming_clock_;
+    TempoSync tempo_sync_;
+    Tick bar_ = TimeSignature{}.ticks_per_bar(); // of the block before
     CvClockGates cv_clock_gates_;
     // Its messages in the block, as late as the port's offset makes them (SYNC-3).
     MidiBuffer clock_messages_;
@@ -1130,6 +1140,8 @@ private:
     std::vector<double> click_; // the metronome, mono
     std::vector<double> cue_left_;
     std::vector<double> cue_right_;
+    std::vector<double> preview_left_; // and the click with it, for the cue output
+    std::vector<double> preview_right_;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;

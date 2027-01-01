@@ -54,6 +54,9 @@ public:
     // How late what comes in on these of the device's channels is after the outputs (LAT-6).
     [[nodiscard]] std::uint64_t round_trip_frames(const std::vector<std::uint32_t>& inputs) const;
 
+    // The CV inputs are no clock source any more (SYNC-23).
+    void stop_following_clock();
+
     // Keeps pitch tables with the CV outputs they were made for (TUN-10).
     void keep_pitch_tables(const std::vector<std::pair<std::string, engine::PitchTable>>& tables);
 

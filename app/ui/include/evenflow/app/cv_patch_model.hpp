@@ -85,6 +85,9 @@ public:
         look::Source kind{};
         std::optional<engine::Colour> colour{};
         bool on = true;
+        // Whether there can be a copy of it for each voice, and is now (TOOL-73).
+        bool can_be_per_voice = false;
+        bool per_voice = false;
         // Those that show on the card: the jacks that take volts, and of the other settings
         // the ones that something is patched to.
         std::vector<Input> inputs{};
@@ -105,6 +108,7 @@ public:
         End from{};
         End to{};
         Signal signal = Signal::cv;
+        bool mono = false; // only of the most recent note, from what is per voice (TOOL-74)
     };
     struct View {
         std::vector<Card> cards{};

@@ -6,6 +6,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/consolidator.hpp>
+#include <evenflow/app/freeze_model.hpp>
 #include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
@@ -17,8 +18,10 @@
 #include <evenflow/app/takes_model.hpp>
 #include <evenflow/app/places_model.hpp>
 #include <evenflow/app/tempo_model.hpp>
+#include <evenflow/app/tempo_sync_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_model.hpp>
+#include <evenflow/app/tuning_model.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -50,6 +53,7 @@ struct OpenProjectModels {
     TimelineEditor timeline_editor;
     TakesModel takes;
     Consolidator consolidator;
+    FreezeModel freezing;
     TempoModel tempo;
     PlacesModel places;
 };
@@ -77,6 +81,8 @@ public:
     ClipModel clips;
     MediaRelinkModel relink;
     NoteEditorModel notes;
+    TuningModel tunings;
+    TempoSyncModel tempo_sync;
 
     // What the controllers' buttons do, for each Project that is opened from now on.
     ControllerMapModel::Commands controller_commands;

@@ -41,6 +41,7 @@ public:
         bool active = true;
         bool offline = false; // its file is missing
         bool reversed = false; // it plays backwards (TED-10)
+        bool frozen = false;   // it plays what was rendered of it (FRZ-1)
         bool plays = false;
         bool with_grid = false; // its track is, so that it waits for that to come back
         std::optional<engine::Colour> colour{}; // else its track's

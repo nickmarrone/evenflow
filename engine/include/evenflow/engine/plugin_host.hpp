@@ -118,6 +118,7 @@ public:
     {
         return takes_sidechain_;
     }
+    [[nodiscard]] bool tunes_notes() const noexcept { return tunes_notes_; }
 
     // ---- Audio thread ----
 
@@ -142,6 +143,7 @@ private:
     std::uint32_t max_frames_;
     bool sidechain_;
     bool takes_sidechain_;
+    bool tunes_notes_;
     PluginParameters parameters_;
     std::vector<std::string> outputs_;
     // Audio thread.
@@ -318,6 +320,9 @@ public:
     // Whether it has an input for a sidechain (SIDE-1); false if the device has no plugin
     // loaded. Does not ask the Sandbox.
     [[nodiscard]] bool takes_sidechain(DeviceId device) const;
+    // Whether it is loaded and plays single notes at pitches between two keys (SCL-5); none
+    // if it is not loaded.
+    [[nodiscard]] std::optional<bool> tunes_notes(DeviceId device) const;
     // One of them as the engine knows it, its value the one last set, here or (as
     // of take_edits()) in the plugin's editor; none if the device has no plugin
     // loaded, or the plugin no such parameter. Does not ask the Sandbox.

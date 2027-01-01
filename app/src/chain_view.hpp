@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "frozen_parts.hpp"
 #include "painted_parts.hpp"
 #include "parameter_panel.hpp"
 #include "tab_head.hpp"
@@ -87,6 +88,10 @@ public:
     class Tools;
     class Scroll;
 
+    // The Devices of a frozen track are shown and cannot be changed (UI-164). It must outlive
+    // this.
+    void show_freezing(FreezeModel& freezing) { freezing_ = &freezing; }
+
 private:
     void timerCallback() override;
     void handleAsyncUpdate() override;
@@ -132,8 +137,12 @@ private:
                     PickName chosen, const TrackItems& tracks = {},
                     const std::vector<std::string>& taken = {});
 
+    void show_frozen();
+
     ChainModel& model_;
     ModulationModel& modulation_;
+    FreezeModel* freezing_ = nullptr;
+    FrozenCard frozen_;
     PluginEditorsModel& editors_;
     PresetsModel& presets_;
     const PluginCatalog& catalog_;

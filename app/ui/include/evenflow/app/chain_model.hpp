@@ -131,6 +131,7 @@ public:
         engine::DeviceId id{};
         CvOutputView output;
         double level_volts = 0.0;
+        bool plays_sound = false;
         // The level is beyond what the output can produce, or the output is
         // asked for more than that with what moves the level and what else
         // goes there (CV-4).
@@ -748,6 +749,8 @@ public:
     std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
                              Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};
+    // Whether the track's sound goes out there as a voltage, and not into the mix (REC-42).
+    std::string set_plays_sound(const Target& target, engine::DeviceId device, bool plays);
 
     // How far the CV output reaches, as the device has it now: the default span
     // without it.

@@ -25,6 +25,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/transients.hpp>
+#include <evenflow/engine/tuning.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -53,6 +54,13 @@ struct DestinationCopies;
 enum class TrackId : std::uint64_t {};
 enum class ClipId : std::uint64_t {};
 enum class SceneId : std::uint64_t {};
+
+// Thrown for an edit of what a frozen track plays: its Devices, notes and Stretch (FRZ-4). The
+// Project is then unchanged.
+class FrozenTrack : public std::invalid_argument {
+public:
+    using std::invalid_argument::invalid_argument;
+};
 
 // Thrown when an edit would put a clip where it cannot go: an audio clip on a
 // MIDI Track or a MIDI clip on an Audio Track (GRID-1). The Project is then
@@ -93,6 +101,24 @@ struct ClipPositions {
     friend bool operator==(const ClipPositions&, const ClipPositions&) = default;
 };
 
+// What a clip of a frozen track plays in its own place (FRZ-1): a part of a file that the track,
+// with its Devices, was rendered into. Its ticks are those of the file.
+struct FrozenSound {
+    std::filesystem::path file; // relative to the Project folder
+    // Null while the file is missing: it is then made again (FRZ-9).
+    std::shared_ptr<const AudioData> audio;
+    std::vector<Anchor> anchors;
+    Tempo tempo; // that it was rendered at (FRZ-5)
+    Tick begin = 0;
+    // Up to where it is the clip's, with its tail: it sounds until another clip begins.
+    Tick end = 0;
+    Tick tail = 0; // where that begins
+    // In a Slot: round it goes from here to `end`, once the first pass is over (FRZ-3).
+    std::optional<Tick> loop_begin{};
+
+    friend bool operator==(const FrozenSound&, const FrozenSound&) = default;
+};
+
 // What a clip has, whichever kind it is.
 struct ClipBasics {
     ClipId id{};
@@ -129,6 +155,8 @@ struct ClipBasics {
     std::vector<ClipCurve> curves{};
     // One of the Project's (GRV-3).
     std::optional<GrooveUse> groove{};
+    // Only on a frozen track.
+    std::optional<FrozenSound> frozen{};
 
     friend bool operator==(const ClipBasics&, const ClipBasics&) = default;
 };
@@ -660,8 +688,18 @@ struct Track {
     // Whether what is recorded on it lies where it was heard through the track, and not where it
     // was played (REC-13).
     bool placed_as_heard = false;
+    // Its clips play what was rendered of them, and its Devices nothing (FRZ-1).
+    bool frozen = false;
     // What the user chose for Controls in Perform, in the order chosen (PRJ-43).
     std::vector<ModulationDestination> perform_controls{};
+    // Of a MIDI Track, in place of the Project's (SCL-3).
+    std::optional<ChosenTuning> tuning{};
+    // Its Instruments, and the MIDI output it is sent to, get each note's pitch by a bend of up
+    // to so many semitones (SCL-6). Without, by what the plugin has for single notes, if any.
+    std::optional<double> bend_range{};
+    static constexpr double least_bend_range = 1.0;
+    static constexpr double most_bend_range = 96.0;
+    static constexpr double usual_bend_range = 2.0;
 
     // The Device with this id, in its chain or in a Stack there, or null if the track
     // has none. These pointers
@@ -850,11 +888,17 @@ public:
                 if (slot != nullptr && slot->clip.audio()) {
                     visit(slot->clip.audio()->file);
                 }
+                if (slot != nullptr && !slot->empty() && slot->clip->frozen) {
+                    visit(slot->clip->frozen->file);
+                }
             }
             for (const auto* const clips : {&track->timeline, &track->takes}) {
                 for (const std::shared_ptr<const TimelineClip>& clip : *clips) {
                     if (clip->clip.audio()) {
                         visit(clip->clip.audio()->file);
+                    }
+                    if (clip->clip->frozen) {
+                        visit(clip->clip->frozen->file);
                     }
                 }
             }
@@ -890,6 +934,7 @@ private:
     Crossfader crossfader_;
     std::vector<Groove> grooves_;
     double groove_amount_ = 1.0;
+    ChosenTuning tuning_;
     std::vector<Place> places_; // by their ticks
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
@@ -916,6 +961,15 @@ namespace detail {
 // How project_file.cpp reads a document into a Project (PRJ-2).
 struct ProjectFileAccess;
 } // namespace detail
+
+// A file that a part of a track was rendered into (freeze.hpp), and what plays it: a clip in a
+// Slot, or without one those on the Timeline.
+struct RenderedPart {
+    std::filesystem::path file; // where it is; from tick 0 on
+    std::optional<ClipId> in_slot{};
+    Tick length = 0; // without the tail
+    std::optional<Tick> loop_begin{};
+};
 
 // The document: the Project's tracks, Scenes and clips, kept on the UI
 // thread. The engine plays it once compiled (Engine::update()); nothing here
@@ -1328,6 +1382,21 @@ public:
     void set_crossfader(double position);
     void set_crossfade_curve(CrossfadeCurve curve) noexcept { crossfader_.curve = curve; }
 
+    // ---- Tunings (SCL-3) -----------------------------------------------------------------
+
+    // That of the Project, and with a MIDI Track's own in its place.
+    [[nodiscard]] const ChosenTuning& tuning() const noexcept { return tuning_; }
+    [[nodiscard]] const ChosenTuning& tuning_of(const Track& track) const noexcept
+    {
+        return track.tuning ? *track.tuning : tuning_;
+    }
+    void set_tuning(ChosenTuning tuning) noexcept { tuning_ = std::move(tuning); }
+    // None: as the Project. Throws std::invalid_argument for a track that has no notes, and
+    // std::out_of_range for one there is not.
+    void set_track_tuning(TrackId track, std::optional<ChosenTuning> tuning);
+    // By pitch bend, held to its range in semitones, or none. Throws as set_track_tuning().
+    void set_track_bend_range(TrackId track, std::optional<double> semitones);
+
     // ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
 
     // Those that were copied into the Project to be used, in the order they came.
@@ -1582,6 +1651,27 @@ public:
 
     // Removes the Device, and the Amounts that reach it (MOD-12).
     void remove_device(TrackId track, DeviceId device);
+
+    // Freezes an Audio or a MIDI Track (FRZ-1) with what freeze_plan() had rendered. Its Devices
+    // cannot be changed until it is unfrozen, which leaves the document as it was. Throws
+    // std::invalid_argument for another track, and AudioFileError for a file that cannot be read.
+    void freeze(TrackId track, const std::vector<RenderedPart>& parts);
+    void unfreeze(TrackId track);
+    // For Bounce (BNC-1). An Audio Track without clips or Devices right after this one, in the
+    // same Group, whose strip and Sends are set as its are if `as_loud`, and else so that the
+    // strip leaves a sound in the middle as loud as it is.
+    TrackId add_track_for_bounce(TrackId of, std::string name, bool as_loud);
+    // The track without the Devices that its bounced clips went through: all of them, or if they
+    // were taken before the effects, all but those. A MIDI Track loses its clips and becomes an
+    // Audio Track. It is not frozen any more.
+    void leave_out_bounced(TrackId track, bool effects_too);
+    // Of the frozen tracks, those with a clip whose rendered file is missing or cannot be read:
+    // they are silent there until it is made again (FRZ-9).
+    [[nodiscard]] std::vector<TrackId> tracks_to_freeze_again() const;
+    [[nodiscard]] bool any_frozen() const noexcept;
+    // The document as the engine plays it: a frozen track is an Audio Track without Devices or
+    // an input, whose clips are the rendered ones, and nothing refers to what it lacks.
+    [[nodiscard]] Project as_played() const;
     // Empties the track's Instrument position, whatever is there, if anything;
     // the Amounts that reach it go too.
     void remove_instrument(TrackId track);
@@ -1898,9 +1988,15 @@ public:
     [[nodiscard]] const Modulator& modulator(ModulatorId modulator) const;
     // The same, or null if there is none.
     [[nodiscard]] const Modulator* find_modulator(ModulatorId modulator) const noexcept;
-    // Whether a Modulator can have a copy for each voice (VOX-1): on a MIDI Track or a Stack
-    // inside one, and not a follower. And whether it is there and has them.
+    // Whether a Modulator can have a copy for each voice (VOX-1, TOOL-73): on a MIDI Track or a
+    // Stack inside one, and not one that there is only one of, such as a follower.
     [[nodiscard]] bool can_be_per_voice(ModulatorId modulator) const noexcept;
+    // What of that it hears stands in the way, if anything: a module with one value for all, or
+    // the notes of a cable. The LFO, the envelope, the step sequencer and the random Modulator
+    // hear anything.
+    [[nodiscard]] std::optional<std::string> per_voice_refusal(ModulatorId modulator) const;
+    // Whether it has the copies now. One that was set to goes back to them once nothing that is
+    // patched to it stands in the way.
     [[nodiscard]] bool per_voice(ModulatorId modulator) const noexcept;
     // Its LFO; throws std::out_of_range if it is another kind.
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
@@ -2227,6 +2323,10 @@ private:
                          MediaStorage storage);
     std::vector<MidiClip> read_notes(const std::filesystem::path& file);
     MidiClip& midi_clip_in(ClipId id);
+    ClipBasics& sound_of_clip(ClipId id);
+    // For what does not change how the clip sounds.
+    MidiClip& notes_clip_in(ClipId id);
+    AudioClip& audio_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.
     // `transients` are those of the first `heard` frames of its file.
@@ -2255,6 +2355,7 @@ private:
     void read_from_own_files();
     [[nodiscard]] DecodeCache& cache();
     void load_media(AudioClip& clip);
+    void load_frozen();
     // What is found out about a file in the background.
     struct Analysis {
         std::shared_ptr<const WaveformOverview> overview;
@@ -2295,6 +2396,7 @@ private:
     Crossfader crossfader_;
     std::vector<Groove> grooves_;
     double groove_amount_ = 1.0;
+    ChosenTuning tuning_;
     ScopeGroups scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo

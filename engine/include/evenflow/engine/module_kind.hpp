@@ -32,6 +32,7 @@ namespace evenflow::engine {
 
 struct CurveOfClip;
 struct CvInput;
+class Tuning;
 
 // The word for a kind in the file, its name, what the name of a new one starts with before its
 // number, and the letter of its tag (MOD-23), another for each kind: "step_sequencer",
@@ -50,6 +51,7 @@ struct ModuleMaking {
     bool rate_moves = false;      // something else than the user sets how fast it runs
     const std::vector<CurveOfClip>* clips = nullptr;    // of its track
     const std::vector<CvInput>* device_inputs = nullptr; // those that the audio device has
+    const Tuning* tuning = nullptr;                     // the Project's, if it changes anything
 };
 
 template <typename Kind>
@@ -69,7 +71,8 @@ concept ModuleKind = requires(const Kind& kind, std::size_t output, const Module
 
 // What only some kinds say, and only where it is so:
 //   has_level_and_bias  the Level and Bias of its first output (MOD-20)
-//   runs_per_voice      there can be a copy of it for each voice (TOOL-6)
+//   runs_per_voice      there can be a copy of it for each voice (TOOL-6, TOOL-73)
+//   hears_any_per_voice also where its inputs hear what has one value for all (VOX-1)
 //   notes_start_it      a new one is started by the notes of its track (TOOL-47)
 //   drawn_by_notes      its module has one input more, by which each note has other values
 //   takes_notes, has_notes_jacks, sends_notes   (TOOL-51)

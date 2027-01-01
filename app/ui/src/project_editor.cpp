@@ -39,13 +39,21 @@ std::string ProjectEditor::commit(EditName name, const std::function<std::string
             history_.add(std::move(name.text), gesture, std::move(*after));
         }
         return {};
+    } catch (const engine::FrozenTrack&) { // FRZ-4
+        take_back();
+        return "The track is frozen. Unfreeze it to change its Devices, notes or Stretch.";
     } catch (...) {
-        if (history_.revert()) {
-            // The engine may have been given the edit, or part of it.
-            hand_over_.later();
-            engine_.update_tempo(project_);
-        }
+        take_back();
         throw;
+    }
+}
+
+void ProjectEditor::take_back()
+{
+    if (history_.revert()) {
+        // The engine may have been given the edit, or part of it.
+        hand_over_.later();
+        engine_.update_tempo(project_);
     }
 }
 

@@ -45,6 +45,36 @@ TEST_CASE("The left panel folds by itself in a narrow window", "[app][UI-53]")
     CHECK(frame_of(1280, 720, {.left_open = true}, needs).left.width == frame_left_open);
 }
 
+TEST_CASE("The browser has a width of its own, leaves the Grid room, and is closed in Perform",
+          "[app][UI-165]")
+{
+    const FrameChoices open{.left_open = true, .browser = true};
+    CHECK(frame_of(1280, 720, open, needs).left.width == frame_left_open);
+    FrameChoices wide = open;
+    wide.browser_width = 2000;
+    CHECK(frame_of(2560, 1440, wide, needs).left.width == frame_left_most);
+    for (const int width : {1280, 1440, 1920}) {
+        CAPTURE(width);
+        // The Scenes, four tracks, the Returns and Main.
+        CHECK(frame_of(width, 720, wide, needs).grid.width >= 860);
+    }
+    wide.browser_width = 10;
+    CHECK(frame_of(1440, 800, wide, needs).left.width == frame_left_least);
+    // CV keeps its own.
+    wide.browser = false;
+    CHECK(frame_of(2560, 1440, wide, needs).left.width == frame_left_open);
+
+    FrameChoices perform = open;
+    perform.layout = WindowLayout::perform;
+    CHECK_FALSE(frame_of(1440, 800, perform, needs).left_open);
+    perform.browser_in_perform = true;
+    CHECK(frame_of(1440, 800, perform, needs).left_open);
+
+    FrameChoices kept = open;
+    kept.browser_width = 300;
+    CHECK(frame_choices_from_text(to_text(kept)) == kept);
+}
+
 TEST_CASE("The folded left panel is wider in Patch view, with room for the jacks", "[app][UI-94]")
 {
     const Frame patched = frame_of(1440, 800, {.left_open = false, .patch_view = true}, needs);

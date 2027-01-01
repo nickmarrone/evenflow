@@ -21,7 +21,8 @@ OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& en
       perform(session, engine, mixer, chain, modulation), timeline(session.editor(), engine, grid),
       timeline_editor(session.editor(), grid, timeline),
       takes(session.editor(), engine, grid, timeline, timeline_editor),
-      consolidator(session.editor(), engine, timeline_editor), tempo(session.editor(), engine),
+      consolidator(session.editor(), engine, timeline_editor),
+      freezing(session.editor(), engine), tempo(session.editor(), engine),
       places(session.editor(), engine)
 {
     const auto surroundings = [this] { return modulation.surroundings(); };
@@ -47,7 +48,8 @@ ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,
     : session(of), engine(with), catalog(plugins),
       chain(session, engine, catalog, std::move(ports)), editors(session, engine.plugins()),
       presets(session, engine, chain, settings_folder), clips(session), relink(session),
-      notes(session, engine)
+      notes(session, engine), tunings(session, engine, settings_folder / "Tunings"),
+      tempo_sync(session, engine)
 {
     notes.set_grooves_folder(settings_folder / "Grooves");
     chain.set_default_presets(

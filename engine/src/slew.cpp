@@ -53,6 +53,12 @@ public:
         }
         move(stretch);
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        known_ = false;
+        moves_ = false;
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvSlew&>(previous);

@@ -48,6 +48,7 @@ std::string_view name_of(engine::ProblemKind kind)
     case ProblemKind::dropouts: return "dropouts";
     case ProblemKind::slow_disk: return "the disk was too slow for a clip";
     case ProblemKind::recording: return "a recording ended by itself";
+    case ProblemKind::untuned: return "an Instrument took no tunings";
     case ProblemKind::recording_found: return "a crash left recordings out of the Project";
     case ProblemKind::recording_disk: return "the disk had no room, or did not keep up";
     }

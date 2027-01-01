@@ -62,6 +62,15 @@ void MediaInUse::add(const std::filesystem::path& file)
 void MediaInUse::add(const Project& project)
 {
     for_each_audio_clip(project.tracks(), [this](const AudioClip& clip) { add(clip.file); });
+    const auto add_frozen = [this](const auto& holder) {
+        if (!holder.clip.empty() && holder.clip->frozen) {
+            add(holder.clip->frozen->file);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        std::ranges::for_each(track.slots, add_frozen);
+        std::ranges::for_each(track.timeline, add_frozen);
+    }
 }
 
 void MediaInUse::add(const ProjectSnapshot& snapshot)

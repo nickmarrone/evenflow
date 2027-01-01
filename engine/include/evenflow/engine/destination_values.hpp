@@ -49,6 +49,7 @@
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/scope_feed.hpp>
+#include <evenflow/engine/voltage_tape.hpp>
 
 #include <algorithm>
 #include <array>
@@ -232,13 +233,40 @@ public:
     {
         cv_inputs_.assign(inputs.begin(), inputs.end());
     }
+    // The Project's, for its modules (SCL-8), which it need not outlive.
+    void set_tuning(const Tuning* tuning) noexcept { tuning_ = tuning; }
 
     // The outputs and cables that the Scope shows, each with its trace (TOOL-62). Before
     // reserve_block().
     void watch(std::span<const std::optional<ScopeSignal>> signals);
 
+    // What is recorded (REC-40), each with its place. Before reserve_block().
+    void tape(std::span<const TapedSignal> signals);
+
     // Audio thread.
 
+    // After reach_all(): the corners of what is recorded in that place, as CvGraph::corners() has
+    // them, in volts or on the travel. None if it is not there, or is a Destination that nothing
+    // moves.
+    template <typename To>
+    void taped(std::size_t place, To&& to) const noexcept EVENFLOW_REALTIME
+    {
+        if (const Taped& taped = taped_[place]; taped.node != none) {
+            graph_->corners(taped.node, taped.output, frames_,
+                            [&](std::size_t frame, double value) noexcept EVENFLOW_REALTIME {
+                                to(frame, value * taped.scale);
+                            });
+        }
+    }
+    // How many frames that is behind the song.
+    [[nodiscard]] std::size_t lateness_of_taped(std::size_t place) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return taped_[place].lateness;
+    }
+    // The same on each frame of the run.
+    [[nodiscard]] bool read_taped(std::size_t place, std::span<double> values) const noexcept
+        EVENFLOW_REALTIME;
     // After reach_all(): what is watched as that trace, in volts, on each frame of the run.
     // False if there is nothing of the kind.
     [[nodiscard]] bool read_watched(std::size_t trace, std::span<double> volts) const noexcept
@@ -612,6 +640,7 @@ private:
                      const Source& of, std::size_t voice, std::size_t node, std::size_t place,
                      std::uint64_t probe = 0);
     void build_watched(Building& building);
+    void find_taped() noexcept;
     void show_only(CvPatch& patch) const;
     void patch_velocity(Building& building, const Source& of, std::size_t voice,
                         std::size_t node);
@@ -668,6 +697,14 @@ private:
         double scale = 1.0; // to volts
     };
     std::array<Watched, scope_traces> watched_{};
+    struct Taped {
+        TapedSignal signal{};
+        std::size_t node = none;
+        std::size_t output = 0;
+        double scale = 1.0;
+        std::size_t lateness = 0;
+    };
+    std::vector<Taped> taped_;
     std::size_t room_ = 0;            // the longest block it takes
     std::size_t stages_in_point_ = 1; // one more than there are feeds in a row at most
     // The active Destinations, and the feeds, by the stage they are there from.
@@ -679,6 +716,7 @@ private:
 
     bool running_ = false;
     std::vector<CvInput> cv_inputs_;
+    const Tuning* tuning_ = nullptr; // only while it is built
     std::span<const float* const> device_channels_;
     std::size_t device_first_ = 0;
     bool feeding_ = false; // in a SourceFeed's feed()

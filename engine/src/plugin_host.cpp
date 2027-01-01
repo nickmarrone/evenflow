@@ -102,6 +102,7 @@ HostedPlugin::HostedPlugin(std::shared_ptr<Sandbox> sandbox, SandboxSlot slot, d
       max_frames_(max_frames),
       sidechain_(sidechain),
       takes_sidechain_(sandbox_->takes_sidechain(slot)),
+      tunes_notes_(sandbox_->tunes_notes(slot)),
       parameters_(parameters),
       outputs_(std::move(outputs)),
       times_broken_(sandbox_->times_broken(slot))
@@ -679,6 +680,12 @@ bool PluginHost::takes_sidechain(DeviceId device) const
 {
     const std::shared_ptr<HostedPlugin> plugin = find(device);
     return plugin != nullptr && plugin->takes_sidechain();
+}
+
+std::optional<bool> PluginHost::tunes_notes(DeviceId device) const
+{
+    const std::shared_ptr<HostedPlugin> plugin = find(device);
+    return plugin != nullptr ? std::optional(plugin->tunes_notes()) : std::nullopt;
 }
 
 std::optional<PluginParameter> PluginHost::parameter(DeviceId device,

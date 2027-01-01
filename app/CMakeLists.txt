@@ -28,6 +28,16 @@ add_library(evenflow_app_ui
     ui/src/history_model.cpp
     ui/src/export_model.cpp
     ui/src/consolidator.cpp
+    ui/src/browser_library.cpp
+    ui/src/browser_marks.cpp
+    ui/src/browser_model.cpp
+    ui/src/browser_preview.cpp
+    ui/src/browser_search.cpp
+    ui/src/sound_index.cpp
+    ui/src/bouncer.cpp
+    ui/src/freeze_model.cpp
+    ui/src/freezer.cpp
+    ui/src/render_queue.cpp
     ui/src/look.cpp
     ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
@@ -44,12 +54,15 @@ add_library(evenflow_app_ui
     ui/src/round_trip_flow.cpp
     ui/src/voice_tuner.cpp
     ui/src/tuner_model.cpp
+    ui/src/tuning_model.cpp
+    ui/src/tempo_sync_model.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
     ui/src/plugin_editors_model.cpp
     ui/src/plugin_locations.cpp
     ui/src/plugin_manager.cpp
+    ui/src/plugin_preset_service.cpp
     ui/src/plugin_scan_service.cpp
     ui/src/plugin_settings.cpp
     ui/src/plugin_settings_model.cpp
@@ -76,6 +89,7 @@ add_library(evenflow_app_ui
     ui/src/input_model.cpp
     ui/src/record_model.cpp
     ui/src/cv_patch_model.cpp
+    ui/src/voltage_model.cpp
     ui/src/scope_model.cpp
     ui/src/scope_watch.cpp
     ui/src/slot_notes.cpp
@@ -201,6 +215,7 @@ if(EVENFLOW_WITH_JACK)
         src/control_cell.cpp
         src/device_card.cpp
         src/cv_jack.cpp
+        src/voltage_panel.cpp
         src/cv_editors.cpp
         src/midi_effect_pictures.cpp
         src/scope_window.cpp
@@ -222,7 +237,11 @@ if(EVENFLOW_WITH_JACK)
         src/parts.cpp
         src/report_window.cpp
         src/round_trip_window.cpp
+        src/frozen_parts.cpp
+        src/bounce_window.cpp
         src/tuner_window.cpp
+        src/tuning_window.cpp
+        src/tempo_sync_window.cpp
         src/unused_files_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
@@ -236,6 +255,8 @@ if(EVENFLOW_WITH_JACK)
         src/slot_painter.cpp
         src/history_window.cpp
         src/export_window.cpp
+        src/browser_panel.cpp
+        src/preview_controls.cpp
         src/find_panel.cpp
         src/focus_keeper.cpp
         src/look_and_feel.cpp

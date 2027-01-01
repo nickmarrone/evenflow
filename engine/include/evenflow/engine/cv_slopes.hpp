@@ -73,6 +73,11 @@ public:
         return left_ > 0 ? cv_gate_volts : 0.0;
     }
     [[nodiscard]] bool on() const noexcept EVENFLOW_REALTIME { return left_ > 0; }
+    void stop() noexcept EVENFLOW_REALTIME
+    {
+        left_ = 0;
+        falls_ = false;
+    }
     void take_over_from(const CvPulse& previous) noexcept EVENFLOW_REALTIME
     {
         left_ = std::min(previous.left_, whole_);

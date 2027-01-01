@@ -13,6 +13,8 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_layout.hpp>
+#include <evenflow/app/freeze_model.hpp>
+#include <evenflow/app/browser_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/window_frame.hpp>
 
@@ -94,6 +96,10 @@ public:
     std::function<void(engine::TrackId)> rename_row;
     // The menu of the track that is selected.
     void show_track_menu() { show_selection_menu(); }
+    // Freeze and Bounce in the menus of tracks and clips (UI-164). It must outlive this.
+    // `on_bounce` is for a clip in a Slot, or else for what is selected.
+    void show_freezing(FreezeModel& freezing) { freezing_ = &freezing; }
+    std::function<void(std::optional<engine::ClipId>)> on_bounce;
     void fold(engine::TrackId group) { toggle_fold(group); }
 
     // Where *Still sounding* in Perform looks (UI-105).
@@ -120,6 +126,9 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // What is there on the screen, for what is dragged from the browser (BRW-6); none for
+    // elsewhere.
+    [[nodiscard]] std::optional<BrowserModel::Place> place_at(juce::Point<int> screen) const;
 
     // The actions for what is selected, for the Edit menu and the right-click
     // menus, plus Add.
@@ -276,6 +285,8 @@ private:
 
     // Editing.
     void show_selection_menu();
+    void add_freezing(juce::PopupMenu& menu);
+    FreezeModel* freezing_ = nullptr;
     void add_menu_items(juce::PopupMenu& menu);
     void add_track_items(juce::PopupMenu& menu);
     void add_scene();

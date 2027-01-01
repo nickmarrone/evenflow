@@ -695,6 +695,7 @@ ChainModel::View ChainModel::view() const
         CvDeviceView shown;
         shown.id = device.id;
         shown.level_volts = device.level_volts;
+        shown.plays_sound = device.plays_sound;
         shown.output = output_of(device.output);
         shown.modulation = control_modulation(session_.project(), engine_,
                                               engine::CvLevelDestination{device.id});
@@ -2440,6 +2441,16 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
     return change_device<engine::CvLevelDevice>(
         target, device, played("Change Hardware CV Out"),
         [&](engine::CvLevelDevice& level) { return send_to(level.output, output); });
+}
+
+std::string ChainModel::set_plays_sound(const Target& target, engine::DeviceId device, bool plays)
+{
+    return change_device<engine::CvLevelDevice>(
+        target, device, plays ? "Play the Sound as a Voltage" : "Play the Sound into the Mix",
+        [plays](engine::CvLevelDevice& level) {
+            level.plays_sound = plays;
+            return std::string();
+        });
 }
 
 std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts,

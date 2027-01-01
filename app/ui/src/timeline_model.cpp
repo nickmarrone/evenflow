@@ -85,6 +85,7 @@ TimelineModel::views(const std::vector<engine::TimelineClip>& row,
         }
         view.name = placed->clip->name;
         view.active = placed->clip->active;
+        view.frozen = placed->clip->frozen.has_value();
         view.colour = placed->clip->colour;
         if (const engine::AudioClip* const audio = placed->clip.audio()) {
             view.offline = audio->offline();

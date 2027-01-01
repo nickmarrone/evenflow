@@ -136,7 +136,7 @@ public:
     // Runs `make`, which edits the Project, and commits what it did as the step
     // `name`; the edits of one `gesture` are one step. `make` returns nothing, or
     // why it refused, having changed nothing (empty if it did not refuse), which
-    // is returned, as is what Lock says. Throws what `make` or the hand-over throws. References into
+    // is returned, as is what Lock says and that a track is frozen. Throws what `make` or the hand-over throws. References into
     // the Project from before a call that throws may dangle.
     template <class Make>
     std::string edit(EditName name, Make&& make, Gesture gesture = {}, Delivery delivery = {})
@@ -218,6 +218,7 @@ public:
 private:
     std::string commit(EditName name, const std::function<std::string()>& make,
                        Gesture gesture, Delivery delivery);
+    void take_back(); // what an edit that failed has done
     void deliver(Delivery delivery);
     void update_engine();
     void follow_scenes();

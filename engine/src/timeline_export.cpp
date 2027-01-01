@@ -318,6 +318,15 @@ void TimelineExport::set_up(Engine& engine)
     engine.transport().set_time_signature(project_.time_signature());
 }
 
+void TimelineExport::begin_playing(Engine& engine) const
+{
+    if (settings_.launch) {
+        (void)engine.launch_clip(settings_.launch->track, settings_.launch->clip);
+    } else {
+        (void)engine.transport().play();
+    }
+}
+
 bool TimelineExport::wait_for_plugins(Engine& engine)
 {
     while (!engine.wait_for_plugin_loads(std::chrono::milliseconds(50))) {
@@ -381,7 +390,7 @@ TimelineExport::State TimelineExport::render()
     state_.store(State::rendering, std::memory_order_release);
 
     (void)engine->transport().locate(settings_.from);
-    (void)engine->transport().play();
+    begin_playing(*engine);
     leave_out_latency(*engine, files);
     for (bool more = true; more;) {
         if (cancelled_.load(std::memory_order_relaxed)) {
@@ -499,7 +508,7 @@ TimelineExport::State TimelineExport::play_on_device()
     while (engine->pop_problem()) {
     }
     engine->update_anew(project_);
-    (void)engine->transport().play();
+    begin_playing(*engine);
     leave_out_latency(*engine, files);
 
     LiveCapture capture(*engine, device.performance(), format,

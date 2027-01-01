@@ -58,6 +58,7 @@ struct Envelope {
     static constexpr ModuleWords words{"envelope", "Envelope", "ENV", 'E'};
     static constexpr bool has_level_and_bias = true;
     static constexpr bool runs_per_voice = true;
+    static constexpr bool hears_any_per_voice = true;
     // ENV-2, for each of the five times.
     static constexpr double max_seconds = 60.0;
     static constexpr double max_curve = 1.0;

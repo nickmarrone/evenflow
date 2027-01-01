@@ -30,6 +30,7 @@
 //   plugin is playing are owed, and go first in the next part it takes. So does the last of
 //   what each controller sent meanwhile (MID-41), or a bend or a pedal would hang.
 
+#include "bend_channels.hpp"
 #include "hardware_notes.hpp"
 #include "note_zones.hpp"
 
@@ -40,6 +41,7 @@
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
+#include <evenflow/engine/tuning.hpp>
 
 #include <array>
 #include <bitset>
@@ -66,6 +68,18 @@ public:
     [[nodiscard]] bool play(const HostedPlugin* plugin) const noexcept { return plugin == plugin_; }
 
     [[nodiscard]] bool play(DeviceId hardware) const noexcept { return hardware_ == hardware; }
+
+    // Notes that start from now on are in this tuning (SCL-5, SCL-7), which outlives this; none
+    // is equal temperament. One that it has no pitch for is left out (SCL-2).
+    // With `bend_range` they go out on channels of their own with a bend of up to so many
+    // semitones (SCL-6).
+    void set_tuning(const Tuning* tuning, std::optional<double> bend_range = {}) noexcept
+    {
+        tuning_ = tuning;
+        bend_range_ = tuning != nullptr ? bend_range : std::nullopt;
+    }
+    // Goes on from those of the graph before, in the tuning of this one.
+    void take_over_from(const InstrumentNotes& before) noexcept EVENFLOW_REALTIME;
 
     // A device block begins. What was not sent of the last one counts as not
     // taken.
@@ -206,6 +220,10 @@ private:
     // The plugin must still be told to end the note it plays there, if any.
     void owe_end(Key key) noexcept EVENFLOW_REALTIME;
 
+    const Tuning* tuning_ = nullptr;
+    std::optional<double> bend_range_{};
+    BendChannels bends_; // by the key of `playing_`
+    std::size_t bends_due_ = 0; // that this block's events bring with them, at most
     const HostedPlugin* plugin_ = nullptr;
     std::optional<DeviceId> hardware_{};
     // This device block's notes, and how far they have been sent. Always

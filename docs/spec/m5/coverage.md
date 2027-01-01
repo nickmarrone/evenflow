@@ -27,7 +27,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-14 | `app/controller_answers_test.cpp` |
 | CUE-1 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp` |
 | CUE-2 | `engine/cue_playback_test.cpp` |
-| CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview comes with BRW-8 |
+| CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview in `engine/sound_preview_test.cpp` |
 | CUE-4 | `plugins/send_latency_test.cpp` |
 | XFD-1 | `engine/crossfader_test.cpp` |
 | XFD-2 | `engine/crossfader_test.cpp` |
@@ -60,14 +60,14 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| SCL-1 | Not built yet: T34 |
-| SCL-2 | Not built yet: T34 |
-| SCL-3 | Not built yet: T34 |
-| SCL-4 | Not built yet: T34 |
-| SCL-5 | Not built yet: T34 |
-| SCL-6 | Not built yet: T34 |
-| SCL-7 | Not built yet: T34 |
-| SCL-8 | Not built yet: T34 |
+| SCL-1 | `engine/tuning_test.cpp` |
+| SCL-2 | `engine/tuning_test.cpp`, `engine/tuning_playback_test.cpp` |
+| SCL-3 | `engine/tuning_test.cpp`, `engine/tuning_playback_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
+| SCL-4 | `engine/tuning_playback_test.cpp` |
+| SCL-5 | `plugins/per_note_modulation_test.cpp` |
+| SCL-6 | `engine/tuning_playback_test.cpp`, `plugins/per_note_modulation_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
+| SCL-7 | `engine/tuning_playback_test.cpp` |
+| SCL-8 | `engine/cv_holding_test.cpp` |
 | MPE-1 | Not built yet: T35 |
 | MPE-2 | Not built yet: T35 |
 | MPE-3 | Not built yet: T35 |
@@ -125,55 +125,55 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| FRZ-1 | Not built yet: T27 |
-| FRZ-2 | Not built yet: T27 |
-| FRZ-3 | Not built yet: T27 |
-| FRZ-4 | Not built yet: T27 |
-| FRZ-5 | Not built yet: T27 |
-| FRZ-6 | Not built yet: T27 |
-| FRZ-7 | Not built yet: T27 |
-| FRZ-8 | Not built yet: T27 |
-| FRZ-9 | Not built yet: T27 |
-| BNC-1 | Not built yet: T28 |
-| BNC-2 | Not built yet: T28 |
-| BNC-3 | Not built yet: T28 |
-| BNC-4 | Not built yet: T28 |
+| FRZ-1 | `engine/freeze_test.cpp` |
+| FRZ-2 | `engine/freeze_test.cpp` |
+| FRZ-3 | `engine/freeze_test.cpp` |
+| FRZ-4 | `engine/freeze_test.cpp` |
+| FRZ-5 | `engine/freeze_test.cpp` |
+| FRZ-6 | `app/freezer_test.cpp` |
+| FRZ-7 | `app/freezer_test.cpp` |
+| FRZ-8 | `engine/real_time_export_test.cpp` |
+| FRZ-9 | `engine/freeze_test.cpp`, `app/freezer_test.cpp` |
+| BNC-1 | `engine/bounce_test.cpp`, `app/freezer_test.cpp`, `ui/freeze_test.cpp` |
+| BNC-2 | `engine/bounce_test.cpp`, `ui/freeze_test.cpp` |
+| BNC-3 | `engine/bounce_test.cpp` |
+| BNC-4 | `engine/bounce_test.cpp` |
 
 ## The browser
 
 | Requirement | Checked by |
 |---|---|
-| BRW-1 | Not built yet: T32 |
-| BRW-2 | Not built yet: T30 |
-| BRW-3 | Not built yet: T30 |
-| BRW-4 | Not built yet: T30 |
-| BRW-5 | Not built yet: T30 |
-| BRW-6 | Not built yet: T32 |
-| BRW-7 | Not built yet: T32 |
-| BRW-8 | Not built yet: T33 |
-| BRW-9 | Not built yet: T31 |
-| BRW-10 | Not built yet: T32 |
-| BRW-11 | Not built yet: T30 |
+| BRW-1 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`, `app/tuning_model_test.cpp` |
+| BRW-2 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp` |
+| BRW-3 | `app/sound_index_test.cpp`, `app/browser_model_test.cpp` |
+| BRW-4 | `app/sound_index_test.cpp` |
+| BRW-5 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp`, `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
+| BRW-6 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`, `app/tuning_model_test.cpp` |
+| BRW-7 | `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
+| BRW-8 | `engine/sound_preview_test.cpp`, `app/browser_preview_test.cpp`, `app/main_input_test.cpp`, `ui/browser_test.cpp` |
+| BRW-9 | `app/presets_model_test.cpp` |
+| BRW-10 | `app/browser_model_test.cpp` |
+| BRW-11 | `app/sound_index_test.cpp` |
 
 ## Tempo sync, places and recorded voltages
 
 | Requirement | Checked by |
 |---|---|
-| SYNC-19 | Not built yet: T37 |
-| SYNC-20 | Not built yet: T37 |
-| SYNC-21 | Not built yet: T37 |
-| SYNC-22 | Not built yet: T37 |
-| SYNC-23 | Not built yet: T37 |
+| SYNC-19 | `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-20 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp` |
+| SYNC-21 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-22 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-23 | `app/tempo_sync_model_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
 | TLN-14 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-16 | `app/places_model_test.cpp`, `app/export_model_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-17 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
-| REC-40 | Not built yet: T38 |
-| REC-41 | Not built yet: T38 |
-| REC-42 | Not built yet: T38 |
-| TOOL-73 | Not built yet: T38 |
-| TOOL-74 | Not built yet: T38 |
-| TOOL-75 | Not built yet: T38 |
+| REC-40 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
+| REC-41 | `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
+| REC-42 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/chain_view_test.cpp` |
+| TOOL-73 | `engine/per_voice_modulation_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-74 | `engine/per_voice_modulation_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-75 | `engine/per_voice_modulation_test.cpp` |
 
 ## Project and performance
 
@@ -199,10 +199,10 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
 | UI-162 | `app/chain_model_test.cpp`, `engine/midi_effect_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
-| UI-164 | Not built yet: T29 |
-| UI-165 | Not built yet: T32 |
+| UI-164 | `ui/freeze_test.cpp` |
+| UI-165 | `app/window_frame_test.cpp`, `ui/browser_test.cpp` |
 | UI-166 | Not built yet: T39 |
-| UI-167 | Not built yet: T37 |
+| UI-167 | `ui/tempo_sync_test.cpp` |
 | UI-168 | Not built yet: T39 |
 | UI-169 | Not built yet: T39 |
 | UI-170 | Not built yet: T39 |
@@ -214,7 +214,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | TEST-26 | `engine/controller_playback_test.cpp`; MPE and what is sent back, not built yet: T6, T35 |
 | TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
 | TEST-28 | Not built yet: T35 |
-| TEST-29 | Not built yet: T37 |
+| TEST-29 | `engine/tempo_sync_test.cpp` |
 | TEST-30 | Not built yet: T39 |
 | TEST-31 | Not built yet: T41 |
 | 64 | Not built yet: T41 |

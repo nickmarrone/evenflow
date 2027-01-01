@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "timeline_painter.hpp"
+#include "frozen_parts.hpp"
 #include "parts.hpp"
 #include "slot_painter.hpp"
 #include "track_text.hpp"
@@ -195,6 +196,11 @@ void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
         g.drawLine(ring.getX() + 2.2F, ring.getBottom() - 2.2F, ring.getRight() - 2.2F,
                    ring.getY() + 2.2F, 1.8F);
         text.removeFromLeft(15.0F);
+    }
+    if (clip.frozen && text.getWidth() > 28.0F) {
+        g.setColour(to_juce(ink));
+        paint_frozen_sign(g, {text.getRight() - 6.0F, middle});
+        text.removeFromRight(14.0F);
     }
     if (clip.reversed && text.getWidth() > 14.0F) {
         g.setColour(to_juce(ink));

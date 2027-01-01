@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 13;
+inline constexpr std::uint32_t version = 14;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -79,7 +79,7 @@ enum class Command : std::uint32_t {
     none = 0,
     hello,     // reply: the Sandbox's process id
     load,      // format, path, plugin_id, slot, load, sample_rate, max_frames, sidechain;
-               // reply: takes_sidechain
+               // reply: takes_sidechain, tunes_notes
     activate,  // slot, sample_rate, max_frames, sidechain
     unload,    // slot
     list_parameters, // slot, first_parameter; reply: parameter_total, parameter_count, parameters
@@ -181,6 +181,7 @@ struct Sandbox::Shared {
     std::int64_t process_id;
     char message[sandbox_protocol::message_capacity]; // why it failed; ends with a 0
     std::uint32_t takes_sidechain; // load: nonzero if the plugin has an input for one
+    std::uint32_t tunes_notes;     // load: nonzero if single notes of it can be tuned
     std::uint32_t parameter_total;                    // list_parameters: all the plugin has
     std::uint32_t parameter_count;                    // list_parameters: how many are in `parameters`
     sandbox_protocol::ParameterRecord parameters[sandbox_protocol::parameter_batch];

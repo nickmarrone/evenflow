@@ -83,6 +83,16 @@ public:
         put_out(stretch);
         show_places();
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        runs_ = false;
+        first_next_ = true;
+        since_ = 0;
+        period_ = 0.0;
+        phase_ = 0.0;
+        sounding_ = {};
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvGateSequencer&>(previous);

@@ -316,27 +316,24 @@ ConsolidatingRender render_of(const Project& project, const TrackSpan& span,
     return {.project = std::move(part), .settings = std::move(settings)};
 }
 
-TimelineClip consolidated_audio(Project& project, const TrackSpan& span,
-                                const std::filesystem::path& file)
+std::vector<Anchor> anchors_of_part(const TempoMap& song, Tick from_tick, Tick to_tick,
+                                    std::uint32_t sample_rate, std::size_t frames)
 {
-    TimelineClip made = project.read_audio_clip(file, false, MediaStorage::copy);
-    AudioClip& clip = *made.clip.audio();
-    const TempoMap& song = project.tempo_map();
-    const Tick length = span.to - span.from;
-    const double begins = song.seconds_at(static_cast<double>(span.from));
-    const double rate = clip.audio->sample_rate();
+    const double rate = sample_rate;
+    const Tick length = to_tick - from_tick;
+    const double begins = song.seconds_at(static_cast<double>(from_tick));
     const auto frame_at = [&](Tick tick) {
-        const double seconds = song.seconds_at(static_cast<double>(span.from + tick)) - begins;
+        const double seconds = song.seconds_at(static_cast<double>(from_tick + tick)) - begins;
         return std::min(static_cast<std::size_t>(std::llround(seconds * rate)),
-                        clip.audio->frames());
+                        frames);
     };
 
     // Where the tempo changes, and each beat of a ramp.
     const auto& tempos = song.tempos();
     std::vector<std::pair<Tick, bool>> parts; // from where, and whether the tempo stays there
     for (std::size_t n = 0; n < tempos.size(); ++n) {
-        const Tick next = n + 1 < tempos.size() ? tempos[n + 1].tick - span.from : length;
-        const Tick from = std::max<Tick>(tempos[n].tick - span.from, 0);
+        const Tick next = n + 1 < tempos.size() ? tempos[n + 1].tick - from_tick : length;
+        const Tick from = std::max<Tick>(tempos[n].tick - from_tick, 0);
         const Tick to = std::min(next, length);
         if (from >= to) {
             continue;
@@ -360,7 +357,7 @@ TimelineClip consolidated_audio(Project& project, const TrackSpan& span,
         const Tick to = n + 1 < parts.size() ? parts[n + 1].first : length;
         const Anchor start{.sample = frame_at(from), .tick = from};
         add(start);
-        const double tempo = song.tempo_at(span.from + from).bpm();
+        const double tempo = song.tempo_at(from_tick + from).bpm();
         const double per_tick =
             rate * 60.0 / (tempo * static_cast<double>(ticks_per_quarter_note));
         // At exactly the speed it has here, whole frames and ticks do not always come to the
@@ -371,14 +368,25 @@ TimelineClip consolidated_audio(Project& project, const TrackSpan& span,
             exact && !last && exact->tick < to && to - exact->tick < near) {
             exact = anchor_at_speed(start, per_tick, to - from - near);
         }
-        if (exact && exact->sample <= clip.audio->frames()) {
+        if (exact && exact->sample <= frames) {
             add(*exact);
         } else if (last) {
             add({.sample = frame_at(to), .tick = to});
         }
     }
+    return anchors;
+}
+
+TimelineClip consolidated_audio(Project& project, const TrackSpan& span,
+                                const std::filesystem::path& file)
+{
+    TimelineClip made = project.read_audio_clip(file, false, MediaStorage::copy);
+    AudioClip& clip = *made.clip.audio();
+    const TempoMap& song = project.tempo_map();
+    const Tick length = span.to - span.from;
     clip.stretch = true;
-    clip.anchors = std::move(anchors);
+    clip.anchors = anchors_of_part(song, span.from, span.to, clip.audio->sample_rate(),
+                                   clip.audio->frames());
     clip.source_tempo = song.tempo_at(span.from);
     clip.start_tick = 0;
     clip.end_tick = length;

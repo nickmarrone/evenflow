@@ -2,6 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
+#include "frozen_parts.hpp"
 #include "level_controls.hpp"
 #include "modulated_control.hpp"
 #include "shared_scroll.hpp"
@@ -109,6 +110,9 @@ public:
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
 
+    // It must outlive this.
+    void show_freezing(const FreezeModel& freezing) { freezing_ = &freezing; }
+
 private:
     struct SendRow {
         explicit SendRow(engine::TrackId to);
@@ -142,6 +146,7 @@ private:
         bool shows_inputs = false;
         bool is_return = false;
         bool is_group = false;
+        FrozenWord frozen;
         [[nodiscard]] bool can_arm() const { return !is_group && !is_return; }
         juce::TextButton cue{"Cue"};
         juce::TextButton side_a{"A"};
@@ -219,6 +224,7 @@ private:
     MixerModel& model_;
     InputModel& inputs_;
     GridModel& grid_;
+    const FreezeModel* freezing_ = nullptr;
     ModulationModel& modulation_;
     SharedScroll& shared_;
     double last_poll_ms_ = 0.0;

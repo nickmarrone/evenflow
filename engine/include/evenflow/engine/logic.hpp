@@ -22,6 +22,7 @@ inline constexpr std::array<SettingWord<LogicOutput>, 2> logic_output_words{
 
 struct Logic {
     static constexpr ModuleWords words{"logic", "Logic", "LOG", 'G'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
 
     enum Setting : std::size_t { one, other, kind, count };
@@ -60,6 +61,7 @@ void check_settings(const Logic& logic);
 
 struct Compare {
     static constexpr ModuleWords words{"compare", "Compare", "CMP", 'P'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
     static constexpr double max_margin = 5.0;
 

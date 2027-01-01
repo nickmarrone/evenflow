@@ -3,6 +3,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/preset_use.hpp>
+#include <evenflow/engine/plugin_presets.hpp>
 #include <evenflow/engine/preset.hpp>
 
 #include <cstdint>
@@ -37,6 +38,9 @@ public:
     };
     [[nodiscard]] Subject of(std::variant<engine::DeviceId, engine::ModulatorId> id) const;
 
+    // Which presets are for it, as Group::kind has it. Empty if it is gone.
+    [[nodiscard]] std::string kind_of(const Subject& subject) const;
+
     // The presets for a thing of its kind, by name, those that cannot be read included.
     [[nodiscard]] std::vector<engine::PresetEntry> presets_for(const Subject& subject) const;
     // Why it cannot be saved under this name; empty if it can.
@@ -45,13 +49,15 @@ public:
 
     // Saves its settings as they are now, in place of a preset of the same name.
     std::string save(const Subject& subject, const std::string& name);
-    // Gives it the settings of a preset, as one undo step.
-    std::string load(const Subject& subject, const std::string& name);
+    // Gives it the settings of a preset, as one undo step; so is one after the other with a
+    // gesture (BRW-7).
+    std::string load(const Subject& subject, const std::string& name, Gesture gesture = {});
 
     // The presets that come with a built-in effect, by name (DEV-7), and giving it the
     // settings of one, as one undo step. Its Mix stays, since that goes by where it is.
     [[nodiscard]] std::vector<std::string> built_in_for(const Subject& subject) const;
-    std::string load_built_in(const Subject& subject, const std::string& name);
+    std::string load_built_in(const Subject& subject, const std::string& name,
+                              Gesture gesture = {});
 
     // Makes its settings those that a new one of its kind starts with, or these Evenflow's or
     // the plugin's own again (DEV-6).
@@ -76,11 +82,16 @@ public:
     std::string add(const ChainModel::Target& target, const std::string& kind,
                     const std::string& name);
 
+    // Loads a preset that a plugin keeps itself onto a plugin it is for, or adds `plugin` with
+    // it, each as one undo step (BRW-9).
+    std::string load(const Subject& subject, const engine::PluginPreset& preset,
+                     Gesture gesture = {});
+    std::string add(const ChainModel::Target& target, const engine::PluginInfo& plugin,
+                    const engine::PluginPreset& preset);
+
 private:
     [[nodiscard]] const engine::Device* device(const Subject& subject) const;
     [[nodiscard]] const engine::Modulator* modulator(const Subject& subject) const;
-    // Empty if it is gone.
-    [[nodiscard]] std::string kind_of(const Subject& subject) const;
     std::string write(const Subject& subject, const std::filesystem::path& folder);
 
     ProjectSession& session_;

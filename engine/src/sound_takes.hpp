@@ -12,6 +12,7 @@
 #include <evenflow/engine/sound_memory.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
+#include <evenflow/engine/voltage_tape.hpp>
 
 #include <array>
 #include <atomic>
@@ -35,6 +36,9 @@ struct SoundTake {
     std::optional<InputChannels> input; // of the device
     bool takes_tracks = false;          // what other tracks bring, as well or alone
     bool takes_main = false;            // the same of Main (TRK-33)
+    // Or a voltage (REC-42): the graph puts it into `brought`, full scale for
+    // CvLevelDevice::sound_volts.
+    std::shared_ptr<VoltageTape> voltage{};
     // How many frames after a place of the song was rendered what was played to it comes in:
     // the file goes on for as long after the end (REC-17).
     std::uint64_t late = 0;
@@ -92,6 +96,9 @@ public:
     void prepare(std::size_t block_frames);
 
     // ---- Audio thread, or another while no block runs --------------------------------
+    // After what the graph has rendered of the block, from that frame on.
+    void take_voltages(const RenderGraph& graph, std::size_t from, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
     // First in a block of the device.
     void begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Before a part of the block, which begins `from` frames into it. No track's clips rest yet.

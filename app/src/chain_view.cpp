@@ -3211,7 +3211,15 @@ public:
             }
         };
         level_.on_map = [this] { done(modulation().click_cv_level(this->device())); };
+        sound_.setTitle("Sound as a voltage");
+        sound_.setClickingTogglesState(false);
+        sound_.setTooltip("The track's sound goes out here as a voltage, 10 V at full scale, and "
+                          "not into the mix: what was recorded from CV as audio");
+        sound_.onClick = [this] {
+            done(model().set_plays_sound(target_, this->device(), !sound_.getToggleState()));
+        };
         add_named("Output", output_);
+        add_named("Sound", sound_);
         add_row(level_);
         list_view_.setViewedComponent(&list_, false);
         list_view_.setScrollBarsShown(true, false);
@@ -3246,6 +3254,8 @@ protected:
             warn(found->clipping);
             output_.update(found->output, view.cv_outputs);
             level_.show(found->level_volts, found->modulation, modulation().mapping());
+            sound_.setToggleState(found->plays_sound, juce::dontSendNotification);
+            sound_.setButtonText(found->plays_sound ? "As volts" : "Not taken");
         }
         show_mappings();
     }
@@ -3258,6 +3268,7 @@ private:
     }
 
     CvOutputButton output_;
+    juce::TextButton sound_;
     NumberCell level_;
     juce::Viewport list_view_;
     MappingList list_{modulation(), [this](std::string message) { done(std::move(message)); }};
@@ -3969,6 +3980,9 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
             return on_copy_layer ? on_copy_layer(layer) : std::string();
         }});
     addChildComponent(*open_stack_);
+    addChildComponent(frozen_);
+    frozen_.on_unfreeze = [this] { done(freezing_->unfreeze({view_.target.track})); };
+    frozen_.on_freeze_again = [this] { done(freezing_->freeze_again({view_.target.track})); };
 
     viewport_->on_scroll = [this] { show_whole_chain(); };
     strip_->on_layout = [this] { show_whole_chain(); };
@@ -4104,6 +4118,7 @@ void ChainView::refresh()
     if (open_stack_->isVisible() != was_open) {
         resized(); // the cards have another room
     }
+    show_frozen();
     const std::string structure = structure_of(view_);
     if (structure != structure_) {
         structure_ = structure;
@@ -4113,6 +4128,30 @@ void ChainView::refresh()
         strip_->update(view_);
     }
     repaint();
+}
+
+void ChainView::show_frozen()
+{
+    using State = FreezeModel::State;
+    const State state = freezing_ != nullptr && view_.shown ? freezing_->state(view_.target.track)
+                                                            : State::not_frozen;
+    const bool frozen =
+        state == State::frozen || state == State::stretched || state == State::missing;
+    if (frozen) {
+        frozen_.show(state, freezing_->words(view_.target.track), freezing_->remark(view_.target.track));
+        add_.setEnabled(false);
+        stack_these_.setVisible(false);
+    }
+    if (frozen == frozen_.isVisible()) {
+        return;
+    }
+    frozen_.setVisible(frozen);
+    for (juce::Component* const devices : {static_cast<juce::Component*>(strip_.get()),
+                                           static_cast<juce::Component*>(open_stack_.get())}) {
+        devices->setEnabled(!frozen);
+        devices->setAlpha(frozen ? 0.65F : 1.0F);
+    }
+    resized();
 }
 
 void ChainView::show_card(const juce::String& title)
@@ -4160,10 +4199,16 @@ void ChainView::drag_device(const ChainModel::Target& target, engine::DeviceId d
 
 void ChainView::resized()
 {
-    open_stack_->setBounds(getLocalBounds());
+    auto area = getLocalBounds();
+    if (frozen_.isVisible()) {
+        const auto card = area.removeFromLeft(FrozenCard::width + 6);
+        frozen_.setBounds(card.withTrimmedLeft(6).withTrimmedTop(4).withTrimmedBottom(
+            viewport_->getScrollBarThickness()));
+    }
+    open_stack_->setBounds(area);
     viewport_->setBounds(open_stack_->isVisible()
-                             ? open_stack_->chain_area()
-                             : getLocalBounds().withTrimmedLeft(6).withTrimmedRight(6).withTrimmedTop(4));
+                             ? open_stack_->chain_area() + area.getPosition()
+                             : area.withTrimmedLeft(6).withTrimmedRight(6).withTrimmedTop(4));
     // Always with room for the scroll bar, so that the cards keep their height when it comes.
     strip_->layout(viewport_->getWidth(), viewport_->getHeight() - viewport_->getScrollBarThickness());
 }

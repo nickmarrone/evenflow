@@ -126,6 +126,34 @@ TEST_CASE("Random notes are patched from module to module, and out to the track"
     CHECK(rig.view().cables.size() == 1);
 }
 
+TEST_CASE("A cable from a module per voice into one that is not is marked mono",
+          "[app][cv][TOOL-73][TOOL-74]")
+{
+    Rig rig;
+    const ModulatorId slew = rig.add(Slew{});
+    const ModulatorId hold = rig.add(Hold{});
+    REQUIRE(rig.patch
+                .patch(ModulationSource{ModuleOutput{slew}},
+                       ModulationDestination{ModulatorSettingDestination{hold, Hold::signal}})
+                .empty());
+    CHECK(rig.view().card(slew)->can_be_per_voice);
+    CHECK_FALSE(rig.view().card(slew)->per_voice);
+    REQUIRE(rig.view().cables.size() == 1);
+    CHECK_FALSE(rig.view().cables.front().mono);
+
+    REQUIRE(rig.modulation.set_per_voice(rig.target, slew, true).empty());
+    CHECK(rig.view().card(slew)->per_voice);
+    CHECK(rig.view().cables.front().mono);
+    REQUIRE(rig.modulation.set_per_voice(rig.target, hold, true).empty());
+    CHECK_FALSE(rig.view().cables.front().mono);
+
+    // Without the first's copies the second can have none, and says why.
+    REQUIRE(rig.modulation.set_per_voice(rig.target, slew, false).empty());
+    CHECK_FALSE(rig.view().card(hold)->per_voice);
+    CHECK(rig.modulation.set_per_voice(rig.target, hold, true)
+          == rig.view().card(slew)->name + " has one value for all notes, and is patched to it.");
+}
+
 TEST_CASE("What comes in from outside is there once, and cables that do not fit say why",
           "[app][cv][TOOL-32][TOOL-33][TOOL-47]")
 {
@@ -255,7 +283,7 @@ TEST_CASE("A strip has the settings that do something, each once, and what is ch
 
     // The notes of a Quantizer are its picture.
     const ModulatorId quantizer = rig.add(Quantizer{});
-    CHECK(names(quantizer) == std::vector<std::string>{"Root", "Equal Steps"});
+    CHECK(names(quantizer) == std::vector<std::string>{"Root", "Equal Steps", "By Tuning"});
 
     const ModulatorId notes = rig.add(NotesToCv{});
     const CvPatchModel::View before = rig.view();

@@ -164,6 +164,7 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
         throw;
     }
     takes_sidechain_[slot].store(shared_->takes_sidechain != 0, std::memory_order_release);
+    tunes_notes_[slot].store(shared_->tunes_notes != 0, std::memory_order_release);
     used_[slot] = true;
     return SandboxSlot{slot};
 }
@@ -427,6 +428,12 @@ void Sandbox::unload_deferred_locked() noexcept
             // either way, and the PluginHost notices a crash.
         }
     }
+}
+
+bool Sandbox::tunes_notes(SandboxSlot slot) const noexcept
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity && tunes_notes_[index].load(std::memory_order_acquire);
 }
 
 bool Sandbox::takes_sidechain(SandboxSlot slot) const noexcept

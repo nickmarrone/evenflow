@@ -205,11 +205,47 @@ void turn_curves(TimelineClip& clip, Tick by)
 
 } // namespace
 
+namespace {
+
+// What a clip of a frozen track plays goes with its edges, and at one that was moved it ends.
+void move_frozen(TimelineClip& changed, const TimelineClip& clip, const TempoMap& song)
+{
+    if (!changed.clip->frozen) {
+        return;
+    }
+    FrozenSound& sound = *changed.clip->frozen;
+    sound.begin += changed.position - clip.position;
+    if (const Tick end = changed.end(song); end != clip.end(song)) {
+        sound.end = std::min(sound.end, sound.begin + end - changed.position);
+    }
+}
+
+std::optional<TimelineClip> with_edges_there(const TimelineClip& clip, Tick start, Tick end,
+                                             const TempoMap& song);
+
+} // namespace
+
 std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tick end, const TempoMap& song)
 {
     const ClipReach reach = reach_of(clip, song);
     start = std::max(start, reach.first);
     end = std::min(end, reach.last);
+    if (clip.clip->frozen) { // there is no more than was rendered
+        start = std::max(start, clip.position - clip.clip->frozen->begin);
+        end = std::min(end, clip.position + clip.clip->frozen->end - clip.clip->frozen->begin);
+    }
+    auto changed = with_edges_there(clip, start, end, song);
+    if (changed) {
+        move_frozen(*changed, clip, song);
+    }
+    return changed;
+}
+
+namespace {
+
+std::optional<TimelineClip> with_edges_there(const TimelineClip& clip, Tick start, Tick end,
+                                             const TempoMap& song)
+{
     if (start >= end) {
         return std::nullopt;
     }
@@ -246,6 +282,8 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
     turn_curves(changed, start - clip.position);
     return changed;
 }
+
+} // namespace
 
 ClipPath path_of(const TimelineClip& clip, const TempoMap& song)
 {

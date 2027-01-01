@@ -4,6 +4,7 @@
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -98,6 +99,13 @@ public:
 
     // Between runs: a module that sleeps does not run, and its outputs stay where they are.
     void sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME;
+    // Between runs: on that frame of the clock, in the next one, the module begins anew
+    // (CvModule::begins_anew()). Of several in one run the last counts.
+    void begin_anew(std::size_t module, std::int64_t frame) noexcept EVENFLOW_REALTIME
+    {
+        nodes_[module].anew_at = frame;
+        nodes_[module].anew = false;
+    }
 
     // For the audio thread, between runs. `module` is its place in the patch.
     void set(std::size_t module, std::size_t input, double volts) noexcept EVENFLOW_REALTIME;
@@ -116,6 +124,38 @@ public:
     [[nodiscard]] std::size_t jumps(std::size_t module, std::size_t output,
                                     std::span<std::size_t> frames) const noexcept
         EVENFLOW_REALTIME;
+
+    // Calls `to(frame, value)` for the corners of the output in the first `frames` frames of the
+    // block last run, in order: on the first, and where a line ends or another begins; the last
+    // may be the frame after them. Between two it goes straight; of two on one frame that differ
+    // it jumps.
+    template <typename To>
+    void corners(std::size_t module, std::size_t output, std::size_t frames, To&& to) const
+        noexcept EVENFLOW_REALTIME
+    {
+        const Signal& signal = signals_[nodes_[module].first_signal + output];
+        const std::int64_t last = block_start_ + static_cast<std::int64_t>(frames);
+        std::int64_t line = signal.count;
+        const std::int64_t oldest = std::max<std::int64_t>(
+            0, signal.count - static_cast<std::int64_t>(signal.lines.size()));
+        while (line > oldest && (line == signal.count || signal.line(line).start > block_start_)) {
+            --line;
+        }
+        for (; line < signal.count && signal.line(line).start < last; ++line) {
+            const Line& now = signal.line(line);
+            const std::int64_t next =
+                line + 1 < signal.count ? std::min(last, signal.line(line + 1).start) : last;
+            const std::int64_t from = std::max(block_start_, now.start);
+            if (next <= from) {
+                continue; // over before it began
+            }
+            to(static_cast<std::size_t>(from - block_start_), now.at(from));
+            if (now.end > from && now.end < next) {
+                to(static_cast<std::size_t>(now.end - block_start_), now.to);
+            }
+            to(static_cast<std::size_t>(next - block_start_), now.at(next));
+        }
+    }
 
     // The frame of the clock that modules see at which the next run() starts.
     [[nodiscard]] std::int64_t now() const noexcept EVENFLOW_REALTIME { return now_; }
@@ -231,6 +271,9 @@ private:
         std::int64_t kept = 0; // how far back its outputs are heard
         std::size_t stage = 0;
         bool sleeps = false;
+        // begin_anew(): the frame, and whether it has.
+        std::int64_t anew_at = CvModule::never;
+        bool anew = false;
     };
     // Nodes that run one after the other, or in turns if they are a loop.
     struct Group {
@@ -270,6 +313,10 @@ private:
     // Its next stretch from there on, or false where it has to run for that.
     [[nodiscard]] bool sum_stretch(Node& node, std::int64_t start) noexcept EVENFLOW_REALTIME;
     void work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME;
+    // Whether the node begins anew on this frame, which it then has. What it hears may say
+    // several things on the frame, the first of them still of the note before; so it does in
+    // each of its stretches there.
+    [[nodiscard]] bool begins_anew(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_of(const Input& input, std::int64_t frame) const noexcept
         EVENFLOW_REALTIME;
     // What a cable carries until something has got there.

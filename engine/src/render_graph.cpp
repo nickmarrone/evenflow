@@ -474,6 +474,60 @@ void RenderGraph::feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME
     watched_.feed->send();
 }
 
+void RenderGraph::tape(std::vector<std::shared_ptr<VoltageTape>> tapes)
+{
+    std::vector<TapedSignal> signals;
+    for (const auto& tape : tapes) {
+        signals.push_back(tape->signal);
+    }
+    destinations_.tape(signals);
+    tapes_ = std::move(tapes);
+}
+
+void RenderGraph::read_tape(const VoltageTape& tape, std::span<float> sound) const noexcept
+    EVENFLOW_REALTIME
+{
+    const auto found = std::ranges::find(tapes_, &tape, &std::shared_ptr<VoltageTape>::get);
+    if (found == tapes_.end()) {
+        return;
+    }
+    const double scale = std::holds_alternative<ModulationSource>(tape.signal)
+                             ? 1.0 / CvLevelDevice::sound_volts
+                             : 1.0;
+    const std::span<double> values = std::span(taped_).first(std::min(sound.size(), taped_.size()));
+    if (destinations_.read_taped(static_cast<std::size_t>(found - tapes_.begin()), values)) {
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            sound[n] = static_cast<float>(values[n] * scale);
+        }
+    }
+}
+
+std::size_t RenderGraph::lateness_of(const VoltageTape& tape) const noexcept
+{
+    const auto found = std::ranges::find(tapes_, &tape, &std::shared_ptr<VoltageTape>::get);
+    return found == tapes_.end()
+               ? 0
+               : destinations_.lateness_of_taped(static_cast<std::size_t>(found - tapes_.begin()));
+}
+
+void RenderGraph::feed_tapes(std::int64_t frame) noexcept EVENFLOW_REALTIME
+{
+    const double tick = static_cast<double>(modulation_time_.tick) + modulation_time_.into_tick;
+    for (std::size_t n = 0; n < tapes_.size(); ++n) {
+        VoltageTape& tape = *tapes_[n];
+        // What is late is of where the song was before.
+        const auto late = static_cast<std::int64_t>(destinations_.lateness_of_taped(n));
+        std::int64_t last = 0;
+        destinations_.taped(n, [&](std::size_t at, double value) noexcept EVENFLOW_REALTIME {
+            last = static_cast<std::int64_t>(at) - late;
+            tape.add({.frame = frame + last,
+                      .tick = tick + static_cast<double>(last) * modulation_time_.ticks_per_frame,
+                      .value = value});
+        });
+        tape.reached(frame + last);
+    }
+}
+
 void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
 {
     watched_.volts.assign(watched_.feed ? frames : 0, 0.0);
@@ -518,6 +572,9 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
         }
     }
     destinations_.reserve_block(frames, sample_rate_);
+    if (!tapes_.empty()) {
+        taped_.assign(frames, 0.0);
+    }
     // Every line's: an edit can leave modulation fading out on one (RT-1).
     for (CvLine& line : cv_lines_) {
         if (line.scratch.size() < frames) {
@@ -879,6 +936,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     auto out = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
         block.sound_ready = false;
+        track.send_sound_as_volts(frames);
         const StripGains::Hearing hearing = track.hearing(block.output_open);
         track.playing.meter.configure(bus.meter_slot_frames);
         const auto silent_taps = [&]() noexcept EVENFLOW_REALTIME {
@@ -1605,7 +1663,9 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
                           .instruments = instruments,
                           .pitch_gates = track.pitch_gate_voices,
                           .tape = &track.notes_sent,
-                          .voices = replaced_ ? nullptr : &track.playing.voices};
+                          .voices = replaced_ ? nullptr : &track.playing.voices,
+                          .tuning = track.tuning,
+                          .bend_range = track.bend_range};
     if (replaced_) {
         // The notes of a track the edit removed end where they were sent.
         track.playing.notes.end_all(out);
@@ -1868,7 +1928,9 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
     for (TrackNode& track : tracks_) {
         for (TrackNode::CvLane& lane : track.cv_lanes) {
-            std::fill_n(lane.scratch.data(), count, 0.0);
+            if (!lane.of_sound) { // which is there already
+                std::fill_n(lane.scratch.data(), count, 0.0);
+            }
         }
     }
     for (TrackNode& track : tracks_) {
@@ -1881,7 +1943,8 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
             }
             const auto index = static_cast<std::size_t>(line);
             for (TrackNode::CvLane& lane : track.cv_lanes) {
-                if (lane.line == index && lane.of_notes == of_notes && lane.at_once == at_once) {
+                if (lane.line == index && lane.of_notes == of_notes && lane.at_once == at_once
+                    && !lane.of_sound) {
                     return lane.scratch.data();
                 }
             }
@@ -1975,16 +2038,13 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
 }
 
-void RenderGraph::apply_main_volume(double* left, double* right, double* click,
-                                    std::size_t frames) noexcept EVENFLOW_REALTIME
+void RenderGraph::apply_main_volume(std::span<double* const> sounds, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     const DestinationBlock volume = destinations_.at(main_.volume);
     for (std::size_t n = 0; n < frames; ++n) {
         const double gain = volume.at(n);
-        left[n] *= gain;
-        right[n] *= gain;
-        if (click != nullptr) {
-            click[n] *= gain;
+        for (double* const sound : sounds) {
+            sound[n] *= gain;
         }
     }
 }
@@ -2409,6 +2469,26 @@ void take_over_each(std::vector<Node>& nodes, std::vector<Node>& before) noexcep
 
 } // namespace
 
+void TrackNode::send_sound_as_volts(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (sound_lines.empty()) {
+        return;
+    }
+    for (CvLane& lane : cv_lanes) {
+        if (!lane.of_sound) {
+            continue;
+        }
+        for (std::size_t n = 0; n < frames; ++n) {
+            const double sample = block.sounds ? block.out_left[n] : 0.0;
+            lane.scratch[n] = std::isfinite(sample) ? sample * CvLevelDevice::sound_volts : 0.0;
+        }
+    }
+    if (block.sounds) { // a voltage that stands is nothing for a loudspeaker
+        std::fill_n(block.out_left.data(), frames, 0.0);
+        std::fill_n(block.out_right.data(), frames, 0.0);
+    }
+}
+
 void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     playing = std::move(old.playing);
@@ -2443,7 +2523,7 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     for (CvLane& lane : cv_lanes) {
         for (CvLane& before : old.cv_lanes) {
             if (before.channel == lane.channel && before.of_notes == lane.of_notes
-                && before.at_once == lane.at_once) {
+                && before.at_once == lane.at_once && before.of_sound == lane.of_sound) {
                 lane.delay.take_over_from(before.delay);
                 lane.delay.hold(more_before);
             }

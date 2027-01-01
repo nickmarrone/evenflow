@@ -416,6 +416,28 @@ void Project::set_track_delay(TrackId track, TrackDelay delay)
     find_track(tracks_, track).delay = delay;
 }
 
+void Project::set_track_tuning(TrackId track, std::optional<ChosenTuning> tuning)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only a MIDI Track has a tuning of its own");
+    }
+    target.tuning = std::move(tuning);
+}
+
+void Project::set_track_bend_range(TrackId track, std::optional<double> semitones)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::midi || (semitones && std::isnan(*semitones))) {
+        throw std::invalid_argument("Project: a MIDI Track is tuned by a bend of 1 to 96 semitones");
+    }
+    target.bend_range = semitones;
+    if (semitones) {
+        target.bend_range =
+            std::clamp(*semitones, Track::least_bend_range, Track::most_bend_range);
+    }
+}
+
 void Project::set_placed_as_heard(TrackId track, bool as_heard)
 {
     Track& target = find_track(tracks_, track);
@@ -964,6 +986,62 @@ TrackId Project::add_track(TrackKind kind, std::string name)
     return id;
 }
 
+TrackId Project::add_track_for_bounce(TrackId of, std::string name, bool as_loud)
+{
+    const TrackId id = add_track(TrackKind::audio, std::move(name));
+    Track made = std::move(tracks_[position_of(id)]);
+    tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(position_of(id)));
+    const std::size_t place = position_of(of);
+    const Track& from = tracks_[place];
+    made.group = from.group;
+    made.colour = from.colour;
+    made.audio_output = from.audio_output;
+    if (as_loud) {
+        made.mixer.volume_db = from.mixer.volume_db;
+        made.mixer.pan = from.mixer.pan;
+        made.sends = from.sends;
+    } else {
+        // What is taken after the strip has gone through a pan, and goes through one again.
+        made.mixer.volume_db = gain_to_db(1.0 / pan_gains(made.mixer.pan).left);
+    }
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(place)), std::move(made));
+    make_whole();
+    return id;
+}
+
+void Project::leave_out_bounced(TrackId id, bool effects_too)
+{
+    if (track(id).frozen) {
+        unfreeze(id);
+    }
+    const std::vector<Device> devices = track(id).devices;
+    for (const Device& device : devices) {
+        if (effects_too || !is_audio_effect(device)) {
+            remove_device(id, id_of(device));
+        }
+    }
+    Track& left = tracks_[position_of(id)];
+    if (left.kind == TrackKind::midi) {
+        left.kind = TrackKind::audio;
+        left.timeline.clear();
+        left.takes.clear();
+        for (Slot& slot : left.slots) {
+            slot.clip = {};
+        }
+        left.midi_output.reset();
+        left.midi_input = {};
+        for (Track& other : tracks_) {
+            if (other.midi_input.track == id) {
+                other.midi_input.track.reset();
+            }
+            if (other.midi_output && other.midi_output->track == id) {
+                other.midi_output.reset();
+            }
+        }
+    }
+    make_whole();
+}
+
 namespace {
 
 // The track's Timeline and each row of its takes.
@@ -1350,6 +1428,9 @@ void Project::set_per_voice(ModulatorId modulator, bool per_voice)
     if (per_voice && !can_be_per_voice(modulator)) {
         throw std::invalid_argument("Project: only a Modulator of a MIDI Track is per voice");
     }
+    if (const auto refused = per_voice ? per_voice_refusal(modulator) : std::nullopt) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
     modulator_in(modulator).per_voice = per_voice;
     const std::vector<ModulationSource> gates = gates_into(modulator);
     const bool plain =
@@ -1564,7 +1645,48 @@ bool Project::can_be_per_voice(ModulatorId modulator) const noexcept
 bool Project::per_voice(ModulatorId modulator) const noexcept
 {
     const Modulator* const found = find_modulator(modulator);
-    return found != nullptr && found->per_voice && can_be_per_voice(modulator);
+    return found != nullptr && found->per_voice && can_be_per_voice(modulator)
+           && !per_voice_refusal(modulator);
+}
+
+std::optional<std::string> Project::per_voice_refusal(ModulatorId modulator) const
+{
+    // Back through all that it hears. What is in a loop is per voice if all of the loop can be.
+    std::vector<ModulatorId> heard{modulator};
+    for (std::size_t n = 0; n < heard.size(); ++n) {
+        const Modulator* const at = find_modulator(heard[n]);
+        if (n > 0
+            && (at == nullptr || !at->per_voice || !can_be_per_voice(at->id)
+                || modulator_track(at->id) != modulator_track(modulator))) {
+            return at != nullptr ? at->name + " has one value for all notes, and is patched to it."
+                                 : std::string("What is patched to it has one value for all notes.");
+        }
+        if (at == nullptr || hears_any_per_voice(at->kind)) {
+            continue;
+        }
+        if (std::ranges::any_of(notes_cables_, [at](const NotesCable& cable) {
+                return cable.from == NotesSource{at->id} || cable.to == NotesInput{at->id};
+            })) {
+            return "A cable with notes is patched to " + at->name + ".";
+        }
+        for (const ModulationAmount& amount : amounts_) {
+            const auto* const to =
+                std::get_if<ModulatorSettingDestination>(&amount.destination);
+            if (to == nullptr || to->modulator != at->id) {
+                continue;
+            }
+            if (const auto* const note = std::get_if<NoteValueSource>(&amount.source);
+                note != nullptr && note->track != modulator_track(modulator)) {
+                return "Notes of another track are patched to " + at->name + ".";
+            }
+            const auto* const from = std::get_if<ModuleOutput>(&amount.source);
+            if (from != nullptr
+                && std::ranges::find(heard, from->module) == heard.end()) {
+                heard.push_back(from->module);
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 void Project::hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const
@@ -3378,7 +3500,14 @@ std::vector<const PluginDevice*> Track::effects() const
 
 std::vector<Device>& Project::devices_on(TrackId track)
 {
-    return track == main_track ? main_.devices : find_track(tracks_, track).devices;
+    if (track == main_track) {
+        return main_.devices;
+    }
+    Track& on = find_track(tracks_, track);
+    if (on.frozen) { // FRZ-4
+        throw FrozenTrack("Project: the Devices of a frozen track stay as they are");
+    }
+    return on.devices;
 }
 
 const std::vector<Device>& Project::devices_on(TrackId track) const
@@ -3893,7 +4022,7 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
 const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_scene,
                                         TrackId to_track, std::size_t to_scene)
 {
-    const MidiClip& source = midi_clip_in(clip_at(from_track, from_scene));
+    const MidiClip& source = notes_clip_in(clip_at(from_track, from_scene));
     Slot& to = slot(to_track, to_scene);
     require_midi_track(find_track(tracks_, to_track));
     MidiClip copy = copy_of(source);
@@ -4354,7 +4483,34 @@ ClipPlace Project::where_is(ClipId id) const
     return *place;
 }
 
+// For a change of what the clip plays: on a frozen track that would not be heard (FRZ-4), and on
+// another it is no longer what was rendered of it before it was moved there.
+ClipBasics& Project::sound_of_clip(ClipId id)
+{
+    const ClipPlace place = where_is(id);
+    if (find_track(tracks_, place.track).frozen) {
+        throw FrozenTrack("Project: what a clip of a frozen track plays stays as it is");
+    }
+    TimelineClip* const there = placed(id);
+    ClipBasics& clip =
+        there != nullptr ? *there->clip.operator->() : *slot(place.track, place.scene).clip.operator->();
+    clip.frozen.reset();
+    return clip;
+}
+
 AudioClip& Project::clip_in(ClipId id)
+{
+    (void)sound_of_clip(id);
+    return audio_clip_in(id);
+}
+
+MidiClip& Project::midi_clip_in(ClipId id)
+{
+    (void)sound_of_clip(id);
+    return notes_clip_in(id);
+}
+
+AudioClip& Project::audio_clip_in(ClipId id)
 {
     const ClipPlace place = where_is(id);
     if (place.audio == nullptr) {
@@ -5054,9 +5210,9 @@ void Project::change_clip(ClipId id, Change change)
 {
     const ClipPlace place = where_is(id);
     if (place.midi != nullptr) {
-        change(midi_clip_in(id));
+        change(notes_clip_in(id));
     } else {
-        change(clip_in(id));
+        change(audio_clip_in(id));
     }
 }
 
@@ -5428,7 +5584,7 @@ void Project::set_clip_groove(ClipId id, const std::optional<GrooveUse>& use)
         throw std::invalid_argument("Project: a clip has a groove of the Project, with amounts "
                                     "in their ranges");
     }
-    change_clip(id, [&](auto& clip) { clip.groove = use; });
+    sound_of_clip(id).groove = use;
 }
 
 Tick Project::groove_begins(ClipId id) const
@@ -5745,7 +5901,7 @@ std::vector<TrackId> Project::loop_of_midi_input(TrackId track, TrackId from) co
     return loop;
 }
 
-MidiClip& Project::midi_clip_in(ClipId id)
+MidiClip& Project::notes_clip_in(ClipId id)
 {
     const ClipPlace place = where_is(id);
     if (place.midi == nullptr) {
@@ -5822,7 +5978,7 @@ void Project::add_midi_note(ClipId id, const MidiNote& note)
 
 void Project::dismiss_gaps(ClipId id)
 {
-    clip_in(id).gaps.clear();
+    audio_clip_in(id).gaps.clear();
 }
 
 namespace {
@@ -6199,7 +6355,7 @@ Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, timeline, takes, mixer, devices, midi_output,
                  midi_input, modulators, sends, audio_output, audio_input, delay,
-                 placed_as_heard, perform_controls] = track;
+                 placed_as_heard, frozen, perform_controls, tuning, bend_range] = track;
     (void)slots;
     (void)timeline;
     (void)takes;
@@ -6221,7 +6377,10 @@ Track head_of(const Track& track)
                  .audio_input = audio_input,
                  .delay = delay,
                  .placed_as_heard = placed_as_heard,
-                 .perform_controls = perform_controls};
+                 .frozen = frozen,
+                 .perform_controls = perform_controls,
+                 .tuning = tuning,
+                 .bend_range = bend_range};
 }
 
 // The element of `items` that `matches`, trying position `hint` first; null if
@@ -6263,6 +6422,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.crossfader_ = crossfader_;
     shot.grooves_ = grooves_;
     shot.groove_amount_ = groove_amount_;
+    shot.tuning_ = tuning_;
     shot.places_ = places_;
     shot.launch_quantization_ = launch_quantization_;
     shot.cv_limit_ = cv_limit_;
@@ -6392,6 +6552,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     crossfader_ = snapshot.crossfader_;
     grooves_ = snapshot.grooves_;
     groove_amount_ = snapshot.groove_amount_;
+    tuning_ = snapshot.tuning_;
     places_ = snapshot.places_;
     launch_quantization_ = snapshot.launch_quantization_;
     cv_limit_ = snapshot.cv_limit_;
@@ -6413,6 +6574,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
         || a.grooves_ != b.grooves_ || a.groove_amount_ != b.groove_amount_
+        || !(a.tuning_ == b.tuning_)
         || a.places_ != b.places_
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.scale_ != b.scale_
