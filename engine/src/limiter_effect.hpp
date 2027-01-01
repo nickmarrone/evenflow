@@ -33,6 +33,10 @@ public:
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
     void reset() noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] std::size_t latency() const noexcept override { return paths_[now_].latency; }
+    [[nodiscard]] std::size_t fills_in() const noexcept override
+    {
+        return 2 * latency();
+    }
     [[nodiscard]] std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME override
     {
         return reading_;

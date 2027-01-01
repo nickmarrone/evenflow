@@ -44,7 +44,7 @@ void wait_told(const AppWindow& app, const std::string& what)
 } // namespace
 
 TEST_CASE("The keys go to the ends of the Timeline, set its loop range and record",
-          "[ui][UI-137][UI-139][TEST-16]")
+          "[ui][UI-137][UI-139][TEST-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -77,7 +77,7 @@ TEST_CASE("The keys go to the ends of the Timeline, set its loop range and recor
 }
 
 TEST_CASE("The keys bring tracks back to the Timeline, the selected ones or all",
-          "[ui][UI-137][UI-139][GRID-63][TEST-16]")
+          "[ui][UI-137][UI-139][GRID-63][TEST-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -96,7 +96,8 @@ TEST_CASE("The keys bring tracks back to the Timeline, the selected ones or all"
     app.wait_gone(keys);
 }
 
-TEST_CASE("The arrows go from clip to clip, and say which it is", "[ui][UI-138][UI-65][TEST-16]")
+TEST_CASE("The arrows go from clip to clip, and say which it is",
+          "[ui][UI-138][UI-65][TEST-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -120,7 +121,7 @@ TEST_CASE("The arrows go from clip to clip, and say which it is", "[ui][UI-138][
 }
 
 TEST_CASE("Shift with the arrows selects time, and Return makes a clip of it",
-          "[ui][UI-138][UI-139][TED-1][TEST-16]")
+          "[ui][UI-138][UI-139][TED-1][TEST-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -146,7 +147,7 @@ TEST_CASE("Shift with the arrows selects time, and Return makes a clip of it",
 }
 
 TEST_CASE("A clip is made, moved, split and automated without the mouse",
-          "[ui][UI-137][UI-138][UI-139][TEST-16]")
+          "[ui][UI-137][UI-138][UI-139][TEST-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);

@@ -52,6 +52,7 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
         send->to = *link.output;
     }
     latency_ = type->hardware ? link.latency : playing.effect->latency();
+    fills_in_ = playing.effect->fills_in();
     bypass.prepare(latency_);
     if (playing.effect->reading()) {
         readings_ = std::make_unique<PublishedEffectReading>();
@@ -183,6 +184,22 @@ std::size_t EffectNode::switching_frames(std::size_t fade_frames) const noexcept
         1, static_cast<std::size_t>(std::lround(sample_rate * ringing_fade_seconds)));
 }
 
+void EffectNode::aim_switch(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    GainRamp& on = playing.on;
+    if (!is_on()) {
+        playing.fills = 0;
+    } else if (!type->rings_out && !type->hardware && playing.fills == 0 && on.settled()
+               && on.value() == 0.0 && !playing.was_on) {
+        playing.fills = fills_in_;
+        if (playing.fills != 0) {
+            playing.effect->reset(); // what it heard before it was switched off is long gone
+        }
+    }
+    playing.was_on = is_on();
+    on.set_target(is_on() && playing.fills == 0 ? 1.0 : 0.0, switching_frames(fade_frames));
+}
+
 bool EffectNode::side_sounds(std::size_t frames) const noexcept EVENFLOW_REALTIME
 {
     if (!side) {
@@ -235,10 +252,10 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
              .dry_right = dry_right.data(),
              .came_in = &came_in});
     }
+    aim_switch(fade_frames);
     GainRamp& on = playing.on;
-    on.set_target(is_on() ? 1.0 : 0.0, switching_frames(fade_frames));
     const bool has_latency = !bypass.passes_through();
-    if (rests()) {
+    if (rests() && playing.fills == 0) {
         // Off, but it still delays its input by its latency (TRK-3, FX-7).
         if (has_latency) {
             bypass.process({left, right}, frames, fade_frames);
@@ -266,7 +283,7 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
         run_ringing(time, left, right, frames);
         return;
     }
-    const bool fading = !on.settled();
+    const bool fading = !on.settled() || playing.fills != 0;
     if (has_latency || fading || type->hardware) {
         std::copy_n(left, frames, dry_left.data());
         std::copy_n(right, frames, dry_right.data());
@@ -283,6 +300,7 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
     }
     publish_reading();
     if (fading) {
+        playing.fills -= std::min(playing.fills, frames);
         for (std::size_t n = 0; n < frames; ++n) {
             const double share = on.next();
             if (send) {
@@ -311,7 +329,8 @@ void EffectNode::skip(const DestinationValues& destinations, const ModulationTim
     if (frames == 0) {
         return;
     }
-    playing.on.set_target(is_on() ? 1.0 : 0.0, switching_frames(fade_frames));
+    aim_switch(fade_frames);
+    playing.fills = 0; // silence is all there is to fill it with
     const bool has_latency = !bypass.passes_through();
     if (rests()) {
         if (has_latency) {

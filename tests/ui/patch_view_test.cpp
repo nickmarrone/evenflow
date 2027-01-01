@@ -215,13 +215,12 @@ TEST_CASE("Patch view has jacks at the settings of MIDI effects and the new effe
           "[ui][UI-169][TEST-30]")
 {
     AppWindow app;
-    add_midi_track(app, "Keys");
-    app.click({"Grid", "track:Keys"});
+    add_midi_track(app);
     app.click({"Chain", "+ Device"});
     app.pick({"MIDI effects", "Arpeggiator"});
     app.wait_for({"Chain", "component:MIDI effect 1"});
     app.click({"Transport", "Patch view"});
-    app.wait_for({"jack:Keys: Gate (Arpeggiator)"});
+    app.wait_for({"jack:MIDI 1: Gate (Arpeggiator)"});
 
     app.click({"Grid", "track:Audio 1"});
     app.click({"Chain", "+ Device"});

@@ -15,7 +15,8 @@ Nothing here takes effect until you click **Apply**. It stops the transport and 
 | **MIDI outputs**, **MIDI inputs** | The names of Evenflow's MIDI ports, with commas between them, such as `Synth, Drum machine`. Only with PipeWire or JACK |
 | **Render threads** | How many processor cores work on the tracks. Fewer leave more for other programs |
 | **Main output** | The two outputs that Main goes to |
-| **Metronome** | Into Main, or to an output of its own, such as a drummer's headphones |
+| **Metronome** | Into Main, to the cue output, or to an output of its own, such as a drummer's headphones |
+| **Cue output** | Two outputs for your headphones, to [listen before the others do](controllers.md#cue-listen-before-the-others-do) |
 | **Inputs**, **Outputs** | How many channels, and their names. They are the names of the ports. *Stereo pair* joins two channels, with a name of their own |
 | The bar beside an input | What comes in now. The light at its end stays on once it was too loud; click it to clear it |
 | **Correction**, **Measure round trip...** | How much later sound comes back than the device says. Join an output to an input with a cable and Evenflow measures it, so that what you record lies where you played it |
@@ -31,6 +32,8 @@ Nothing here takes effect until you click **Apply**. It stops the transport and 
 | --- | --- |
 | **Track** | Tracks play from this input, or send to this output |
 | **Sync** | Sends [clock](cv-and-sync.md#midi-clock), or follows it |
+| **Remote** | The port belongs to a [controller](controllers.md), whose knobs and pads can be mapped. On an output, it gets answers for its lights |
+| **MPE** | Each note of this input has its [own expression](tunings-and-expression.md#controllers-with-expression-mpe) |
 | **Offset (ms)** | Moves all that goes through the port, from −100 to +100 ms |
 
 These take effect at once.
@@ -50,4 +53,5 @@ These take effect at once.
 | **Launch quantization of a new Project** | When launches take effect in Projects you make from then on |
 | **Launching the selected Scene** | *Leaves it selected*, or *Selects the next Scene*, to step through them with Return |
 | **Stretch mode of new clips** | What the audio clips you import start with |
+| **MIDI files with several channels** | Whether a file is read as one with [expression for single notes](tunings-and-expression.md#to-and-from-other-gear) |
 | **Imported files** | *Copy into the Project*, or *Reference in place*: see [Where audio files are kept](projects.md#where-audio-files-are-kept) |

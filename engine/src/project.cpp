@@ -1096,6 +1096,23 @@ std::optional<Id> copy_among(const std::vector<std::pair<Id, Id>>& copies, Id or
 
 } // namespace
 
+namespace {
+
+// Every clip of the track, in its Slots, on its Timeline and in its takes.
+template <typename Body>
+void for_each_clip(Track& track, const Body& body)
+{
+    const auto of = [&body](auto& holder) {
+        if (!holder.clip.empty()) {
+            body(*holder.clip.operator->());
+        }
+    };
+    std::ranges::for_each(track.slots, of);
+    for_each_row(track, [&of](auto& row) { std::ranges::for_each(row, of); });
+}
+
+} // namespace
+
 TrackId Project::duplicate_track(TrackId track)
 {
     return paste_tracks(*this, {track}, track).front();
@@ -1143,6 +1160,19 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
         copy.slots.resize(scenes_.size());
         // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
         copy.mixer.solo = false;
+        if (&from != this) { // which may have grooves that are not here
+            for_each_clip(copy, [this, &from](ClipBasics& clip) {
+                if (!clip.groove) {
+                    return;
+                }
+                const Groove* const its = from.groove(clip.groove->groove);
+                if (its == nullptr) {
+                    clip.groove.reset();
+                } else {
+                    clip.groove->groove = add_groove(*its);
+                }
+            });
+        }
         for (Slot& slot : copy.slots) {
             if (!slot.empty()) {
                 slot.clip->id = ClipId{new_id()};
@@ -1229,23 +1259,6 @@ double checked_strength(double strength)
         throw std::invalid_argument("Project: an Amount's strength is from -100 % to +100 %");
     }
     return strength;
-}
-
-} // namespace
-
-namespace {
-
-// Every clip of the track, in its Slots, on its Timeline and in its takes.
-template <typename Body>
-void for_each_clip(Track& track, const Body& body)
-{
-    const auto of = [&body](auto& holder) {
-        if (!holder.clip.empty()) {
-            body(*holder.clip.operator->());
-        }
-    };
-    std::ranges::for_each(track.slots, of);
-    for_each_row(track, [&of](auto& row) { std::ranges::for_each(row, of); });
 }
 
 } // namespace

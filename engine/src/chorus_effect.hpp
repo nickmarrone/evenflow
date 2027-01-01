@@ -31,6 +31,7 @@ public:
         return lingering_.rings();
     }
     void reset() noexcept EVENFLOW_REALTIME override;
+    [[nodiscard]] std::size_t fills_in() const noexcept override;
 
 private:
     static constexpr std::size_t most = ChorusSetting::most_voices;

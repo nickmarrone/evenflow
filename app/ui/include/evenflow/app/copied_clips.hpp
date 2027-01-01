@@ -28,8 +28,14 @@ struct CopiedClips {
         engine::TrackId track{}; // that it was on, where all of it can go back to
     };
     std::vector<Row> rows{};
+    std::vector<engine::Groove> grooves{}; // of the Project that they are from
     [[nodiscard]] std::size_t count() const noexcept;
 };
+
+// Gives a clip that was put into the Project its groove there (GRV-3), which may be gone from it
+// by now, or never have been in it.
+void bring_groove(engine::Project& project, engine::ClipId put,
+                  const std::vector<engine::Groove>& grooves);
 
 // How many parameters the clip has Clip Automation for (CLA-1).
 [[nodiscard]] std::size_t automation_in(const engine::TimelineClip& clip) noexcept;

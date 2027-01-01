@@ -416,7 +416,7 @@ TEST_CASE("What a controller sends goes where the notes go, on the frame it is d
     at(20, MidiMessage::control_change(2, 1, 77));
     at(70, MidiMessage::channel_pressure(2, 33));
     at(71, MidiMessage::program_change(2, 9));
-    at(72, MidiMessage{0xA2, 60, 50});              // pressure on one key: not yet
+    at(72, MidiMessage{0xA2, 60, 50}); // pressure on one key
     at(73, MidiMessage::control_change(4, 1, 99));  // on another channel
     at(90, MidiMessage::note_off(2, 60));
     rig.device.step(8 * block_frames);
@@ -427,6 +427,7 @@ TEST_CASE("What a controller sends goes where the notes go, on the frame it is d
                                  {due + 20, MidiMessage::control_change(channel, 1, 77)},
                                  {due + 70, MidiMessage::channel_pressure(channel, 33)},
                                  {due + 71, MidiMessage::program_change(channel, 9)},
+                                 {due + 72, MidiMessage{static_cast<std::uint8_t>(0xA0U | channel), 60, 50}},
                                  {due + 90, MidiMessage::note_off(channel, 60)}};
     };
     CHECK(sent(rig, 0) == expected(4));

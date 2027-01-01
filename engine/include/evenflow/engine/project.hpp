@@ -41,6 +41,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <set>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -1673,6 +1674,8 @@ public:
     // Of the frozen tracks, those with a clip whose rendered file is missing or cannot be read:
     // they are silent there until it is made again (FRZ-9).
     [[nodiscard]] std::vector<TrackId> tracks_to_freeze_again() const;
+    // The files of what was rendered of the frozen tracks, each once.
+    [[nodiscard]] std::set<std::filesystem::path> frozen_files() const;
     [[nodiscard]] bool any_frozen() const noexcept;
     // The document as the engine plays it: a frozen track is an Audio Track without Devices or
     // an input, whose clips are the rendered ones, and nothing refers to what it lacks.

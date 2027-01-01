@@ -85,7 +85,7 @@ int bar_at(const AppWindow& app, int bar)
 } // namespace
 
 TEST_CASE("Parts are chosen from three takes with the mouse",
-          "[ui][TAKE-5][TAKE-8][UI-147][UI-148]")
+          "[ui][TAKE-5][TAKE-8][UI-147][UI-148][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -139,7 +139,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
 }
 
 TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their menu",
-          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156]")
+          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -204,7 +204,7 @@ TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their m
 }
 
 TEST_CASE("The next take is put in place of a clip while the loop range goes round",
-          "[ui][TAKE-7][scenario-46]")
+          "[ui][TAKE-7][scenario-46][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -226,7 +226,7 @@ TEST_CASE("The next take is put in place of a clip while the loop range goes rou
 }
 
 TEST_CASE("A take is found by its name, and take rows are closed in Perform",
-          "[ui][UI-153][UI-155]")
+          "[ui][UI-153][UI-155][sound]")
 {
     AppWindow app{takes_of_a_voice()};
     open_song(app);

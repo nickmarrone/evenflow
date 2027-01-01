@@ -145,7 +145,7 @@ TEST_CASE("A frozen track has no Devices for the engine, and all of them in the 
 }
 
 TEST_CASE("A frozen track is there again from the file, and its sound is made again if it is lost",
-          "[engine][FRZ-9]")
+          "[engine][FRZ-9][PRJ-55]")
 {
     Frozen song;
     song.freeze();
@@ -164,6 +164,31 @@ TEST_CASE("A frozen track is there again from the file, and its sound is made ag
     song.project = read_project_document(document, song.folder.path());
     CHECK(song.project.tracks_to_freeze_again() == std::vector{song.track});
     CHECK(loudest(song.played(0, 96'000, false)) == 0.0F);
+}
+
+TEST_CASE("What was rendered of a frozen track goes along when the Project is saved elsewhere",
+          "[engine][FRZ-9][PRJ-55]")
+{
+    Frozen song;
+    song.freeze();
+    const RenderedChannels before = song.played(0, 96'000, false);
+    const auto files = song.project.frozen_files();
+    REQUIRE_FALSE(files.empty());
+    evenflow::test::TempFolder elsewhere;
+    save_project_as(song.project, elsewhere.path() / "Copy");
+    for (const std::filesystem::path& file : files) {
+        CHECK(std::filesystem::is_regular_file(elsewhere.path() / "Copy" / file));
+    }
+    song.project = open_project(elsewhere.path() / "Copy");
+    CHECK(song.project.tracks_to_freeze_again().empty());
+    CHECK(difference(before, song.played(0, 96'000, false)) == 0.0F);
+
+    // One that is lost keeps nobody from saving: it is made again.
+    std::filesystem::remove_all(song.project.folder() / "media" / "frozen");
+    song.project = open_project(elsewhere.path() / "Copy");
+    save_project_as(song.project, elsewhere.path() / "Other");
+    CHECK(open_project(elsewhere.path() / "Other").tracks_to_freeze_again()
+          == std::vector{song.track});
 }
 
 TEST_CASE("The Devices of a frozen track cannot be changed", "[engine][FRZ-4]")

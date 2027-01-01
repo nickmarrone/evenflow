@@ -115,6 +115,17 @@ It takes a beat or two until a new tempo is followed exactly.
 
 **Offset** moves a port by up to 100 ms either way, if a device sounds too early or too late. A negative offset on an output makes everything else wait for it. One on an input cannot play notes before they arrive.
 
+## Share the tempo over the network
+
+Programs and gear that speak Link can share a tempo and the beat over the local network.
+
+1. Choose **File > Tempo sync...**, or click **Tempo sync** in the transport bar.
+2. Switch it **On**, here and in the other programs. The button says how many others there are.
+
+Whoever changes the tempo changes it for all. Playing starts on the shared bar, whose length you set at **Starts on every**. With **Start and stop together** on, Play and Stop go to the others too.
+
+A tempo that comes from the others holds against the tempo changes of the Timeline until you click **Release**. Evenflow cannot share its tempo and follow a clock at the same time: switching one on switches the other off.
+
 ## Follow the clock of a modular
 
 Evenflow can follow a clock that comes in as a voltage, from the modular or from VCV Rack.

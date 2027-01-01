@@ -156,6 +156,10 @@ public:
     {
         return paths_[now_]->latency();
     }
+    [[nodiscard]] std::size_t fills_in() const noexcept override
+    {
+        return 2 * latency();
+    }
 
 private:
     using Frame = std::array<double, 2>;

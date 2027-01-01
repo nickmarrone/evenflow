@@ -149,6 +149,12 @@ void ChorusEffect::rest() noexcept EVENFLOW_REALTIME
     }
 }
 
+// Twice its longest delay: what goes round has died away by then too.
+std::size_t ChorusEffect::fills_in() const noexcept
+{
+    return static_cast<std::size_t>(2.0 * longest_ms * 1.0e-3 * sample_rate_);
+}
+
 void ChorusEffect::reset() noexcept EVENFLOW_REALTIME
 {
     rest();

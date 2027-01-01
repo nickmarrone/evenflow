@@ -155,9 +155,9 @@ TEST_CASE("The Sources are listed by group, with their tags and how much they mo
     REQUIRE(shown.size() == 3);
     CHECK(shown[0].items.empty());
     CHECK(shown[1].kind == Kind::notes);
-    REQUIRE(shown[1].items.size() == 3);
+    REQUIRE(shown[1].items.size() == 7); // three, and the four of its expression
     CHECK(shown[1].items[0].tag == "N1");
-    CHECK(shown[1].items[2].tag == "N3");
+    CHECK(shown[1].items[6].tag == "N8");
 
     rig.session.grid().clear_selection();
     shown = groups();

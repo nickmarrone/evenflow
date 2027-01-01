@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -443,6 +444,21 @@ std::vector<TrackId> Project::tracks_to_freeze_again() const
         }
     }
     return found;
+}
+
+std::set<std::filesystem::path> Project::frozen_files() const
+{
+    std::set<std::filesystem::path> files;
+    const auto add = [&files](const auto& holder) {
+        if (!holder.clip.empty() && holder.clip->frozen) {
+            files.insert(holder.clip->frozen->file);
+        }
+    };
+    for (const Track& track : tracks_) {
+        std::ranges::for_each(track.slots, add);
+        std::ranges::for_each(track.timeline, add);
+    }
+    return files;
 }
 
 bool Project::any_frozen() const noexcept

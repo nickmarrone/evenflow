@@ -644,6 +644,10 @@ TEST_CASE("A Modulator is switched to one for each voice, and its mappings say t
     // made.
     CHECK(app.shows(listed("Note pitch")));
     CHECK(app.shows(listed("Note random")));
+    CHECK(app.shows(listed("Note bend")));
+    CHECK(app.shows(listed("Note pressure")));
+    CHECK(app.shows(listed("Note slide")));
+    CHECK(app.shows(listed("Note release")));
     app.click(listed("Note velocity"));
     app.wait_value(in_view("Mappings title"), "Moves nothing yet");
     pick_source(app, "Note velocity");

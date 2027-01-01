@@ -4380,17 +4380,17 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 needed.insert(clip.file);
             }
         });
-        for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
-            if (clip.file.is_absolute() || !copied.insert(clip.file).second) {
+        const auto bring = [&](const fs::path& file) {
+            if (file.is_absolute() || !copied.insert(file).second) {
                 return;
             }
-            const fs::path from = project.folder() / clip.file;
-            const fs::path to = folder / clip.file;
+            const fs::path from = project.folder() / file;
+            const fs::path to = folder / file;
             // A clip that is offline keeps its reference whether or not
             // there is anything to copy (AUD-50): a file that is not
             // there, or that cannot be copied, is left, and the clip is
             // still offline in the new folder.
-            const bool optional = !needed.contains(clip.file);
+            const bool optional = !needed.contains(file);
             if (optional) {
                 std::error_code absent;
                 if (!fs::is_regular_file(from, absent)) {
@@ -4425,7 +4425,11 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 std::error_code ignored_error;
                 fs::remove(to, ignored_error);
             }
-        });
+        };
+        for_each_audio_clip(project.tracks(),
+                            [&bring](const AudioClip& clip) { bring(clip.file); });
+        // What was rendered of a frozen track: one that is missing is made again (FRZ-9).
+        std::ranges::for_each(project.frozen_files(), bring);
         for (const fs::path& media_folder : media_folders) {
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);

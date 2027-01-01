@@ -1651,7 +1651,8 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
         std::bitset<NoteVoices::count> known;
         std::bitset<NoteVoices::count> plays;
         for (const TrackInstrument& each : instruments) {
-            if (each.notes != nullptr) {
+            // The graph after this one has the voices, and the same notes.
+            if (each.notes != nullptr && !replaced_) {
                 each.notes->follow(track.id, voices, known, plays);
             }
         }

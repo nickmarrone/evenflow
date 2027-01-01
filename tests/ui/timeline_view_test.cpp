@@ -160,7 +160,7 @@ TEST_CASE("The clips of the Timeline show what they are", "[ui][UI-122]")
                    [](const Part& part) { return part.width >= 3 && part.width <= 4; });
 }
 
-TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124]")
+TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124][sound]")
 {
     AppWindow app(with_song(0, true));
     open_song(app);
@@ -270,7 +270,7 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
 }
 
 TEST_CASE("Follow keeps the position in sight, and waits while the user looks elsewhere",
-          "[ui][UI-125]")
+          "[ui][UI-125][sound]")
 {
     AppWindow app(with_song(0, true));
     open_song(app);
@@ -398,7 +398,7 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
 }
 
 TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline brings it back",
-          "[ui][UI-123][UI-128]")
+          "[ui][UI-123][UI-128][sound]")
 {
     AppWindow app(with_song(0, true));
     app.pick_from_menu({"File", "Open..."});
@@ -435,7 +435,7 @@ TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline bri
 }
 
 TEST_CASE("All tracks go back to the Timeline together, or those that are selected",
-          "[ui][UI-123][GRID-63]")
+          "[ui][UI-123][GRID-63][sound]")
 {
     AppWindow app(with_song(0, true));
     app.pick_from_menu({"File", "Open..."});

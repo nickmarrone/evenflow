@@ -324,6 +324,7 @@ TEST_CASE("A chain that cannot be is refused, saying where", "[engine][PRJ-2][TR
     refused("\"cv_level\"", "\"pitch_gate\"", "one Instrument");
     refused("\"kind\": \"midi\"", "\"kind\": \"audio\"", "only a MIDI Track");
     refused("\"reference_note\": 60", "\"reference_note\": 1e300", "from 0 to 127");
-    refused("\"voices\": [{\"pitch\": null, \"gate\": null, \"velocity\": null}]",
+    refused("\"voices\": [{\"pitch\": null, \"gate\": null, \"velocity\": null, "
+            "\"pressure\": null, \"slide\": null}]",
             "\"voices\": [3]", "lists objects");
 }

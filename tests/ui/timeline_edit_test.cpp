@@ -152,7 +152,8 @@ TEST_CASE("Clips and time are selected with the mouse, and clips moved with the 
     app.pick_from_menu({"Edit", "Undo Slide Clip"});
 }
 
-TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][TED-7][TED-15]")
+TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted",
+          "[ui][TED-7][TED-15][sound]")
 {
     AppWindow app(with_song(true)); // the position moves only with sound
     open_song(app);

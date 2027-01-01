@@ -40,7 +40,7 @@ void open_rows(AppWindow& app)
 } // namespace
 
 TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the mouse",
-          "[ui][TMP-9][TMP-12]")
+          "[ui][TMP-9][TMP-12][sound]")
 {
     AppWindow app(with_song());
     open_rows(app);
@@ -88,7 +88,7 @@ TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the 
 
 TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, and the ruler "
           "counts by them",
-          "[ui][TMP-8][TMP-9][TMP-12]")
+          "[ui][TMP-8][TMP-9][TMP-12][sound]")
 {
     AppWindow app(with_song());
     open_rows(app);
@@ -131,7 +131,7 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
 }
 
 TEST_CASE("A tempo typed against the Timeline is held until its release",
-          "[ui][TMP-10][TMP-11]")
+          "[ui][TMP-10][TMP-11][sound]")
 {
     AppWindow app(with_song());
     open_rows(app);
@@ -169,7 +169,7 @@ TEST_CASE("A tempo typed against the Timeline is held until its release",
     app.wait_gone({"Transport", "Release tempo"});
 }
 
-TEST_CASE("The tempo is taken from a clip, by the menu", "[ui][TMP-13]")
+TEST_CASE("The tempo is taken from a clip, by the menu", "[ui][TMP-13][sound]")
 {
     AppWindow app(with_song());
     open_rows(app);

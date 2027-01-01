@@ -133,6 +133,9 @@ public:
     // whose settings change that is heard with the new delay once its settings have it,
     // which a new graph sees to.
     [[nodiscard]] virtual std::size_t latency() const noexcept { return 0; }
+    // UI thread, before it plays: for how many frames it has to hear the sound before what it puts out has no
+    // trace of where that began. So long it runs unheard when it is switched on (TRK-3).
+    [[nodiscard]] virtual std::size_t fills_in() const noexcept { return 0; }
     // Audio thread: when it opened and shut, of one that is a gate (GAT-3); null for others.
     [[nodiscard]] virtual GateTape* gate_tape() noexcept EVENFLOW_REALTIME { return nullptr; }
     // What its panel shows of the last block (CMP-7); none, ever, from an effect that

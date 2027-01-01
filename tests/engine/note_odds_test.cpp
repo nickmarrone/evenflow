@@ -154,14 +154,15 @@ TEST_CASE("A note is repeated within its length, each time with a velocity of it
 }
 
 TEST_CASE("Played again from the start the same notes are heard, whatever the size of a block",
-          "[engine][NOTE-6][NOTE-7][NEXT-14]")
+          "[engine][NOTE-6][NOTE-7][NEXT-14][acceptance][scenario-68]")
 {
-    constexpr std::size_t frames = 24 * 24000; // 24 passes at 120 BPM
+    constexpr int times_through = 100;
+    constexpr std::size_t frames = times_through * 24000; // at 120 BPM
     std::vector<Rig::Ons> all;
     for (const std::uint32_t block : {64U, 1000U}) {
         Rig rig(block);
         TimelineClip placed;
-        placed.length = 24 * quarter;
+        placed.length = times_through * quarter;
         placed.clip = rig.made;
         rig.project.place_clip(rig.track, placed, 0);
         rig.engine.update(rig.project);
@@ -183,10 +184,12 @@ TEST_CASE("Played again from the start the same notes are heard, whatever the si
     for (const auto& [frame, pitch, velocity] : all[0]) {
         ++times[static_cast<std::size_t>(pitch)];
     }
-    CHECK(times[60] > 2);
-    CHECK(times[60] < 22);
-    CHECK(times[64] == 96);
-    CHECK(times[67] + times[69] == 24);
+    CHECK(times[60] > 35); // half of them, by chance
+    CHECK(times[60] < 65);
+    CHECK(times[64] == 4 * times_through);
+    CHECK(times[67] + times[69] == times_through);
+    CHECK(times[67] > 60); // three in four
+    CHECK(times[67] < 90);
 }
 
 TEST_CASE("Chances, repeats and groups are kept in the document, and when clips are joined",

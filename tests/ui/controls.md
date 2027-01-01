@@ -515,7 +515,7 @@ says "None:" and why.
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Sound as a voltage`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
-| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1`, or `MPE` and its zone (`MPE zone`) | What a MIDI Track plays from and sends to is chosen |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1`, or `MPE` and its zone (`MPE zone`: `Channels for notes`, `Bend range`) | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `MIDI effects` in the menu of `+ Device`, with `Note length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
@@ -577,7 +577,7 @@ says "None:" and why.
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
 | `Chance` (`Chance below the notes`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
-| `Note` (`Note below the notes`), `Which of the note`, `Shown` (`Range of the bend`), `Points: Bend`, `Points: Pressure`, `Points: Slide`, `Expression`: `Thin within <n> %`, `Clear` | One note of a chord is bent, and its bend thinned and cleared |
+| `Note` (`Note below the notes`), `Which of the note`, `Shown` (`Range of the bend`), `Points: Bend`, `Points: Pressure`, `Points: Slide` | One note of a chord is bent, and its bend thinned and cleared |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <module>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 
@@ -616,6 +616,7 @@ says "None:" and why.
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
 | The menu of the notes: `Switch Off`, `Switch On`; `Quantize to`, `How to Quantize` with `Grid` and `Moves`; `Humanize`, `How to Humanize` with `Starts by up to` and `Velocities by up to`; `Split Here`, `Split into`, `Join`, `Delete` | Notes are quantized, humanized, split, joined and switched off, from the menu |
+| `Expression` in *Transform*: `Thin within <n> %`, `Clear` | One note of a chord is bent, and its bend thinned and cleared |
 | `Transform` with `Lengths` and `Velocities`, `Scale` with `Root`, `Own Choice` and `For New Clips Too`, and `Show`, in the menu of the notes | A clip gets a scale, its notes are fitted, folded and transformed, from the menu |
 | `Chance`, with `Velocity Spread`, `Repeats` and the chance groups, in the menu of the notes | A note is left to chance, repeated and put in a group from the menu |
 

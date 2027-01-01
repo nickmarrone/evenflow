@@ -71,6 +71,10 @@ struct EffectNode {
         GainRamp on; // 1 while it is switched on, 0 while it is off
         bool broken = false; // what it put out last was not finite (SIG-5)
         bool untold = false; // that began, and take_broken() has not told of it
+        std::size_t fills = 0; // the frames it still hears before it is faded in
+        // On in the last block: those frames are counted. One that begins with its graph, and
+        // is not put into a chain that plays, is heard at once.
+        bool was_on = true;
     };
     Playing playing;
     // The input delayed by the effect's latency, for the dry side of a fade and for
@@ -185,7 +189,11 @@ struct EffectNode {
     // what this one began with is left there.
     void take_over_from(EffectNode& old) noexcept EVENFLOW_REALTIME;
     // An edit put it into a chain that plays: it fades in.
-    void come_in() noexcept EVENFLOW_REALTIME { playing.on.set_target(0.0, 0); }
+    void come_in() noexcept EVENFLOW_REALTIME
+    {
+        playing.on.set_target(0.0, 0);
+        playing.was_on = false;
+    }
 
 private:
     void publish_reading() noexcept EVENFLOW_REALTIME
@@ -208,6 +216,9 @@ private:
         }
         return type == nullptr || !type->rings_out || !playing.effect->rings();
     }
+    // Before a block: fades it in or out as it is switched. One that remembers what it heard
+    // begins anew, and first fills with the sound.
+    void aim_switch(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Puts a block through the effect itself, with the settings read.
     void run(const ModulationTime& time, double* left, double* right,
              std::size_t frames) noexcept EVENFLOW_REALTIME;
@@ -232,6 +243,7 @@ private:
     std::unique_ptr<RecentSound> input_;
     std::unique_ptr<RecentSound> output_;
     std::size_t latency_ = 0;
+    std::size_t fills_in_ = 0; // BuiltInEffect::fills_in()
     bool cleared_ = false;
 };
 

@@ -6,7 +6,7 @@
 | --- | --- |
 | Space | Play or stop. Also in the settings, history and parameter windows |
 | Return | Launch the selected clip or Scene, or record into the selected empty Slot of an armed track and end that. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
-| Ctrl+F | Find a track, Scene, clip, take, device, Outboard or [CV module](modulation.md) by part of its name, or a module by its tag, such as L1: the arrows choose, Return goes there |
+| Ctrl+F | Find a track, Scene, clip, take, place, device, Outboard, [CV module](modulation.md) or anything in the [browser](browser.md) by part of its name, or a module by its tag, such as L1: the arrows choose, Return goes there |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
@@ -25,6 +25,9 @@
 | Ctrl+L | Let the lower area fill the window, and back |
 | Ctrl+Shift+O | Open or close the [Scope](cv-modules.md#seeing-it-the-scope) |
 | Ctrl+Shift+E | Hide or show the plugins' windows |
+| Ctrl+Alt+B | Open or close the [browser](browser.md) |
+| Ctrl+Shift+M | [Map controllers](controllers.md); Escape ends it |
+| Ctrl+Page Down, Ctrl+Page Up | Select the next or the previous Scene |
 | Ctrl+Q | Quit |
 
 On the [Timeline](timeline.md):
@@ -51,6 +54,8 @@ On the [Timeline](timeline.md):
 | Ctrl+I, Ctrl+Shift+I | Insert or remove time |
 | Ctrl+Shift+A | Show or hide the lanes of the selected tracks |
 | Ctrl+Shift+R | Release all controls taken over by hand |
+| Ctrl+Alt+P | Add a [place](timeline.md#places) at the position |
+| Ctrl+Alt+Page Down, Ctrl+Alt+Page Up | Go to the next or the previous place |
 | Ctrl++, Ctrl+- | Zoom |
 
 Everything can also be done [with the keys alone](#with-the-keys-alone).

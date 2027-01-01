@@ -181,6 +181,31 @@ TEST_CASE("Every copy of a plugin starts with its state", "[app][plugins][PRJ-42
     }
 }
 
+TEST_CASE("A pasted clip brings its groove, which may be gone by then", "[app][PRJ-56][PRJ-42][GRV-3]")
+{
+    Rig rig;
+    const std::size_t at = rig.session.grid().add_midi_track();
+    const engine::TrackId keys = rig.project().tracks()[at].id;
+    const engine::Groove swing{.name = "Mine", .steps = {{}, {.move = 5'000}}};
+    engine::GrooveId groove{};
+    REQUIRE(rig.session.editor().edit("Clip", [&] {
+        const engine::ClipId clip = rig.project().create_midi_clip(keys, 0).id;
+        groove = rig.project().add_groove(swing);
+        rig.project().set_clip_groove(clip, engine::GrooveUse{.groove = groove, .timing = 70});
+    }).empty());
+    rig.clipboard.copy_clips(rig.session.grid().copied(at, 0));
+    REQUIRE(rig.session.editor().edit("Remove", [&] {
+        rig.project().remove_groove(groove);
+    }).empty());
+    rig.session.grid().select_slot(at, 1);
+    REQUIRE(rig.clipboard.paste().empty());
+    const engine::MidiClip& pasted = *rig.project().track(keys).slots[1].clip.midi();
+    REQUIRE(pasted.groove);
+    CHECK(pasted.groove->timing == 70);
+    REQUIRE(rig.project().groove(pasted.groove->groove) != nullptr);
+    CHECK(rig.project().groove(pasted.groove->groove)->steps == swing.steps);
+}
+
 TEST_CASE("A Modulator is pasted where the chain shown is", "[app][PRJ-42][MOD-18][STK-30]")
 {
     Rig rig;

@@ -249,7 +249,8 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
                     express(when, now, channel);
                 });
         } else if (message.is_note_expression()) { // a key's own pressure
-            express(at, message.note_expression(), message.channel());
+            express(at, {NoteExpressionKind::pressure, message.data1, message.data2 / 127.0},
+                    message.channel());
         } else {
             take(at, message);
         }

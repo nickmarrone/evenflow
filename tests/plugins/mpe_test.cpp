@@ -285,6 +285,7 @@ TEST_CASE("Modulation moves the volume, pan and tuning of each note of a VST3 pl
           "[plugins][MPE-6][VOX-3][TEST-28][test_plugins]")
 {
     Session session(tp::Format::vst3, false);
+    session.device.step(block);
     const auto parameters = session.engine.plugins().parameters(session.plugin);
     const auto tuning = std::ranges::find(parameters, std::string("Each note's tuning (semitones)"),
                                           &PluginParameter::name);

@@ -46,7 +46,7 @@ struct Rig {
     Tap tap{engine};
     LoopbackDevice device{tap, {.sample_rate = 48'000.0,
                                 .max_block_frames = block,
-                                .input_channels = 0,
+                                .input_channels = 10, // what the Tap hears
                                 .output_channels = 10,
                                 .midi_input_ports = 1}};
 

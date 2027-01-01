@@ -107,7 +107,7 @@ float loudest(const RenderedChannels& sound)
 } // namespace
 
 TEST_CASE("A bounce to a new track is the export of the track, and sounds like it",
-          "[engine][BNC-1][BNC-2][BNC-3][acceptance]")
+          "[engine][BNC-1][BNC-2][BNC-3][acceptance][scenario-74]")
 {
     Bounced song;
     const TrackSpan span{.track = song.track, .from = 0, .to = 5 * bar};
@@ -183,7 +183,7 @@ TEST_CASE("Without its tail a bounce ends where the clip did, and before the eff
     CHECK(difference(bounced, song.played(96'000, song.track)) < below_90_db);
 }
 
-TEST_CASE("The loop of a bounced Slot has no seam", "[engine][BNC-4][acceptance]")
+TEST_CASE("The loop of a bounced Slot has no seam", "[engine][BNC-4][acceptance][scenario-74]")
 {
     Bounced song;
     const Tick pass = path_of(song.project.as_on_timeline(song.in_slot), song.project.tempo_map()).lasts;

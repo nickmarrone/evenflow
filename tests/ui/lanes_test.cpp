@@ -68,7 +68,7 @@ void wait_point(AppWindow& app, const std::string& at, const std::string& what,
 } // namespace
 
 TEST_CASE("A lane is opened for any parameter of a track, and its points made with the mouse",
-          "[ui][AUT-11][AUT-12][UI-126]")
+          "[ui][AUT-11][AUT-12][UI-126][sound]")
 {
     AppWindow app(song_with([](auto&) {}));
     open_song(app);
@@ -86,7 +86,7 @@ TEST_CASE("A lane is opened for any parameter of a track, and its points made wi
 }
 
 TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
-          "[ui][AUT-12][AUT-13]")
+          "[ui][AUT-12][AUT-13][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         project.set_automation(
@@ -156,7 +156,7 @@ TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
     app.wait_gone(point("21.1"));
 }
 
-TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-64]")
+TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-64][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         project.set_automation(
@@ -191,7 +191,7 @@ TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-6
 }
 
 TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pastes",
-          "[ui][AUT-12][AUT-15][AUT-17]")
+          "[ui][AUT-12][AUT-15][AUT-17][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         project.set_automation(
@@ -231,7 +231,7 @@ TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pas
     app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
 }
 
-TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8][AUT-9]")
+TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8][AUT-9][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         const auto kick = track_named(project, "Kick");
@@ -265,7 +265,7 @@ TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8
 }
 
 TEST_CASE("Show Automation opens the lane of a control, whose sign leads there",
-          "[ui][AUT-11][AUT-19][UI-127]")
+          "[ui][AUT-11][AUT-19][UI-127][sound]")
 {
     AppWindow app(song_with([](auto&) {}));
     open_song(app);
@@ -289,7 +289,7 @@ TEST_CASE("Show Automation opens the lane of a control, whose sign leads there",
     app.wait_gone({"Mixer", "button:Automation"});
 }
 
-TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-127]")
+TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-127][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         const auto kick = track_named(project, "Kick");
@@ -305,7 +305,7 @@ TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-
 }
 
 TEST_CASE("All lanes with automation are opened at once, each of its own height",
-          "[ui][UI-126]")
+          "[ui][UI-126][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         for (const auto* const name : {"Kick", "Bass"}) {
@@ -371,7 +371,7 @@ TEST_CASE("The parameter last moved in a plugin's window has its lane opened fro
     app.wait_for({"Timeline", "Points: Gain"});
 }
 
-TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui][AUT-14]")
+TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui][AUT-14][sound]")
 {
     AppWindow app(song_with([](auto&) {}));
     open_song(app);
@@ -404,7 +404,7 @@ TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui
 }
 
 TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and simplified",
-          "[ui][AUT-15][AUT-16][AUT-17][AUT-18]")
+          "[ui][AUT-15][AUT-16][AUT-17][AUT-18][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         const auto bass = track_named(project, "Bass");
@@ -479,7 +479,7 @@ TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and 
     app.wait_value({"Timeline", "lane:Pan"}, "0%, No automation yet");
 }
 
-TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17]")
+TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         evenflow::engine::AutomationPoints points;
@@ -498,7 +498,7 @@ TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17]")
     CHECK(app.shows(point("1.1")));
 }
 
-TEST_CASE("Clips take their automation along until that is switched off", "[ui][TED-17]")
+TEST_CASE("Clips take their automation along until that is switched off", "[ui][TED-17][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         project.set_automation(
@@ -526,7 +526,7 @@ TEST_CASE("Clips take their automation along until that is switched off", "[ui][
     CHECK_FALSE(app.shows(point("7.1")));
 }
 
-TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
+TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125][sound]")
 {
     AppWindow app(song_with([](auto&) {}));
     open_song(app);
@@ -542,7 +542,7 @@ TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
 }
 
 TEST_CASE("The keys show the lanes of the selected track, and release all",
-          "[ui][UI-137][UI-139][AUT-9][TEST-16]")
+          "[ui][UI-137][UI-139][AUT-9][TEST-16][sound]")
 {
     AppWindow app(song_with([](auto& project) {
         project.set_automation(evenflow::engine::TrackVolumeDestination{track_named(project, "Kick")},

@@ -106,6 +106,7 @@ add_executable(evenflow_tests
     app/loop_takes_test.cpp
     app/cv_scenarios_test.cpp
     app/milestone_4_scenarios_test.cpp
+    app/milestone_5_scenarios_test.cpp
     app/main_input_test.cpp
     app/record_model_test.cpp
     app/held_back_text_test.cpp
@@ -237,6 +238,7 @@ add_executable(evenflow_tests
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
     engine/milestone_3_scenarios_test.cpp
+    engine/milestone_5_scenarios_test.cpp
     engine/next_action_test.cpp
     engine/nudge_test.cpp
     engine/scene_tempo_test.cpp
@@ -383,6 +385,7 @@ add_executable(evenflow_tests
     plugins/acceptance_test.cpp
     plugins/milestone_2_scenarios_test.cpp
     plugins/milestone_3_scenarios_test.cpp
+    plugins/milestone_5_scenarios_test.cpp
     plugins/chain_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp

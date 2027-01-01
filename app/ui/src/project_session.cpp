@@ -107,6 +107,12 @@ ProjectSession::files_to_save_as(const std::filesystem::path& folder) const
             files.insert(clip.file);
         }
     });
+    for (const std::filesystem::path& file : project_->frozen_files()) {
+        std::error_code missing; // which is made again (FRZ-9)
+        if (std::filesystem::is_regular_file(project_->folder() / file, missing)) {
+            files.insert(file);
+        }
+    }
     for (const engine::ListedRecording& each : unsaved_files()) {
         files.insert(each.file);
     }

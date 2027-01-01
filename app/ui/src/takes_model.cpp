@@ -550,7 +550,7 @@ std::string TakesModel::remove_unused(const std::vector<TrackId>& tracks)
 
 CopiedClips TakesModel::copied()
 {
-    CopiedClips copied;
+    CopiedClips copied{.grooves = project_.grooves()};
     const auto what = selected();
     if (!what) {
         return copied;

@@ -16,7 +16,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-6 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp` |
 | MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`, `app/controller_map_model_test.cpp` |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
-| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`; *Tap* and places, not built yet: their own tickets |
+| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp` |
 | MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
 | MAP-11 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-12 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
@@ -179,9 +179,9 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-54 | Not built yet: T41 |
-| PRJ-55 | Not built yet: T41 |
-| PRJ-56 | Not built yet: T41 |
+| PRJ-54 | `app/milestone_5_scenarios_test.cpp`, `engine/note_curves_test.cpp` |
+| PRJ-55 | `app/milestone_5_scenarios_test.cpp`, `engine/freeze_test.cpp` |
+| PRJ-56 | `engine/paste_test.cpp`, `app/clipboard_test.cpp` |
 | PERF-21 | The benchmark `controller-mappings` |
 | PERF-22 | The benchmark `later-effects` |
 | PERF-23 | The benchmark `expressive-notes` |
@@ -216,21 +216,21 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | TEST-28 | `plugins/mpe_test.cpp`, `app/record_notes_test.cpp` |
 | TEST-29 | `engine/tempo_sync_test.cpp` |
 | TEST-30 | `ui/place_flags_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp`, `ui/keyboard_test.cpp` |
-| TEST-31 | Not built yet: T41 |
-| 64 | Not built yet: T41 |
-| 65 | Not built yet: T41 |
-| 66 | Not built yet: T41 |
-| 67 | Not built yet: T41 |
-| 68 | Not built yet: T41 |
-| 69 | Not built yet: T41 |
-| 70 | Not built yet: T41 |
-| 71 | Not built yet: T41 |
-| 72 | Not built yet: T41 |
-| 73 | Not built yet: T41 |
-| 74 | Not built yet: T41 |
-| 75 | Not built yet: T41 |
-| 76 | Not built yet: T41 |
-| 77 | Not built yet: T41 |
-| 78 | Not built yet: T41 |
-| 79 | Not built yet: T41 |
-| 80 | Not built yet: T41 |
+| TEST-31 | A person: [A set for the stage](../../hardware/a-set-for-the-stage.md) |
+| 64 | `app/milestone_5_scenarios_test.cpp` |
+| 65 | `app/milestone_5_scenarios_test.cpp` |
+| 66 | `engine/milestone_5_scenarios_test.cpp` |
+| 67 | `engine/milestone_5_scenarios_test.cpp` |
+| 68 | `engine/note_odds_test.cpp` |
+| 69 | `plugins/milestone_5_scenarios_test.cpp` |
+| 70 | `plugins/milestone_5_scenarios_test.cpp` |
+| 71 | `engine/milestone_5_scenarios_test.cpp` |
+| 72 | `engine/milestone_5_scenarios_test.cpp` |
+| 73 | `plugins/milestone_5_scenarios_test.cpp` |
+| 74 | `engine/bounce_test.cpp` |
+| 75 | `app/milestone_5_scenarios_test.cpp`; with 100 000 files the benchmark `browser-list` |
+| 76 | `engine/tempo_sync_test.cpp` |
+| 77 | `app/milestone_5_scenarios_test.cpp` |
+| 78 | `app/milestone_5_scenarios_test.cpp` |
+| 79 | `app/milestone_5_scenarios_test.cpp` |
+| 80 | A person: [A set for the stage](../../hardware/a-set-for-the-stage.md) |

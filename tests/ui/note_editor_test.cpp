@@ -423,7 +423,7 @@ TEST_CASE("One note of a chord is bent, and its bend thinned and cleared", "[ui]
     make_clip(app);
     add_note(app, "C4", 1.1);
     add_note(app, "E4", 1.1);
-    add_note(app, "G4", 1.1);
+    add_note(app, "D4", 1.1);
     app.click(in_editor("note:E4 at 1.00"));
     app.click({"component:Clip", "Note below the notes"});
     const Path which{"component:Clip", "choice:Which of the note"};
@@ -448,12 +448,17 @@ TEST_CASE("One note of a chord is bent, and its bend thinned and cleared", "[ui]
     app.choose(which, "Pressure (not drawn yet)");
     app.wait_for({"component:Clip", "Points: Pressure"});
     app.wait_gone({"component:Clip", "choice:Range of the bend"});
+    app.choose(which, "Slide (not drawn yet)");
+    app.wait_for({"component:Clip", "Points: Slide"});
     app.choose(which, "Bend (not drawn yet)");
 
     app.click(in_editor("note:E4 at 1.00"));
     app.wait_for({"component:Clip", "Points: Bend", "point:1.2"});
     app.right_click(in_editor("note:E4 at 1.00"));
-    app.pick({"Expression", "Clear"});
+    app.pick({"Transform", "Expression", "Thin within 2 %"});
+    app.wait_for({"component:Clip", "Points: Bend", "point:1.2"}); // two points are as few as it takes
+    app.right_click(in_editor("note:E4 at 1.00"));
+    app.pick({"Transform", "Expression", "Clear"});
     app.wait_gone({"component:Clip", "Points: Bend", "point:1.2"});
 }
 

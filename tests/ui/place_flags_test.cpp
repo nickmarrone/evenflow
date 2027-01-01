@@ -51,7 +51,7 @@ void add_at_bar(AppWindow& app, int bar, const std::string& name)
 } // namespace
 
 TEST_CASE("Places are added, named, moved, coloured and deleted with the mouse",
-          "[ui][TLN-14][TLN-16][TLN-17]")
+          "[ui][TLN-14][TLN-16][TLN-17][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -89,7 +89,7 @@ TEST_CASE("Places are added, named, moved, coloured and deleted with the mouse",
 }
 
 TEST_CASE("Places are added and gone to with the keys, also while it plays",
-          "[ui][TLN-14][TLN-15][TLN-16]")
+          "[ui][TLN-14][TLN-15][TLN-16][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -157,7 +157,8 @@ TEST_CASE("Places are added and gone to with the keys, also while it plays",
     app.wait_until(place("End"), "is selected", [](const Part& part) { return part.selected; });
 }
 
-TEST_CASE("Each stretch between places is exported into files of its own", "[ui][TLN-16][EXP-3]")
+TEST_CASE("Each stretch between places is exported into files of its own",
+          "[ui][TLN-16][EXP-3][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -186,7 +187,7 @@ TEST_CASE("Each stretch between places is exported into files of its own", "[ui]
 }
 
 TEST_CASE("Beside the Grid places are listed under the next change, and gone to from there",
-          "[ui][UI-166][TEST-30]")
+          "[ui][UI-166][TEST-30][sound]")
 {
     AppWindow app(with_song());
     open_song(app);
@@ -223,8 +224,7 @@ TEST_CASE("Beside the Grid places are listed under the next change, and gone to 
     app.wait_value(listed("Intro"), "here");
     app.click({"Grid", "track:Pad"});
     const Path list{"Grid", "Next", "component:Go to"};
-    app.tab_to(list);
-    app.press("right"); // onto the one where it is
+    app.tab_to(list); // onto the one where it is
     app.wait_until(list, "says which one", [](const Part& part) {
         return part.value.find("Intro") != std::string::npos;
     });
