@@ -311,6 +311,19 @@ TEST_CASE("The strip that was clicked is copied, duplicated and deleted, whateve
     app.wait_for({"component:CV modules", "HLD 1"});
 }
 
+TEST_CASE("A copy that is deleted at once leaves all the modules in sight", "[ui][TOOL-41]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Hold", "HLD 1");
+    for (int n = 0; n < 10; ++n) {
+        app.click_at({"component:CV modules", "HLD 1"}, {90, 12});
+        app.press_at_once({"ctrl+d", "delete"});
+        app.wait_gone({"component:CV modules", "HLD 2"});
+        REQUIRE(app.shows({"component:CV modules", "HLD 1"}));
+    }
+}
+
 TEST_CASE("The CV of the Project is patched into that of a track", "[ui][TOOL-70]")
 {
     AppWindow app;

@@ -181,6 +181,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // One after the other, faster than what looks at the selection now and then.
+    void press_at_once(const std::vector<std::string>& all);
     // Whether the keys go to that area, or to something in it.
     [[nodiscard]] bool keys_in(const std::string& area);
     // Presses Tab until the control has the keys.

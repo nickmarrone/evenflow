@@ -984,14 +984,25 @@ void AppWindow::wait_for_keyboard()
 
 void AppWindow::press(const std::string& keys)
 {
-    const auto step = Evidence::of_this_test().step("press " + keys);
-    wait_for_keyboard();
-    const std::vector<std::string> names = split_keys(keys);
-    for (const std::string& key : names) {
-        desktop_->key_down(key);
+    press_at_once({keys});
+}
+
+void AppWindow::press_at_once(const std::vector<std::string>& all)
+{
+    std::string said = "press";
+    for (const std::string& keys : all) {
+        said += " " + keys;
     }
-    for (auto key = names.rbegin(); key != names.rend(); ++key) {
-        desktop_->key_up(*key);
+    const auto step = Evidence::of_this_test().step(said);
+    wait_for_keyboard();
+    for (const std::string& keys : all) {
+        const std::vector<std::string> names = split_keys(keys);
+        for (const std::string& key : names) {
+            desktop_->key_down(key);
+        }
+        for (auto key = names.rbegin(); key != names.rend(); ++key) {
+            desktop_->key_up(*key);
+        }
     }
     handled();
 }
