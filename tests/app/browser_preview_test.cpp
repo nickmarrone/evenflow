@@ -67,6 +67,8 @@ TEST_CASE("A sound that is chosen is heard, and of several the last", "[app][BRW
     const auto two = rig.sound("Two.wav", 0.5F);
     rig.preview.play(one, rig.time);
     CHECK(rig.preview.busy());
+    std::this_thread::sleep_for(100ms); // it is ready by now, and waits to be handed over
+    CHECK(rig.preview.busy());
     CHECK(rig.wait().empty());
     CHECK(rig.heard() == 0.25F);
     for (int n = 0; n < 20; ++n) {

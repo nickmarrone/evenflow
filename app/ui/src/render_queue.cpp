@@ -176,7 +176,9 @@ RenderQueue::State RenderQueue::poll()
         }
         each = renders_.erase(each);
     }
-    const double load = load_now();
+    // With the transport stopped there is no song to hold up, and a track may be frozen because
+    // the machine cannot play it.
+    const double load = engine_.transport().state().playing ? load_now() : 0.0;
     for (const Render& each : renders_) {
         each.now->rest(std::clamp((load - much) / (1.0 - much), 0.0, 1.0) * rest_at_full);
     }
