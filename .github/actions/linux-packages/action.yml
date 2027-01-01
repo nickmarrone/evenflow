@@ -19,7 +19,12 @@ runs:
           libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev \
           libxcomposite-dev libxrender-dev libxi-dev \
           libasound2-dev libgl-dev libjack-jackd2-dev xvfb libxtst6 \
-          pipewire pipewire-jack
+          pipewire pipewire-jack bubblewrap
+
+    # Tests of tempo sync make a network of their own, which Ubuntu lets few programs do.
+    - name: Let bubblewrap make a network
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
     # The runner's default address-space randomisation is wider than
     # ThreadSanitizer and AddressSanitizer can map.

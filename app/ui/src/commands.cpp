@@ -17,6 +17,7 @@ constexpr std::array commands{
     Command{collect_command, "collect"},
     Command{remove_unused_command, "remove_unused"},
     Command{tuning_command, "tuning"},
+    Command{tempo_sync_command, "tempo_sync"},
     Command{play_stop_command, "play_stop", true},
     Command{record_command, "record", true},
     Command{punch_command, "punch", true},

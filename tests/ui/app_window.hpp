@@ -96,6 +96,9 @@ public:
         std::string plugin_scan{};
         // The sheet with every state of the parts is open (app/src/parts_sheet.hpp).
         bool parts_sheet = false;
+        // A program with the Link library alone runs beside the app, at 97 BPM, and the two
+        // have a network of their own (TEST-29). Not with sound.
+        bool beside_peer = false;
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/incoming_clock.hpp>
+#include <evenflow/engine/shared_beat.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -231,6 +232,32 @@ public:
                                          const IncomingClock* clock = nullptr) noexcept
         EVENFLOW_REALTIME;
 
+    // Before process(): the beat shared with others, as the block to come has it (SYNC-20), or
+    // null. Only without a clock source. Playing then starts where it is as far into the shared
+    // bar as the position is into its own, and stays in time. A tempo from the others takes the
+    // place of the Project's, or is held against the song's.
+    void share(const SharedBeat* shared) noexcept EVENFLOW_REALTIME { shared_ = shared; }
+    // After process(): what the others are to hear of. A tempo that is not theirs,
+    [[nodiscard]] std::optional<Tempo> gives_tempo() const noexcept EVENFLOW_REALTIME
+    {
+        return gives_tempo_;
+    }
+    // that playing started in the block, with nobody else there, on that frame, so many ticks
+    // into a shared bar,
+    struct SharedStart {
+        std::uint32_t frame = 0;
+        Tick into_bar = 0;
+    };
+    [[nodiscard]] std::optional<SharedStart> gives_beat() const noexcept EVENFLOW_REALTIME
+    {
+        return gives_beat_;
+    }
+    // and what the Project's tempo is from now on, as one of them has changed it.
+    [[nodiscard]] std::optional<Tempo> took_tempo() const noexcept EVENFLOW_REALTIME
+    {
+        return took_tempo_;
+    }
+
     // Before process(): the block it starts is one in which the transport has stopped, where
     // it is, whatever was asked of it before (TR-14). A clock source starts it again only
     // with its next start.
@@ -361,6 +388,20 @@ private:
     // The tempo that keeps in time with the clock source, whose own is `tempo`.
     [[nodiscard]] Tempo keep_in_time(const IncomingClock* clock, Tempo tempo,
                                      std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // The same with the shared beat.
+    [[nodiscard]] Tempo keep_with_others(Tempo tempo, std::uint32_t frames) noexcept
+        EVENFLOW_REALTIME;
+    // Takes the others' tempo, or has ours to give.
+    void take_shared_tempo() noexcept EVENFLOW_REALTIME;
+    void give_tempo() noexcept EVENFLOW_REALTIME;
+    // What the others did, and whether the moment to start has come.
+    void obey_others(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    void wait_for_bar(double from) noexcept EVENFLOW_REALTIME;
+    // How far the position is into a shared bar.
+    [[nodiscard]] Tick into_shared_bar() const noexcept EVENFLOW_REALTIME;
+    // `tempo`, a little faster or slower to make up so many seconds.
+    [[nodiscard]] Tempo catch_up(Tempo tempo, double seconds, std::uint32_t frames) const noexcept
+        EVENFLOW_REALTIME;
     // How many ticks the transport is behind the clock source.
     [[nodiscard]] double behind(const IncomingClock::Position& source) const noexcept
         EVENFLOW_REALTIME;
@@ -455,8 +496,9 @@ private:
     TransportBlock::Events events_;
     // A launch waits for the clock source to play.
     bool launch_waits_ = false;
-    // Playing starts with the modular's next pulse: the user asked for it, or its run did.
-    enum class Waits : std::uint8_t { no, for_user, for_run };
+    // Playing starts with the modular's next pulse: the user asked for it, or its run did; or
+    // it starts with a shared bar.
+    enum class Waits : std::uint8_t { no, for_user, for_run, for_others };
     Waits waits_ = Waits::no;
     // How many bars there would be to count in, and the count-in there is.
     int count_in_bars_ = 0;
@@ -476,6 +518,16 @@ private:
     Tick apart_ = 0;
     bool catching_up_ = false; // or waiting for it
     bool clock_lost_ = false;
+    // The shared beat, and the tempo that the others and this one agree on, in hundredths; 0
+    // while there is none.
+    const SharedBeat* shared_ = nullptr;
+    std::int32_t agreed_tempo_ = 0;
+    std::optional<Tempo> gives_tempo_;
+    std::optional<SharedStart> gives_beat_;
+    std::optional<Tempo> took_tempo_;
+    // Where the shared beat is when playing starts, and the position less the shared beat.
+    double starts_at_ = 0.0;
+    double ahead_ = 0.0;
 };
 
 } // namespace evenflow::engine

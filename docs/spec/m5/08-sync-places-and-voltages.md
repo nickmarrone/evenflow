@@ -3,10 +3,14 @@
 ## Tempo sync over the network
 
 - **SYNC-19** *Tempo sync* joins Evenflow with other programs and gear on the local network that speak Link ([Q7](open-points.md#q7)): they share a tempo and the beat, and whoever changes the tempo changes it for all. It is off at first, a switch in the transport bar shows how many others there are, and it is not saved with the Project.
+  - *Detail (proposed).* The button in the bar, and *Tempo sync* in the menu *Edit*, open its window. The protocol tells how many others there are, not their names.
 - **SYNC-20** With it on, playing starts on the shared bar, *Quantum* long (1 to 32 beats, default the Project's bar), and stays within 1 ms of it as it is heard, latencies counted. The transport moves toward the shared beat as it does toward a MIDI clock ([SYNC-12](../m1/07-cv-and-sync.md)), without a jump.
+  - *Detail (proposed).* Playing from within a bar starts as far into the shared one. With nobody else there it starts at once, and the shared bar with it. There is no count-in. Where the position jumps or the loop goes round, the beat stays shared and the bar may not be.
 - **SYNC-21** *Start and stop together*, off by default, passes on Play and Stop in both directions.
+  - *Detail (proposed).* What the others did before both had it on is left as it is.
 - **SYNC-22** A tempo change on the Timeline or from a Scene is given to the others. A tempo from them holds the Project's tempo against the Timeline, which *Release* gives back ([TMP-11](../m3/06-tempo.md)) *(proposed)*.
 - **SYNC-23** Tempo sync and following a clock ([SYNC-10](../m1/07-cv-and-sync.md)) exclude each other: switching one on switches the other off, and says so. MIDI and CV clocks go out as always. Without a network it plays on by itself.
+  - *Detail (proposed).* Switching *Tempo sync* on takes *Sync* from the MIDI input, or the clock from the CV inputs, in the settings.
 
 ## Places
 

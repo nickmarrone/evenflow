@@ -7,6 +7,7 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/controller_map_model.hpp>
+#include <evenflow/app/tempo_sync_model.hpp>
 #include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/project_session.hpp>
 
@@ -65,6 +66,8 @@ public:
     // The model must outlive the bar. `picked` hears what a click on a command's button gave.
     void map_with(ControllerMapModel& controllers, std::function<void(const std::string&)> picked);
     std::function<void()> on_map_controllers; // the switch was clicked
+    // *Tempo sync* (UI-167), which the model must outlive the bar for.
+    void share_tempo(TempoSyncModel& sync);
     // The button of Record's menu was clicked; its place, for the menu; whether that is open.
     std::function<void()> on_record_menu;
     [[nodiscard]] juce::Rectangle<int> record_bounds() const
@@ -112,6 +115,9 @@ private:
     juce::TextButton release_signature_{"Release"};
     bool song_drives_ = false; // the tempo
     bool follows_clock_ = false; // as the tempo is shown
+    TempoSyncModel* sync_ = nullptr;
+    juce::Label sync_caption_{{}, "Tempo sync"};
+    juce::TextButton sync_button_;
     juce::Label signature_caption_{{}, "Signature"};
     ValueSlider numerator_;
     juce::Label over_;

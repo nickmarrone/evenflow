@@ -11,9 +11,11 @@ Evenflow itself is under the [GNU Affero General Public License v3](LICENSE) or 
 | [dr_libs](https://github.com/mackron/dr_libs) (`third_party/dr_libs`) | no release tags (November 2026) | `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | Public domain (Unlicense) or MIT-0, our choice | Decoding FLAC (`dr_flac.h`) and MP3 (`dr_mp3.h`) in the engine ([ADR 0012](docs/adr/0012-decoders-and-resampler.md)). Single headers. |
 | [stb](https://github.com/nothings/stb) (`third_party/stb`) | no release tags (stb_vorbis 1.25) | `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | Public domain (Unlicense) or MIT, our choice | Decoding Ogg Vorbis (`stb_vorbis.c`) in the engine (ADR 0012). We use that one file. |
 | [libsamplerate](https://github.com/libsndfile/libsamplerate) (`third_party/libsamplerate`) | 0.2.2 | `c96f5e3de9c4488f4e6c97f59f5245f22fda22f7` | BSD-2-Clause | High-quality sample-rate conversion in the engine (ADR 0012). |
+| [Link](https://github.com/Ableton/link) (`third_party/link`) | 4.1.1 | `5ba907ae027a8c2ec8824463e37296dcefc5e9be` | GPL-2.0-or-later (Link also has a commercial licence, which we do not use) | Tempo sync over the network, in the engine ([ADR 0025](docs/adr/0025-tempo-sync-with-link.md)). Headers only, and of these not those for sending sound. |
+| [Asio](https://github.com/chriskohlhoff/asio) (`third_party/link/modules/asio-standalone`, a submodule of Link's) | 1.38.2 | `8806a6803cde7054c3049d3666d3ec36786568c5` | BSL-1.0 | What Link uses for the network. Headers only. |
 | [IBM Plex Sans Condensed](https://github.com/google/fonts/tree/main/ofl/ibmplexsanscondensed) (`app/fonts`) | as in `google/fonts`, December 2026 | our copy, unchanged | OFL-1.1, Reserved Font Name "Plex" ([its text](app/fonts/IBMPlexSansCondensed-OFL.txt)) | The typeface of the window (UI-60), within the app. |
 | [Catch2](https://github.com/catchorg/Catch2) (`third_party/Catch2`) | 3.16.1 | `08092139210881f01a34e60c5f2fd6afa0ea4024` | BSL-1.0 | Unit tests only; not shipped. |
 
-Rubber Band's GPL-2.0-or-later and the AGPLv3 are compatible when the combined work is distributed under the AGPLv3 (as GPL-3.0-or-later terms), which is what Evenflow does.
+Rubber Band's and Link's GPL-2.0-or-later and the AGPLv3 are compatible when the combined work is distributed under the AGPLv3 (as GPL-3.0-or-later terms), which is what Evenflow does.
 
 When you update a submodule, change its row here in the same commit.

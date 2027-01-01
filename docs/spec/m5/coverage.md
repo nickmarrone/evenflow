@@ -159,11 +159,11 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| SYNC-19 | Not built yet: T37 |
-| SYNC-20 | Not built yet: T37 |
-| SYNC-21 | Not built yet: T37 |
-| SYNC-22 | Not built yet: T37 |
-| SYNC-23 | Not built yet: T37 |
+| SYNC-19 | `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-20 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp` |
+| SYNC-21 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-22 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
+| SYNC-23 | `app/tempo_sync_model_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
 | TLN-14 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-16 | `app/places_model_test.cpp`, `app/export_model_test.cpp`, `ui/place_flags_test.cpp` |
@@ -202,7 +202,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-164 | `ui/freeze_test.cpp` |
 | UI-165 | `app/window_frame_test.cpp`, `ui/browser_test.cpp` |
 | UI-166 | Not built yet: T39 |
-| UI-167 | Not built yet: T37 |
+| UI-167 | `ui/tempo_sync_test.cpp` |
 | UI-168 | Not built yet: T39 |
 | UI-169 | Not built yet: T39 |
 | UI-170 | Not built yet: T39 |
@@ -214,7 +214,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | TEST-26 | `engine/controller_playback_test.cpp`; MPE and what is sent back, not built yet: T6, T35 |
 | TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
 | TEST-28 | Not built yet: T35 |
-| TEST-29 | Not built yet: T37 |
+| TEST-29 | `engine/tempo_sync_test.cpp` |
 | TEST-30 | Not built yet: T39 |
 | TEST-31 | Not built yet: T41 |
 | 64 | Not built yet: T41 |

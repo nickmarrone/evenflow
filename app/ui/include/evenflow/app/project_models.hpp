@@ -18,6 +18,7 @@
 #include <evenflow/app/takes_model.hpp>
 #include <evenflow/app/places_model.hpp>
 #include <evenflow/app/tempo_model.hpp>
+#include <evenflow/app/tempo_sync_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_model.hpp>
 #include <evenflow/app/tuning_model.hpp>
@@ -81,6 +82,7 @@ public:
     MediaRelinkModel relink;
     NoteEditorModel notes;
     TuningModel tunings;
+    TempoSyncModel tempo_sync;
 
     // What the controllers' buttons do, for each Project that is opened from now on.
     ControllerMapModel::Commands controller_commands;

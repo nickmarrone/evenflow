@@ -55,6 +55,7 @@ add_library(evenflow_app_ui
     ui/src/voice_tuner.cpp
     ui/src/tuner_model.cpp
     ui/src/tuning_model.cpp
+    ui/src/tempo_sync_model.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
@@ -238,6 +239,7 @@ if(EVENFLOW_WITH_JACK)
         src/bounce_window.cpp
         src/tuner_window.cpp
         src/tuning_window.cpp
+        src/tempo_sync_window.cpp
         src/unused_files_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp

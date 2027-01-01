@@ -151,6 +151,7 @@ add_library(evenflow_engine
     src/sound_preview.cpp
     src/musical_time.cpp
     src/tempo_map.cpp
+    src/tempo_sync.cpp
     src/pace.cpp
     src/ipc.cpp
     src/offline_renderer.cpp
@@ -236,6 +237,7 @@ target_link_libraries(evenflow_engine PRIVATE
     evenflow::third_party::audio_decoders
     evenflow::third_party::rubberband
     evenflow::third_party::samplerate
+    evenflow::third_party::link
     ${CMAKE_DL_LIBS}
 )
 

@@ -23,6 +23,7 @@ says "None:" and why.
 | `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Browser` in the menu *View*, `Ctrl+Alt+B` | A loop is found in the browser and put into a Slot without the mouse |
+| `Tempo sync...` in the menu *Edit* | Tempo sync is switched on in its window, and says who is there |
 | `Tuning...` in the menu *Edit* | The Project and a track are tuned in the window Tuning |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
@@ -148,6 +149,7 @@ says "None:" and why.
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
 | `Release` (`Release tempo`, `Release time signature`) | A tempo typed against the Timeline is held until its release |
 | `Tempo source` | A MIDI port's switches and offset are set |
+| `Tempo sync` (`Off`, `Alone`, `1 other`) | Tempo sync is switched on in its window, and says who is there |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
@@ -736,6 +738,12 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings` | The Project and a track are tuned in the window Tuning |
+
+## Tempo sync (`tempo_sync_window`)
+
+| Control | Test |
+| --- | --- |
+| `Tempo sync` (`On`), `Who is there`, `Start and stop together`, `Starts on every`, `Tempo from the others`, `Release the tempo` (`Release`), `About Tempo sync` | Tempo sync is switched on in its window, and says who is there |
 
 ## Remove unused files (`unused_files_window`)
 

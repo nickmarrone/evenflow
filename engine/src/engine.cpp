@@ -365,7 +365,19 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     transport_.set_count_in(
         recorder_.count_in(armed, current != nullptr && current->recording_waits()));
     // The transport runs whether or not anything plays (TR-1).
-    TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
+    const IncomingClock* const clock = follow_clock(block, current);
+    const SharedBeat* const shared =
+        clock == nullptr ? tempo_sync_.hear(block.frames, device_rate_, bar_) : nullptr;
+    transport_.share(shared);
+    TransportBlock transport = transport_.process(block.frames, clock);
+    bar_ = transport.meter().signature.ticks_per_bar();
+    if (shared != nullptr) {
+        tempo_sync_.tell(transport_);
+        if (const auto tempo = transport_.took_tempo()) {
+            // It becomes the Project's as a Scene's does.
+            (void)scene_changes_.try_push(SceneChange{.tempo = tempo, .time_signature = {}});
+        }
+    }
 
     played_ = transport.playing();
     std::optional<Tick> stops_by_hand = stop_at_;

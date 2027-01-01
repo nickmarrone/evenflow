@@ -28,6 +28,7 @@
 #include <evenflow/engine/recorder.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
+#include <evenflow/engine/tempo_sync.hpp>
 #include <evenflow/engine/transport.hpp>
 
 #include <array>
@@ -319,6 +320,9 @@ public:
 
     // The transport, for the UI to send commands to and read the state of.
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
+    // The tempo and the beat shared over the network (SYNC-19). It rests while a clock is
+    // followed.
+    [[nodiscard]] TempoSync& tempo_sync() noexcept { return tempo_sync_; }
 
     // The metronome (TR-7): its on/off, volume and output are set from any
     // thread. It follows the time signature of the Project last handed over
@@ -1122,6 +1126,8 @@ private:
     // hears it.
     ClockSource clock_source_;
     IncomingClock incoming_clock_;
+    TempoSync tempo_sync_;
+    Tick bar_ = TimeSignature{}.ticks_per_bar(); // of the block before
     CvClockGates cv_clock_gates_;
     // Its messages in the block, as late as the port's offset makes them (SYNC-3).
     MidiBuffer clock_messages_;

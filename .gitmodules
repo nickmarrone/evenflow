@@ -28,3 +28,6 @@
 [submodule "third_party/libsamplerate"]
 	path = third_party/libsamplerate
 	url = https://github.com/libsndfile/libsamplerate.git
+[submodule "third_party/link"]
+	path = third_party/link
+	url = https://github.com/Ableton/link.git

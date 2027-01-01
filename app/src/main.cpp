@@ -38,6 +38,7 @@
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
+#include "tempo_sync_window.hpp"
 #include "tuning_window.hpp"
 #include "unused_files_window.hpp"
 #include "typing.hpp"
@@ -187,6 +188,7 @@ public:
         transport_bar_.map_with(controllers_, [this](const std::string& message) {
             grid_.show_message(message);
         });
+        transport_bar_.share_tempo(models.tempo_sync);
         transport_bar_.on_map_controllers = [this] { map_controllers(!controllers_.on()); };
         cv_.is_over_scope = [this](juce::Point<int> at) {
             return scope_shows()
@@ -1316,6 +1318,7 @@ public:
             menu.addCommandItem(&commands_, redo_command);
             menu.addCommandItem(&commands_, history_command);
             menu.addCommandItem(&commands_, tuning_command);
+            menu.addCommandItem(&commands_, tempo_sync_command);
             menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
@@ -1647,6 +1650,11 @@ public:
         upkeep_timer_.start(upkeep_milliseconds, [this] {
             poll_plugin_scan();
             upkeep_->tick();
+            if (const std::string said =
+                    models_->tempo_sync.follow(audio_.output_latency_frames());
+                !said.empty() && window_ != nullptr && window_->grid() != nullptr) {
+                window_->grid()->show_message(said);
+            }
             models_->editors.follow();
         });
         edits_timer_.start(edits_milliseconds, [this] {
@@ -1720,6 +1728,7 @@ public:
         export_.reset();
         unused_files_window_.reset();
         tuning_window_.reset();
+        tempo_sync_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1834,6 +1843,11 @@ public:
         case tuning_command:
             info.setInfo("Tuning...",
                          "The tuning of the Project and of its MIDI Tracks", "Edit", 0);
+            info.setActive(session_ != nullptr);
+            break;
+        case tempo_sync_command:
+            info.setInfo("Tempo sync...",
+                         "Shares the tempo and the beat with others on the network", "Edit", 0);
             info.setActive(session_ != nullptr);
             break;
         case play_stop_command:
@@ -2328,6 +2342,9 @@ public:
         case tuning_command:
             show_tuning();
             return true;
+        case tempo_sync_command:
+            show_tempo_sync();
+            return true;
         case play_stop_command:
             if (const engine::TransportState state = engine_.transport().state();
                 state.playing || state.count_in > 0) {
@@ -2607,6 +2624,8 @@ private:
         models_ = std::make_unique<ProjectModels>(
             *session_, engine_, plugins_->catalog(), path_of(settings_folder()),
             [this] { return device_ports_of(audio_.settings()); });
+        models_->tempo_sync.show_window = [this] { show_tempo_sync(); };
+        models_->tempo_sync.clock_off = [this] { stop_following_clock(); };
         models_->controller_commands = {
             .mappings = &command_mappings_,
             .changed = [this] { keep_command_mappings(); },
@@ -2904,6 +2923,28 @@ private:
             tuning_window_->page().look();
         }
         tuning_window_->bring_forward();
+    }
+
+    // Tempo sync (SYNC-19).
+    void show_tempo_sync()
+    {
+        if (tempo_sync_window_ == nullptr) {
+            tempo_sync_window_ = std::make_unique<TempoSyncWindow>(
+                "Tempo sync", *window_, *commands_.getKeyMappings(), models_->tempo_sync);
+        }
+        tempo_sync_window_->bring_forward();
+    }
+    // Of a MIDI input or of the CV inputs, in the settings (SYNC-23).
+    void stop_following_clock()
+    {
+        const auto rows = midi_ports_->rows();
+        const auto source = std::ranges::find_if(rows, [](const MidiPortSettingsModel::Row& row) {
+            return row.direction == PortDirection::input && row.choice.sync;
+        }); // the only one
+        if (source != rows.end()) {
+            (void)midi_ports_->set_sync(static_cast<std::size_t>(source - rows.begin()), false);
+        }
+        audio_.stop_following_clock();
     }
 
     // Remove unused files (PRJ-51).
@@ -3470,6 +3511,7 @@ private:
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<UnusedFilesWindow> unused_files_window_;
     std::unique_ptr<TuningWindow> tuning_window_;
+    std::unique_ptr<TempoSyncWindow> tempo_sync_window_;
     const CrashReports reports_{path_of(settings_folder()) / "reports"};
     const std::string system_ = system_text();
     // How many steps there were and where in them it stood, when last looked at.

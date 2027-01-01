@@ -44,6 +44,7 @@ add_executable(evenflow_tests
     app/export_model_test.cpp
     app/browser_model_test.cpp
     app/tuning_model_test.cpp
+    app/tempo_sync_model_test.cpp
     app/browser_preview_test.cpp
     app/sound_index_test.cpp
     app/consolidator_test.cpp
@@ -367,6 +368,8 @@ add_executable(evenflow_tests
     engine/saturator_effect_test.cpp
     engine/spsc_queue_test.cpp
     engine/transients_test.cpp
+    engine/shared_beat_test.cpp
+    engine/tempo_sync_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
     engine/voltage_delay_test.cpp
@@ -468,6 +471,15 @@ if(EVENFLOW_WITH_JACK)
         EVENFLOW_CRASH_PROBE="$<TARGET_FILE:evenflow_crash_probe>")
     add_dependencies(evenflow_tests evenflow_crash_probe)
 
+    # Two Evenflows and a program with Link alone, for a network of their own (TEST-29).
+    add_executable(evenflow_tempo_sync_peers tempo_sync/main.cpp)
+    evenflow_target_defaults(evenflow_tempo_sync_peers)
+    target_link_libraries(evenflow_tempo_sync_peers PRIVATE
+        evenflow::engine evenflow::third_party::link)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_TEMPO_SYNC_PEERS="$<TARGET_FILE:evenflow_tempo_sync_peers>")
+    add_dependencies(evenflow_tests evenflow_tempo_sync_peers)
+
     # An oscillator that follows a voltage, out of tune, for the tuner (TUN-1).
     add_executable(evenflow_test_oscillator test_oscillator/main.cpp)
     evenflow_target_defaults(evenflow_test_oscillator)
@@ -493,7 +505,8 @@ if(EVENFLOW_WITH_JACK)
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/browser_test.cpp
-    ui/tuning_test.cpp
+        ui/tuning_test.cpp
+        ui/tempo_sync_test.cpp
         ui/freeze_test.cpp
         ui/find_test.cpp
         ui/controller_map_test.cpp

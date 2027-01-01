@@ -13,8 +13,9 @@
 #   evenflow::third_party::rubberband  Rubber Band, single compilation unit
 #   evenflow::third_party::audio_decoders  dr_flac, dr_mp3 and stb_vorbis (ADR 0012)
 #   evenflow::third_party::samplerate  libsamplerate (ADR 0012)
+#   evenflow::third_party::link      Ableton Link, headers only (ADR 0025)
 #
-# The engine links audio_decoders, samplerate and rubberband. JUCE must never reach it.
+# The engine links audio_decoders, samplerate, rubberband and link. JUCE must never reach it.
 
 set(EVENFLOW_THIRD_PARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
 
@@ -335,3 +336,30 @@ if(NOT WIN32)
     target_link_libraries(evenflow_third_party_samplerate PRIVATE m)
 endif()
 unset(samplerate_root)
+
+# ---- Link (GPL-2.0-or-later) and its Asio (BSL-1.0) -------------------------
+# Headers only, described here rather than by Link's own CMake files, which do not mark them
+# as system headers. Asio is a submodule of Link's.
+set(link_root "${EVENFLOW_THIRD_PARTY_DIR}/link")
+add_library(evenflow_third_party_link INTERFACE)
+add_library(evenflow::third_party::link ALIAS evenflow_third_party_link)
+target_include_directories(evenflow_third_party_link SYSTEM INTERFACE
+    "${link_root}/include"
+    "${link_root}/modules/asio-standalone/include")
+# The namespace keeps it apart from another Asio that a plugin may bring into the process.
+target_compile_definitions(evenflow_third_party_link INTERFACE
+    ASIO_STANDALONE=1 ASIO_NO_TYPEID=1 ASIO_VERSION_NAMESPACE=evenflow_link_asio)
+if(WIN32)
+    target_compile_definitions(evenflow_third_party_link INTERFACE
+        LINK_PLATFORM_WINDOWS=1 INCL_EXTRA_HTON_FUNCTIONS=1 _WIN32_WINNT=0x0A00 NOMINMAX)
+    target_link_libraries(evenflow_third_party_link INTERFACE iphlpapi winmm ws2_32)
+elseif(APPLE)
+    target_compile_definitions(evenflow_third_party_link INTERFACE
+        LINK_PLATFORM_UNIX=1 LINK_PLATFORM_MACOSX=1)
+else()
+    find_package(Threads REQUIRED)
+    target_compile_definitions(evenflow_third_party_link INTERFACE
+        LINK_PLATFORM_UNIX=1 LINK_PLATFORM_LINUX=1)
+    target_link_libraries(evenflow_third_party_link INTERFACE Threads::Threads atomic)
+endif()
+unset(link_root)

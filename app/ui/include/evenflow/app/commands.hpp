@@ -74,6 +74,7 @@ enum CommandId : int {
     lock_command,
     map_controllers_command,
     tuning_command,
+    tempo_sync_command,
     new_command,
     report_command,
     find_command,

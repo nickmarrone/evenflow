@@ -184,6 +184,15 @@ void AudioController::follow_round_trip()
     }
 }
 
+void AudioController::stop_following_clock()
+{
+    if (settings_.cv_clock) {
+        settings_.cv_clock.reset();
+        save_settings();
+        apply_engine_settings(settings_);
+    }
+}
+
 void AudioController::save_settings()
 {
     std::string error;
