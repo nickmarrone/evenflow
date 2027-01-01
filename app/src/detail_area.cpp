@@ -224,7 +224,10 @@ void DetailArea::follow()
         const auto selected = sources_.view().selected;
         const bool among_strips =
             maps_from_modules_ || (selected && !sources_.has_own_view(*selected));
-        show_picked(among_strips ? Shown::modules : Shown::source);
+        // Nothing is, if what was selected went again before this looked.
+        if (among_strips || selected) {
+            show_picked(among_strips ? Shown::modules : Shown::source);
+        }
     }
     maps_from_modules_ = waiting && maps_from_modules_;
     const GridModel::Selection selection = grid_.selection();
