@@ -133,7 +133,8 @@ std::string BrowserPreview::poll()
 bool BrowserPreview::busy() const
 {
     const std::scoped_lock lock(shared_->mutex);
-    return shared_->done < shared_->wanted || engine_.sound_preview().busy();
+    return shared_->done < shared_->wanted || shared_->ready != nullptr
+           || engine_.sound_preview().busy();
 }
 
 } // namespace evenflow::app
