@@ -72,18 +72,23 @@ ModulationAmount range(std::uint64_t id, std::uint64_t source, double minimum, d
             .maximum = maximum};
 }
 
-// One Destination, with the LFOs and Amounts given, and how late the audio is there.
+// One Destination, with the LFOs and Amounts given, and how late the audio is there. By hand,
+// something outside may move it too, as a controller does.
 struct One {
     DestinationValues values;
     DestinationValues::Index index = 0;
 
     One(const DestinationRange& range, double base, const std::vector<Modulator>& lfos,
-        const std::vector<ModulationAmount>& amounts, std::size_t lateness = 0)
+        const std::vector<ModulationAmount>& amounts, std::size_t lateness = 0,
+        bool by_hand = false)
     {
         for (const Modulator& modulator : lfos) {
             values.add_modulator(modulator);
         }
         index = values.add(volume, range);
+        if (by_hand) {
+            values.set_by_hand(volume);
+        }
         values.set_lateness(index, lateness);
         values.connect(amounts);
         values.reserve_block(longest);
@@ -1636,13 +1641,8 @@ TEST_CASE("What only a hand moves rests while none does, and is there at once wh
           "[engine][MOD-24][MAP-10][PERF-21]")
 {
     const auto by_hand = [](double base) {
-        auto one = std::make_unique<One>(ten, base, std::vector<Modulator>{},
-                                         std::vector<ModulationAmount>{});
-        one->values.set_by_hand(volume);
-        one->values.connect({});
-        one->values.reserve_block(longest);
-        one->values.set_base(one->index, base);
-        return one;
+        return std::make_unique<One>(ten, base, std::vector<Modulator>{},
+                                     std::vector<ModulationAmount>{}, 0, true);
     };
     const auto one = by_hand(0.0);
     (void)one->run(10 * longest);
