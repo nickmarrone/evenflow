@@ -242,10 +242,20 @@ private:
                    {{"trigger", trigger}, {"mode", std::string_view{abort_mode ? "abort" : "null_write"}}});
         log_.flush();
         if (!abort_mode) {
-            volatile int* nowhere = nullptr;
-            *nowhere = 1;
+            write_nowhere();
         }
         std::abort();
+    }
+
+    // UndefinedBehaviorSanitizer would end the program first, in its own way and without the
+    // signal: this is to crash as a plugin does.
+#ifdef __GNUC__
+    __attribute__((no_sanitize("undefined")))
+#endif
+    static void write_nowhere()
+    {
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
     }
 
     Kind kind_;
