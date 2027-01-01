@@ -97,6 +97,12 @@ says "None:" and why.
 | --- | --- |
 | `Dragged from the browser` | Devices are dragged from the browser, which can be made wider |
 
+## The preview in the browser (`preview_controls`)
+
+| Control | Test |
+| --- | --- |
+| `Preview`, `In time`, `Preview volume` | A sound is heard as it is chosen in the browser |
+
 ## Finding something (`find_panel`)
 
 | Control | Test |

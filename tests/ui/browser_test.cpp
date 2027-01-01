@@ -165,3 +165,28 @@ TEST_CASE("Devices are dragged from the browser, which can be made wider", "[ui]
     app.press("ctrl+alt+b");
     app.wait_for(field);
 }
+
+TEST_CASE("A sound is heard as it is chosen in the browser", "[ui][sound][BRW-8]")
+{
+    AppWindow app({.sound = true, .prepare = write_sounds});
+    app.press("ctrl+alt+b");
+    app.wait_for(field);
+    add_samples(app);
+    const Path main_level{"Mixer", "Main level", "meter:Peak"};
+    const auto loud = [](const Part& part) { return part.value != "silent"; };
+    app.wait_value(main_level, "silent");
+    app.click(field);
+    app.press("down");
+    app.wait_until(main_level, "has the sound", loud);
+    app.click({"Browser", "button:Preview"}); // off
+    app.wait_value(main_level, "silent");
+    app.wait_until({"Browser", "button:In time"}, "is off too",
+                   [](const Part& part) { return !part.enabled; });
+    app.click({"Browser", "button:Preview"});
+    app.wait_until(main_level, "has it again", loud);
+    app.click({"Browser", "button:In time"});
+    app.wait_until({"Browser", "button:In time"}, "is on",
+                   [](const Part& part) { return part.on; });
+    app.set({"Browser", "slider:Preview volume"}, "0");
+    app.wait_value(main_level, "silent");
+}

@@ -38,10 +38,11 @@ public:
     // ---- Audio thread --------------------------------------------------------
 
     // Turns the `frames` frames of what is cued into what the headphones hear, with what Main
-    // puts out, and with the metronome's click if that goes there: null otherwise. The
-    // click is heard whatever the mix. A change of the settings takes `ramp_frames` frames.
+    // puts out, and with what goes there beside them, whatever the mix: the metronome's click
+    // and the browser's preview (BRW-8). A change of the settings takes `ramp_frames` frames.
     void render(double* left, double* right, const double* main_left, const double* main_right,
-                const double* click, std::size_t frames, std::size_t ramp_frames) noexcept
+                const double* beside_left, const double* beside_right, std::size_t frames,
+                std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
 
 private:

@@ -43,6 +43,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/export_model_test.cpp
     app/browser_model_test.cpp
+    app/browser_preview_test.cpp
     app/sound_index_test.cpp
     app/consolidator_test.cpp
     app/freezer_test.cpp
@@ -290,6 +291,7 @@ add_executable(evenflow_tests
     engine/modulation_playback_test.cpp
     engine/crossfader_test.cpp
     engine/cue_playback_test.cpp
+    engine/sound_preview_test.cpp
     engine/metronome_test.cpp
     engine/musical_time_test.cpp
     engine/tempo_map_test.cpp

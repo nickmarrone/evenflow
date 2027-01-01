@@ -17,6 +17,7 @@
 #include "export_window.hpp"
 #include "bounce_window.hpp"
 #include "browser_panel.hpp"
+#include "preview_controls.hpp"
 #include "drag_sign.hpp"
 #include "find_panel.hpp"
 #include "focus_keeper.hpp"
@@ -157,6 +158,7 @@ public:
           detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation,
                   mappings_, open.controllers),
           browser_model_(library, models), browser_(browser_model_, library),
+          preview_(models.engine, path_of(settings_folder())), preview_controls_(preview_),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
@@ -326,6 +328,25 @@ public:
         browser_.on_drag = [this](BrowserPanel::Drag what, const BrowserModel::Item& item,
                                   juce::Point<int> screen) { drag_from_browser(what, item, screen); };
         addChildComponent(drag_sign_);
+        const auto preview = [this](const BrowserModel::Item& item) {
+            const auto* const sound = std::get_if<BrowserModel::Sound>(&item.what);
+            if (sound == nullptr || sound->midi) {
+                preview_.stop();
+                return;
+            }
+            const engine::TransportState now = models_.engine.transport().state();
+            preview_.play(sound->file,
+                          {.tempo = now.tempo, .signature = now.meter.signature});
+        };
+        browser_.on_chosen = preview;
+        browser_.on_left = [this] { preview_.stop(); };
+        preview_controls_.on_again = [this, preview] {
+            if (const BrowserModel::Item* const item = browser_.chosen()) {
+                preview(*item);
+            }
+        };
+        preview_controls_.on_message = browser_.on_message;
+        browser_.set_footer(&preview_controls_, PreviewControls::height);
         detail_.on_height_dragged = [this](int height) {
             choices_.own_lower_height() = std::max(1, height);
             // What the window has room for, so that a drag back moves it at once.
@@ -1251,6 +1272,8 @@ private:
     DetailArea detail_; // shows the seven views above
     BrowserModel browser_model_;
     BrowserPanel browser_;
+    BrowserPreview preview_;
+    PreviewControls preview_controls_;
     DragSign drag_sign_;
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};

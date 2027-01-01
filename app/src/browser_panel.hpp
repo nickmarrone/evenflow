@@ -41,8 +41,11 @@ public:
     enum class Drag { over, drop, end };
     std::function<void(Drag, const BrowserModel::Item&, juce::Point<int> screen)> on_drag;
     std::function<void(const std::string&)> on_message;
-    // Another one is chosen, or none (null).
-    std::function<void(const BrowserModel::Item*)> on_chosen;
+    // The user chose this one, or chose it again.
+    std::function<void(const BrowserModel::Item&)> on_chosen;
+    // None is any more: another section, or the panel is closed.
+    std::function<void()> on_left;
+    [[nodiscard]] const BrowserModel::Item* chosen() const;
 
     // Under what is told of the one chosen, for what the window adds (BRW-8).
     void set_footer(juce::Component* footer, int height);
@@ -78,7 +81,6 @@ private:
     void show_folders();
     void add_folder();
     void say(const std::string& message);
-    [[nodiscard]] const BrowserModel::Item* chosen() const;
 
     BrowserModel& model_;
     BrowserLibrary& library_;
@@ -101,8 +103,8 @@ private:
     juce::String searched_;
     std::string chosen_key_; // stays chosen when the list changes
     bool settling_ = false;  // the list is being changed, not chosen from
+    bool just_chosen_ = false; // by the mouse button that is down
     std::optional<BrowserModel::Item> dragged_;
-    int pressed_row_ = -1;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 

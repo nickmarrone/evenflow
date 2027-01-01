@@ -1975,16 +1975,13 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
 }
 
-void RenderGraph::apply_main_volume(double* left, double* right, double* click,
-                                    std::size_t frames) noexcept EVENFLOW_REALTIME
+void RenderGraph::apply_main_volume(std::span<double* const> sounds, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     const DestinationBlock volume = destinations_.at(main_.volume);
     for (std::size_t n = 0; n < frames; ++n) {
         const double gain = volume.at(n);
-        left[n] *= gain;
-        right[n] *= gain;
-        if (click != nullptr) {
-            click[n] *= gain;
+        for (double* const sound : sounds) {
+            sound[n] *= gain;
         }
     }
 }

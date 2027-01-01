@@ -1444,8 +1444,8 @@ public:
         EVENFLOW_REALTIME;
 
     // Audio thread: scales the `frames` frames that run_modulation() was last called for, of
-    // Main's sum, by Main's volume (MIX-7, MIX-14).
-    void apply_main_volume(double* left, double* right, double* click,
+    // Main's sum and what is added to it, by Main's volume (MIX-7, MIX-14).
+    void apply_main_volume(std::span<double* const> sounds,
                            std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     // Launches the Scene's row, or with `group` what it has of that Group's tracks.

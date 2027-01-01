@@ -13,6 +13,7 @@
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/cue_output.hpp>
+#include <evenflow/engine/sound_preview.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/midi_clock.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
@@ -324,6 +325,8 @@ public:
     // by update() (TR-5).
     [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
     [[nodiscard]] const Metronome& metronome() const noexcept { return metronome_; }
+    // The sound that the browser plays, on the cue output or else on Main (BRW-8).
+    [[nodiscard]] SoundPreview& sound_preview() noexcept { return preview_; }
     // The volume and the mix of the headphones (CUE-3), from any thread.
     [[nodiscard]] CueOutput& cue_output() noexcept { return cue_output_; }
     [[nodiscard]] const CueOutput& cue_output() const noexcept { return cue_output_; }
@@ -931,6 +934,7 @@ private:
     Transport transport_;
     Metronome metronome_;
     CueOutput cue_output_;
+    SoundPreview preview_;
     std::vector<TrackId> cued_; // UI thread
     PerformanceMonitor performance_;
     SpscQueue<Problem, problem_capacity> problems_;
@@ -1130,6 +1134,8 @@ private:
     std::vector<double> click_; // the metronome, mono
     std::vector<double> cue_left_;
     std::vector<double> cue_right_;
+    std::vector<double> preview_left_; // and the click with it, for the cue output
+    std::vector<double> preview_right_;
     std::size_t meter_slot_frames_ = 1;
     LevelMeter main_meter_; // Main after its volume (MIX-5, MIX-7)
     PublishedLevel main_level_;

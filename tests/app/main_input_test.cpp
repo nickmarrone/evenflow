@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -77,6 +78,28 @@ TEST_CASE("The metronome is not in what is recorded of Main", "[app][TRK-33]")
             sound, {}, [](float sample) { return std::abs(sample); }));
     };
     CHECK(loudest(bench.sent) > 0.05F);
+    REQUIRE(bench.clips(whole).size() == 1);
+    CHECK(loudest(audio(bench.clips(whole).front()).audio->channel(0)) == 0.0F);
+}
+
+TEST_CASE("The browser's preview is not in what is recorded of Main", "[app][TRK-33][BRW-8]")
+{
+    Bench bench;
+    const TrackId whole = takes_main(bench);
+    bench.start();
+    bench.run(second);
+    const auto rate = static_cast<std::uint32_t>(second);
+    bench.engine.sound_preview().play(
+        std::make_shared<const evenflow::engine::AudioData>(
+            rate, std::vector<std::vector<float>>{std::vector<float>(second, 0.5F)}),
+        false);
+    bench.run(2 * second);
+    (void)bench.stop();
+    const auto loudest = [](std::span<const float> sound) {
+        return std::abs(*std::ranges::max_element(
+            sound, {}, [](float sample) { return std::abs(sample); }));
+    };
+    CHECK(loudest(bench.sent) > 0.2F);
     REQUIRE(bench.clips(whole).size() == 1);
     CHECK(loudest(audio(bench.clips(whole).front()).audio->channel(0)) == 0.0F);
 }

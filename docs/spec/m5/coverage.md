@@ -27,7 +27,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-14 | `app/controller_answers_test.cpp` |
 | CUE-1 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp` |
 | CUE-2 | `engine/cue_playback_test.cpp` |
-| CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview comes with BRW-8 |
+| CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview in `engine/sound_preview_test.cpp` |
 | CUE-4 | `plugins/send_latency_test.cpp` |
 | XFD-1 | `engine/crossfader_test.cpp` |
 | XFD-2 | `engine/crossfader_test.cpp` |
@@ -150,7 +150,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | BRW-5 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp`, `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
 | BRW-6 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`; tunings come with T34 |
 | BRW-7 | `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
-| BRW-8 | Not built yet: T33 |
+| BRW-8 | `engine/sound_preview_test.cpp`, `app/browser_preview_test.cpp`, `app/main_input_test.cpp`, `ui/browser_test.cpp` |
 | BRW-9 | `app/presets_model_test.cpp` |
 | BRW-10 | `app/browser_model_test.cpp` |
 | BRW-11 | `app/sound_index_test.cpp` |

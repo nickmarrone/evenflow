@@ -150,6 +150,9 @@ void BrowserPanel::close()
 {
     stopTimer();
     swap(false);
+    if (on_left) {
+        on_left();
+    }
 }
 
 void BrowserPanel::set_footer(juce::Component* footer, int height)
@@ -206,6 +209,9 @@ void BrowserPanel::catch_up()
 void BrowserPanel::show_section(Section section)
 {
     model_.show(section);
+    if (on_left) {
+        on_left();
+    }
     const bool sounds = section == Section::sounds;
     folder_.setVisible(sounds);
     folders_.setVisible(sounds);
@@ -279,9 +285,6 @@ void BrowserPanel::show_details()
     about_.setText(about.trimEnd(), juce::dontSendNotification);
     put_.setEnabled(item != nullptr);
     tags_.setEnabled(item != nullptr && !item->key.empty());
-    if (on_chosen) {
-        on_chosen(item);
-    }
 }
 
 void BrowserPanel::selectedRowsChanged(int row)
@@ -290,16 +293,22 @@ void BrowserPanel::selectedRowsChanged(int row)
         return;
     }
     show_details();
-    if (model_.swapping() && row >= 0) {
-        if (const BrowserModel::Item* const item = chosen()) {
-            const BrowserModel::Item tried = *item; // the edit may list them anew
-            say(model_.try_item(tried));
-        }
+    just_chosen_ = true;
+    const BrowserModel::Item* const item = row >= 0 ? chosen() : nullptr;
+    if (item == nullptr) {
+        return;
+    }
+    if (model_.swapping()) {
+        const BrowserModel::Item tried = *item; // the edit may list them anew
+        say(model_.try_item(tried));
+    } else if (on_chosen) {
+        on_chosen(*item);
     }
 }
 
 bool BrowserPanel::keyPressed(const juce::KeyPress& key, juce::Component* from)
 {
+    just_chosen_ = false;
     if (from == &field_) {
         catch_up(); // it tells of what was typed only after the next key, if that is fast
     }
@@ -481,7 +490,12 @@ void BrowserPanel::listBoxItemClicked(int row, const juce::MouseEvent& event)
         show_menu(row, juce::Rectangle<int>(event.getScreenX(), event.getScreenY(), 1, 1));
     } else if (event.x < star_width) {
         toggle_favourite(row);
+    } else if (const BrowserModel::Item* const item = chosen();
+               item != nullptr && !std::exchange(just_chosen_, false) && on_chosen
+               && !model_.swapping()) {
+        on_chosen(*item);
     }
+    just_chosen_ = false;
 }
 
 void BrowserPanel::listBoxItemDoubleClicked(int row, const juce::MouseEvent& event)

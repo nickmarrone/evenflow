@@ -31,6 +31,7 @@ add_library(evenflow_app_ui
     ui/src/browser_library.cpp
     ui/src/browser_marks.cpp
     ui/src/browser_model.cpp
+    ui/src/browser_preview.cpp
     ui/src/browser_search.cpp
     ui/src/sound_index.cpp
     ui/src/bouncer.cpp
@@ -249,6 +250,7 @@ if(EVENFLOW_WITH_JACK)
         src/history_window.cpp
         src/export_window.cpp
         src/browser_panel.cpp
+        src/preview_controls.cpp
         src/find_panel.cpp
         src/focus_keeper.cpp
         src/look_and_feel.cpp
