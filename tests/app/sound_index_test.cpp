@@ -233,7 +233,7 @@ TEST_CASE("Tags and favourites are kept, and go with a file that is moved", "[ap
         CHECK(marks.set_favourite("device:Reverb", false).empty());
         CHECK_FALSE(marks.set_favourite("", true).empty());
     }
-    CHECK(fs::last_write_time(sounds / "Kick.wav") == time);
+    CHECK((fs::last_write_time(sounds / "Kick.wav") == time)); // libc++ cannot print them
 
     fs::create_directories(sounds / "Other");
     fs::rename(sounds / "Kick.wav", sounds / "Other" / "Boom.wav");
