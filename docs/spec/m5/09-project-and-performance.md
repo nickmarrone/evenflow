@@ -21,9 +21,9 @@
 
 On the development machine, at 48 kHz and 128 frames.
 
-- **PERF-21** 1000 controller mappings with 32 knobs moved at once cost at most 2 % of a core. Each mapping has a knob of its own, so 32 of them move. *(proposed)*
+- **PERF-21** 1000 controller mappings with 32 knobs moved at once cost at most 2 % of a core. Each mapping has a knob of its own, so 32 of them move.
 - **PERF-22** Each of the seven effects costs at most 1.5 % of a core for a stereo track at its default settings; the distortion and the saturator at eight times the rate at most 4 % *(proposed)*.
 - **PERF-23** 32 MIDI Tracks with three MIDI effects, a groove and 16 voices of MPE each play without dropouts.
-- **PERF-24** Freezing the 64 tracks of [PERF-4](../m2/07-project-ui-and-performance.md) takes less time than playing them while nothing plays, causes no dropout while the song does, and brings its CPU load below a third. While a song plays that leaves little of the machine, freezing takes as long as it has to: it is as much work as playing. *(proposed)*
+- **PERF-24** Freezing the 64 tracks of [PERF-4](../m2/07-project-ui-and-performance.md) takes less time than playing them while nothing plays, causes no dropout while the song does, and brings its CPU load below a third. While a song plays that leaves little of the machine, freezing takes as long as it has to: it is as much work as playing.
 - **PERF-25** The first list of 100 000 files is made in under 2 minutes from a local disk, while a song plays without dropouts; after that the browser opens within 200 ms.
 - **PERF-26** A Project that uses nothing of this milestone costs no more than in milestone 4, within 5 %.
