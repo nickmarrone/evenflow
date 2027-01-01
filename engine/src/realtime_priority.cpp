@@ -18,6 +18,9 @@
 #include <mach/thread_policy.h>
 #include <pthread.h>
 #elif defined(__linux__)
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
 #include <cstdint>
 #include <dlfcn.h>
 #include <sched.h>
@@ -65,6 +68,8 @@ constexpr int priority = 10;
 // What RealtimeKit asks of a process before it grants anything: to let the
 // kernel end it if a real-time thread runs this long without waiting.
 constexpr rlim_t longest_run_us = 200'000;
+// A thread that runs plugins gives its priority up after half of that.
+constexpr rlim_t longest_plugin_run_us = longest_run_us / 2;
 
 // Asks the kernel: pthread_getschedparam() remembers what it was first told, and
 // so misses what RealtimeKit did.
@@ -84,6 +89,36 @@ bool limit_longest_run() noexcept
         return true;
     }
     limit = {.rlim_cur = longest_run_us, .rlim_max = longest_run_us};
+    return setrlimit(RLIMIT_RTTIME, &limit) == 0;
+}
+
+// Given to the thread that has run for so long, in place of ending the process.
+extern "C" void come_down(int)
+{
+    const int before = errno;
+    const sched_param ordinary{};
+    (void)sched_setscheduler(0, SCHED_OTHER | SCHED_RESET_ON_FORK, &ordinary);
+    // The kernel has moved the limit on by a second, past the one that ends the process.
+    rlimit limit{};
+    if (getrlimit(RLIMIT_RTTIME, &limit) == 0) {
+        limit.rlim_cur = std::min(longest_plugin_run_us, limit.rlim_max);
+        (void)setrlimit(RLIMIT_RTTIME, &limit);
+    }
+    errno = before;
+}
+
+bool come_down_in_time() noexcept
+{
+    struct sigaction action{};
+    action.sa_handler = &come_down;
+    action.sa_flags = SA_RESTART | SA_ONSTACK;
+    sigemptyset(&action.sa_mask);
+    rlimit limit{};
+    if (!limit_longest_run() || sigaction(SIGXCPU, &action, nullptr) != 0
+        || getrlimit(RLIMIT_RTTIME, &limit) != 0) {
+        return false;
+    }
+    limit.rlim_cur = std::min(longest_plugin_run_us, limit.rlim_max);
     return setrlimit(RLIMIT_RTTIME, &limit) == 0;
 }
 
@@ -131,20 +166,28 @@ bool ask_realtime_kit() noexcept
     return result >= 0;
 }
 
+// As the kernel grants it.
+bool become_realtime() noexcept
+{
+    sched_param param{};
+    param.sched_priority = priority;
+    // Not for the processes it starts.
+    return sched_setscheduler(0, SCHED_RR | SCHED_RESET_ON_FORK, &param) == 0;
+}
+
 } // namespace
 
 bool request_realtime_priority(std::chrono::nanoseconds) noexcept
 {
-    if (is_realtime()) {
-        return true;
-    }
-    sched_param param{};
-    param.sched_priority = priority;
-    // Not for the processes it starts.
-    if (sched_setscheduler(0, SCHED_RR | SCHED_RESET_ON_FORK, &param) == 0) {
-        return true;
-    }
-    return limit_longest_run() && ask_realtime_kit() && is_realtime();
+    return is_realtime() || become_realtime()
+           || (limit_longest_run() && ask_realtime_kit() && is_realtime());
+}
+
+bool request_plugin_priority(std::chrono::nanoseconds) noexcept
+{
+    return is_realtime()
+           || (come_down_in_time()
+               && (become_realtime() || (ask_realtime_kit() && is_realtime())));
 }
 
 #else
@@ -152,6 +195,15 @@ bool request_realtime_priority(std::chrono::nanoseconds) noexcept
 bool request_realtime_priority(std::chrono::nanoseconds) noexcept
 {
     return false;
+}
+
+#endif
+
+#if !defined(__linux__)
+
+bool request_plugin_priority(std::chrono::nanoseconds block) noexcept
+{
+    return request_realtime_priority(block);
 }
 
 #endif

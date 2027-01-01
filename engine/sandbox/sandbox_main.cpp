@@ -30,6 +30,7 @@
 #include <evenflow/engine/ipc.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
+#include <evenflow/engine/realtime_priority.hpp>
 #include <evenflow/engine/sandbox.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
@@ -890,6 +891,26 @@ private:
     void serve_blocks()
     {
         std::uint64_t done = shared_.block_done.load(std::memory_order_acquire);
+        std::int64_t block_time = 0;
+        std::chrono::steady_clock::time_point asks_at{};
+        // Takes a while, so only when no block waits for this. The threads that render are told
+        // at the same time and need it more, and the system has it for only so many.
+        const auto come_first = [&] {
+            const std::int64_t now = shared_.block_time.load(std::memory_order_relaxed);
+            if (now == block_time) {
+                asks_at = {};
+            } else if (asks_at == std::chrono::steady_clock::time_point{}) {
+                asks_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+            } else if (std::chrono::steady_clock::now() >= asks_at) {
+                block_time = now;
+                if (now > 0) {
+                    (void)request_plugin_priority(std::chrono::nanoseconds(now));
+                    if (WorkerPool* const pool = helpers_ready_.load(std::memory_order_acquire)) {
+                        pool->make_realtime(std::chrono::nanoseconds(now));
+                    }
+                }
+            }
+        };
         while (!stop_.load(std::memory_order_acquire)) {
             (void)block_request_.wait_for(audio_poll);
             for (auto& instance : instances_) {
@@ -897,12 +918,14 @@ private:
             }
             const std::uint64_t requested = shared_.block_requested.load(std::memory_order_acquire);
             if (requested == done) {
+                come_first();
                 continue;
             }
             run_block();
             done = requested;
             shared_.block_done.store(done, std::memory_order_release);
             block_done_.post();
+            come_first();
         }
         for (auto& instance : instances_) {
             instance->release();
@@ -991,7 +1014,11 @@ private:
         }
         try {
             helpers_ = std::make_unique<WorkerPool>(
-                std::min(most_threads, default_render_threads()));
+                std::min(most_threads, default_render_threads()), &request_plugin_priority);
+            if (const std::int64_t block = shared_.block_time.load(std::memory_order_relaxed);
+                block > 0) {
+                helpers_->make_realtime(std::chrono::nanoseconds(block));
+            }
             helpers_ready_.store(helpers_.get(), std::memory_order_release);
         } catch (const std::exception&) {
             // Without them the plugins run one after the other.

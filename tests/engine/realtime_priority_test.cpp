@@ -22,6 +22,7 @@
 #include <sched.h>
 #endif
 
+using evenflow::engine::request_plugin_priority;
 using evenflow::engine::request_realtime_priority;
 using evenflow::engine::WorkerPool;
 using namespace std::chrono_literals;
@@ -66,6 +67,33 @@ TEST_CASE("A thread granted real-time priority has it", "[engine][RT-3]")
     }
     CHECK(ahead);
     CHECK(again);
+}
+
+TEST_CASE("The thread of a plugin that runs on loses its priority, and nothing else",
+          "[engine][RT-3][PLG-11]")
+{
+    // Twice: the first time leaves the process as it was.
+    for (int round = 0; round < 2; ++round) {
+        bool granted = false;
+        bool ahead = false;
+        [[maybe_unused]] bool still_ahead = false;
+        std::thread([&] {
+            granted = request_plugin_priority(block);
+            ahead = runs_ahead();
+            // Longer than RealtimeKit has the kernel let a process live.
+            for (const auto end = std::chrono::steady_clock::now() + 400ms;
+                 granted && std::chrono::steady_clock::now() < end;) {
+            }
+            still_ahead = runs_ahead();
+        }).join();
+        if (!granted) {
+            SKIP("this system grants no real-time priority here");
+        }
+        CHECK(ahead);
+#if defined(__linux__)
+        CHECK_FALSE(still_ahead);
+#endif
+    }
 }
 
 TEST_CASE("A pool's workers take real-time priority when asked to", "[engine][RT-3]")

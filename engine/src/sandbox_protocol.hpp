@@ -240,6 +240,9 @@ struct Sandbox::Shared {
     sandbox_protocol::EditRecord edits[sandbox_protocol::edit_capacity];
 
     // ---- Blocks ----
+    // How long a block lasts, in nanoseconds, while a device waits for each; else 0. The
+    // thread that plays blocks in the Sandbox then asks to come before other programs.
+    alignas(64) std::atomic<std::int64_t> block_time;
     alignas(64) std::atomic<std::uint64_t> block_requested;
     alignas(64) std::atomic<std::uint64_t> block_done;
     std::uint32_t frames;

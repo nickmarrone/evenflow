@@ -705,6 +705,11 @@ std::uint32_t Sandbox::event_room(SandboxSlot slot) const noexcept EVENFLOW_REAL
                : 0;
 }
 
+void Sandbox::play_in_time(std::chrono::nanoseconds block) noexcept
+{
+    shared_->block_time.store(block.count(), std::memory_order_relaxed);
+}
+
 void Sandbox::submit() noexcept EVENFLOW_REALTIME
 {
     shared_->block_requested.store(++last_block_, std::memory_order_release);

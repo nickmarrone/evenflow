@@ -259,6 +259,9 @@ public:
     // as silence.
     void activate(SandboxSlot slot, double sample_rate, std::uint32_t max_frames,
                   bool sidechain = false);
+    // A device waits for each block, which lasts so long: its plugins are to come before what
+    // other programs do (RT-3).
+    void play_in_time(std::chrono::nanoseconds block) noexcept;
     // Whether the plugin in `slot` has an input for a sidechain. No round trip.
     [[nodiscard]] bool takes_sidechain(SandboxSlot slot) const noexcept;
     // Whether single notes of it can have a pitch between two keys (SCL-5).
