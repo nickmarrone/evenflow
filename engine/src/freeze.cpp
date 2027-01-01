@@ -297,7 +297,7 @@ FreezePlan freeze_plan(const Project& project, TrackId id, const FreezeSettings&
     const Track& track = project.track(id);
     const std::filesystem::path folder = project.folder() / "media" / "frozen";
     FreezePlan plan;
-    std::vector<std::filesystem::path> files;
+    std::vector<std::filesystem::path> files = settings.taken;
     const auto add = [&](Project copy, RenderedPart part, Tick to) {
         part.file = files.emplace_back(free_name(folder, track.name, files));
         ExportSettings render;

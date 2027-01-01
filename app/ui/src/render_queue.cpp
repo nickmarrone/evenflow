@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -16,6 +17,16 @@ namespace {
 
 // In real time a tail is as long as it says (EXP-19), and is waited for.
 constexpr double live_tail_seconds = 5.0;
+
+// Each has the sounds and plugins of its track for itself.
+constexpr std::size_t most_at_once = 8;
+// While a song plays, this part of what it leaves free is used: two threads of one core take
+// from each other, and so do all from the memory.
+constexpr double share_beside = 0.25;
+constexpr double rests_below = 0.05; // the load
+// Above this load even one is too much at times, and rests more the higher it is.
+constexpr double much = 0.7;
+constexpr double rest_at_full = 9.0; // times as long as it works
 
 bool is_live(const engine::Project& project, engine::TrackId track)
 {
@@ -67,6 +78,7 @@ void RenderQueue::set_up(Job& job)
             }
         });
     }
+    settings.render_threads = 1; // it is one track, and the others need theirs
     if (is_live(job.project, job.track)) {
         settings.on_device = &engine_;
         if (settings.tail) {
@@ -77,18 +89,37 @@ void RenderQueue::set_up(Job& job)
     }
 }
 
+double RenderQueue::load_now() const
+{
+    return engine_.prepared() ? engine_.performance().cpu_load() : 0.0;
+}
+
+bool RenderQueue::has_room() const
+{
+    if (renders_.empty()) {
+        return true;
+    }
+    const auto live = [this](std::size_t n) { return is_live(jobs_[n].project, jobs_[n].track); };
+    if (live(next_) || live(renders_.front().job)) {
+        return false;
+    }
+    // What is rendered here slows down what plays, and so counts in its load too.
+    const double load = load_now();
+    const double free = static_cast<double>(engine::default_render_threads())
+                        * std::max(0.0, 1.0 - load) * (load < rests_below ? 1.0 : share_beside);
+    return renders_.size() < std::min(most_at_once, static_cast<std::size_t>(free));
+}
+
 void RenderQueue::render_next()
 {
-    render_.reset();
-    if (next_ == jobs_.size()) {
-        return;
-    }
-    Job& job = jobs_[next_++];
+    Job& job = jobs_[next_];
     for (const engine::ExportFile& file : job.settings.files) {
         engine::make_folders_durably(file.path.parent_path());
     }
     set_up(job);
-    render_ = std::make_unique<engine::TimelineExport>(job.project, job.settings);
+    renders_.push_back(
+        {.job = next_, .now = std::make_unique<engine::TimelineExport>(job.project, job.settings)});
+    ++next_;
 }
 
 double RenderQueue::progress() const
@@ -96,8 +127,10 @@ double RenderQueue::progress() const
     if (jobs_.empty()) {
         return 0.0;
     }
-    const double done =
-        static_cast<double>(next_) - (render_ ? 1.0 - std::clamp(render_->progress(), 0.0, 1.0) : 0.0);
+    auto done = static_cast<double>(next_);
+    for (const Render& each : renders_) {
+        done -= 1.0 - std::clamp(each.now->progress(), 0.0, 1.0);
+    }
     return std::clamp(done / static_cast<double>(jobs_.size()), 0.0, 1.0);
 }
 
@@ -107,10 +140,11 @@ double RenderQueue::progress_of(engine::TrackId track) const
     double all = 0.0;
     for (std::size_t n = 0; n < jobs_.size(); ++n) {
         if (jobs_[n].track == track) {
+            const auto render = std::ranges::find(renders_, n, &Render::job);
             all += 1.0;
-            done += n + 1 < next_ || (n + 1 == next_ && !render_) ? 1.0
-                    : n + 1 == next_ ? std::clamp(render_->progress(), 0.0, 1.0)
-                                     : 0.0;
+            done += render != renders_.end() ? std::clamp(render->now->progress(), 0.0, 1.0)
+                    : n < next_              ? 1.0
+                                             : 0.0;
         }
     }
     return all > 0.0 ? done / all : 0.0;
@@ -118,7 +152,7 @@ double RenderQueue::progress_of(engine::TrackId track) const
 
 engine::TrackId RenderQueue::rendering() const
 {
-    return next_ > 0 && next_ <= jobs_.size() ? jobs_[next_ - 1].track : engine::TrackId{};
+    return renders_.empty() ? engine::TrackId{} : jobs_[renders_.front().job].track;
 }
 
 RenderQueue::State RenderQueue::poll()
@@ -126,38 +160,50 @@ RenderQueue::State RenderQueue::poll()
     if (!failure_.empty()) {
         return State::failed;
     }
-    if (!render_) {
-        return State::done;
+    for (auto each = renders_.begin(); each != renders_.end();) {
+        const engine::TimelineExport& render = *each->now;
+        if (render.running()) {
+            ++each;
+            continue;
+        }
+        if (render.state() != engine::TimelineExport::State::done) {
+            failure_ = render.failure().empty() ? "it was cancelled." : render.failure();
+            return State::failed;
+        }
+        if (!render.spoilt().empty()) {
+            failure_ = "a dropout spoilt what came back from the hardware.";
+            return State::failed;
+        }
+        each = renders_.erase(each);
     }
-    if (render_->running()) {
-        return State::rendering;
+    const double load = load_now();
+    for (const Render& each : renders_) {
+        each.now->rest(std::clamp((load - much) / (1.0 - much), 0.0, 1.0) * rest_at_full);
     }
-    if (render_->state() != engine::TimelineExport::State::done) {
-        failure_ = render_->failure().empty() ? "it was cancelled." : render_->failure();
-        return State::failed;
+    // One with each call, so that the window does not wait for many to begin.
+    if (next_ < jobs_.size() && has_room()) {
+        try {
+            render_next();
+        } catch (const std::exception& error) {
+            failure_ = error.what();
+            return State::failed;
+        }
     }
-    if (!render_->spoilt().empty()) {
-        failure_ = "a dropout spoilt what came back from the hardware.";
-        return State::failed;
-    }
-    try {
-        render_next();
-    } catch (const std::exception& error) {
-        failure_ = error.what();
-        return State::failed;
-    }
-    return render_ ? State::rendering : State::done;
+    return renders_.empty() ? State::done : State::rendering;
 }
 
 void RenderQueue::take()
 {
-    render_.reset();
+    renders_.clear();
     jobs_.clear();
 }
 
 void RenderQueue::cancel()
 {
-    render_.reset();
+    for (const Render& each : renders_) {
+        each.now->cancel(); // all of them, before any is waited for
+    }
+    renders_.clear();
     for (const Job& job : jobs_) {
         for (const engine::ExportFile& file : job.settings.files) {
             std::error_code none; // no clip has it yet

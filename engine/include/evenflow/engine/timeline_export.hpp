@@ -108,6 +108,10 @@ public:
     // Ends it soon, at the latest when a plugin it waits for has had its time.
     void cancel() noexcept { cancelled_.store(true, std::memory_order_relaxed); }
 
+    // Has it rest for so many times as long as it works, from now on, to leave the machine to
+    // what plays meanwhile. In real time it does not rest.
+    void rest(double times) noexcept { rests_.store(times, std::memory_order_relaxed); }
+
     [[nodiscard]] State state() const noexcept { return state_.load(std::memory_order_acquire); }
     [[nodiscard]] bool running() const noexcept
     {
@@ -159,6 +163,7 @@ private:
     std::vector<Spoilt> spoilt_;
     // Of one in real time: what the device is, and since which of its frames all stands still.
     std::unique_ptr<LiveDevice> live_;
+    std::atomic<double> rests_{0.0};
     std::atomic<bool> cancelled_{false};
     std::atomic<double> progress_{0.0};
     std::atomic<State> state_{State::loading};

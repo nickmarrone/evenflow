@@ -20,6 +20,8 @@ struct FreezeSettings {
     std::uint32_t block_frames = 512;
     // How long the tail of a clip without a loop, and of the Timeline, is at most, in seconds.
     double tail = 30.0;
+    // Files that are still to be rendered for other tracks, which may have the same name.
+    std::vector<std::filesystem::path> taken = {};
 };
 
 struct FreezeJob {

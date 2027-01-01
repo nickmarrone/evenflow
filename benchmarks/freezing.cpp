@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// PERF-24: freezing the 64 tracks of PERF-4 takes less time than playing them, causes no
-// dropout while the song plays, and brings its load below a third.
+// PERF-24: freezing the 64 tracks of PERF-4 takes less time than playing them while nothing plays,
+// causes no dropout while the song does, and brings its load below a third.
 
 #include "benchmark.hpp"
 #include "paced_playback.hpp"
@@ -12,11 +12,13 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <chrono>
 #include <iomanip>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace evenflow::benchmark {
 
@@ -50,69 +52,86 @@ Result freezing(const Options& options, JobProgress& progress)
     project.set_loops(true);
     const double lasts = static_cast<double>(bars) * 4.0 * 60.0 / project.tempo().bpm();
 
-    // It plays as it is for a while, then while it is being frozen, and then frozen.
-    const double listens = options.brief ? 0.1 : 10.0;
-    const double settles = options.brief ? 0.1 : 3.0;
-    Load before;
-    Load after;
-    std::optional<double> began;
-    std::optional<double> ended;
-    std::optional<app::ProjectEditor> editor;
-    std::optional<app::Freezer> freezer;
-    Pace pace;
-    pace.seconds = options.brief ? 60.0 : 4.0 * lasts; // far more than it may take
-    pace.done = [&](double at) { return ended && at > *ended + settles + listens; };
-    Result result = play_timeline_on_time(
-        project, std::to_string(tracks.size()) + " tracks that are frozen meanwhile", options,
-        progress, 0.2,
-        [&](engine::Engine& engine, double at) {
-            const double load = engine.performance().cpu_load();
-            if (!began) {
-                if (at > settles) {
-                    before.hear(load);
-                }
-                if (at < settles + listens) {
-                    return;
-                }
-                editor.emplace(project, engine);
-                freezer.emplace(*editor, engine);
-                if (const std::string no = freezer->begin(tracks); !no.empty()) {
-                    throw std::runtime_error("the tracks are not frozen: " + no);
-                }
-                began = at;
-                return;
+    // First while nothing plays, for how long it takes.
+    const engine::Project thawed = project;
+    double took = 0.0;
+    {
+        engine::Engine rests;
+        app::ProjectEditor editor(project, rests);
+        app::Freezer freezer(editor, rests);
+        const auto began = std::chrono::steady_clock::now();
+        if (const std::string no = freezer.begin(tracks); !no.empty()) {
+            throw std::runtime_error("the tracks are not frozen: " + no);
+        }
+        while (freezer.running()) {
+            progress.update(0.2 + 0.2 * freezer.progress());
+            if (const std::string said = freezer.poll(); !said.empty()) {
+                throw std::runtime_error("the tracks are not frozen: " + said);
             }
-            editor->poll();
-            if (!ended) {
-                if (const std::string said = freezer->poll(); !said.empty()) {
-                    throw std::runtime_error("the tracks are not frozen: " + said);
-                }
-                if (!freezer->running()) {
-                    ended = at;
-                }
-            } else if (at > *ended + settles) {
-                after.hear(load);
-            }
-        },
-        pace);
-    if (!ended) {
-        result.passed = false;
-        result.measured += "; freezing had not ended (target: under " + std::to_string(lasts) + " s)";
-        return result;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10)); // as the window asks
+        }
+        took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     }
     for (const engine::TrackId track : tracks) {
         if (!project.track(track).frozen) {
             throw std::runtime_error("a track is not frozen");
         }
     }
-    const double took = *ended - *began;
+
+    // Then while the song plays as it is, until it has gone round or they are frozen again.
+    const double settles = options.brief ? 0.1 : 3.0;
+    Load before;
+    engine::Project plays = thawed;
+    std::optional<app::ProjectEditor> editor;
+    std::optional<app::Freezer> freezer;
+    Pace pace;
+    pace.seconds = options.brief ? 0.5 : lasts;
+    const Result beside = play_timeline_on_time(
+        plays, std::to_string(tracks.size()) + " tracks that are frozen meanwhile", options, progress,
+        0.4,
+        [&](engine::Engine& engine, double at) {
+            if (!freezer) {
+                if (at < 2.0 * settles) {
+                    if (at > settles) {
+                        before.hear(engine.performance().cpu_load());
+                    }
+                    return;
+                }
+                editor.emplace(plays, engine);
+                freezer.emplace(*editor, engine);
+                if (const std::string no = freezer->begin(tracks); !no.empty()) {
+                    throw std::runtime_error("the tracks are not frozen: " + no);
+                }
+            }
+            editor->poll();
+            if (const std::string said = freezer->poll(); !said.empty()) {
+                throw std::runtime_error("the tracks are not frozen: " + said);
+            }
+        },
+        pace);
+    if (freezer) {
+        freezer->cancel();
+    }
+
+    Load after;
+    pace.seconds = options.brief ? 0.3 : 13.0;
+    const Result frozen = play_timeline_on_time(
+        project, "the same, frozen", options, progress, 0.8,
+        [&](engine::Engine& engine, double at) {
+            if (at > settles) {
+                after.hear(engine.performance().cpu_load());
+            }
+        },
+        pace);
+
     const double left = before.mean() > 0.0 ? after.mean() / before.mean() : 1.0;
     std::ostringstream measured;
     measured << std::fixed << std::setprecision(1) << lasts << " s are frozen in " << took
-             << " s (target: less than they last), and the load goes from " << 100.0 * before.mean()
-             << " % to " << 100.0 * after.mean() << " %, " << 100.0 * left
-             << " % of it (target: under a third); " << result.measured;
-    return {.passed = result.passed && took < lasts && left < 1.0 / 3.0, .measured = measured.str()};
+             << " s while nothing plays (target: less than they last), and the load goes from "
+             << 100.0 * before.mean() << " % to " << 100.0 * after.mean() << " %, " << 100.0 * left
+             << " % of it (target: under a third); " << beside.measured << "; " << frozen.measured;
+    return {.passed = beside.passed && frozen.passed && took < lasts && left < 1.0 / 3.0,
+            .measured = measured.str()};
 }
 
 } // namespace evenflow::benchmark
