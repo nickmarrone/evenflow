@@ -843,6 +843,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
         live_midi_->set_delay(port, current != nullptr ? current->midi_input_delay(port) : 0);
+        if (current != nullptr) {
+            live_midi_->set_mpe(port, current->midi_input_mpe(port));
+        }
     }
     live_midi_->begin_block(block.midi_inputs, block.frames);
     apply_controllers(transport, block.frames);

@@ -47,10 +47,11 @@ public:
              .from = from});
         return true;
     }
-    void note_off(TrackId from, std::uint8_t pitch, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME
+    void note_off(TrackId from, std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME
     {
-        add({.event = {.frame = frame, .message = MidiMessage::note_off(0, pitch)}, .from = from});
+        add({.event = {.frame = frame, .message = MidiMessage::note_off(0, pitch, release)},
+             .from = from});
     }
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
     {
@@ -67,7 +68,7 @@ public:
         for (std::size_t n = 0; n < size_; ++n) {
             const Taken& taken = taken_[n];
             const std::uint8_t pitch = taken.event.message.data1;
-            if (!taken.event.message.is_controller()) {
+            if (taken.event.message.is_note()) {
                 const auto end = held_.begin() + static_cast<std::ptrdiff_t>(held_count_);
                 const auto same = std::find(held_.begin(), end, Held{taken.from, pitch});
                 if (taken.event.message.is_note_on()) {

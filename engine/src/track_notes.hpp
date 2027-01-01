@@ -73,7 +73,8 @@ public:
                  NoteVoices::Place voice = {}, double ticks = 0.0) noexcept EVENFLOW_REALTIME;
     // Whether a note that starts finds room.
     [[nodiscard]] bool has_room() const noexcept EVENFLOW_REALTIME;
-    void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void note_off(std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] std::span<const LiveMidiEvent> events() const noexcept EVENFLOW_REALTIME
@@ -117,8 +118,9 @@ struct TrackInstrument {
                                std::uint8_t velocity, std::uint32_t frame,
                                std::optional<NoteVoices::Place> voice, double tune,
                                double ticks) const noexcept EVENFLOW_REALTIME;
-    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                  std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
+    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) const noexcept
+        EVENFLOW_REALTIME;
     void control(const MidiMessage& message, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
 };
 
@@ -177,7 +179,8 @@ public:
                  const NoteOutputs& out, double tune = 0.0,
                  double ticks = 0.0) noexcept EVENFLOW_REALTIME;
     void note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
-                  const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+                  const NoteOutputs& out,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
 
     // What a controller sends goes where the notes go (MID-41), in one order with them.
     // Of two sources that move one, the last counts (CV-34).
@@ -199,14 +202,14 @@ private:
     [[nodiscard]] bool send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                                std::optional<NoteVoices::Place> voice, double tune, double ticks,
                                const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-    void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
-        EVENFLOW_REALTIME;
+    void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
     // To the port the notes go to, if there is one.
     [[nodiscard]] MidiBuffer* port_of(const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
     void start_at_port(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame, double tune,
                        const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-    void end_at_port(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
-        EVENFLOW_REALTIME;
+    void end_at_port(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out,
+                     std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
 
     static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
     // For each pitch, the sources playing it, a bit each.
@@ -296,7 +299,8 @@ public:
     // `ticks`: how long it is.
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                  double ticks) noexcept EVENFLOW_REALTIME;
-    void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void note_off(std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool clips_rest() const noexcept EVENFLOW_REALTIME { return clips_rest_; }
 

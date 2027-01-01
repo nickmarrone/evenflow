@@ -39,6 +39,7 @@ struct Player {
     NoteTime time{.frames = block, .playing = true};
     std::uint64_t at = 0;
     Notes heard{};
+    std::vector<std::pair<std::uint64_t, NoteExpression>> told{};
     std::array<bool, 128> sounds{};
 
     void add(const EffectDevice& device) { effects.add(device, values); }
@@ -71,6 +72,13 @@ struct Player {
         }
         std::uint32_t last = 0;
         for (const LiveMidiEvent& event : effects.run(in, time)) {
+            if (event.message.is_note_expression()) {
+                REQUIRE(event.frame >= last);
+                REQUIRE(sounds[event.message.data1]); // never for one that does not
+                last = event.frame;
+                told.emplace_back(at + event.frame, event.message.note_expression());
+                continue;
+            }
             const bool on = starts_note(event);
             REQUIRE(event.frame >= last);
             REQUIRE(event.frame < block);

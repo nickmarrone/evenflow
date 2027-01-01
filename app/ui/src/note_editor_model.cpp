@@ -1016,8 +1016,7 @@ std::vector<engine::NotePlacement> NoteEditorModel::placements_for(const MidiCli
         }
         switch (change.kind) {
         case Gesture::Kind::resize_left:
-            note.start += change.dt;
-            note.length -= change.dt;
+            note.cut_front(change.dt);
             break;
         case Gesture::Kind::resize_right:
             note.length += change.dt;

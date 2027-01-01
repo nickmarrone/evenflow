@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/note_curves.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -33,24 +34,34 @@ struct MidiNote {
     std::uint8_t repeats = 1;
     // Of the notes of a clip with the same number one plays at each pass (NOTE-7); 0 is none.
     std::uint16_t group = 0;
+    // How fast its key is let go (MPE-2).
+    static constexpr std::uint8_t usual_release = 64;
+    std::uint8_t release = usual_release;
+    // Its Bend, Pressure and Slide, from its start on (MPE-2).
+    NoteCurves curves{};
 
     // Whether the note's own values are in range (MID-3): the pitch and
     // velocity are MIDI values, it starts at tick 0 or later and lasts
     // longer than nothing, and its chance, spread and repeats are possible ones.
-    [[nodiscard]] constexpr bool valid() const noexcept
+    [[nodiscard]] bool valid() const noexcept
     {
         return pitch <= max_pitch && velocity >= min_velocity && velocity <= max_velocity
                && start >= 0 && length > 0 && chance <= max_chance
-               && velocity_spread <= max_velocity && repeats >= 1 && repeats <= max_repeats;
+               && velocity_spread <= max_velocity && repeats >= 1 && repeats <= max_repeats
+               && release <= max_velocity;
     }
     // The tick after the note's last.
-    [[nodiscard]] constexpr Tick end() const noexcept { return start + length; }
+    [[nodiscard]] Tick end() const noexcept { return start + length; }
 
-    friend constexpr bool operator==(const MidiNote&, const MidiNote&) noexcept = default;
+    // It starts `by` later and ends where it did: what its curves did until then is cut off. Or
+    // earlier, with `by` below 0, and they stay where they are in time.
+    void cut_front(Tick by);
+
+    friend bool operator==(const MidiNote&, const MidiNote&) = default;
 };
 
 // The order a clip keeps its notes in: by start, then by pitch.
-[[nodiscard]] constexpr bool note_order(const MidiNote& a, const MidiNote& b) noexcept
+[[nodiscard]] inline bool note_order(const MidiNote& a, const MidiNote& b) noexcept
 {
     return a.start != b.start ? a.start < b.start : a.pitch < b.pitch;
 }

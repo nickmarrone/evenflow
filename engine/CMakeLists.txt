@@ -105,6 +105,7 @@ add_library(evenflow_engine
     src/midi_delay.cpp
     src/midi_file.cpp
     src/midi_note.cpp
+    src/note_curves.cpp
     src/midi_clip_transforms.cpp
     src/groove.cpp
     src/groove_file.cpp
@@ -119,6 +120,7 @@ add_library(evenflow_engine
     src/note_tools.cpp
     src/scales.cpp
     src/midi_player.cpp
+    src/mpe_input.cpp
     src/input_meters.cpp
     src/level_meter.cpp
     src/clip_nodes.cpp

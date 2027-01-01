@@ -37,6 +37,7 @@ namespace evenflow::sandbox {
 
 namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
+using engine::ExpressionWay;
 using engine::PluginEdit;
 using engine::PluginEvent;
 using engine::Sandbox;
@@ -438,7 +439,8 @@ public:
             }
         }
         const std::uint32_t dialects = note_dialects();
-        takes_midi_ = (dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+        takes_mpe_ = (dialects & CLAP_NOTE_DIALECT_MIDI_MPE) != 0;
+        takes_midi_ = takes_mpe_ || (dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
         midi_notes_ = takes_midi_ && (dialects & CLAP_NOTE_DIALECT_CLAP) == 0;
         takes_notes_ = (dialects & CLAP_NOTE_DIALECT_CLAP) != 0;
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
@@ -451,6 +453,12 @@ public:
 
     [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
     [[nodiscard]] bool tunes_notes() const override { return takes_notes_; }
+    [[nodiscard]] ExpressionWay expression_way() const override
+    {
+        return takes_notes_ ? ExpressionWay::each_note
+               : takes_mpe_ ? ExpressionWay::channels
+                            : ExpressionWay::most_recent;
+    }
 
     [[nodiscard]] std::vector<std::string> further_outputs() const override
     {
@@ -1014,6 +1022,7 @@ private:
     int main_input_ = -1;
     int sidechain_ = -1; // the input that takes one
     int main_output_ = -1;
+    bool takes_mpe_ = false;
     bool takes_notes_ = false; // as notes, with what is said of single ones
     bool midi_notes_ = false; // and nothing else
     bool takes_midi_ = false;

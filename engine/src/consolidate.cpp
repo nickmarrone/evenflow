@@ -255,6 +255,9 @@ TimelineClip consolidated_notes(const Project& project, const TrackSpan& span)
             const Tick end = std::min(to, span.to);
             if (start < end) {
                 MidiNote& there = made.notes.emplace_back(note);
+                there.start = from;
+                there.length = to - from;
+                there.cut_front(start - from);
                 there.start = start - span.from;
                 there.length = end - start;
                 // Of one that is cut, as many repeats as are left.

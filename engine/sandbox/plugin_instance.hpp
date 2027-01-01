@@ -48,6 +48,7 @@ public:
     [[nodiscard]] virtual bool takes_sidechain() const = 0;
     // Whether a note can have a pitch between two keys (SCL-5).
     [[nodiscard]] virtual bool tunes_notes() const = 0;
+    [[nodiscard]] virtual engine::ExpressionWay expression_way() const = 0;
     // Deactivates it, with processing stopped.
     virtual void deactivate() noexcept = 0;
     // Fills `records` with the parameters from `first` on, as many as fit, and

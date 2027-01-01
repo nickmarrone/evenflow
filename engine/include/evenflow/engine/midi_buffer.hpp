@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/note_expression.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -18,6 +19,10 @@ struct MidiMessage {
     std::uint8_t status = 0;
     std::uint8_t data1 = 0;
     std::uint8_t data2 = 0;
+    // Of a key's own message, within the engine: which expression of its note this is (MPE-2),
+    // and its value in steps of step_of(). On the wire there is only Pressure, as `data2`.
+    NoteExpressionKind expression_kind = NoteExpressionKind::pressure;
+    std::int16_t expression_steps = 0;
 
     // `channel` counts from 0 (the wire's own numbering); the Project's
     // channels count from 1.
@@ -49,6 +54,19 @@ struct MidiMessage {
                                                                 std::uint8_t value) noexcept
     {
         return {static_cast<std::uint8_t>(0xD0U | (channel & 0x0FU)), value, 0};
+    }
+    [[nodiscard]] static constexpr MidiMessage note_expression(std::uint8_t channel,
+                                                               const NoteExpression& of) noexcept
+    {
+        const double steps = of.value / step_of(of.kind);
+        MidiMessage message{static_cast<std::uint8_t>(0xA0U | (channel & 0x0FU)), of.pitch, 0};
+        if (of.kind == NoteExpressionKind::pressure) {
+            message.data2 = static_cast<std::uint8_t>(of.value * 127.0 + 0.5);
+        }
+        message.expression_kind = of.kind;
+        message.expression_steps =
+            static_cast<std::int16_t>(steps < 0.0 ? steps - 0.5 : steps + 0.5);
+        return message;
     }
     [[nodiscard]] static constexpr MidiMessage program_change(std::uint8_t channel,
                                                               std::uint8_t program) noexcept
@@ -83,6 +101,15 @@ struct MidiMessage {
 
     [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
     [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
+    [[nodiscard]] constexpr bool is_note() const noexcept { return is_note_on() || is_note_off(); }
+    [[nodiscard]] constexpr bool is_note_expression() const noexcept
+    {
+        return (status & 0xF0U) == 0xA0U;
+    }
+    [[nodiscard]] constexpr NoteExpression note_expression() const noexcept
+    {
+        return {expression_kind, data1, expression_steps * step_of(expression_kind)};
+    }
     [[nodiscard]] constexpr bool is_control_change() const noexcept
     {
         return (status & 0xF0U) == 0xB0U;
@@ -115,7 +142,9 @@ struct MidiMessage {
     // The same message on another channel, from 0.
     [[nodiscard]] constexpr MidiMessage on_channel(std::uint8_t to) const noexcept
     {
-        return {static_cast<std::uint8_t>((status & 0xF0U) | (to & 0x0FU)), data1, data2};
+        MidiMessage there = *this;
+        there.status = static_cast<std::uint8_t>((status & 0xF0U) | (to & 0x0FU));
+        return there;
     }
     [[nodiscard]] constexpr bool is_channel_message() const noexcept { return status < 0xF0U; }
     // Whether a clock source sends it (SYNC-12): clock, Start, Continue, Stop or

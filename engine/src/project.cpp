@@ -6663,6 +6663,9 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
                  + bytes_of(slot.clip.midi()->automation)
                  + bytes_of(slot.clip.midi()->curves)
                  + slot.clip.midi()->controllers.capacity() * sizeof(ControllerCurve);
+        for (const MidiNote& note : slot.clip.midi()->notes) {
+            bytes += note.curves.bytes();
+        }
         for (const ControllerCurve& curve : slot.clip.midi()->controllers) {
             bytes += curve.points().capacity() * sizeof(AutomationPoint)
                      + curve.steps().capacity() * sizeof(ControllerCurve::Step);

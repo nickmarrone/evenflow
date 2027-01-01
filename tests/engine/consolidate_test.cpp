@@ -97,6 +97,31 @@ TEST_CASE("Consolidated notes are those that were heard", "[engine][TED-9]")
     CHECK(notes_by_hand(project.track(rig.track), from, to, Tempo{}) == before);
 }
 
+TEST_CASE("A note that is consolidated from its middle on keeps that part of its curves",
+          "[engine][TED-9][MPE-3]")
+{
+    Notes rig(256);
+    Project& project = rig.project;
+    const ClipId phrase = rig.clip(
+        {{.pitch = 60,
+          .start = 0,
+          .length = 2 * quarter,
+          .curves = NoteCurves().with(NoteExpressionKind::bend,
+                                      {{.tick = 0, .value = 0.0},
+                                       {.tick = 2 * quarter, .value = 8.0}})}});
+    TimelineClip placed = project.as_on_timeline(phrase);
+    placed.clip->loop = false;
+    project.place_clip(rig.track, placed, 0);
+    const TrackSpan span{.track = rig.track, .from = quarter, .to = 2 * quarter};
+    const TimelineClip made = consolidated_notes(project, span);
+    REQUIRE(made.clip.midi()->notes.size() == 1);
+    const MidiNote& note = made.clip.midi()->notes.front();
+    CHECK(note.start == 0);
+    CHECK(note.length == quarter);
+    CHECK(std::abs(note.curves.value_at(NoteExpressionKind::bend, 0) - 4.0) < 0.01);
+    CHECK(std::abs(note.curves.value_at(NoteExpressionKind::bend, quarter / 2) - 6.0) < 0.02);
+}
+
 TEST_CASE("A consolidated clip sounds as those before it did", "[engine][TED-9][acceptance]")
 {
     Sound rig;

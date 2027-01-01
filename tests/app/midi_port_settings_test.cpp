@@ -211,6 +211,26 @@ TEST_CASE("The engine gets the device's outputs with their Sync switches and off
     CHECK(ports[1].offset_ms == -100.0);
 }
 
+TEST_CASE("An input is set to MPE, which is kept and told to the engine",
+          "[app][midi][MPE-1]")
+{
+    MidiPortSettings settings;
+    CHECK_FALSE(settings.choice(PortDirection::input, "Keys").mpe);
+    REQUIRE(settings.set_choice(PortDirection::input, "Keys", {.track = true, .mpe = true}));
+    REQUIRE(settings.set_choice(PortDirection::input, "Desk",
+                                {.track = true, .remote = true, .mpe = true}));
+    const auto read = midi_port_settings_from_text(to_text(settings));
+    REQUIRE(read);
+    CHECK(*read == settings);
+    const auto ports = evenflow::app::engine_midi_inputs({"Keys", "Other"}, *read);
+    CHECK(ports[0].mpe);
+    CHECK_FALSE(ports[0].remote);
+    CHECK_FALSE(ports[1].mpe);
+    // An output has no such thing.
+    CHECK_FALSE(midi_port_settings_from_text(
+        "evenflow-midi-port-settings\t1\nport\tout\toff\toff\t0\tDesk\t-\tmpe\n"));
+}
+
 TEST_CASE("Remote is kept, the engine is told of an input's, and an output has its answers",
           "[app][midi][MAP-1][MAP-13][SYNC-4]")
 {

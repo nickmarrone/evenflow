@@ -193,8 +193,7 @@ ChangedNotes split_notes_at(std::span<const MidiNote> notes, std::span<const std
         if (all[n].chosen && note.start < tick && note.end() > tick) {
             all[n].note.length = tick - note.start;
             MidiNote rest = note;
-            rest.start = tick;
-            rest.length = note.end() - tick;
+            rest.cut_front(tick - note.start);
             all.push_back({.note = rest, .was = tick, .chosen = true});
         }
     }
@@ -221,7 +220,7 @@ ChangedNotes split_notes_into(std::span<const MidiNote> notes, std::span<const s
         all[n].note.length = from(1) - note.start;
         for (Tick part = 1; part < count; ++part) {
             MidiNote piece = note;
-            piece.start = from(part);
+            piece.cut_front(from(part) - note.start);
             piece.length = from(part + 1) - piece.start;
             all.push_back({.note = piece, .was = piece.start, .chosen = true});
         }
@@ -243,7 +242,11 @@ ChangedNotes join_notes(std::span<const MidiNote> notes, std::span<const std::si
         std::size_t& last = before[each.note.pitch];
         if (each.chosen && last != none
             && (across_gaps || joined[last].note.end() == each.note.start)) {
-            joined[last].note.length = each.note.end() - joined[last].note.start;
+            MidiNote& whole = joined[last].note;
+            whole.curves = whole.curves.followed_by(each.note.curves, each.note.start - whole.start,
+                                                    each.note.length);
+            whole.length = each.note.end() - whole.start;
+            whole.release = each.note.release;
             continue;
         }
         last = each.chosen ? joined.size() : none;
@@ -420,6 +423,7 @@ ChangedNotes reverse_notes(std::span<const MidiNote> notes, std::span<const std:
         }
         const Tick end = std::min(note.end(), to);
         note.length = end - note.start;
+        note.curves = note.curves.reversed(note.length);
         note.start = from + to - end;
     });
 }
@@ -435,6 +439,7 @@ ChangedNotes stretch_notes(std::span<const MidiNote> notes, std::span<const std:
         const Tick end = there(note.end());
         note.start = there(note.start);
         note.length = std::max<Tick>(end - note.start, 1);
+        note.curves = note.curves.stretched(times, parts);
     });
 }
 

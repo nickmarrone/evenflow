@@ -994,6 +994,11 @@ public:
     {
         return port < midi_input_delays_.size() ? midi_input_delays_[port] : 0;
     }
+    // Whether it is set to MPE (MPE-1).
+    [[nodiscard]] bool midi_input_mpe(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < midi_inputs_mpe_.size() && midi_inputs_mpe_[port] != 0;
+    }
     // How many frames earlier its messages count when they are recorded, where the user set
     // that (SYNC-3): played live they cannot be.
     [[nodiscard]] std::int64_t midi_input_early(std::size_t port) const noexcept EVENFLOW_REALTIME
@@ -1544,6 +1549,7 @@ private:
     std::vector<ControllerPlace> controller_places_;
     std::vector<TriggerNode> triggers_;
     std::vector<PadNode> pads_;
+    std::vector<std::uint8_t> midi_inputs_mpe_; // whether each is set to MPE, the same
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

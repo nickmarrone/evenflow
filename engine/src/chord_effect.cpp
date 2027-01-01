@@ -94,7 +94,7 @@ void ChordEffect::start_until(std::uint32_t frame, const NoteTime& time, NoteWri
             return;
         }
         next->state = out.start(next->pitch, next->velocity, static_cast<std::uint32_t>(first),
-                                of->tune, of->ticks)
+                                static_cast<std::uint8_t>(of - chords_.data()), of->tune, of->ticks)
                           ? Note::State::sounds
                           : Note::State::none;
     }
@@ -106,12 +106,13 @@ void ChordEffect::process(std::span<const LiveMidiEvent> in, const NoteTime& tim
 {
     for (const LiveMidiEvent& event : in) {
         start_until(event.frame, time, out);
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             out.control(event.message, event.frame);
             continue;
         }
         Chord& chord = chords_[event.message.data1];
         if (starts_note(event)) {
+            out.press(event.message.data1);
             chord = made(event, settings);
             chord.waits = true;
             for (Note& note : chord.notes) {
@@ -121,7 +122,7 @@ void ChordEffect::process(std::span<const LiveMidiEvent> in, const NoteTime& tim
         }
         for (const Note& note : chord.notes) {
             if (note.state == Note::State::sounds) {
-                out.end(note.pitch, event.frame);
+                out.end(note.pitch, event.frame, release_of(event));
             }
         }
         chord = {}; // those that wait still are left out

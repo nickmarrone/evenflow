@@ -69,6 +69,7 @@ private:
         std::uint8_t velocity = 0; // 0: its key is up
         double tune = 0.0;
         double ticks = 0.0;
+        KeyExpression expression{};
     };
 
     std::vector<Each> effects_;

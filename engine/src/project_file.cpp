@@ -177,6 +177,14 @@ void add_next_action(Value& clip, const NextAction& action, const NextAction& as
     value.add("length", tick_value(action.length));
 }
 
+void add_points(Value& entry, const AutomationPoints& all, bool level);
+
+// What the curves of a note are called.
+constexpr std::array<std::pair<NoteExpressionKind, std::string_view>, note_expression_kinds>
+    note_curve_keys{{{NoteExpressionKind::bend, "bend"},
+                     {NoteExpressionKind::pressure, "pressure"},
+                     {NoteExpressionKind::slide, "slide"}}};
+
 // Where the clip is comes first in it: its Scene, or its position on the Timeline and how
 // long it goes on looping there.
 using Placed = std::variant<SceneId, const TimelineClip*>;
@@ -391,6 +399,14 @@ Value midi_clip_value(const MidiClip& clip, const Placed& placed)
         }
         if (note.group != usual.group) {
             item.add("group", Value::integer(note.group));
+        }
+        if (note.release != usual.release) {
+            item.add("release", Value::integer(note.release));
+        }
+        for (const auto& [kind, key] : note_curve_keys) {
+            if (const AutomationPoints& points = note.curves.points(kind); !points.empty()) {
+                add_points(item.add(std::string(key), Value::object(true)), points, false);
+            }
         }
     }
     add_scale(value, clip.scale);
@@ -3215,6 +3231,24 @@ private:
         return points;
     }
 
+    // Those of a single note (MPE-2).
+    static NoteCurves read_note_curves(const Value& note)
+    {
+        NoteCurves curves;
+        for (const auto& [kind, key] : note_curve_keys) {
+            const Value* const there = note.find(key);
+            if (there == nullptr) {
+                continue;
+            }
+            AutomationPoints points = read_all_points(*there, false);
+            if (const auto refused = points_refusal(kind, points)) {
+                invalid(*there, "in a note's " + quoted(key) + ", " + *refused);
+            }
+            curves = curves.with(kind, std::move(points));
+        }
+        return curves;
+    }
+
     static std::optional<Tick> read_own_length(const Value& value)
     {
         if (value.find("length") == nullptr) {
@@ -3667,7 +3701,10 @@ private:
                                 .repeats = static_cast<std::uint8_t>(
                                     within("repeats", 1, MidiNote::max_repeats, 1)),
                                 .group = static_cast<std::uint16_t>(within(
-                                    "group", 0, std::numeric_limits<std::uint16_t>::max(), 0))};
+                                    "group", 0, std::numeric_limits<std::uint16_t>::max(), 0)),
+                                .release = static_cast<std::uint8_t>(within(
+                                    "release", 0, MidiNote::max_velocity, MidiNote::usual_release)),
+                                .curves = read_note_curves(item)};
             if (note.length <= 0) {
                 invalid(member(item, "length"), "a note's \"length\" must be above 0");
             }

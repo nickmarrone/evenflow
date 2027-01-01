@@ -689,7 +689,7 @@ void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
             continue;
         }
         const std::uint8_t pitch = event.message.data1;
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             voices.control(event.message, event.frame);
         } else if (!event.message.is_note_on()) {
             voices.note_off(pitch, event.frame);
@@ -1456,7 +1456,7 @@ void RenderGraph::deal_layer(LayerNotes& notes) noexcept EVENFLOW_REALTIME
     }
     for (const LiveMidiEvent& event : notes.effects.run(notes.taken.read(), note_time())) {
         const std::uint8_t pitch = event.message.data1;
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             for (const TrackInstrument& each : notes.instruments) {
                 if (each.plays()) {
                     each.control(event.message, event.frame);
@@ -1468,7 +1468,7 @@ void RenderGraph::deal_layer(LayerNotes& notes) noexcept EVENFLOW_REALTIME
         } else if (!starts_note(event)) {
             notes.sounding.reset(pitch);
             for (const TrackInstrument& each : notes.instruments) {
-                each.note_off(notes.player(), 0, pitch, event.frame);
+                each.note_off(notes.player(), 0, pitch, event.frame, release_of(event));
             }
             for (const TrackVoices& each : notes.voices) {
                 each.note_off(pitch, event.frame);
@@ -1726,13 +1726,14 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
     track.note_effects.read_settings(destinations_);
     for (const LiveMidiEvent& event :
          track.note_effects.run(track.notes_before.events(), note_time())) {
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             made_notes.control(NoteSource::clips, event.message, event.frame, out);
         } else if (starts_note(event)) {
             made_notes.note_on(NoteSource::clips, event.message.data1, event.message.data2,
                                event.frame, out, event.tune, event.ticks);
         } else {
-            made_notes.note_off(NoteSource::clips, event.message.data1, event.frame, out);
+            made_notes.note_off(NoteSource::clips, event.message.data1, event.frame, out,
+                                release_of(event));
         }
     }
 }

@@ -12,7 +12,7 @@
 namespace evenflow::engine {
 
 bool NoteWriter::start(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                       double tune, double ticks) noexcept EVENFLOW_REALTIME
+                       std::uint8_t key, double tune, double ticks) noexcept EVENFLOW_REALTIME
 {
     std::uint16_t& holds = holds_[pitch];
     if (holds == std::numeric_limits<std::uint16_t>::max()) {
@@ -31,14 +31,37 @@ bool NoteWriter::start(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t 
     tape_.note_on(pitch, velocity, frame, {.tune = tune}, ticks);
     ++holds;
     started_at_[pitch] = frame;
+    made_from_[pitch] = key;
+    keys_[key].tell(pitch, [&](const MidiMessage& message) noexcept EVENFLOW_REALTIME {
+        tape_.control(message, frame);
+    });
     return true;
 }
 
-void NoteWriter::end(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void NoteWriter::control(const MidiMessage& message, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!message.is_note_expression()) {
+        tape_.control(message, frame);
+        return;
+    }
+    NoteExpression now = message.note_expression();
+    const std::uint8_t key = now.pitch;
+    keys_[key].take(now);
+    for (std::size_t pitch = 0; pitch < pitches; ++pitch) {
+        if (holds_[pitch] != 0 && made_from_[pitch] == key) {
+            now.pitch = static_cast<std::uint8_t>(pitch);
+            tape_.control(MidiMessage::note_expression(0, now), frame);
+        }
+    }
+}
+
+void NoteWriter::end(std::uint8_t pitch, std::uint32_t frame,
+                     std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     std::uint16_t& holds = holds_[pitch];
     if (holds != 0 && --holds == 0) {
-        tape_.note_off(pitch, frame);
+        tape_.note_off(pitch, frame, release);
     }
 }
 

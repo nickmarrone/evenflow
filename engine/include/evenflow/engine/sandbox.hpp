@@ -48,6 +48,21 @@ namespace evenflow::engine {
 // One event for a plugin, at a frame in the block (PLG-23, PLG-24). Format
 // neutral: the Sandbox turns it into the plugin format's own event. Plain
 // bytes, so it crosses to the Sandbox without allocating.
+// The expressions of a note that an event can tell, by the numbers that CLAP has for them, and
+// with its values: volume up to 4, pan from 0 to 1, tuning in semitones, the others up to 1.
+inline constexpr std::uint32_t expression_volume = 0;
+inline constexpr std::uint32_t expression_pan = 1;
+inline constexpr std::uint32_t expression_tuning = 2;
+inline constexpr std::uint32_t expression_slide = 5; // its brightness
+inline constexpr std::uint32_t expression_pressure = 6;
+
+// How a plugin is told what single notes have beside their pitch and velocity (MPE-5).
+enum class ExpressionWay : std::uint8_t {
+    most_recent, // it cannot be: that of the most recent note, as controllers on its channel
+    each_note,   // by events for that note
+    channels,    // as MPE: each note on a channel of its own, with its controllers
+};
+
 struct PluginEvent {
     enum class Kind : std::uint8_t {
         note_on,
@@ -126,6 +141,8 @@ struct PluginParameter {
     bool modulatable = false;
     // And of each note for itself, by its note id (VOX-3).
     bool per_note = false;
+    // It is ours, not the plugin's, whose state does not have it (MPE-6).
+    bool ours = false;
 };
 
 // What the plugin itself did to one of its parameters, most often because its
@@ -246,6 +263,7 @@ public:
     [[nodiscard]] bool takes_sidechain(SandboxSlot slot) const noexcept;
     // Whether single notes of it can have a pitch between two keys (SCL-5).
     [[nodiscard]] bool tunes_notes(SandboxSlot slot) const noexcept;
+    [[nodiscard]] ExpressionWay expression_way(SandboxSlot slot) const noexcept;
     // Deactivates and destroys the plugin in `slot`, which no block handed over
     // from now on may name. Does nothing for a slot not in use; never throws.
     // If another thread has a request in flight (a slow load), it does not wait
@@ -438,6 +456,7 @@ private:
     std::array<std::atomic<std::uint32_t>, slot_capacity> loads_{};
     std::array<std::atomic<bool>, slot_capacity> takes_sidechain_{}; // set as it is loaded
     std::array<std::atomic<bool>, slot_capacity> tunes_notes_{}; // the same
+    std::array<std::atomic<ExpressionWay>, slot_capacity> expression_ways_{};
     std::uint32_t last_load_ = 0; // under control_mutex_
     std::uint64_t last_request_ = 0; // control threads, under control_mutex_
     std::uint64_t last_block_ = 0;   // audio thread: the last block handed over

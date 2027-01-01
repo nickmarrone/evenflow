@@ -68,14 +68,14 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | SCL-6 | `engine/tuning_playback_test.cpp`, `plugins/per_note_modulation_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
 | SCL-7 | `engine/tuning_playback_test.cpp` |
 | SCL-8 | `engine/cv_holding_test.cpp` |
-| MPE-1 | Not built yet: T35 |
-| MPE-2 | Not built yet: T35 |
-| MPE-3 | Not built yet: T35 |
+| MPE-1 | `engine/mpe_input_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `plugins/mpe_test.cpp`, `ui/settings_window_test.cpp` |
+| MPE-2 | `engine/mpe_input_test.cpp`, `engine/note_curves_test.cpp`, `plugins/mpe_test.cpp` |
+| MPE-3 | `engine/note_curves_test.cpp`, `engine/consolidate_test.cpp`, `app/record_notes_test.cpp` |
 | MPE-4 | Not built yet: T36 |
-| MPE-5 | Not built yet: T35 |
-| MPE-6 | Not built yet: T35 |
+| MPE-5 | `plugins/mpe_test.cpp` |
+| MPE-6 | `plugins/mpe_test.cpp` |
 | MPE-7 | Not built yet: T36 |
-| MPE-8 | Not built yet: T35 |
+| MPE-8 | `plugins/mpe_test.cpp` |
 | MPE-9 | Not built yet: T36 |
 
 ## More effects
@@ -109,7 +109,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MFX-2 | `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp` |
 | MFX-3 | `engine/note_effects_test.cpp` |
 | MFX-4 | `engine/midi_effect_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/chain_view_test.cpp` |
-| MFX-5 | Not built yet: T35 |
+| MFX-5 | `engine/note_effects_test.cpp` |
 | MFX-6 | `engine/midi_effect_playback_test.cpp`, `engine/midi_effect_document_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | ARP-1 | `engine/arpeggiator_test.cpp` |
 | ARP-2 | `engine/arpeggiator_test.cpp` |
@@ -211,9 +211,9 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| TEST-26 | `engine/controller_playback_test.cpp`; MPE and what is sent back, not built yet: T6, T35 |
+| TEST-26 | `engine/controller_playback_test.cpp`, `app/controller_answers_test.cpp`, `plugins/mpe_test.cpp` |
 | TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
-| TEST-28 | Not built yet: T35 |
+| TEST-28 | `plugins/mpe_test.cpp`, `app/record_notes_test.cpp` |
 | TEST-29 | `engine/tempo_sync_test.cpp` |
 | TEST-30 | Not built yet: T39 |
 | TEST-31 | Not built yet: T41 |

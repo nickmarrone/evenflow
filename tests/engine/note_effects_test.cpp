@@ -147,6 +147,52 @@ TEST_CASE("Where a MIDI effect is switched, what is held goes in anew", "[engine
     CHECK_FALSE(on.effects.begins_anew());
 }
 
+TEST_CASE("The expression of a key goes to every note that is made from it", "[engine][MFX-5]")
+{
+    using Kind = NoteExpressionKind;
+    const auto press = [](std::uint32_t frame, std::uint8_t pitch) {
+        return LiveMidiEvent{.frame = frame, .message = MidiMessage::note_on(0, pitch, 100)};
+    };
+    const auto express = [](std::uint32_t frame, std::uint8_t pitch, double value) {
+        return LiveMidiEvent{.frame = frame,
+                             .message = MidiMessage::note_expression(
+                                 0, {.kind = Kind::pressure, .pitch = pitch, .value = value})};
+    };
+    SECTION("all notes of a chord at once, and no other key's")
+    {
+        Player player;
+        EffectDevice chord = device_of(EffectKind::chord);
+        using S = ChordSetting;
+        chord.values[S::of_note(0, S::note_on)] = 1.0;
+        chord.values[S::of_note(0, S::note_interval)] = 7.0;
+        player.add(chord);
+        player.run({press(0, 60), press(0, 72), express(100, 60, 0.5)});
+        REQUIRE(player.heard.size() == 4);
+        REQUIRE(player.told.size() == 2);
+        CHECK(player.told[0]
+              == std::pair{std::uint64_t{100},
+                           NoteExpression{.kind = Kind::pressure, .pitch = 60, .value = 0.5}});
+        CHECK(player.told[1].second.pitch == 67);
+    }
+    SECTION("those that start later too, until the key goes down again")
+    {
+        Player player;
+        EffectDevice arp = device_of(EffectKind::arpeggiator);
+        player.add(arp);
+        player.run({press(0, 60), express(100, 60, 0.5)});
+        player.play({}, 2 * quarter);
+        const auto starts = std::ranges::count_if(
+            player.heard, [](const NoteEvent& event) { return event.velocity != 0; });
+        REQUIRE(starts > 2);
+        // The first was told of it as it sounded, each of the others as it started.
+        CHECK(static_cast<std::ptrdiff_t>(player.told.size()) == starts);
+        player.told.clear();
+        player.run({{.frame = 0, .message = MidiMessage::note_off(0, 60)}, press(1, 60)});
+        player.play({}, 4 * quarter);
+        CHECK(player.told.empty());
+    }
+}
+
 TEST_CASE("Whatever is played into MIDI effects, no note hangs", "[engine][MFX-2]")
 {
     const auto seed = GENERATE(1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U);

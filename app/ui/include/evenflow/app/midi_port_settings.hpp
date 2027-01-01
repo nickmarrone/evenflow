@@ -34,6 +34,8 @@ struct MidiPortChoice {
     // Controller mappings listen to an input (MAP-1), and answer to an output (MAP-13).
     bool remote = false;
     PadAnswers answers{}; // of an output
+    // The controller at an input sends MPE, whether or not it says so (MPE-1).
+    bool mpe = false;
 
     friend bool operator==(const MidiPortChoice&, const MidiPortChoice&) = default;
 };

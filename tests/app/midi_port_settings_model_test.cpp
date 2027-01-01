@@ -198,3 +198,14 @@ TEST_CASE("Remote is switched, and what pads get is typed", "[app][midi][MAP-1][
     CHECK(again.rows()[1].choice.remote);
     CHECK(again.rows()[1].choice.answers.playing == 99);
 }
+
+TEST_CASE("Only an input is set to MPE", "[app][midi][MPE-1]")
+{
+    TempFolder folder;
+    auto model = make(folder);
+    model.set_ports({"Keys"}, {"Synth"});
+    CHECK(model.set_mpe(0, true).empty());
+    CHECK_THAT(model.set_mpe(1, true), ContainsSubstring("Only an input"));
+    CHECK(model.rows()[0].choice.mpe);
+    CHECK_FALSE(model.rows()[1].choice.mpe);
+}

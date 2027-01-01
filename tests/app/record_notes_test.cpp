@@ -366,6 +366,55 @@ TEST_CASE("The controllers are recorded with the notes, each step of them",
     }
 }
 
+TEST_CASE("The expression of each note is recorded with it, thinned",
+          "[app][MPE-3][REC-23][TEST-28]")
+{
+    Notes rig(128, {.input = 2'000, .output = 5'000});
+    set_midi_inputs(rig.bench.engine, {{.name = "Keyboard", .mpe = true}});
+    rig.bench.run(256);
+    rig.bench.start();
+    const auto at = [&rig](double beats, const MidiMessage& message) {
+        rig.bench.device->send_midi(
+            0,
+            static_cast<std::uint64_t>(static_cast<std::int64_t>(rig.bench.started)
+                                       + static_cast<std::int64_t>(
+                                           beats * static_cast<double>(beat_frames))
+                                       + rig.bench.device->output_latency_frames()),
+            message);
+    };
+    at(1.0, MidiMessage::note_on(1, 60, 100));
+    at(1.0, MidiMessage::note_on(2, 67, 80));
+    // The first bends up by 2 of its 48 semitones in one beat, in 100 steps.
+    for (int n = 1; n <= 100; ++n) {
+        at(1.0 + n / 100.0,
+           MidiMessage::pitch_bend(1, MidiMessage::no_bend + 8192 * 2 * n / (48 * 100)));
+    }
+    at(2.5, MidiMessage::channel_pressure(2, 127));
+    at(3.0, MidiMessage::note_off(1, 60, 10));
+    at(3.0, MidiMessage::note_off(2, 67, 64));
+    rig.bench.run(4 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const std::vector<MidiNote> notes = in_song(rig.clips().front());
+    REQUIRE(notes.size() == 2);
+    using Kind = evenflow::engine::NoteExpressionKind;
+    CHECK(notes[0].release == 10);
+    for (const double beats : {0.0, 0.25, 0.5, 0.75, 1.0, 1.5}) {
+        CAPTURE(beats);
+        const double due = 2.0 * std::min(beats, 1.0);
+        // A cent, and a step of the controller, which is half of one.
+        CHECK(std::abs(notes[0].curves.value_at(
+                           Kind::bend, static_cast<Tick>(beats * static_cast<double>(beat)))
+                       - due)
+              < 0.02);
+    }
+    CHECK(notes[0].curves.points(Kind::bend).size() < 20);
+    CHECK(notes[0].curves.points(Kind::pressure).empty());
+    CHECK(notes[1].curves.points(Kind::bend).empty());
+    CHECK(notes[1].curves.value_at(Kind::pressure, beat) == 0.0);
+    CHECK(notes[1].curves.value_at(Kind::pressure, beat * 7 / 4) == 1.0);
+}
+
 TEST_CASE("Controllers recorded without a note go to the notes that are there",
           "[app][MID-43][REC-25]")
 {

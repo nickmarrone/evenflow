@@ -81,7 +81,9 @@ PlayedNotes played_notes(std::span<const MidiNote> notes, Tick from, Tick to)
         const Tick repeats = std::min<Tick>(note.repeats, note.length);
         for (Tick n = 0; n < repeats; ++n) {
             MidiNote each = note;
-            each.start = note.start + note.length * n / repeats;
+            if (n > 0) { // with its part of the note's curves
+                each.cut_front(note.length * n / repeats);
+            }
             each.length = note.start + note.length * (n + 1) / repeats - each.start;
             odds.velocity_series = series_of(Question::velocity, name_of(each.start, each.pitch));
             all.emplace_back(each, odds);

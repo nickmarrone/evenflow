@@ -71,6 +71,7 @@ bool PluginParameters::set(std::uint32_t id, double value) noexcept
     if (found == nullptr) {
         return false;
     }
+    found->held = found->held || found->info.ours; // nobody else keeps it
     hand_over(*found, value, Parameter::Change::set);
     return true;
 }

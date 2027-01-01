@@ -47,6 +47,11 @@ inline constexpr double break_always = 2.0;
 // The longest latency the latent effect takes, in frames.
 inline constexpr std::int32_t max_test_latency = 8192;
 
+// VST3: the note expressions that the instrument has for a key's pressure and the finger's way
+// along it, as types of its own.
+inline constexpr std::uint32_t pressure_expression = 100'001;
+inline constexpr std::uint32_t slide_expression = 100'002;
+
 // The note that makes the crash plugin crash.
 inline constexpr std::int16_t crash_note_key = 127;
 

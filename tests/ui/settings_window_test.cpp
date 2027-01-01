@@ -339,7 +339,7 @@ TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui
     app.wait_value(note, "\"Out 3\" is calibrated");
 }
 
-TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][MAP-13][UI-21][sound]")
+TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][MAP-13][MPE-1][UI-21][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "MIDI");
@@ -353,6 +353,10 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     CHECK_FALSE(app.part(in_settings("MIDI In remote")).on);
     app.click(in_settings("MIDI In remote"));
     wait_on(app, in_settings("MIDI In remote"));
+    CHECK_FALSE(app.part(in_settings("MIDI In MPE")).on);
+    app.click(in_settings("MIDI In MPE"));
+    wait_on(app, in_settings("MIDI In MPE"));
+    CHECK_FALSE(app.shows(in_settings("MIDI Out MPE")));
     app.click(in_settings("MIDI Out answers"));
     wait_on(app, in_settings("MIDI Out answers"));
     for (const char* state : {"empty", "filled", "waiting", "recording"}) {
@@ -373,6 +377,7 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     open_settings(app, "MIDI");
     CHECK_FALSE(app.part(in_settings("MIDI In track")).on);
     CHECK(app.part(in_settings("MIDI In remote")).on);
+    CHECK(app.part(in_settings("MIDI In MPE")).on);
     CHECK(app.value(in_settings("editor:MIDI Out playing")) == "64");
     CHECK(app.part(in_settings("MIDI Out track")).on);
     CHECK(app.part(in_settings("MIDI Out sync")).on);

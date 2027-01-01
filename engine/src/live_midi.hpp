@@ -6,6 +6,7 @@
 
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
+#include <evenflow/engine/mpe_input.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -58,6 +59,15 @@ public:
     {
         ports_[port].frames = frames;
     }
+    // The same, and off the audio thread: whether the port is set to MPE (MPE-1). What a
+    // controller said of itself counts until this changes.
+    void set_mpe(std::size_t port, bool mpe) noexcept EVENFLOW_REALTIME
+    {
+        if (ports_[port].set_to_mpe != mpe) {
+            ports_[port].set_to_mpe = mpe;
+            ports_[port].notes = MpeInput(mpe);
+        }
+    }
     // How many ports there is room for.
     [[nodiscard]] std::size_t ports() const noexcept EVENFLOW_REALTIME { return ports_.size(); }
 
@@ -85,6 +95,16 @@ public:
     }
 
 private:
+    // One message may end every note, or start one with all of its expression.
+    static constexpr std::size_t spare = 256;
+
+    void add(const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME
+    {
+        if (size_ < events_.size()) {
+            events_[size_++] = event;
+        }
+    }
+
     std::vector<LiveMidiEvent> events_;
     std::size_t size_ = 0;
     struct Port {
@@ -92,6 +112,8 @@ private:
         MidiDelay delay;
         MidiBuffer due; // what counts as arriving in this block
         std::size_t taken = 0; // how far into it the merge has come
+        bool set_to_mpe = false;
+        MpeInput notes{};
     };
     std::vector<Port> ports_;
 };

@@ -268,6 +268,8 @@ add_executable(evenflow_tests
     engine/clock_transport_test.cpp
     engine/midi_clock_test.cpp
     engine/midi_delay_test.cpp
+    engine/mpe_input_test.cpp
+    engine/note_curves_test.cpp
     engine/midi_playback_test.cpp
     engine/midi_port_offset_test.cpp
     engine/latency_plan_test.cpp
@@ -389,6 +391,7 @@ add_executable(evenflow_tests
     plugins/instrument_playback_test.cpp
     plugins/instrument_stack_playback_test.cpp
     plugins/parameter_modulation_test.cpp
+    plugins/mpe_test.cpp
     plugins/per_note_modulation_test.cpp
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp

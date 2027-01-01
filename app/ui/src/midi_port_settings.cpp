@@ -102,8 +102,12 @@ std::vector<engine::MidiInputPort> engine_midi_inputs(const std::vector<std::str
     std::vector<engine::MidiInputPort> ports;
     for (const std::string& name : names) {
         const MidiPortChoice choice = settings.choice(PortDirection::input, name);
-        ports.push_back({name, choice.track, choice.offset_tenths_ms / 10.0, choice.sync,
-                         choice.remote});
+        ports.push_back({.name = name,
+                         .track = choice.track,
+                         .offset_ms = choice.offset_tenths_ms / 10.0,
+                         .mpe = choice.mpe,
+                         .sync = choice.sync,
+                         .remote = choice.remote});
     }
     return ports;
 }
@@ -133,7 +137,9 @@ std::string to_text(const MidiPortSettings& settings)
             << (entry.choice.track ? "on" : "off") << '\t' << (entry.choice.sync ? "on" : "off")
             << '\t' << entry.choice.offset_tenths_ms << '\t' << escape(entry.port)
             << (entry.choice.remote ? "\tremote" : "");
-        if (entry.choice.answers != PadAnswers{}) {
+        if (entry.choice.mpe) { // of an input, which answers nothing
+            out << (entry.choice.remote ? "\tmpe" : "\t-\tmpe");
+        } else if (entry.choice.answers != PadAnswers{}) {
             out << (entry.choice.remote ? "\t" : "\t-\t");
             for (const char* between = ""; const int value : values_of(entry.choice.answers)) {
                 out << std::exchange(between, ",") << value;
@@ -164,8 +170,9 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
         int offset = 0;
         const auto is_switch = [](std::string_view s) { return s == "on" || s == "off"; };
         const bool remote = fields.size() > 6 && fields[6] == "remote";
+        const bool mpe = fields.size() == 8 && fields[7] == "mpe" && fields[1] == "in";
         const std::optional<PadAnswers> answers =
-            fields.size() == 8 ? answers_from(fields[7]) : PadAnswers{};
+            fields.size() == 8 && !mpe ? answers_from(fields[7]) : PadAnswers{};
         if (fields.size() < 6 || fields.size() > 8 || !answers
             || (fields.size() == 7 && !remote)
             || (fields.size() == 8 && !remote && fields[6] != "-") || (fields[1] != "in" && fields[1] != "out")
@@ -192,7 +199,7 @@ std::optional<MidiPortSettings> midi_port_settings_from_text(std::string_view te
         });
         if (!settings.set_choice(direction, port,
                                  {fields[2] == "on", fields[3] == "on" && !taken, offset, remote,
-                                  *answers})) {
+                                  *answers, mpe})) {
             return fail("a port line has an offset outside -100 ms to +100 ms or a bad name");
         }
     }
