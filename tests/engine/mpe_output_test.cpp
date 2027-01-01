@@ -121,7 +121,9 @@ std::vector<std::uint8_t> midi_file(std::initializer_list<std::array<std::uint8_
     body.insert(body.end(), {0, 0xFF, 0x2F, 0});
     std::vector<std::uint8_t> file{'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
                                    'M', 'T', 'r', 'k', 0, 0, 0, static_cast<std::uint8_t>(body.size())};
-    file.insert(file.end(), body.begin(), body.end());
+    for (const std::uint8_t byte : body) { // GCC 14 warns of an insert() here
+        file.push_back(byte);
+    }
     return file;
 }
 

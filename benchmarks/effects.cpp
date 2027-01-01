@@ -114,19 +114,26 @@ Result later_effects(const Options& options, JobProgress& progress)
     using engine::EffectDevice;
     using engine::EffectKind;
     std::vector<Case> cases;
+    // Made in its place: GCC 14 warns of a Case that is moved.
+    const auto add = [&cases](const char* name, const EffectDevice& device, double target) {
+        Case& made = cases.emplace_back();
+        made.name = name;
+        made.device = device;
+        made.target = target;
+    };
     for (const auto& [name, kind] :
          {std::pair{"limiter", EffectKind::limiter}, std::pair{"gate", EffectKind::gate},
           std::pair{"saturator", EffectKind::saturator},
           std::pair{"distortion", EffectKind::distortion}, std::pair{"chorus", EffectKind::chorus},
           std::pair{"phaser", EffectKind::phaser}, std::pair{"flanger", EffectKind::flanger}}) {
-        cases.push_back({name, EffectDevice::of(kind), 1.5});
+        add(name, EffectDevice::of(kind), 1.5);
     }
     auto saturator = EffectDevice::of(EffectKind::saturator);
     saturator.values[engine::SaturatorSetting::quality] = engine::EffectQuality::eight_times;
-    cases.push_back({"saturator at eight times the rate", std::move(saturator), 4.0});
+    add("saturator at eight times the rate", saturator, 4.0);
     auto distortion = EffectDevice::of(EffectKind::distortion);
     distortion.values[engine::DistortionSetting::quality] = engine::EffectQuality::eight_times;
-    cases.push_back({"distortion at eight times the rate", std::move(distortion), 4.0});
+    add("distortion at eight times the rate", distortion, 4.0);
     return cost_of_each(cases, options, progress);
 }
 

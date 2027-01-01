@@ -41,9 +41,10 @@ public:
     // Takes a channel message. `message(const MidiMessage&)` gets those to pass on, and
     // `expression(const NoteExpression&, channel)` what a note that sounds on that channel has
     // from now on. What a note starts with comes right after its start, unless it is neutral.
+    // Fit for the audio thread as far as the two are, which is why it has no EVENFLOW_REALTIME of
+    // its own: a MIDI file is read through it too, into lists that grow.
     template <typename Message, typename Expression>
-    void take(const MidiMessage& in, const Message& message,
-              const Expression& expression) noexcept EVENFLOW_REALTIME
+    void take(const MidiMessage& in, const Message& message, const Expression& expression) noexcept
     {
         const std::uint8_t channel = in.channel();
         if (follow_settings(in)) {

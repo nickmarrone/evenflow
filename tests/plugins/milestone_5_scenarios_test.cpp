@@ -445,7 +445,7 @@ TEST_CASE("Acceptance scenario 73: twenty tracks of plugins are frozen, and soun
     OfflineRenderer meanwhile(engine, {.sample_rate = 48'000.0, .max_block_frames = block,
                                        .output_channels = 2});
     REQUIRE(freezer.begin(tracks).empty());
-    const auto end = std::chrono::steady_clock::now() + 120s;
+    const auto end = std::chrono::steady_clock::now() + 600s; // the sanitizers take long
     while (freezer.running()) {
         REQUIRE(std::chrono::steady_clock::now() < end);
         editor.poll();
