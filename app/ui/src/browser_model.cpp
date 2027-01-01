@@ -404,7 +404,7 @@ std::string BrowserModel::remark() const
 {
     const auto& folders = library_.sounds().folders();
     if (section_ == Section::sounds) {
-        for (const auto [state, says] :
+        for (const auto& [state, says] :
              {std::pair{SoundIndex::State::missing, " is missing"},
               std::pair{SoundIndex::State::silent, " does not answer"},
               std::pair{SoundIndex::State::reading, " is being read"}}) {
