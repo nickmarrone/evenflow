@@ -89,6 +89,23 @@ bool Recorder::is_armed(TrackId track) const noexcept
     return std::ranges::find(armed_, track) != armed_.end();
 }
 
+std::shared_ptr<VoltageTape> Recorder::tape_voltage(const TapedSignal& signal)
+{
+    tapes_.push_back(std::make_shared<VoltageTape>(signal));
+    const auto tape = tapes_.back();
+    if (engine_.compiled_project_) {
+        engine_.compile(*engine_.compiled_project_);
+    }
+    return tape;
+}
+
+void Recorder::stop_voltage(const std::shared_ptr<VoltageTape>& tape)
+{
+    if (std::erase(tapes_, tape) > 0 && engine_.compiled_project_) {
+        engine_.compile(*engine_.compiled_project_);
+    }
+}
+
 void Recorder::set_on(bool on) noexcept
 {
     if (!on) {
@@ -152,6 +169,35 @@ std::optional<Recorder::BegunSound> Recorder::record_sound(TrackId track,
         make_take(track, std::move(recorder), std::move(sound), round_trip);
     if (!take) {
         return std::nullopt;
+    }
+    const BegunSound begun{.take = take->number, .late = take->late};
+    return sounds_->add(std::move(take)) ? std::optional(begun) : std::nullopt;
+}
+
+std::optional<Recorder::BegunSound>
+Recorder::record_voltage(TrackId track, const std::shared_ptr<VoltageTape>& tape,
+                         std::shared_ptr<SoundRecorder> recorder,
+                         std::shared_ptr<RecordedSound> sound)
+{
+    auto take = std::make_unique<SoundTake>();
+    take->number = ++sounds_begun_;
+    take->track = track;
+    take->recorder = std::move(recorder);
+    take->sound = std::move(sound);
+    take->voltage = tape;
+    take->late = engine_.compensated_latency_;
+    std::size_t already = 0; // in the newest graph
+    bool found = false;
+    engine_.graphs_.for_each_latest([&](const RenderGraph& graph) {
+        already = found ? already : graph.lateness_of(*tape);
+        found = true;
+    });
+    const std::size_t behind = static_cast<std::size_t>(take->late)
+                               - std::min<std::size_t>(take->late, already);
+    for (std::size_t side = 0; side < 2; ++side) {
+        take->whole[side].assign(engine_.device_block_frames_, 0.0F);
+        take->brought[side].assign(engine_.device_block_frames_, 0.0F);
+        take->held[side].assign(behind, 0.0F);
     }
     const BegunSound begun{.take = take->number, .late = take->late};
     return sounds_->add(std::move(take)) ? std::optional(begun) : std::nullopt;

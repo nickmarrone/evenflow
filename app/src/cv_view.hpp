@@ -3,6 +3,7 @@
 
 #include "cv_strip.hpp"
 #include "tab_head.hpp"
+#include "voltage_panel.hpp"
 
 #include <evenflow/app/cv_layout.hpp>
 #include <evenflow/engine/scope_settings.hpp>
@@ -161,6 +162,8 @@ private:
 
     ModulationModel& modulation_;
     CvPatchModel patch_;
+    ProjectSession& session_;
+    VoltagePanel voltage_;
     CvPatchModel::View view_;
     ModulationModel::Target shown_;
     bool of_project_ = false;

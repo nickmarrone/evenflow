@@ -467,7 +467,7 @@ TEST_CASE("All tracks go back to the Timeline together, or those that are select
     app.wait_gone(keys);
 
     // The menu launches as the Return key does.
-    app.pick_from_menu({"Edit", "Launch Selection"});
+    app.pick_from_menu({"Edit", "Launching", "Launch Selection"});
     app.wait_for(keys);
 }
 

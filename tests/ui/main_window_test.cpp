@@ -270,7 +270,7 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
           == std::vector<std::string>{"New", "Open...", "Save", "Save As...",
                                       "Collect Files Into Project",
                                       "Remove Unused Files...", "Export...",
-                                      "CV of This Project Stops At", "Settings...",
+                                      "Tuning...", "Tempo sync...", "CV of This Project Stops At", "Settings...",
                                       "Export Report...", "Quit"});
     app.press("escape");
     app.wait_gone({"menu:"});
@@ -280,7 +280,7 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
     CHECK_FALSE(app.part({"menu:", "menu item:Redo"}).enabled);
     CHECK_FALSE(app.part({"menu:", "menu item:Delete"}).enabled);
     CHECK_FALSE(app.part({"menu:", "menu item:Duplicate"}).enabled);
-    CHECK_FALSE(app.part({"menu:", "menu item:Launch Selection"}).enabled);
+    CHECK(app.shows({"menu:", "menu item:Launching"}));
     CHECK(app.shows({"menu:", "menu item:Stop All Sound"}));
     CHECK(app.shows({"menu:", "menu item:Add Audio Track"}));
     app.press("escape");

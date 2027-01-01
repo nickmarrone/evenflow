@@ -51,6 +51,12 @@ public:
         }
         stretch.rest();
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        last_ = BernoulliGate::heads;
+        on_.reset();
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvBernoulliGate&>(previous);

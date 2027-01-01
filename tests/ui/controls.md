@@ -23,8 +23,8 @@ says "None:" and why.
 | `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Browser` in the menu *View*, `Ctrl+Alt+B` | A loop is found in the browser and put into a Slot without the mouse |
-| `Tempo sync...` in the menu *Edit* | Tempo sync is switched on in its window, and says who is there |
-| `Tuning...` in the menu *Edit* | The Project and a track are tuned in the window Tuning |
+| `Tempo sync...` in the menu *File* | Tempo sync is switched on in its window, and says who is there |
+| `Tuning...` in the menu *File* | The Project and a track are tuned in the window Tuning |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
 | `Arm` in the menu *Edit* > *Timeline*, `Ctrl+J` | A Slot is recorded and looped, and a take chosen, without the mouse |
@@ -65,11 +65,11 @@ says "None:" and why.
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
-| `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Launch Selection`, `Return`, in *Edit > Launching* | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right`, in *Edit > Clips and Time* | A clip is played from a place in it, and nudged |
-| `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
+| `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up`, in *Edit > Launching* | The next and the previous Scene are selected from the keys and the menu |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
-| `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
+| `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.`, in *Edit > Launching* | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Automation Follows Clips` in *Edit > Clips and Time* | Clips take their automation along until that is switched off |
@@ -149,7 +149,7 @@ says "None:" and why.
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
 | `Release` (`Release tempo`, `Release time signature`) | A tempo typed against the Timeline is held until its release |
 | `Tempo source` | A MIDI port's switches and offset are set |
-| `Tempo sync` (`Off`, `Alone`, `1 other`) | Tempo sync is switched on in its window, and says who is there |
+| `Tempo sync` (`Off`, `1 other`) | Tempo sync is switched on in its window, and says who is there |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
@@ -386,6 +386,8 @@ says "None:" and why.
 | `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
 | `Scope` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Add <part>`, `Remove Last <part>` in the menu of a module | Rows of gates are drawn |
+| `Record Voltage...` in the menu of an output's jack | A voltage is armed at its jack and recorded into the Lane of what it moves |
+| `Per Voice` in the menu of a module | A module gets a copy for each voice, and its cable into one without says mono |
 
 ## The mappings of controllers (`controller_map_view`)
 
@@ -460,6 +462,12 @@ says "None:" and why.
 | `Scene name`, `Scene colour` (`Default`), `Launch` (`Launch the Scene`), `Capture playing clips`; `Launching it does this` | The Scene tab sets a Scene, launches it and says what that does |
 | `Scene tempo ignored` | None: it needs a MIDI clock; "While a MIDI clock is followed a Scene's tempo is ignored" checks when it shows |
 
+## Recording a voltage (`voltage_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Recording a voltage`, `Voltage that is recorded`, `Armed`; `Lane`, `Clip Modulation`, `Audio`; `Record into`, `About this way to record`; `One`, `Per voice`, `About its cables` | A voltage is armed at its jack and recorded into the Lane of what it moves |
+
 ## The chain (`chain_view`)
 
 | Control | Test |
@@ -499,7 +507,7 @@ says "None:" and why.
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
-| `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
+| `CV level` in the menu of `+ Device`: `Output`, `Sound as a voltage`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |

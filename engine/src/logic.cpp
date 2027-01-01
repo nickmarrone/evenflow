@@ -109,6 +109,11 @@ public:
         stretch.out(Compare::opposite, gate(!on_));
         stretch.rest();
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        on_ = false;
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         on_ = static_cast<const CvCompare&>(previous).on_;

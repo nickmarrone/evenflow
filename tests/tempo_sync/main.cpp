@@ -193,9 +193,10 @@ int main(int argc, char** argv)
     one.engine.transport().set_tempo(Tempo::from_bpm(113.37));
     (void)one.engine.transport().play();
     check(wait_for([&] { return one.playing(); }), "one plays by itself");
-    first.switch_on(Tempo::from_bpm(113.37));
-    std::this_thread::sleep_for(500ms);
-    second.switch_on(Tempo{});
+    first.switch_on(Tempo::from_bpm(113.37), true);
+    // Of two that began within half a second, either may be taken for the first.
+    std::this_thread::sleep_for(2s);
+    second.switch_on(Tempo{}, false);
     check(wait_for([&] { return first.others() == 1 && second.others() == 1; }),
           "they find each other");
     check(wait_for([&] { return two.tempo() == 113.37; }), "the second takes the first's tempo");

@@ -19,6 +19,7 @@ namespace evenflow::engine {
 
 struct Attenuverter {
     static constexpr ModuleWords words{"attenuverter", "Attenuverter", "ATT", 'A'};
+    static constexpr bool runs_per_voice = true;
     static constexpr std::size_t max_channels = 8;
     static constexpr double max_volts = 10.0; // of an input's own control and of the offset
 

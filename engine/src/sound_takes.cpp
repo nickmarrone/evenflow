@@ -56,7 +56,7 @@ void SoundTakes::begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME
         active_.push_back(*take);
     }
     for (SoundTake* const take : active_) {
-        if (take->takes_tracks) {
+        if (take->takes_tracks || take->voltage) {
             for (std::vector<float>& side : take->brought) {
                 std::fill_n(side.begin(), std::min(frames, side.size()), 0.0F);
             }
@@ -118,6 +118,18 @@ void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_
     }
 }
 
+void SoundTakes::take_voltages(const RenderGraph& graph, std::size_t from,
+                               std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    for (SoundTake* const take : active_) {
+        if (take->voltage && from + frames <= take->brought[0].size()) {
+            graph.read_tape(*take->voltage,
+                            std::span(take->brought[0]).subspan(from, frames));
+            std::copy_n(take->brought[0].data() + from, frames, take->brought[1].data() + from);
+        }
+    }
+}
+
 void SoundTakes::stop_listening(RenderGraph& graph) noexcept EVENFLOW_REALTIME
 {
     for (SoundTake* const take : active_) {
@@ -131,6 +143,9 @@ const std::array<std::vector<float>, 2>&
 SoundTakes::brought_for(const SoundTake& take) const noexcept EVENFLOW_REALTIME
 {
     const SoundTake* last = &take;
+    if (take.voltage) {
+        return take.brought;
+    }
     for (const SoundTake* const each : active_) {
         if (each->track == take.track && each->takes_tracks) {
             last = each; // which listen() left there
@@ -196,7 +211,8 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
             return channel < inputs.size() ? inputs[channel] : nullptr;
         };
         std::array<const float*, 2> sides{from_device(0), from_device(1)};
-        if (take.takes_tracks || take.takes_main || gap || take.step_left > 0) {
+        const bool brings = take.takes_tracks || take.voltage != nullptr;
+        if (brings || take.takes_main || gap || take.step_left > 0) {
             const std::size_t ring = take.held[0].size();
             const auto& brought_here = brought_for(take);
             for (std::size_t side = 0; side < 2; ++side) {
@@ -208,7 +224,7 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
                     if (sides[side] != nullptr && std::isfinite(sides[side][n])) {
                         sample = sides[side][n];
                     }
-                    if (take.takes_tracks) {
+                    if (brings) {
                         float brought = brought_here[side][n];
                         if (ring > 0) {
                             std::swap(brought, take.held[side][at]);

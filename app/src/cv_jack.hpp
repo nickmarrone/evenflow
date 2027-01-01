@@ -47,6 +47,8 @@ public:
         friend bool operator==(const Plug&, const Plug&) = default;
     };
     void show(const Plug& plug);
+    // Record takes down what comes out (REC-41).
+    void show_armed(bool armed);
     // While a cable is in the hand: whether it can go in here.
     enum class Offer { none, takes, refuses };
     void show(Offer offer, look::Source kind = look::Source::note);
@@ -71,6 +73,7 @@ private:
     Offer offer_ = Offer::none;
     look::Source offered_ = look::Source::note;
     bool dragged_ = false;
+    bool armed_ = false;
 };
 
 } // namespace evenflow::app

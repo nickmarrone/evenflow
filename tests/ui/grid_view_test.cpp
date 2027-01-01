@@ -273,6 +273,13 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     app.press("escape");
     app.wait_gone({"menu:"});
     app.click({"Grid", "track:Group 1"});
+    app.click({"menu bar:", "menu item:Edit"});
+    app.wait_for({"menu item:Ungroup"});
+    // The menu is not so tall that it covers the bar.
+    CHECK(app.part({"menu:"}).y
+          >= app.part({"menu bar:"}).y + app.part({"menu bar:"}).height - 2);
+    app.press("escape");
+    app.wait_gone({"menu:"});
     app.pick_from_menu({"Edit", "Ungroup"});
     wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
     app.press("ctrl+z");
@@ -596,7 +603,7 @@ TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
     app.wait_until({"Grid", "scene:2"}, "waits no more", waits_no_more);
     app.click_at(second, launch);
     app.wait_until(second, "waits", waits);
-    app.pick_from_menu({"Edit", "Cancel Pending Launches"});
+    app.pick_from_menu({"Edit", "Launching", "Cancel Pending Launches"});
     app.wait_until(second, "waits no more", waits_no_more);
     CHECK(app.part(first).on);
 
@@ -849,9 +856,9 @@ TEST_CASE("The next and the previous Scene are selected from the keys and the me
     selected(2);
     app.press("ctrl+page down");
     selected(3);
-    app.pick_from_menu({"Edit", "Previous Scene"});
+    app.pick_from_menu({"Edit", "Launching", "Previous Scene"});
     selected(2);
-    app.pick_from_menu({"Edit", "Next Scene"});
+    app.pick_from_menu({"Edit", "Launching", "Next Scene"});
     selected(3);
     app.press("ctrl+page up");
     selected(2);

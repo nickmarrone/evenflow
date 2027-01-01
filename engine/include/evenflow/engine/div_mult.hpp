@@ -27,6 +27,7 @@ inline constexpr std::array<SettingWord<DivMultMode>, 2> div_mult_mode_words{
 //   and lets them through as they are.
 struct DivMult {
     static constexpr ModuleWords words{"div_mult", "Div / Mult", "DIV", 'D'};
+    static constexpr bool runs_per_voice = true;
     static constexpr int min_by = 2;
     static constexpr int max_by = 64;
     static constexpr double min_length = 0.01;

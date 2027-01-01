@@ -52,6 +52,7 @@ struct StepSequencer {
     static constexpr ModuleWords words{"step_sequencer", "Sequencer", "SEQ", 'Q'};
     static constexpr bool has_level_and_bias = true;
     static constexpr bool runs_per_voice = true;
+    static constexpr bool hears_any_per_voice = true;
     // Its outputs: the values and, beside them, the gates.
     static constexpr std::size_t gate_output = 1;
     static constexpr std::size_t outputs = 2;

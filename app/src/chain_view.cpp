@@ -3211,7 +3211,15 @@ public:
             }
         };
         level_.on_map = [this] { done(modulation().click_cv_level(this->device())); };
+        sound_.setTitle("Sound as a voltage");
+        sound_.setClickingTogglesState(false);
+        sound_.setTooltip("The track's sound goes out here as a voltage, 10 V at full scale, and "
+                          "not into the mix: what was recorded from CV as audio");
+        sound_.onClick = [this] {
+            done(model().set_plays_sound(target_, this->device(), !sound_.getToggleState()));
+        };
         add_named("Output", output_);
+        add_named("Sound", sound_);
         add_row(level_);
         list_view_.setViewedComponent(&list_, false);
         list_view_.setScrollBarsShown(true, false);
@@ -3246,6 +3254,8 @@ protected:
             warn(found->clipping);
             output_.update(found->output, view.cv_outputs);
             level_.show(found->level_volts, found->modulation, modulation().mapping());
+            sound_.setToggleState(found->plays_sound, juce::dontSendNotification);
+            sound_.setButtonText(found->plays_sound ? "As volts" : "Not taken");
         }
         show_mappings();
     }
@@ -3258,6 +3268,7 @@ private:
     }
 
     CvOutputButton output_;
+    juce::TextButton sound_;
     NumberCell level_;
     juce::Viewport list_view_;
     MappingList list_{modulation(), [this](std::string message) { done(std::move(message)); }};

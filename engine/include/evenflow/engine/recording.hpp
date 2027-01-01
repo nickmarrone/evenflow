@@ -12,6 +12,7 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/recorded_voltage.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -159,6 +161,11 @@ public:
     // The device's frame up to which what is played to it comes in: notes are taken until then
     // though it has ended (REC-17).
     [[nodiscard]] std::uint64_t notes_until() const;
+    // The frame of the device on which it ended.
+    [[nodiscard]] std::uint64_t last_frame() const
+    {
+        return stretches_.empty() ? 0 : stretches_.back().marks.back().frame;
+    }
     // Ends it there, if nothing more is to come.
     void end(Tick at);
 
@@ -194,6 +201,11 @@ public:
     void set_sample_rate(std::uint32_t rate) noexcept { sample_rate_ = rate; }
     Written write(Project& project, const DestinationSurroundings& around,
                                Tick now) const;
+    // After write(): puts a voltage where it is recorded into (REC-40). False, and nothing of it,
+    // where it moves too fast for the points of CV (REC-42).
+    [[nodiscard]] bool write_voltage(Project& project, const DestinationSurroundings& around,
+                                     const RecordedVoltage& voltage, Tick now,
+                                     Written& written) const;
 
 private:
     struct Piece {
@@ -317,6 +329,12 @@ private:
     // The device's frame on which it was there.
     [[nodiscard]] static double frame_at(const Stretch& stretch, Tick tick,
                                          std::uint32_t sample_rate);
+
+    // The line over the stretch, in ticks from its start.
+    [[nodiscard]] std::vector<VoltagePoint> ticks_of(const Stretch& stretch, Tick until,
+                                                     std::span<const TapedPoint> points) const;
+    void write_into_clips(Project& project, const Modulator& source, std::size_t stretch,
+                          Tick until, std::span<const VoltagePoint> points) const;
 
     [[nodiscard]] Hand* hand_on(const ModulationDestination& destination);
     void close_all(Tick at);

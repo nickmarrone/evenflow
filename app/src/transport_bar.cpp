@@ -356,11 +356,10 @@ void TransportBar::resized()
         caption.setBounds(place_of.removeFromTop(20).withTrimmedTop(5));
         return place_of.withHeight(24);
     };
-    // It is in the menu too, for where there is no room at all.
-    const bool syncs = volume || !patch_.on;
-    sync_caption_.setVisible(syncs);
-    sync_button_.setVisible(syncs);
-    if (syncs) {
+    // At the least width there is no room: it is in the File menu.
+    sync_caption_.setVisible(volume);
+    sync_button_.setVisible(volume);
+    if (volume) {
         sync_button_.setBounds(settings(sync_caption_, 66));
     }
     auto signature = settings(signature_caption_, volume ? 84 : 74);
@@ -524,6 +523,14 @@ void TransportBar::show_state()
                                                 ? state.meter.signature
                                                 : project_.time_signature();
     release_tempo_.setVisible(state.tempo_held && !follows_clock_);
+    if (release_tempo_.isVisible() != tempo_.getProperties().contains("unit_is_covered")) {
+        if (release_tempo_.isVisible()) {
+            tempo_.getProperties().set("unit_is_covered", true);
+        } else {
+            tempo_.getProperties().remove("unit_is_covered");
+        }
+        tempo_.repaint();
+    }
     release_signature_.setVisible(state.time_signature_held);
     signature_caption_.setVisible(!state.time_signature_held);
     if (const bool drives = project_.tempo_map().changes_tempo() && !state.tempo_held

@@ -433,8 +433,9 @@ void AppWindow::start()
 #ifdef EVENFLOW_TEMPO_SYNC_PEERS
     if (options_.beside_peer) {
         // --die-with-parent: nothing stays when the test ends the app.
-        command = {"/usr/bin/bwrap", "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent",
-                   EVENFLOW_TEMPO_SYNC_PEERS, "beside"};
+        command.insert(command.begin(),
+                       {"/usr/bin/bwrap", "--dev-bind", "/", "/", "--unshare-net",
+                        "--die-with-parent", EVENFLOW_TEMPO_SYNC_PEERS, "beside"});
     }
 #endif
     command.push_back(program.string());

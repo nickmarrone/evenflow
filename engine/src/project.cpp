@@ -1428,6 +1428,9 @@ void Project::set_per_voice(ModulatorId modulator, bool per_voice)
     if (per_voice && !can_be_per_voice(modulator)) {
         throw std::invalid_argument("Project: only a Modulator of a MIDI Track is per voice");
     }
+    if (const auto refused = per_voice ? per_voice_refusal(modulator) : std::nullopt) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
     modulator_in(modulator).per_voice = per_voice;
     const std::vector<ModulationSource> gates = gates_into(modulator);
     const bool plain =
@@ -1642,7 +1645,48 @@ bool Project::can_be_per_voice(ModulatorId modulator) const noexcept
 bool Project::per_voice(ModulatorId modulator) const noexcept
 {
     const Modulator* const found = find_modulator(modulator);
-    return found != nullptr && found->per_voice && can_be_per_voice(modulator);
+    return found != nullptr && found->per_voice && can_be_per_voice(modulator)
+           && !per_voice_refusal(modulator);
+}
+
+std::optional<std::string> Project::per_voice_refusal(ModulatorId modulator) const
+{
+    // Back through all that it hears. What is in a loop is per voice if all of the loop can be.
+    std::vector<ModulatorId> heard{modulator};
+    for (std::size_t n = 0; n < heard.size(); ++n) {
+        const Modulator* const at = find_modulator(heard[n]);
+        if (n > 0
+            && (at == nullptr || !at->per_voice || !can_be_per_voice(at->id)
+                || modulator_track(at->id) != modulator_track(modulator))) {
+            return at != nullptr ? at->name + " has one value for all notes, and is patched to it."
+                                 : std::string("What is patched to it has one value for all notes.");
+        }
+        if (at == nullptr || hears_any_per_voice(at->kind)) {
+            continue;
+        }
+        if (std::ranges::any_of(notes_cables_, [at](const NotesCable& cable) {
+                return cable.from == NotesSource{at->id} || cable.to == NotesInput{at->id};
+            })) {
+            return "A cable with notes is patched to " + at->name + ".";
+        }
+        for (const ModulationAmount& amount : amounts_) {
+            const auto* const to =
+                std::get_if<ModulatorSettingDestination>(&amount.destination);
+            if (to == nullptr || to->modulator != at->id) {
+                continue;
+            }
+            if (const auto* const note = std::get_if<NoteValueSource>(&amount.source);
+                note != nullptr && note->track != modulator_track(modulator)) {
+                return "Notes of another track are patched to " + at->name + ".";
+            }
+            const auto* const from = std::get_if<ModuleOutput>(&amount.source);
+            if (from != nullptr
+                && std::ranges::find(heard, from->module) == heard.end()) {
+                heard.push_back(from->module);
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 void Project::hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const

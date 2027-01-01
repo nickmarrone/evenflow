@@ -34,6 +34,7 @@ inline constexpr auto gate_step_words = [] {
 struct GateSequencer {
     // T for triggers
     static constexpr ModuleWords words{"gate_sequencer", "Gate Sequencer", "GSQ", 'T'};
+    static constexpr bool runs_per_voice = true;
     static constexpr bool sends_notes = true;
     static constexpr double max_volts = 10.0;
     static constexpr std::size_t max_rows = 8;

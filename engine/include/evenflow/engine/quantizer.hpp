@@ -20,6 +20,7 @@ namespace evenflow::engine {
 struct Quantizer {
     // U for tune
     static constexpr ModuleWords words{"quantizer", "Quantizer", "QNT", 'U'};
+    static constexpr bool runs_per_voice = true;
     static constexpr bool takes_notes = true;
     static constexpr bool sends_notes = true;
     static constexpr double max_volts = 10.0;

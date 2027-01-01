@@ -168,12 +168,12 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-16 | `app/places_model_test.cpp`, `app/export_model_test.cpp`, `ui/place_flags_test.cpp` |
 | TLN-17 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
-| REC-40 | Not built yet: T38 |
-| REC-41 | Not built yet: T38 |
-| REC-42 | Not built yet: T38 |
-| TOOL-73 | Not built yet: T38 |
-| TOOL-74 | Not built yet: T38 |
-| TOOL-75 | Not built yet: T38 |
+| REC-40 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
+| REC-41 | `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
+| REC-42 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/chain_view_test.cpp` |
+| TOOL-73 | `engine/per_voice_modulation_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-74 | `engine/per_voice_modulation_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-75 | `engine/per_voice_modulation_test.cpp` |
 
 ## Project and performance
 

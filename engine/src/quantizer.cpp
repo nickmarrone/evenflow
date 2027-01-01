@@ -137,6 +137,12 @@ public:
     {
         return next_note();
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        known_ = false;
+        pulse_.stop();
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvQuantizer&>(previous);

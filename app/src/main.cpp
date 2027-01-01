@@ -1317,19 +1317,22 @@ public:
             menu.addCommandItem(&commands_, undo_command);
             menu.addCommandItem(&commands_, redo_command);
             menu.addCommandItem(&commands_, history_command);
-            menu.addCommandItem(&commands_, tuning_command);
-            menu.addCommandItem(&commands_, tempo_sync_command);
             menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
-            menu.addSeparator();
-            menu.addCommandItem(&commands_, launch_command);
-            menu.addCommandItem(&commands_, stop_all_command);
-            menu.addCommandItem(&commands_, all_back_command);
             menu.addCommandItem(&commands_, stop_all_sound_command);
-            menu.addCommandItem(&commands_, cancel_launches_command);
-            menu.addCommandItem(&commands_, next_scene_command);
-            menu.addCommandItem(&commands_, previous_scene_command);
+            menu.addSeparator();
+            // With a Group selected there are its items too: a menu as tall as the screen opens over
+            // the pointer, and closes as the button is let go of.
+            juce::PopupMenu launching;
+            launching.addCommandItem(&commands_, launch_command);
+            launching.addCommandItem(&commands_, stop_all_command);
+            launching.addCommandItem(&commands_, all_back_command);
+            launching.addCommandItem(&commands_, cancel_launches_command);
+            launching.addCommandItem(&commands_, next_scene_command);
+            launching.addCommandItem(&commands_, previous_scene_command);
+            menu.addSubMenu("Launching", launching);
+            menu.addSeparator();
             menu.addCommandItem(&commands_, cut_command);
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
@@ -1420,6 +1423,9 @@ public:
         menu.addSeparator();
         menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
+        // Not in Edit, which with what is selected is as tall as a screen.
+        menu.addCommandItem(&commands_, tuning_command);
+        menu.addCommandItem(&commands_, tempo_sync_command);
         project_items_(menu);
         menu.addCommandItem(&commands_, settings_command);
         menu.addCommandItem(&commands_, report_command);
@@ -1842,12 +1848,12 @@ public:
             break;
         case tuning_command:
             info.setInfo("Tuning...",
-                         "The tuning of the Project and of its MIDI Tracks", "Edit", 0);
+                         "The tuning of the Project and of its MIDI Tracks", "File", 0);
             info.setActive(session_ != nullptr);
             break;
         case tempo_sync_command:
             info.setInfo("Tempo sync...",
-                         "Shares the tempo and the beat with others on the network", "Edit", 0);
+                         "Shares the tempo and the beat with others on the network", "File", 0);
             info.setActive(session_ != nullptr);
             break;
         case play_stop_command:

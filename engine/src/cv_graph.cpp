@@ -815,6 +815,9 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
         }
         std::int64_t frame = node.stale || node.until == CvModule::never ? from : node.until;
         frame = std::min(frame, node.module->wakes_at());
+        if (!node.anew) {
+            frame = std::min(frame, node.anew_at);
+        }
         for (const Feed& feed : feeds_of(node)) {
             frame = std::min(frame, feed.next_start(signals_[feed.signal]));
         }
@@ -840,7 +843,8 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
 bool CvGraph::sum_across(Node& node, std::int64_t from, std::int64_t end) noexcept
     EVENFLOW_REALTIME
 {
-    if (node.stale || !node.settled || node.module->wakes_at() < end) {
+    if (node.stale || !node.settled || node.module->wakes_at() < end
+        || (!node.anew && node.anew_at < end)) {
         return false;
     }
     const std::span<Feed> feeds = feeds_of(node);
@@ -1074,8 +1078,25 @@ bool CvGraph::sum_stretch(Node& node, std::int64_t start) noexcept EVENFLOW_REAL
     return true;
 }
 
+bool CvGraph::begins_anew(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME
+{
+    if (frame < node.anew_at || (node.anew && frame > node.anew_at)) {
+        return false;
+    }
+    node.anew = true;
+    if (!node.module->begins_anew()) {
+        return false;
+    }
+    node.settled = false;
+    for (std::size_t n = node.first_input; n < node.first_input + node.inputs; ++n) {
+        inputs_[n].on = false; // a gate that is on starts it
+    }
+    return true;
+}
+
 void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
+    const bool anew = begins_anew(node, frame);
     std::int64_t length = next_point(frame) - frame;
     for (Feed& feed : feeds_of(node)) {
         const Signal& signal = signals_[feed.signal];
@@ -1170,7 +1191,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     }
     for (std::size_t n = 0; n < node.signals; ++n) {
         const Signal& signal = signals_[node.first_signal + n];
-        const double last = signal.count > 0 ? signal.line(signal.count - 1).at(frame) : 0.0;
+        const double last = signal.count > 0 && !anew ? signal.line(signal.count - 1).at(frame) : 0.0;
         written_[n] = {.last = last, .from = last, .to = last};
     }
 
@@ -1186,7 +1207,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.planned_ = length;
     stretch.block_time_ = &time_;
     stretch.into_block_ = frame - block_start_;
-    stretch.elapsed_ = node.at == CvModule::never ? 0 : frame - node.at;
+    stretch.elapsed_ = node.at == CvModule::never || anew ? 0 : frame - node.at;
     stretch.settled_ = settled;
     stretch.graph_ = this;
     stretch.node_ = static_cast<std::size_t>(&node - nodes_.data());

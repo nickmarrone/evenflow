@@ -179,6 +179,15 @@ public:
             stretch.rest();
         }
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        begun_ = false;
+        played_ = 0;
+        place_.reset();
+        anew_ = false;
+        pulse_.stop();
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvSegments&>(previous);

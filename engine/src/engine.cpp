@@ -569,9 +569,10 @@ bool Engine::any_armed() const noexcept EVENFLOW_REALTIME
 {
     RenderGraph* const graph = graphs_.playing();
     return graph != nullptr
-           && std::ranges::any_of(graph->tracks(), [](const TrackNode& track) {
-                  return track.armed.load(std::memory_order_relaxed);
-              });
+           && (graph->has_tapes()
+               || std::ranges::any_of(graph->tracks(), [](const TrackNode& track) {
+                      return track.armed.load(std::memory_order_relaxed);
+                  }));
 }
 
 std::optional<Tick> Engine::next_change(const TransportBlock& block) const noexcept
@@ -1015,6 +1016,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             if (capacity != 0) {
                 current->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
                 current->feed_scope(count);
+                current->feed_tapes(static_cast<std::int64_t>(recorded_part().frame() + done));
+                recorder_.sounds().take_voltages(*current, part_from_ + done, count);
             }
         }
         done += count;
@@ -1695,6 +1698,7 @@ void Engine::compile(const Project& project)
     if (watched_ != ScopeSignals{}) {
         graph->watch(watched_, watched_number_, scope_);
     }
+    graph->tape(recorder_.tapes_);
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     recorder_.follow_project(project, *graph);

@@ -298,6 +298,12 @@ public:
     // An edit has put it into a graph that runs already, so it may have to start softly.
     virtual void joins() noexcept EVENFLOW_REALTIME {}
 
+    // It is the copy for a voice that a note has just taken (TOOL-75): what the note before left
+    // in it is gone, and it goes on as a new one would. Only its random values go on, or each
+    // note would have the same. Its outputs were at 0 then, and its gates off. False if there is
+    // nothing to forget, or what starts it sees to that.
+    [[nodiscard]] virtual bool begins_anew() noexcept EVENFLOW_REALTIME { return false; }
+
     // UI thread, once it is made.
     [[nodiscard]] virtual CvLinks links() noexcept { return {}; }
 

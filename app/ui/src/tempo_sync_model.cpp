@@ -42,7 +42,8 @@ std::string TempoSyncModel::set_on(bool on)
         clock_off();
         said = "The clock is not followed any more: Tempo sync is on.";
     }
-    engine_.tempo_sync().switch_on(engine_.transport().state().tempo);
+    const engine::TransportState now = engine_.transport().state();
+    engine_.tempo_sync().switch_on(now.tempo, now.playing);
     return said;
 }
 

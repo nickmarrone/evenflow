@@ -1972,6 +1972,13 @@ std::string ModulationModel::set_modulator_on(const Target& target, engine::Modu
                             });
 }
 
+bool ModulationModel::mono(const engine::ModulationSource& source,
+                           const engine::ModulationDestination& destination) const
+{
+    return std::holds_alternative<engine::ModuleOutput>(source)
+           && voices_text(session_.project(), engine_, source, destination) == "Mono";
+}
+
 std::string ModulationModel::set_per_voice(const Target& target, engine::ModulatorId id,
                                            bool per_voice)
 {
@@ -1980,6 +1987,10 @@ std::string ModulationModel::set_per_voice(const Target& target, engine::Modulat
     }
     if (!session_.project().can_be_per_voice(id)) {
         return "Only on a MIDI Track is there a voice for each note.";
+    }
+    if (const auto refused =
+            per_voice ? session_.project().per_voice_refusal(id) : std::nullopt) {
+        return *refused;
     }
     return edit(played("Change " + kind_name(id) + " Per Voice"), [&]() -> std::string {
         session_.project().set_per_voice(id, per_voice);

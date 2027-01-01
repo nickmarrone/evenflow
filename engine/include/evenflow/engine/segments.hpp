@@ -32,6 +32,7 @@ inline constexpr std::array<SettingWord<SegmentKind>, 3> segment_kind_words{
 struct Segments {
     // I for its pieces
     static constexpr ModuleWords words{"segments", "Segments", "SEG", 'I'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
     static constexpr double max_seconds = 60.0;
     static constexpr std::size_t max_segments = 64;

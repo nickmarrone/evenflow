@@ -46,7 +46,7 @@ TempoSync::~TempoSync()
     in_use_.store(nullptr);
 }
 
-void TempoSync::switch_on(Tempo tempo)
+void TempoSync::switch_on(Tempo tempo, bool plays)
 {
     if (on()) {
         return;
@@ -56,6 +56,10 @@ void TempoSync::switch_on(Tempo tempo)
     }
     auto state = shared_->link.captureAppSessionState();
     state.setTempo(tempo.bpm(), shared_->link.clock().micros());
+    // Whether we play is known here alone, as long as starts and stops are not shared: that we
+    // do is not to start the others, but that we stop is then a change, which they hear of.
+    shared_->link.enableStartStopSync(false);
+    state.setIsPlaying(plays, shared_->link.clock().micros());
     shared_->link.commitAppSessionState(state);
     shared_->link.enableStartStopSync(together_.load());
     times_given_.store(0);
@@ -184,7 +188,7 @@ void TempoSync::tell(const Transport& transport) noexcept EVENFLOW_REALTIME
     }
     const auto tempo = transport.gives_tempo();
     const auto beat = transport.gives_beat();
-    const bool plays = was_together_ && changed && runs != others_play_;
+    const bool plays = changed && runs != others_play_; // also if they do not hear of it yet
     if (!tempo && !beat && !plays) {
         return;
     }

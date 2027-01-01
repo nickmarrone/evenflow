@@ -69,6 +69,7 @@ struct RandomModulator {
     static constexpr ModuleWords words{"random", "Random", "RND", 'R'};
     static constexpr bool has_level_and_bias = true;
     static constexpr bool runs_per_voice = true;
+    static constexpr bool hears_any_per_voice = true;
     // RND-2: steps a second, when it runs freely.
     static constexpr double min_rate_hz = 0.01;
     static constexpr double max_rate_hz = 20.0;

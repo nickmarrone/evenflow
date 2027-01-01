@@ -30,7 +30,7 @@ TEST_CASE("The Project and a track are tuned in the window Tuning", "[ui][SCL-3]
     AppWindow app({.prepare = write_tunings});
     add_midi_track(app);
     choose_instrument(app, "Hardware Instrument");
-    app.pick_from_menu({"Edit", "Tuning..."});
+    app.pick_from_menu({"File", "Tuning..."});
     const Path project{"window:Tuning", "component:The Project"};
     const Path track{"window:Tuning", "component:MIDI 1"};
     const auto in = [](Path row, const std::string& part) {

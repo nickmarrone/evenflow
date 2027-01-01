@@ -493,7 +493,7 @@ std::string BrowserModel::refused(const Item& item, const Place& place) const
     if (std::holds_alternative<Scale>(item.what)) {
         return track != nullptr && track->kind == engine::TrackKind::midi
                    ? std::string()
-                   : "A tuning goes on a MIDI Track; the Project's is chosen in Edit, Tuning.";
+                   : "A tuning goes on a MIDI Track; the Project's is chosen in File, Tuning.";
     }
     // A groove.
     if (track == nullptr) {

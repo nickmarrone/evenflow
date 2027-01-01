@@ -73,6 +73,46 @@ std::string file_name_of(const std::string& track)
     return name.substr(first, name.find_last_not_of(" .") - first + 1);
 }
 
+// For a Clip Modulation that is to put the same volts out.
+engine::OutputRange range_like(const engine::Project& project,
+                               const engine::ModulationSource& source)
+{
+    const auto* const output = std::get_if<engine::ModuleOutput>(&source);
+    const engine::Modulator* const module =
+        output != nullptr ? project.find_modulator(output->module) : nullptr;
+    const engine::CvRange usual = engine::Modulator{.kind = engine::ClipModulation{}}.range();
+    const engine::CvRange range = module != nullptr ? module->range(output->output)
+                                  : project.goes_one_way(source) ? engine::cv_unipolar
+                                                                 : usual;
+    const auto same = std::ranges::find_if(engine::output_range_words, [&](const auto& word) {
+        const engine::CvRange each = engine::range_for(word.value, usual);
+        return each.low == range.low && each.high == range.high;
+    });
+    return same != engine::output_range_words.end() ? same->value : engine::OutputRange::either_10;
+}
+
+// What the output moved the new module does from now on, which has the same volts.
+void take_cables(engine::Project& project, const engine::ModulationSource& output,
+                 engine::ModulatorId into)
+{
+    const std::vector<engine::ModulationAmount> all = project.amounts();
+    for (const engine::ModulationAmount& cable : all) {
+        if (cable.source != output) {
+            continue;
+        }
+        project.remove_amount(cable.id);
+        const engine::AmountId made =
+            project.add_offset(into, cable.destination, cable.strength);
+        project.set_amount_curve(made, cable.curve);
+        project.set_amount_unipolar(made, cable.unipolar);
+        if (cable.mode == engine::ModulationMode::range) {
+            project.set_amount_range(made, cable.minimum, cable.maximum);
+        } else if (cable.mode == engine::ModulationMode::octaves) {
+            project.set_amount_octaves(made);
+        }
+    }
+}
+
 } // namespace
 
 RecordModel::RecordModel(ProjectEditor& editor, engine::Engine& engine)
@@ -86,6 +126,9 @@ RecordModel::RecordModel(ProjectEditor& editor, engine::Engine& engine)
 RecordModel::~RecordModel()
 {
     editor_.remove_heard(this);
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        engine_.recorder().stop_voltage(heard->tape);
+    }
     drop_takes();
     std::error_code trouble;
     for (const std::shared_ptr<engine::RecordedSound>& sound : dropped_) {
@@ -174,6 +217,9 @@ void RecordModel::toggle()
     engine_.recorder().set_adds_notes(settings().adds_notes);
     heard_keys_ = recording_->keys_moved();
     not_again_.clear();
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        heard->failed = false;
+    }
     follow_armed(); // first, so that they begin with it
     engine_.recorder().set_on(true);
 }
@@ -217,6 +263,11 @@ std::optional<RecordModel::NewSound> RecordModel::begin_sound(engine::TrackId tr
     if (made.channels == 0 || made.sample_rate == 0) {
         return std::nullopt; // it has nothing to record, or not now
     }
+    return begin_file(track, std::move(made));
+}
+
+std::optional<RecordModel::NewSound> RecordModel::begin_file(engine::TrackId track, NewSound made)
+{
     if (!recorder_ || recorder_rate_ != made.sample_rate) {
         recorder_ = {new engine::SoundRecorder(*disk_, made.sample_rate),
                      [disk = disk_](engine::SoundRecorder* recorder) { delete recorder; }};
@@ -279,6 +330,36 @@ void RecordModel::begin_take(engine::TrackId track)
     takes_.push_back(std::move(take));
 }
 
+void RecordModel::begin_take(const std::shared_ptr<Heard>& heard)
+{
+    const engine::TrackId track = heard->of.track;
+    std::optional<NewSound> made;
+    if (engine_.device_rate() != 0) {
+        made = begin_file(track, {.sample_rate = engine_.device_rate(), .channels = 1});
+    }
+    heard->failed = !made;
+    if (!made) {
+        return;
+    }
+    Take take{.voltage = heard,
+              .track = track,
+              .sample_rate = made->sample_rate,
+              .stored = std::move(made->stored),
+              .recorder = std::move(made->recorder),
+              .sound = std::move(made->sound),
+              .channels = made->channels};
+    const auto begun =
+        engine_.recorder().record_voltage(track, heard->tape, take.recorder, take.sound);
+    if (!begun) {
+        recorder_->end(*take.sound);
+        heard->failed = true;
+        return;
+    }
+    take.number = begun->take;
+    take.late = begun->late;
+    takes_.push_back(std::move(take));
+}
+
 void RecordModel::follow_armed()
 {
     const std::vector<engine::TrackId>& armed = engine_.recorder().armed_tracks();
@@ -287,6 +368,13 @@ void RecordModel::follow_armed()
     });
     for (Take& take : takes_) {
         if (take.over) {
+            continue;
+        }
+        if (take.voltage) {
+            if (take.voltage->over) {
+                engine_.recorder().stop_sound(take.number);
+                take.over = true;
+            }
             continue;
         }
         const bool changed = take.channels != engine_.recorder().taken_channels(take.track)
@@ -313,9 +401,17 @@ void RecordModel::follow_armed()
     for (const engine::TrackId track : armed) {
         if (!not_again_.contains(track)
             && std::ranges::none_of(takes_, [track](const Take& take) {
-                   return take.track == track && !take.over;
+                   return take.track == track && !take.over && !take.voltage;
                })) {
             begin_take(track);
+        }
+    }
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        if (heard->of.as == Voltage::As::audio && !heard->failed
+            && std::ranges::none_of(takes_, [&](const Take& take) {
+                   return take.voltage == heard && !take.over;
+               })) {
+            begin_take(heard);
         }
     }
 }
@@ -343,6 +439,7 @@ void RecordModel::remove_dropped()
 
 void RecordModel::drain()
 {
+    drain_voltages();
     constexpr std::uint64_t remembered = 60; // seconds
     while (auto event = engine_.recorder().take_event()) {
         if (event->kind == engine::RecordedEvent::Kind::midi && event->from_port) {
@@ -578,6 +675,7 @@ void RecordModel::poll()
     }
     take_peaks();
     remove_dropped();
+    follow_voltages();
     if (!recording_) {
         drain();
         write_closed(true);
@@ -704,6 +802,7 @@ void RecordModel::close(std::string why)
         }
         return useless;
     });
+    drain_voltages();
     const bool any_midi = std::ranges::any_of(
         engine_.recorder().armed_tracks(), [&](engine::TrackId id) {
         const auto& tracks = editor_.project().tracks();
@@ -713,6 +812,7 @@ void RecordModel::close(std::string why)
     closing_.push_back({.recording = std::move(*recording_),
                         .takes = std::exchange(takes_, {}),
                         .until = engine_.recorder().state().until,
+                        .voltages = voltages_,
                         .notes = any_midi,
                         .adds = engine_.recorder().state().adds_notes,
                         .why = std::move(why)});
@@ -727,6 +827,15 @@ void RecordModel::write_closed(bool patient)
         const Closing& next = closing_.front();
         if (patient && !next.recording.lost_device()
             && next.notes && engine_.recorder().state().told_until < next.recording.notes_until()) {
+            return;
+        }
+        // What the modules make comes later than where the song was.
+        if (patient && !next.recording.lost_device()
+            && std::ranges::any_of(next.voltages, [&](const std::shared_ptr<Heard>& heard) {
+                   return !heard->over
+                          && heard->tape->until()
+                                 < static_cast<std::int64_t>(next.recording.last_frame());
+               })) {
             return;
         }
         for (Take& take : closing_.front().takes) {
@@ -763,6 +872,14 @@ void RecordModel::write_closed(bool patient)
         Closing closing = std::move(closing_.front());
         closing_.pop_front();
         write(closing);
+        // The Lane does from now on what the output did, which goes nowhere any more; and what
+        // went into a clip has a Clip Modulation there. As a sound it is armed for the next.
+        for (const std::shared_ptr<Heard>& heard : closing.voltages) {
+            if (heard->of.as != Voltage::As::audio && !heard->over) {
+                stop(*heard);
+            }
+        }
+        std::erase_if(voltages_, [](const auto& heard) { return heard->over; });
     }
 }
 
@@ -781,7 +898,7 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
             take.audio ? take.audio->frames() : take.sound->readable();
         for (engine::RecordedPart& part :
              recording.parts_of(take.number, take.late, take.sample_rate, frames, until)) {
-            clips.push_back({take.stored, take.audio, std::move(part)});
+            clips.push_back({take.stored, take.audio, std::move(part), take.voltage != nullptr});
         }
     }
     place(project, std::move(clips), written);
@@ -791,20 +908,26 @@ void RecordModel::place(engine::Project& project, std::vector<RecordedClip> clip
                         engine::Recording::Written& written) const
 {
     // All that gives way first, so that what is recorded lies above it in one row.
-    for (const auto& [stored, audio, part] : clips) {
+    for (const auto& [stored, audio, part, volts] : clips) {
         if (!part.beside && !part.broken_off) {
             project.keep_as_takes(part.track, part.from, part.until);
         }
     }
-    for (auto& [stored, audio, part] : clips) {
+    for (auto& [stored, audio, part, volts] : clips) {
         engine::TimelineClip placed = project.recorded_clip(stored, audio);
         engine::AudioClip& clip = *placed.clip.audio();
-        clip.stretch = true;
+        if (volts) {
+            clip.stretch = false;
+            clip.start = part.frame;
+            clip.end = part.anchors.back().sample;
+        } else {
+            clip.stretch = true;
+            clip.start_tick = part.before;
+            clip.end_tick = part.before + part.until - part.from;
+        }
         clip.stretch_mode = stretch_mode_;
         clip.anchors = std::move(part.anchors);
         clip.source_tempo = part.tempo;
-        clip.start_tick = part.before;
-        clip.end_tick = part.before + part.until - part.from;
         clip.gaps = std::move(part.gaps);
         placed.position = part.from;
         placed.broken_off = part.broken_off;
@@ -825,6 +948,7 @@ void RecordModel::write(Closing& closing)
     list(closing.recording, closing.takes, closing.until, written_files_);
     ++written_;
     engine::Recording::Written written;
+    std::vector<std::string> too_fast;
     Result result;
     try {
         // What was played is not lost if Lock was switched on in the meantime.
@@ -832,6 +956,8 @@ void RecordModel::write(Closing& closing)
             written = closing.recording.write(editor_.project(), around(), closing.until);
             write_takes(editor_.project(), closing.recording, closing.takes, closing.until,
                         written);
+            too_fast = write_voltages(editor_.project(), closing.recording, closing.voltages,
+                                      closing.until, written);
         });
         const engine::TempoMap& song = editor_.project().tempo_map();
         result.written = refused.empty() && written.anything();
@@ -842,6 +968,10 @@ void RecordModel::write(Closing& closing)
                   "moved."
                 : "Recorded into the Timeline: " + names_of(editor_.project(), written) + ", "
                       + length_text(closing.recording.seconds(song, closing.until)) + ".";
+        for (const std::string& name : too_fast) {
+            result.message += " " + name + " moves faster than the points of CV: record it as "
+                              "audio.";
+        }
         if (const auto gap = closing.recording.first_gap()) {
             result.message += " The audio device lost some of it at " + clip_region::format_position(*gap, song)
                               + ".";
@@ -902,17 +1032,169 @@ std::optional<engine::Project> RecordModel::project_so_far() const
     }
     engine::Project copy = editor_.project();
     const auto add = [&](const engine::Recording& recording, const std::vector<Take>& takes,
-                         engine::Tick until) {
+                         const std::vector<std::shared_ptr<Heard>>& voltages, engine::Tick until) {
         engine::Recording::Written written = recording.write(copy, around(), until);
         write_takes(copy, recording, takes, until, written);
+        (void)write_voltages(copy, recording, voltages, until, written);
     };
     for (const Closing& closing : closing_) {
-        add(closing.recording, closing.takes, closing.until);
+        add(closing.recording, closing.takes, closing.voltages, closing.until);
     }
     if (goes_on) {
-        add(*recording_, takes_, engine_.recorder().state().until);
+        add(*recording_, takes_, voltages_, engine_.recorder().state().until);
     }
     return copy;
+}
+
+std::vector<RecordModel::Voltage> RecordModel::armed_voltages() const
+{
+    std::vector<Voltage> all;
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        all.push_back(heard->of);
+    }
+    return all;
+}
+
+const RecordModel::Voltage*
+RecordModel::armed_voltage(const engine::ModulationSource& output) const
+{
+    const auto found = std::ranges::find_if(
+        voltages_, [&](const auto& heard) { return heard->of.output == output; });
+    return found != voltages_.end() ? &(*found)->of : nullptr;
+}
+
+std::string RecordModel::arm_voltage(Voltage voltage)
+{
+    const engine::Project& project = editor_.project();
+    if (!project.has(voltage.output)) {
+        return "That output is no longer there.";
+    }
+    const auto track = std::ranges::find(project.tracks(), voltage.track, &engine::Track::id);
+    switch (voltage.as) {
+    case Voltage::As::lane:
+        if (!project.has(voltage.lane) || !engine::can_be_automated(voltage.lane)) {
+            return "What it is to be recorded into is no longer there.";
+        }
+        break;
+    case Voltage::As::clip:
+        if (track == project.tracks().end()
+            || !project.can_add_clip_modulation(voltage.track)) {
+            return "There can be no more Clip Modulation on that track.";
+        }
+        break;
+    case Voltage::As::audio:
+        if (track == project.tracks().end() || track->kind != engine::TrackKind::audio) {
+            return "A voltage is recorded as audio onto an Audio Track.";
+        }
+        break;
+    }
+    disarm_voltage(voltage.output);
+    auto heard = std::make_shared<Heard>();
+    heard->tape = engine_.recorder().tape_voltage(
+        voltage.as == Voltage::As::lane ? engine::TapedSignal{voltage.lane}
+                                        : engine::TapedSignal{voltage.output});
+    heard->of = std::move(voltage);
+    voltages_.push_back(std::move(heard));
+    return {};
+}
+
+void RecordModel::disarm_voltage(const engine::ModulationSource& output)
+{
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        if (heard->of.output == output) {
+            stop(*heard);
+        }
+    }
+    std::erase_if(voltages_, [](const auto& heard) { return heard->over; });
+}
+
+void RecordModel::stop(Heard& heard)
+{
+    drain_voltages();
+    engine_.recorder().stop_voltage(heard.tape);
+    heard.over = true;
+}
+
+void RecordModel::follow_voltages()
+{
+    const engine::Project& project = editor_.project();
+    const auto gone = [&](const Voltage& voltage) {
+        return !project.has(voltage.output)
+               || (voltage.as == Voltage::As::lane
+                       ? !project.has(voltage.lane)
+                       : std::ranges::none_of(project.tracks(), [&](const engine::Track& track) {
+                             return track.id == voltage.track;
+                         }));
+    };
+    for (const std::shared_ptr<Heard>& heard : voltages_) {
+        if (gone(heard->of)) {
+            stop(*heard);
+        }
+    }
+    std::erase_if(voltages_, [](const auto& heard) { return heard->over; });
+}
+
+void RecordModel::drain_voltages()
+{
+    std::vector<std::shared_ptr<Heard>> all = voltages_;
+    for (const Closing& closing : closing_) {
+        for (const auto& heard : closing.voltages) {
+            if (std::ranges::find(all, heard) == all.end()) {
+                all.push_back(heard);
+            }
+        }
+    }
+    for (const std::shared_ptr<Heard>& heard : all) {
+        while (const auto point = heard->tape->read()) {
+            heard->points.push_back(*point);
+        }
+        if (recording_ || !closing_.empty()) {
+            continue;
+        }
+        // Only of the last seconds, and how the line came to there.
+        const std::int64_t least =
+            heard->tape->until() - 2 * static_cast<std::int64_t>(engine_.device_rate());
+        const auto first = std::ranges::find_if(
+            heard->points, [least](const engine::TapedPoint& at) { return at.frame >= least; });
+        if (first - heard->points.begin() > 1) {
+            heard->points.erase(heard->points.begin(), std::prev(first));
+        }
+    }
+}
+
+std::vector<std::string>
+RecordModel::write_voltages(engine::Project& project, const engine::Recording& recording,
+                            const std::vector<std::shared_ptr<Heard>>& voltages,
+                            engine::Tick until, engine::Recording::Written& written) const
+{
+    std::vector<std::string> too_fast;
+    for (const std::shared_ptr<Heard>& heard : voltages) {
+        const Voltage& of = heard->of;
+        if (of.as == Voltage::As::audio || heard->points.empty() || !project.has(of.output)) {
+            continue;
+        }
+        engine::RecordedVoltage voltage{.into = of.lane, .points = heard->points};
+        std::optional<engine::ModulatorId> made;
+        if (of.as == Voltage::As::clip) {
+            if (!project.can_add_clip_modulation(of.track)) {
+                continue;
+            }
+            made = project.add_clip_modulation(of.track);
+            project.set_output_range(*made, range_like(project, of.output));
+            voltage.into = engine::RecordedVoltage::IntoClips{.source = *made};
+        }
+        if (!recording.write_voltage(project, around(), voltage, until, written)) {
+            too_fast.push_back(of.name);
+            if (made) {
+                project.remove_modulator(*made);
+            }
+            continue;
+        }
+        if (made) {
+            take_cables(project, of.output, *made);
+        }
+    }
+    return too_fast;
 }
 
 std::optional<RecordModel::Result> RecordModel::take_result()

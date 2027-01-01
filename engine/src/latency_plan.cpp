@@ -267,8 +267,10 @@ private:
             for (const LatencyRouting::Voltage& voltage : track.voltages) {
                 const std::size_t late =
                     voltage.at_once ? 0 : plan.voltage_waits(voltage.ahead, track.own_delay);
-                planned.voltages.push_back(
-                    late - (voltage.of_notes ? std::min(late, planned.starts) : 0));
+                const std::size_t already = voltage.of_sound ? planned.starts + track.chain.running
+                                            : voltage.of_notes ? planned.starts
+                                                               : 0;
+                planned.voltages.push_back(late - std::min(late, already));
             }
             for (const LatencyRouting::Send& send : track.sends) {
                 const std::size_t tap = starts_[n] + send.tap.running;

@@ -606,11 +606,15 @@ struct TrackNode {
         bool of_notes = false; // from a pitch and gate device, whose notes may have waited
         // And one with an audio input: they leave at once, as much later is the sound (HWD-7).
         bool at_once = false;
+        bool of_sound = false; // the track's, which goes nowhere else (REC-42)
         std::uint32_t channel = 0;
         std::vector<double> scratch;
         VoltageDelay delay;
     };
     std::vector<CvLane> cv_lanes;
+    std::vector<std::size_t> sound_lines; // those that its sound goes to
+    // After its chain: puts the sound into the lanes of those, if there are any.
+    void send_sound_as_volts(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Makes an Audio Track's clip as late as that.
     DelayLine<2> clip_delay;
     // Holds the track's sound back until it is as late as all that goes into the
@@ -1003,6 +1007,18 @@ public:
     void watch(const ScopeSignals& signals, std::uint32_t number, std::shared_ptr<ScopeFeed> feed);
     // Last of all, once the CV has been rendered: sends them, for those frames.
     void feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Before reserve_block(): what is recorded (REC-40).
+    void tape(std::vector<std::shared_ptr<VoltageTape>> tapes);
+    [[nodiscard]] bool has_tapes() const noexcept EVENFLOW_REALTIME { return !tapes_.empty(); }
+    // With feed_scope(), for the frames of the device from `frame` on.
+    void feed_tapes(std::int64_t frame) noexcept EVENFLOW_REALTIME;
+    // After feed_scope(): what that one is told of, in the frames of the last run, as a sound
+    // (REC-42): CvLevelDevice::sound_volts, or all of a control's travel, at full scale. Nothing
+    // is changed where it is not there.
+    void read_tape(const VoltageTape& tape, std::span<float> sound) const noexcept
+        EVENFLOW_REALTIME;
+    // How many frames that is behind the song.
+    [[nodiscard]] std::size_t lateness_of(const VoltageTape& tape) const noexcept;
     // How much earlier than it is heard a sound comes in from an Outboard, for what Main takes
     // (LAT-10).
     [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.latency().reported; }
@@ -1621,6 +1637,8 @@ private:
         std::vector<double> volts{};
     };
     Watched watched_{};
+    std::vector<std::shared_ptr<VoltageTape>> tapes_;
+    mutable std::vector<double> taped_; // in volts, or on the travel, for read_tape()
     // What the plugins are told of the transport in those frames (ChainBlock).
     const RecentTransport* recent_transport_ = nullptr;
     std::int64_t ago_ = 0;

@@ -170,6 +170,8 @@ add_library(evenflow_engine
     src/render_graph.cpp
     src/scene_player.cpp
     src/scope_feed.cpp
+    src/voltage_tape.cpp
+    src/recorded_voltage.cpp
     src/resample.cpp
     src/heard_pitch.cpp
     src/answer_test.cpp

@@ -65,6 +65,14 @@ void CvJack::show(Offer offer, look::Source kind)
     }
 }
 
+void CvJack::show_armed(bool armed)
+{
+    if (armed != std::exchange(armed_, armed)) {
+        setDescription(armed ? "Armed to be recorded" : "");
+        repaint();
+    }
+}
+
 void CvJack::paint_plug(juce::Graphics& g, juce::Rectangle<float> area, Signal signal,
                         const Plug& plug)
 {
@@ -107,6 +115,11 @@ void CvJack::paintButton(juce::Graphics& g, bool over, bool)
     }
     if (offer_ == Offer::refuses) {
         g.endTransparencyLayer();
+    }
+    if (armed_ && offer_ == Offer::none) {
+        g.setColour(parts::to_juce(look::live));
+        g.drawEllipse(juce::Rectangle<float>(ring_size, ring_size).withCentre(middle).reduced(1.0F),
+                      2.5F);
     }
     if (offer_ == Offer::takes || (over && offer_ == Offer::none)) {
         g.setColour(parts::to_juce(offer_ == Offer::takes ? look::source_colour(offered_)

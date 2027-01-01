@@ -96,7 +96,7 @@ struct Rig {
     Tap tap{engine};
     LoopbackDevice device{tap, {.sample_rate = 48'000.0,
                                 .max_block_frames = block,
-                                .input_channels = 0,
+                                .input_channels = 4,
                                 .output_channels = 4,
                                 .midi_output_ports = 1}};
 };

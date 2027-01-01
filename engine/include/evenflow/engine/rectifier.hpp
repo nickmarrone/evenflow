@@ -16,6 +16,7 @@ namespace evenflow::engine {
 struct Rectifier {
     // W for wave
     static constexpr ModuleWords words{"rectifier", "Rectifier", "REC", 'W'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
 
     enum Setting : std::size_t { signal, line, count };

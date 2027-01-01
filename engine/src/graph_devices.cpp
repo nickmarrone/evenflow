@@ -180,6 +180,12 @@ void GraphBuilder::TrackDevices::add(const CvLevelDevice& device)
     const auto index = static_cast<std::size_t>(found);
     CvLine& line = of_.graph_.cv_lines_[index];
     line.volts += device.level_volts;
+    if (device.plays_sound) {
+        line.dynamic = true;
+        if (std::ranges::find(node_.sound_lines, index) == node_.sound_lines.end()) {
+            node_.sound_lines.push_back(index);
+        }
+    }
     const DestinationValues::Index level = of_.graph_.destinations_.add(
         CvLevelDestination{device.id}, DestinationRange::cv_level(line.span_volts));
     of_.graph_.destinations_.set_base(level, device.level_volts);
@@ -241,7 +247,8 @@ void GraphBuilder::add_cv_lanes(TrackNode& node)
         if (line == PitchGateNode::no_line || (!of_notes && node.own_delay == 0)
             || std::ranges::any_of(node.cv_lanes, [&](const TrackNode::CvLane& lane) {
                    return lane.line == static_cast<std::size_t>(line)
-                          && lane.of_notes == of_notes && lane.at_once == at_once;
+                          && lane.of_notes == of_notes && lane.at_once == at_once
+                          && !lane.of_sound;
                })) {
             return;
         }
@@ -253,6 +260,13 @@ void GraphBuilder::add_cv_lanes(TrackNode& node)
                                  .scratch = {},
                                  .delay = {}});
     };
+    for (const std::size_t line : node.sound_lines) {
+        node.cv_lanes.push_back({.line = line,
+                                 .of_sound = true,
+                                 .channel = graph_.cv_lines_[line].channel,
+                                 .scratch = {},
+                                 .delay = {}});
+    }
     for (const ClockNode& clock : node.clocks) {
         for (const std::ptrdiff_t line : {clock.line, clock.reset_line, clock.run_line}) {
             add_lane(line, false);

@@ -222,6 +222,13 @@ struct Modulator {
         []<typename Kind>(const Kind&) { return requires { requires Kind::runs_per_voice; }; },
         kind);
 }
+// Whether it can also where its inputs hear what has one value for all (VOX-1, TOOL-73).
+[[nodiscard]] constexpr bool hears_any_per_voice(const ModulatorKind& kind) noexcept
+{
+    return std::visit(
+        []<typename Kind>(const Kind&) { return requires { requires Kind::hears_any_per_voice; }; },
+        kind);
+}
 // What its tag starts with (MOD-23), another letter for each kind, such as L.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the

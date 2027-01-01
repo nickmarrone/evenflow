@@ -25,6 +25,7 @@ inline constexpr std::array<SettingWord<HoldMode>, 2> hold_mode_words{
 
 struct Hold {
     static constexpr ModuleWords words{"hold", "Hold", "HLD", 'H'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
     static constexpr double max_glide = 10.0;
     static constexpr int max_sequence = std::numeric_limits<int>::max();

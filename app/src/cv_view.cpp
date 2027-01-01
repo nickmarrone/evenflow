@@ -103,6 +103,9 @@ public:
                              || hung.cable.to.card == view_.selected_;
             paint_cable(g, *from, *to, hung.kind, hung.cable.signal, number,
                         own ? 0.9F : others_opacity);
+            if (hung.cable.mono && own) {
+                paint_mono(g, *from, *to, number);
+            }
         }
         if (!view_.drag_) {
             return;
@@ -132,13 +135,26 @@ public:
     }
     [[nodiscard]] std::vector<PaintedPart> painted_parts() const override
     {
-        if (!view_.drag_) {
-            return {};
+        std::vector<PaintedPart> parts;
+        std::size_t number = 0;
+        for (const Hung& hung : view_.hung_) {
+            const auto from = view_.place_of(*hung.from);
+            const auto to = view_.place_of(*hung.to);
+            ++number;
+            if (from && to && hung.cable.mono) {
+                parts.push_back({.role = "cable",
+                                 .name = hung.to->getTitle(),
+                                 .value = "mono",
+                                 .bounds = mono_area(*from, *to, number)});
+            }
         }
-        return {{.role = "hint",
-                 .name = "Cable",
-                 .value = view_.on_letting_go(),
-                 .bounds = hint_area()}};
+        if (view_.drag_) {
+            parts.push_back({.role = "hint",
+                             .name = "Cable",
+                             .value = view_.on_letting_go(),
+                             .bounds = hint_area()});
+        }
+        return parts;
     }
     [[nodiscard]] static bool same(const CvJack::What& a, const CvJack::What& b)
     {
@@ -158,6 +174,32 @@ private:
         return juce::Rectangle<int>(wide, 22)
             .withPosition(view_.drag_->at + juce::Point<int>(16, 14))
             .constrainedWithin(getLocalBounds());
+    }
+    // Where the cable hangs lowest, more or less, and on the tab.
+    [[nodiscard]] juce::Rectangle<int> mono_area(juce::Point<int> from, juce::Point<int> to,
+                                                 std::size_t number) const
+    {
+        const auto points =
+            hanging_cable({static_cast<double>(from.x), static_cast<double>(from.y)},
+                          {static_cast<double>(to.x), static_cast<double>(to.y)}, number);
+        // The middle of a cubic curve.
+        const auto middle = [&points](double CablePoint::*way) {
+            return juce::roundToInt(
+                (points[0].*way + 3.0 * (points[1].*way + points[2].*way) + points[3].*way) / 8.0);
+        };
+        return juce::Rectangle<int>(38, 16)
+            .withCentre({middle(&CablePoint::x), middle(&CablePoint::y)})
+            .constrainedWithin(getLocalBounds());
+    }
+    void paint_mono(juce::Graphics& g, juce::Point<int> from, juce::Point<int> to,
+                    std::size_t number) const
+    {
+        const auto area = mono_area(from, to, number);
+        g.setColour(parts::to_juce(look::ink));
+        g.fillRoundedRectangle(area.toFloat(), 3.0F);
+        g.setColour(parts::to_juce(look::ink_on_light));
+        g.setFont(parts::font(12.0F));
+        g.drawText("mono", area, juce::Justification::centred, false);
     }
     void paint_cable(juce::Graphics& g, juce::Point<int> from, juce::Point<int> to,
                      look::Source kind, Signal signal, std::size_t number, float opacity) const
@@ -375,6 +417,7 @@ void CvView::Tools::resized()
 
 CvView::CvView(ProjectSession& session, ModulationModel& modulation)
     : modulation_(modulation), patch_(session, modulation),
+      session_(session), voltage_(session, modulation),
       head_("CV modules head", "owner", "kind"), rack_(std::make_unique<Rack>(*this)),
       cables_(std::make_unique<Cables>(*this))
 {
@@ -390,6 +433,8 @@ CvView::CvView(ProjectSession& session, ModulationModel& modulation)
     left_scroll_.setScrollBarsShown(true, false);
     right_scroll_.setScrollBarsShown(true, false);
     addAndMakeVisible(*cables_);
+    voltage_.on_message = [this](const std::string& message) { done(message); };
+    addChildComponent(voltage_);
     refresh();
 }
 
@@ -406,6 +451,7 @@ void CvView::visibilityChanged()
     } else {
         cancel_drag();
         stopTimer();
+        voltage_.close();
     }
 }
 
@@ -601,6 +647,9 @@ void CvView::resized()
     middle_.setBounds(area);
     cables_->setBounds(getLocalBounds());
     lay_out_rack();
+    voltage_.setBounds(getLocalBounds()
+                           .withSizeKeepingCentre(std::min(getWidth(), VoltagePanel::width),
+                                                  std::min(getHeight(), VoltagePanel::height)));
 }
 
 void CvView::paint(juce::Graphics& g)
@@ -694,6 +743,12 @@ void CvView::show_plugs()
         const auto tag = tags.find(jack);
         const auto in = into.find(jack);
         const auto out = out_of.find(jack);
+        const auto* const source =
+            jack->output() != nullptr
+                ? std::get_if<engine::ModulationSource>(&jack->output()->from)
+                : nullptr;
+        jack->show_armed(source != nullptr
+                         && session_.recorder().armed_voltage(*source) != nullptr);
         jack->show(CvJack::Plug{.text = tag != tags.end() ? tag->second : juce::String(),
                                 .kind = in != into.end()      ? in->second.second
                                         : out != out_of.end() ? out->second
@@ -1066,6 +1121,12 @@ void CvView::show_jack_menu(CvJack& jack)
                          }
                          return std::string();
                      }));
+        menu.addItem("Record Voltage...", true,
+                     session_.recorder().armed_voltage(*source) != nullptr,
+                     act([source = *source](CvView& view) {
+                         view.voltage_.open(source, view.target());
+                         return std::string();
+                     }));
     }
     if (output != nullptr && output->chosen) {
         const auto& of =
@@ -1245,6 +1306,13 @@ void CvView::show_module_menu(engine::ModulatorId module, juce::Component& at)
         menu.addItem("Remove Last " + part, CvPatchModel::can_remove_part(now->kind), false,
                      act([module](CvView& view) { return view.patch_.remove_part(module); }));
         menu.addSeparator();
+    }
+    if (const CvPatchModel::Card* const card = view_.card(module);
+        card != nullptr && card->can_be_per_voice) {
+        menu.addItem("Per Voice", true, card->per_voice,
+                     act([module, on = !card->per_voice](CvView& view) {
+                         return view.modulation_.set_per_voice(view.shown_, module, on);
+                     }));
     }
     menu.addItem("Duplicate", act([module](CvView& view) {
                      return view.modulation_.duplicate_modulator(view.shown_, module, false);

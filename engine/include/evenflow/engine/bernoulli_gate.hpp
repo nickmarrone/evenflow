@@ -18,6 +18,7 @@ namespace evenflow::engine {
 // the same each time the Project is played from the start (TOOL-7).
 struct BernoulliGate {
     static constexpr ModuleWords words{"bernoulli_gate", "Bernoulli Gate", "BRN", 'B'};
+    static constexpr bool runs_per_voice = true;
     static constexpr double max_volts = 10.0;
     static constexpr int max_sequence = std::numeric_limits<int>::max();
 

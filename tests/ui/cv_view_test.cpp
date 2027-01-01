@@ -146,6 +146,75 @@ TEST_CASE("A cable has a strength, and its menu leads to the other end and to th
                    [](const Part& part) { return part.value.ends_with(" V"); });
 }
 
+TEST_CASE("A module gets a copy for each voice, and its cable into one without says mono",
+          "[ui][TOOL-73][TOOL-74]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    add_module(app, "Slew", "SLW 1");
+    add_module(app, "Hold", "HLD 1");
+    app.drag_to(jack("SLW 1 Out"), jack("HLD 1 Input"));
+    wait_plug(app, "HLD 1 Input", "S1");
+    app.click({"button:SLW 1 menu"});
+    app.pick({"Per Voice"});
+    app.wait_value({"cable:HLD 1 Input"}, "mono");
+    app.keep_picture("cv-mono");
+    app.click({"button:HLD 1 menu"});
+    app.pick({"Per Voice"});
+    app.wait_gone({"cable:HLD 1 Input"});
+}
+
+TEST_CASE("A voltage is armed at its jack and recorded into the Lane of what it moves",
+          "[ui][sound][REC-40][REC-41][TOOL-73]")
+{
+    AppWindow app({.sound = true});
+    add_midi_track(app);
+    add_module(app, "LFO", "LFO 1");
+    app.drag_to(jack("LFO 1 Out"), jack("MIDI 1: Volume"));
+    app.click(jack("LFO 1 Out"));
+    app.pick({"Record Voltage..."});
+    const auto in = [](const std::string& part) {
+        return Path{"component:Recording a voltage", part};
+    };
+    const auto is_on = [](const Part& part) { return part.on; };
+    app.wait_for(in("Voltage that is recorded"));
+    app.wait_until(in("button:Lane"), "is chosen", is_on);
+    app.click(in("button:Per voice"));
+    app.wait_until(in("button:Per voice"), "is chosen", is_on);
+    app.wait_until(in("About its cables"), "says mono", [](const Part& part) {
+        return part.value.find("is mono: it carries the most recent note") != std::string::npos;
+    });
+    app.click(in("button:One"));
+    app.wait_until(in("button:One"), "is chosen", is_on);
+    app.click(in("button:Audio"));
+    app.choose(in("choice:Record into"), "Audio 1");
+    app.wait_value(in("About this way to record"),
+                   "In volts, whatever it does: a CV level plays it back.");
+    app.click(in("button:Clip Modulation"));
+    app.wait_until(in("button:Clip Modulation"), "is chosen", is_on);
+    app.click(in("button:Lane"));
+    app.wait_until(in("choice:Record into"), "offers the volume", [](const Part& part) {
+        return part.value.find("Volume") != std::string::npos;
+    });
+    app.click(in("toggle:Armed"));
+    app.wait_until(in("toggle:Armed"), "is on", is_on);
+    app.keep_picture("record-voltage");
+    app.press("escape");
+    app.wait_gone(in("toggle:Armed"));
+
+    app.click({"Transport", "button:Record"});
+    app.click({"Transport", "button:Play"});
+    app.wait_until({"Transport", "Position"}, "is in the second bar",
+                   [](const Part& part) { return part.value.starts_with("2."); });
+    app.click({"Transport", "button:Stop"});
+    app.wait_until({"Status bar", "Message"}, "says what was recorded", [](const Part& part) {
+        return part.value.starts_with("Recorded into the Timeline: MIDI 1, ");
+    });
+    wait_plug(app, "LFO 1 Out", ""); // the Lane does it now
+    app.pick_from_menu({"Edit", "Undo Record"});
+    wait_plug(app, "MIDI 1: Volume", "L1");
+}
+
 TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their settings",
           "[ui][TOOL-41][TOOL-68][TOOL-69]")
 {

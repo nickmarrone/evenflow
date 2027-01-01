@@ -21,6 +21,7 @@
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/tempo_map.hpp>
+#include <evenflow/engine/voltage_tape.hpp>
 
 #include <atomic>
 #include <cstddef>
@@ -65,6 +66,12 @@ public:
     // can_arm() is then false. One that goes, or has no input any more, is disarmed.
     [[nodiscard]] const std::vector<TrackId>& armed_tracks() const noexcept { return armed_; }
     [[nodiscard]] bool is_armed(TrackId track) const noexcept;
+
+    // ---- Voltages (REC-40)
+    // Has it told from now on what the output or the Destination does, until stop_voltage(). It
+    // is armed by that, as a track is (REC-41).
+    [[nodiscard]] std::shared_ptr<VoltageTape> tape_voltage(const TapedSignal& signal);
+    void stop_voltage(const std::shared_ptr<VoltageTape>& tape);
 
     // ---- Recording onto the Timeline
     // Records what the tracks do in the Grid (REC-1), from now on or from when the transport
@@ -122,6 +129,11 @@ public:
                                                          std::shared_ptr<SoundRecorder> recorder,
                                                          std::shared_ptr<RecordedSound> sound,
                                                          std::uint64_t round_trip);
+    // As record_sound(), but takes what the tape is of, as a sound with one channel (REC-42):
+    // CvLevelDevice::sound_volts at full scale.
+    std::optional<BegunSound> record_voltage(TrackId track, const std::shared_ptr<VoltageTape>& tape,
+                                             std::shared_ptr<SoundRecorder> recorder,
+                                             std::shared_ptr<RecordedSound> sound);
     // Has it remembered from now on, whatever is recorded, until stop_sound() or the device
     // goes (REC-38). Nothing if the track takes nothing in, or too many are recorded.
     [[nodiscard]] std::optional<BegunSound> remember_sound(TrackId track,
@@ -269,6 +281,7 @@ private:
 
     Engine& engine_; // for the Project, the graphs and how late things are
     std::vector<TrackId> armed_;
+    std::vector<std::shared_ptr<VoltageTape>> tapes_;
     static constexpr std::size_t told_capacity = 4096;
     using Told = SpscQueue<RecordedEvent, told_capacity>;
     // Apart, since an Engine with it inside is too large for the stack on Windows.

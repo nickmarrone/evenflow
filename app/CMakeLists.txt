@@ -89,6 +89,7 @@ add_library(evenflow_app_ui
     ui/src/input_model.cpp
     ui/src/record_model.cpp
     ui/src/cv_patch_model.cpp
+    ui/src/voltage_model.cpp
     ui/src/scope_model.cpp
     ui/src/scope_watch.cpp
     ui/src/slot_notes.cpp
@@ -214,6 +215,7 @@ if(EVENFLOW_WITH_JACK)
         src/control_cell.cpp
         src/device_card.cpp
         src/cv_jack.cpp
+        src/voltage_panel.cpp
         src/cv_editors.cpp
         src/midi_effect_pictures.cpp
         src/scope_window.cpp

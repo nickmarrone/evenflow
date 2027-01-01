@@ -77,6 +77,17 @@ public:
     {
         return changes_at();
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        counted_ = 0;
+        last_ = 0;
+        next_ = parts_;
+        ends_ = never;
+        passes_ = false;
+        on_ = false;
+        falls_ = false;
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvDivMult&>(previous);

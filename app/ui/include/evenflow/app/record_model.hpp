@@ -100,6 +100,7 @@ public:
         std::filesystem::path stored{};
         std::shared_ptr<const engine::AudioData> audio{};
         engine::RecordedPart part{};
+        bool volts = false; // which are not stretched
     };
     // Puts them on the Timelines, and into take rows with what gives way to them (TAKE-1).
     void place(engine::Project& project, std::vector<RecordedClip> clips,
@@ -130,6 +131,23 @@ public:
     {
         to_come_ = std::move(to_come);
     }
+
+    // ---- Voltages (REC-40 to REC-42) --------------------------------------------------
+    // An output that is armed, and what it is recorded into. Of this session, as the arming of
+    // tracks is, and not in the Project.
+    struct Voltage {
+        enum class As : std::uint8_t { lane, clip, audio };
+        engine::ModulationSource output{};
+        As as = As::lane;
+        engine::ModulationDestination lane{}; // one that it moves
+        engine::TrackId track{}; // whose clips it goes into, or an Audio Track for it as a sound
+        std::string name{};      // for what is said of it
+    };
+    [[nodiscard]] std::vector<Voltage> armed_voltages() const;
+    [[nodiscard]] const Voltage* armed_voltage(const engine::ModulationSource& output) const;
+    // In place of what the output was armed for. Says why not.
+    [[nodiscard]] std::string arm_voltage(Voltage voltage);
+    void disarm_voltage(const engine::ModulationSource& output);
 
     [[nodiscard]] State state() const noexcept;
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
@@ -204,7 +222,9 @@ public:
 
 private:
     // The sound of one track, while it is recorded and until it is in the Project.
+    struct Heard;
     struct Take {
+        std::shared_ptr<Heard> voltage{}; // that it is of, and not of what the track takes in
         engine::TrackId track{};
         std::uint32_t number = 0; // the engine's
         std::uint64_t late = 0;
@@ -222,21 +242,41 @@ private:
         std::shared_ptr<const engine::AudioData> audio{};
     };
     // A recording that has ended, while the rest of its sounds comes in, is written and read.
+    // An armed voltage, with what was told of it: also while what has ended is written.
+    struct Heard {
+        Voltage of;
+        std::shared_ptr<engine::VoltageTape> tape{};
+        std::vector<engine::TapedPoint> points{};
+        bool over = false; // not armed any more: nothing else comes
+        bool failed = false; // as a sound
+    };
     struct Closing {
         engine::Recording recording;
         std::vector<Take> takes;
         engine::Tick until = 0;
+        std::vector<std::shared_ptr<Heard>> voltages{};
         bool notes = false; // may still come in
         bool adds = false;  // them to the clips there are
         std::string why; // unless the user ended it
     };
 
     void drain();
+    void drain_voltages();
+    void follow_voltages();
+    void stop(Heard& heard);
+    // Puts those into the Project that are not sounds. Names what moved too fast for points.
+    std::vector<std::string> write_voltages(engine::Project& project,
+                                            const engine::Recording& recording,
+                                            const std::vector<std::shared_ptr<Heard>>& voltages,
+                                            engine::Tick until,
+                                            engine::Recording::Written& written) const;
     [[nodiscard]] bool waits_for_clip(const engine::RecordedEvent& event) const;
     // Begins the sounds of the tracks that are armed, and ends those of the ones that are not
     // any more, or take something else in.
     void follow_armed();
     void begin_take(engine::TrackId track);
+    void begin_take(const std::shared_ptr<Heard>& heard);
+    [[nodiscard]] std::optional<NewSound> begin_file(engine::TrackId track, NewSound made);
     void drop_takes();
     // The files of sounds that began before what was to be recorded, which then was not.
     void remove_dropped();
@@ -291,6 +331,7 @@ private:
     std::optional<engine::Recording> recording_;
     std::size_t heard_keys_ = 0; // of its notes, how many the engine was told of
     std::vector<Take> takes_; // of that one
+    std::vector<std::shared_ptr<Heard>> voltages_;
     std::vector<std::shared_ptr<engine::RecordedSound>> dropped_; // whose files are to go
     std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed
     std::deque<Closing> closing_; // in the order they were recorded

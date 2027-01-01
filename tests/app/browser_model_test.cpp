@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -84,8 +85,7 @@ struct Rig {
                 return browser.item(n);
             }
         }
-        FAIL("the browser has no " << name);
-        return {};
+        throw std::runtime_error("the browser has no " + name);
     }
     [[nodiscard]] std::string media(std::size_t track, std::size_t scene)
     {

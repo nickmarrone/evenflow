@@ -31,7 +31,8 @@ public:
     // ---- UI thread ----------------------------------------------------------
 
     // `tempo` is the Project's, which it begins with. Where there are others, theirs is taken.
-    void switch_on(Tempo tempo);
+    // `plays`: whether the Transport does.
+    void switch_on(Tempo tempo, bool plays);
     void switch_off();
     [[nodiscard]] bool on() const noexcept;
     // How many others there are; 0 while it is off.

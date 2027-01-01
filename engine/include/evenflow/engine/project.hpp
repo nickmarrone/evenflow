@@ -1988,9 +1988,15 @@ public:
     [[nodiscard]] const Modulator& modulator(ModulatorId modulator) const;
     // The same, or null if there is none.
     [[nodiscard]] const Modulator* find_modulator(ModulatorId modulator) const noexcept;
-    // Whether a Modulator can have a copy for each voice (VOX-1): on a MIDI Track or a Stack
-    // inside one, and not a follower. And whether it is there and has them.
+    // Whether a Modulator can have a copy for each voice (VOX-1, TOOL-73): on a MIDI Track or a
+    // Stack inside one, and not one that there is only one of, such as a follower.
     [[nodiscard]] bool can_be_per_voice(ModulatorId modulator) const noexcept;
+    // What of that it hears stands in the way, if anything: a module with one value for all, or
+    // the notes of a cable. The LFO, the envelope, the step sequencer and the random Modulator
+    // hear anything.
+    [[nodiscard]] std::optional<std::string> per_voice_refusal(ModulatorId modulator) const;
+    // Whether it has the copies now. One that was set to goes back to them once nothing that is
+    // patched to it stands in the way.
     [[nodiscard]] bool per_voice(ModulatorId modulator) const noexcept;
     // Its LFO; throws std::out_of_range if it is another kind.
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;

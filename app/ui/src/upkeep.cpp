@@ -73,7 +73,7 @@ void Upkeep::follow_status()
     status_.follow(engine::ProblemKind::untuned,
                    no_tuning.empty() ? std::nullopt
                                      : std::optional(no_tuning + " It can be tuned by pitch bend: "
-                                                                 "Edit, Tuning"));
+                                                                 "File, Tuning"));
     std::optional<std::string> found;
     for (const engine::ListedRecording& each : session_.found_recordings()) {
         found = (found ? *found + ", " : std::string("Recordings found: "))

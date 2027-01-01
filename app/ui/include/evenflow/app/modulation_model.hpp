@@ -434,6 +434,10 @@ public:
     // one value for all notes.
     [[nodiscard]] std::string
     mapped_voices(const engine::ModulationDestination& destination) const;
+    // Whether the cable carries the voice of the most recent note only, though what it comes from
+    // has one for each (TOOL-74).
+    [[nodiscard]] bool mono(const engine::ModulationSource& source,
+                            const engine::ModulationDestination& destination) const;
     // The click on the control of any Destination while mapping, as those below. Ends the
     // workflow either way.
     std::string click(const engine::ModulationDestination& destination);

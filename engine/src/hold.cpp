@@ -82,6 +82,13 @@ public:
             stretch.rest();
         }
     }
+    [[nodiscard]] bool begins_anew() noexcept EVENFLOW_REALTIME override
+    {
+        held_ = 0.0;
+        follows_ = false;
+        left_ = 0;
+        return true;
+    }
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
     {
         const auto& was = static_cast<const CvHold&>(previous);
