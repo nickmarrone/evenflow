@@ -186,10 +186,10 @@ TEST_CASE("Random changes pitches with a chance, by no more than it may", "[engi
     CHECK(same < 1100);
     CHECK(std::set<int>(half.begin(), half.end())
           == std::set{55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65});
-    const auto up = with({{R::pitch, 2.0}, {R::pitch_chance, 100.0}, {R::pitch_direction, R::upward},
+    const auto up = with({{R::pitch, 2.0}, {R::pitch_chance, 100.0}, {R::pitch_direction, static_cast<double>(R::upward)},
                           {R::in_scale, 1.0}});
     CHECK(std::set<int>(up.begin(), up.end()) == std::set{62, 64});
-    const auto down = with({{R::pitch, 1.0}, {R::pitch_chance, 100.0}, {R::pitch_direction, R::downward}});
+    const auto down = with({{R::pitch, 1.0}, {R::pitch_chance, 100.0}, {R::pitch_direction, static_cast<double>(R::downward)}});
     CHECK(std::set<int>(down.begin(), down.end()) == std::set{59});
 }
 

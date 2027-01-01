@@ -117,7 +117,7 @@ TEST_CASE("Random never plays a note twice in a row, and Walk goes to one beside
     const std::vector<int> all{60, 62, 64, 65, 67};
     const auto played = [&](std::size_t order) {
         Rig rig(arpeggiator({{A::order, static_cast<double>(order)},
-                             {A::start_again, A::with_first_key}}));
+                             {A::start_again, static_cast<double>(A::with_first_key)}}));
         rig.play(five, 400 * sixteenth - block);
         return rig.pitches();
     };
@@ -140,7 +140,7 @@ TEST_CASE("The Arpeggiator has every rate, in notes and in time", "[engine][ARP-
     const std::vector<int> lengths{2, 3, 0, 4, 6, 9, 8, 12, 18, 16, 24, 36, 32, 48, 72, 64, 96, 144, 192};
     for (std::size_t n = 0; n < A::notes; ++n) {
         CAPTURE(n);
-        Rig rig(arpeggiator({{A::note, static_cast<double>(n)}, {A::start_again, A::with_first_key}}));
+        Rig rig(arpeggiator({{A::note, static_cast<double>(n)}, {A::start_again, static_cast<double>(A::with_first_key)}}));
         rig.play({{0, 60, 100}}, 5 * bar);
         const Notes heard = rig.starts();
         REQUIRE(heard.size() >= 3);
@@ -151,7 +151,7 @@ TEST_CASE("The Arpeggiator has every rate, in notes and in time", "[engine][ARP-
     }
     for (const double ms : {10.0, 125.0, 1000.0}) {
         CAPTURE(ms);
-        Rig rig(arpeggiator({{A::unit, A::by_time}, {A::milliseconds, ms}, {A::start_again, A::with_first_key}}));
+        Rig rig(arpeggiator({{A::unit, static_cast<double>(A::by_time)}, {A::milliseconds, ms}, {A::start_again, static_cast<double>(A::with_first_key)}}));
         rig.play({{100, 60, 100}}, 4 * bar);
         const Notes heard = rig.starts();
         REQUIRE(heard.size() >= 4);
@@ -300,7 +300,7 @@ TEST_CASE("A key between two steps waits for the next one, on the bars of the tr
 
 TEST_CASE("The steps stay on their ticks through a tempo ramp", "[engine][ARP-2][MFX-3]")
 {
-    Rig rig(arpeggiator({{A::start_again, A::with_first_key}, {A::swing, 60.0}}));
+    Rig rig(arpeggiator({{A::start_again, static_cast<double>(A::with_first_key)}, {A::swing, 60.0}}));
     std::vector<double> ticks; // where each block begins
     const Notes key{{0, 60, 100}};
     while (rig.tick < 8.0 * 4.0 * ticks_per_quarter_note) {

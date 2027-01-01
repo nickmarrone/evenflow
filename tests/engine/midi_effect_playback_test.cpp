@@ -88,7 +88,8 @@ struct Rig {
         for (const std::string& port : ports) {
             Layer layer;
             layer.name = port;
-            layer.devices.push_back(gear(port));
+            const Device on_port = gear(port); // by name: GCC 14 is wrong about it as a temporary
+            layer.devices.push_back(on_port);
             made.layers.push_back(std::move(layer));
         }
         stack_id = project.add_device(a, made);
