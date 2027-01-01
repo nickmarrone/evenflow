@@ -5,6 +5,7 @@
 // the one that plays (MID-10, MID-11).
 
 #include "note_odds.hpp"
+#include "pitch_set.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/controller_curve.hpp>
@@ -144,13 +145,15 @@ private:
     // The curves of the note that sounds at `pitch`, as the clip has them now; null if it has
     // none any more.
     [[nodiscard]] const NoteCurves* curves_of(const MidiClipNode& clip,
-                                              std::uint8_t pitch) const noexcept EVENFLOW_REALTIME;
+                                              std::uint8_t pitch) noexcept EVENFLOW_REALTIME;
+    // Finds in the clip what is still to be told of the curves of the note that sounds at
+    // `pitch`. An edit may have changed it, so it is looked up anew in each render().
+    void find_steps(const MidiClipNode& clip, std::uint8_t pitch) noexcept EVENFLOW_REALTIME;
     // Says where the curves of the notes that sound are at `cursor` (MPE-3), and when the next of
-    // them goes on.
-    void tell_expression(const MidiClipNode& clip, Tick cursor, std::uint32_t frame,
+    // them goes on. Both after find_steps().
+    void tell_expression(Tick cursor, std::uint32_t frame,
                          BlockNotes& out) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] std::optional<Tick>
-    next_expression(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Tick> next_expression() const noexcept EVENFLOW_REALTIME;
     // Its next pass is as if it had begun on that tick.
     void begin_pass(Tick began) noexcept EVENFLOW_REALTIME;
     // How loud the clip's `n`th note is at this pass; 0 if it does not play.
@@ -176,10 +179,16 @@ private:
         Tick starts = no_curves;
         Tick origin = 0;
         Tick told_to = 0;
+        // In the curves, within one render(); none if the clip has them no more.
+        const NoteCurves::Step* next = nullptr;
+        const NoteCurves::Step* end = nullptr;
+        // Where the note and that step were last, to look there first.
+        std::size_t note = 0;
+        std::size_t step = 0;
     };
     std::array<Expression, MidiNote::max_pitch + 1U> expressions_{};
     std::array<std::uint8_t, MidiNote::max_pitch + 1U> releases_{}; // of those that sound
-    std::size_t expressive_ = 0; // how many there are
+    PitchSet expressive_; // those that have one
     Tick anchor_clip_ = 0;
     Tick anchor_transport_ = 0;
     std::size_t next_note_ = 0; // that is not settled
@@ -192,7 +201,7 @@ private:
 
     // The notes sounding: the transport tick each ends on, or not_sounding.
     std::array<Tick, MidiNote::max_pitch + 1U> ends_at_ = make_not_sounding();
-    std::uint32_t sounding_ = 0;
+    PitchSet sounding_;
 
     static constexpr std::array<std::int16_t, MidiController::places> make_none_told() noexcept
     {

@@ -42,6 +42,8 @@ struct ControlMessages {
     // One of 14 bits takes two messages: ControlReader has them.
     [[nodiscard]] std::optional<double> position(const MidiMessage& message) const noexcept
         EVENFLOW_REALTIME;
+    // Whether a message of the control's can have this first byte after its status.
+    [[nodiscard]] bool can_start_with(std::size_t data) const noexcept;
 
     friend bool operator==(const ControlMessages&, const ControlMessages&) = default;
 };

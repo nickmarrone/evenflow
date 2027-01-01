@@ -107,6 +107,60 @@ TEST_CASE("A frozen track sounds as it did", "[engine][FRZ-1][FRZ-2][FRZ-3][acce
     CHECK(difference(launched, song.played(0, frames, true)) < below_90_db);
 }
 
+TEST_CASE("A track is rendered with the clips that it hears, and no others", "[engine][FRZ-6][PERF-24]")
+{
+    Frozen song;
+    Project& project = song.project;
+    const TrackId other = project.add_audio_track("Other");
+    const TrackId between = project.add_audio_track("Between");
+    for (const TrackId each : {other, between}) {
+        project.place_clip(each, song.clip, 0);
+    }
+    const auto hears = [&](TrackId track) {
+        const FreezePlan plan = freeze_plan(project, song.track, {});
+        const Project& rendered = plan.jobs.front().project;
+        REQUIRE(rendered.track(song.track).timeline.size() == 2);
+        REQUIRE(rendered.track(track).devices == project.track(track).devices);
+        return !rendered.track(track).timeline.empty();
+    };
+    CHECK_FALSE(hears(other));
+    CHECK_FALSE(hears(between));
+
+    SECTION("by a sidechain, through another track")
+    {
+        const DeviceId compressor =
+            project.add_device(song.track, EffectDevice::of(EffectKind::compressor));
+        project.set_device(song.track, compressor, &EffectDevice::sidechain,
+                           Sidechain{.source = between});
+        CHECK_FALSE(hears(other));
+        project.set_track_input(between, other);
+        CHECK(hears(other));
+        CHECK(hears(between));
+    }
+    SECTION("by a sidechain from a Group")
+    {
+        const TrackId group = project.group_tracks({other}, "Group");
+        const DeviceId compressor =
+            project.add_device(song.track, EffectDevice::of(EffectKind::compressor));
+        project.set_device(song.track, compressor, &EffectDevice::sidechain,
+                           Sidechain{.source = group});
+        CHECK(hears(other));
+        CHECK_FALSE(hears(between));
+    }
+    SECTION("by modulation")
+    {
+        (void)project.add_offset(LaunchSource{other}, TrackPanDestination{song.track}, 0.5);
+        CHECK(hears(other));
+        CHECK_FALSE(hears(between));
+    }
+    SECTION("all of them, once one moves what is the Project's")
+    {
+        (void)project.add_offset(LaunchSource{other}, CrossfaderDestination{}, 0.5);
+        CHECK(hears(other));
+        CHECK(hears(between));
+    }
+}
+
 TEST_CASE("The clips of a frozen track take their sound with them", "[engine][FRZ-4]")
 {
     Frozen song;

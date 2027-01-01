@@ -396,6 +396,7 @@ TimelineExport::State TimelineExport::render()
         if (cancelled_.load(std::memory_order_relaxed)) {
             return State::cancelled;
         }
+        const auto began = std::chrono::steady_clock::now();
         const RenderedChannels block = renderer.render(settings_.block_frames);
         while (const std::optional<Problem> problem = engine->pop_problem()) {
             if (problem->kind == ProblemKind::sandbox_late) {
@@ -406,6 +407,11 @@ TimelineExport::State TimelineExport::render()
         }
         more = files.add(block);
         progress_.store(files.progress(), std::memory_order_relaxed);
+        if (const double rests = rests_.load(std::memory_order_relaxed); rests > 0.0) {
+            constexpr std::chrono::duration<double> longest{0.1}; // it is to hear cancel() soon
+            const std::chrono::duration<double> worked = std::chrono::steady_clock::now() - began;
+            std::this_thread::sleep_for(std::min(rests * worked, longest));
+        }
     }
     written_ = files.finish();
     return State::done;

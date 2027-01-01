@@ -195,3 +195,28 @@ TEST_CASE("How a control picks up and what its steps are is kept", "[engine][MAP
     fine.control.number = 32;
     CHECK_THROWS_AS(m.project.add_controller_mapping(fine), std::invalid_argument);
 }
+
+TEST_CASE("No message of a control starts with a byte that is not among its own",
+          "[engine][MAP-1][PERF-21]")
+{
+    for (const ControlKind kind :
+         {ControlKind::control_change, ControlKind::fine_control_change, ControlKind::note,
+          ControlKind::pitch_bend, ControlKind::channel_pressure, ControlKind::program_change}) {
+        for (const int number : {0, 5, 31}) {
+            const ControlMessages control{.kind = kind, .number = static_cast<std::uint8_t>(number)};
+            for (int data = 0; data < 128; ++data) {
+                const auto first = static_cast<std::uint8_t>(data);
+                for (const MidiMessage& message :
+                     {MidiMessage::control_change(0, first, 1), MidiMessage::note_on(0, first, 1),
+                      MidiMessage::note_off(0, first), MidiMessage::pitch_bend(0, data),
+                      MidiMessage::channel_pressure(0, first),
+                      MidiMessage::program_change(0, first)}) {
+                    ControlReader reader;
+                    if (reader.hear(control, message).mine) {
+                        CHECK(control.can_start_with(message.data1));
+                    }
+                }
+            }
+        }
+    }
+}

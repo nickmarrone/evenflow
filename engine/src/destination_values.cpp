@@ -215,6 +215,13 @@ class Id {
 public:
     explicit Id(Part part) { add(static_cast<std::uint64_t>(part)); }
 
+    // That of a Destination alone.
+    static std::uint64_t of(const ModulationDestination& destination)
+    {
+        Id id;
+        return id.add(destination).value();
+    }
+
     Id& add(std::uint64_t value)
     {
         hash_ = (hash_ ^ value) * 0x9e3779b97f4a7c15U;
@@ -231,6 +238,8 @@ public:
     [[nodiscard]] std::uint64_t value() const { return hash_; }
 
 private:
+    Id() = default;
+
     template <typename Number>
         requires std::is_enum_v<Number>
     void add_fields(Number id)
@@ -446,9 +455,19 @@ DestinationValues::Index DestinationValues::add_macro(MacroId macro, double valu
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
                                                 const DestinationRange& range)
 {
-    controls_.push_back({.of = destinations_.size()});
+    const Index added = destinations_.size();
+    controls_.push_back({.of = added});
     destinations_.push_back({.id = destination, .range = range});
-    return destinations_.size() - 1;
+    next_reading_.push_back(none);
+    const auto [first, is_first] = places_.try_emplace(Id::of(destination), added);
+    if (!is_first) {
+        Index last = first->second;
+        while (next_reading_[last] != none) {
+            last = next_reading_[last];
+        }
+        next_reading_[last] = added;
+    }
+    return added;
 }
 
 DestinationValues::Index DestinationValues::add_reading(Index destination, std::uint64_t reading)
@@ -634,9 +653,7 @@ std::vector<DestinationValues::Index> DestinationValues::add_lane(const Automati
 
 void DestinationValues::set_by_hand(const ModulationDestination& destination)
 {
-    for (Destination& each : destinations_) {
-        each.by_hand = each.by_hand || each.id == destination;
-    }
+    for_each_reading(place_of(destination), [](Destination& each) noexcept { each.by_hand = true; });
 }
 
 std::vector<DestinationValues::Index>
@@ -1943,33 +1960,42 @@ void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVE
 void DestinationValues::take_over(const ModulationDestination& id, double setting) noexcept
     EVENFLOW_REALTIME
 {
-    for (Destination& each : destinations_) {
-        if (each.id == id && each.driven()) {
+    for_each_reading(place_of(id), [setting](Destination& each) noexcept EVENFLOW_REALTIME {
+        if (each.driven()) {
             const double travel = std::clamp(each.range.travel_of_setting(setting), 0.0, 1.0);
             each.each_control([travel](CvControl& control) noexcept EVENFLOW_REALTIME {
                 control.take_over(travel);
             });
         }
-    }
+    });
 }
 
-void DestinationValues::take_over_at(const ModulationDestination& id, double travel,
-                                     std::size_t after) noexcept EVENFLOW_REALTIME
+void DestinationValues::take_over_at(Index destination, double travel, std::size_t after) noexcept
+    EVENFLOW_REALTIME
 {
-    for (Destination& each : destinations_) {
-        if (each.id == id && each.driven()) {
+    for_each_reading(destination, [&](Destination& each) noexcept EVENFLOW_REALTIME {
+        if (each.driven()) {
             each.each_control([&](CvControl& control) noexcept EVENFLOW_REALTIME {
                 control.take_over(travel, static_cast<std::int64_t>(after));
             });
         }
-    }
+    });
 }
 
-std::optional<double> DestinationValues::stands_at(const ModulationDestination& id) const noexcept
+DestinationValues::Index
+DestinationValues::place_of(const ModulationDestination& destination) const noexcept
     EVENFLOW_REALTIME
 {
-    for (const Destination& each : destinations_) {
-        if (each.id == id && each.control != nullptr) {
+    const auto found = places_.find(Id::of(destination));
+    return found != places_.end() ? found->second : none;
+}
+
+std::optional<double> DestinationValues::stands_at(Index destination) const noexcept
+    EVENFLOW_REALTIME
+{
+    for (Index n = destination; n != none; n = next_reading_[n]) {
+        const Destination& each = destinations_[n];
+        if (each.control != nullptr) {
             if (each.control->held()) {
                 return each.control->held_at();
             }
@@ -1982,10 +2008,11 @@ std::optional<double> DestinationValues::stands_at(const ModulationDestination& 
     return std::nullopt;
 }
 
-bool DestinationValues::layered(const ModulationDestination& id) const noexcept EVENFLOW_REALTIME
+bool DestinationValues::layered(Index destination) const noexcept EVENFLOW_REALTIME
 {
-    for (const Destination& each : destinations_) {
-        if (each.id == id && each.control != nullptr) {
+    for (Index n = destination; n != none; n = next_reading_[n]) {
+        const Destination& each = destinations_[n];
+        if (each.control != nullptr) {
             return each.control->layered();
         }
     }
@@ -1995,20 +2022,20 @@ bool DestinationValues::layered(const ModulationDestination& id) const noexcept 
 std::optional<DestinationRange>
 DestinationValues::values_of(const ModulationDestination& id) const noexcept
 {
-    const auto found = std::ranges::find(destinations_, id, &Destination::id);
-    return found != destinations_.end() ? std::optional{found->range} : std::nullopt;
+    const Index found = place_of(id);
+    return found != none ? std::optional{destinations_[found].range} : std::nullopt;
 }
 
 void DestinationValues::release(const ModulationDestination& id,
                                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
 {
-    for (Destination& each : destinations_) {
-        if (each.id == id && each.control != nullptr) {
+    for_each_reading(place_of(id), [glide_frames](Destination& each) noexcept EVENFLOW_REALTIME {
+        if (each.control != nullptr) {
             each.each_control([glide_frames](CvControl& control) noexcept EVENFLOW_REALTIME {
                 control.release(static_cast<std::int64_t>(glide_frames));
             });
         }
-    }
+    });
 }
 
 void DestinationValues::run(std::size_t frames, const ModulationTime& time,

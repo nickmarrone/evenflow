@@ -262,7 +262,7 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
                 each.control(message, frame);
             }
         }
-        for (const TrackInstrument& each : out.instruments) {
+        for (const TrackInstrument& each : out.instruments_near(*sent_to_.instruments)) {
             if (each.track == *sent_to_.instruments && each.plays()) {
                 each.control(message.on_channel(sent_to_.channel), frame);
             }
@@ -352,7 +352,7 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
                 taken = true;
             }
         }
-        for (const TrackInstrument& each : out.instruments) {
+        for (const TrackInstrument& each : out.instruments_near(*sent_to_.instruments)) {
             if (each.track != *sent_to_.instruments || !each.plays()) {
                 continue;
             }
@@ -431,7 +431,7 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
     if (sent_to_.instruments) {
         // To all: the zones may have changed since it started, and one that did not get its
         // start does nothing (STK-23).
-        for (const TrackInstrument& each : out.instruments) {
+        for (const TrackInstrument& each : out.instruments_near(*sent_to_.instruments)) {
             if (each.track == *sent_to_.instruments) {
                 each.note_off(sent_to_.source, sent_to_.channel, pitch, frame, release);
             }

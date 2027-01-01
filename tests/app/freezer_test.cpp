@@ -6,12 +6,16 @@
 
 #include <evenflow/app/bouncer.hpp>
 #include <evenflow/app/freezer.hpp>
+#include <evenflow/app/render_queue.hpp>
 
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/freeze.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -112,6 +116,19 @@ TEST_CASE("A Group is frozen in the background with all that is in it, in one st
     CHECK_FALSE(rig.frozen(rig.one));
 }
 
+TEST_CASE("Tracks of one name that are frozen together each play their own sound", "[app][FRZ-9]")
+{
+    Rig rig;
+    (void)rig.editor.edit("Rename", [&] { rig.project.rename_track(rig.two, "One"); });
+    REQUIRE(rig.made.begin({rig.one, rig.two}).empty());
+    CHECK(rig.finish().empty());
+    CHECK(rig.files() == 3);
+    const auto file_of = [&](TrackId track) {
+        return rig.project.track(track).timeline.front().clip->frozen.value().file;
+    };
+    CHECK(file_of(rig.one) != file_of(rig.two));
+}
+
 TEST_CASE("Freezing is cancelled, by the user or an edit, and leaves nothing", "[app][FRZ-7]")
 {
     Rig rig;
@@ -133,6 +150,67 @@ TEST_CASE("Freezing is cancelled, by the user or an edit, and leaves nothing", "
     CHECK_FALSE(rig.made.running());
     CHECK_FALSE(rig.frozen(rig.one));
     CHECK(rig.files() == 0);
+}
+
+TEST_CASE("Several tracks are rendered side by side, as many as there is room for",
+          "[app][FRZ-7][PERF-24]")
+{
+    TempFolder folder;
+    TempFolder sources;
+    Project project{folder.path(), 4};
+    Engine engine; // which plays nothing, so that there is room for all
+    const auto file =
+        sources.write("Tone.wav", float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+    std::vector<RenderQueue::Job> jobs;
+    std::vector<TrackId> tracks;
+    std::vector<std::filesystem::path> files;
+    for (int n = 0; n < 3; ++n) {
+        tracks.push_back(project.add_audio_track("Tone"));
+        const TimelineClip tone = project.read_audio_clip(file, false, MediaStorage::copy);
+        project.place_clip(tracks.back(), tone, 0);
+        project.place_clip(tracks.back(), tone, 600 * bar); // it goes on for twenty minutes
+    }
+    for (const TrackId track : tracks) {
+        for (FreezeJob& job : freeze_plan(project, track, {.taken = files}).jobs) {
+            files.push_back(job.part.file);
+            jobs.push_back({std::move(job.project), std::move(job.settings), track});
+        }
+    }
+    REQUIRE(jobs.size() == 3);
+
+    RenderQueue queue(engine);
+    REQUIRE(queue.begin(std::move(jobs)).empty());
+    CHECK(queue.at_once() == 1);
+    CHECK(queue.rendering() == tracks[0]);
+    (void)queue.poll();
+    (void)queue.poll();
+    CHECK(queue.at_once() == std::min<std::size_t>(3, default_render_threads()));
+
+    SECTION("until all are done")
+    {
+        double before = 0.0;
+        RenderQueue::State state = RenderQueue::State::rendering;
+        while (state == RenderQueue::State::rendering) {
+            CHECK(queue.progress() >= before);
+            before = queue.progress();
+            state = queue.poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(state == RenderQueue::State::done);
+        for (std::size_t n = 0; n < tracks.size(); ++n) {
+            CHECK(queue.progress_of(tracks[n]) == 1.0);
+            CHECK(std::filesystem::exists(files[n]));
+        }
+    }
+    SECTION("or until they are cancelled, which leaves none of their files")
+    {
+        queue.cancel();
+        CHECK(queue.at_once() == 0);
+        CHECK_FALSE(queue.running());
+        for (const auto& each : files) {
+            CHECK_FALSE(std::filesystem::exists(each));
+        }
+    }
 }
 
 TEST_CASE("What cannot be frozen says why, and what may sound different too", "[app][FRZ-6]")

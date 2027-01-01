@@ -48,6 +48,19 @@ std::optional<double> ControlMessages::position(const MidiMessage& message) cons
     return std::nullopt;
 }
 
+bool ControlMessages::can_start_with(std::size_t data) const noexcept
+{
+    switch (kind) {
+    case ControlKind::control_change:
+    case ControlKind::note:
+    case ControlKind::program_change: return data == number;
+    case ControlKind::fine_control_change: return data == number || data == number + 32U;
+    case ControlKind::pitch_bend:
+    case ControlKind::channel_pressure: break; // it is a part of the value
+    }
+    return true;
+}
+
 std::vector<MidiMessage> messages_at(const ControlMessages& control, double position)
 {
     const auto channel = static_cast<std::uint8_t>(control.channel.value_or(1) - 1);

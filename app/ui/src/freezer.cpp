@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <filesystem>
 #include <utility>
 
 namespace evenflow::app {
@@ -48,6 +49,7 @@ std::string Freezer::begin(const std::vector<TrackId>& tracks)
     const bool one = all.size() == 1;
     std::vector<Part> parts;
     std::vector<RenderQueue::Job> jobs;
+    std::vector<std::filesystem::path> files;
     engine::Project from = project_;
     for (const TrackId id : all) {
         if (from.track(id).frozen) {
@@ -63,8 +65,10 @@ std::string Freezer::begin(const std::vector<TrackId>& tracks)
         engine::FreezePlan plan = engine::freeze_plan(
             from, id,
             {.sample_rate = engine_.prepared() ? engine_.device_rate() : 48'000,
-             .block_frames = engine_.device_block_frames()});
+             .block_frames = engine_.device_block_frames(),
+             .taken = files});
         for (engine::FreezeJob& job : plan.jobs) {
+            files.push_back(job.part.file);
             part.rendered.push_back(job.part);
             jobs.push_back({.project = std::move(job.project),
                             .settings = std::move(job.settings),

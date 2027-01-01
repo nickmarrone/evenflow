@@ -2377,7 +2377,8 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
                 passes_on = passes_on || node.mapping.passes_on;
             }
         }
-        for (ControllerNode& node : nodes) {
+        for (const std::size_t n : current->controllers_hearing(event.message)) {
+            ControllerNode& node = nodes[n];
             if (node.port != event.port) {
                 continue;
             }
@@ -2412,7 +2413,7 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
     const std::span<ControllerPlace> places = current->controller_places();
     for (std::size_t n = 0; n < nodes.size(); ++n) {
         ControllerNode& node = nodes[n];
-        const std::optional<double> stands = current->stands_at(node.mapping.destination);
+        const std::optional<double> stands = current->stands_at(node.place);
         const double way = node.to - node.from;
         places[n].stands.store(stands && way != 0.0
                                    ? std::clamp((*stands - node.from) / way, 0.0, 1.0)
@@ -2467,7 +2468,7 @@ void Engine::turn(RenderGraph& current, ControllerNode& node, double position, i
                : travel == node.to ? mapping.maximum
                                    : node.range.setting_at(travel);
     };
-    const std::optional<double> stands = current.stands_at(mapping.destination);
+    const std::optional<double> stands = current.stands_at(node.place);
     double travel = node.from + position * way;
     if (position == 1.0) {
         travel = node.to;
@@ -2507,12 +2508,13 @@ void Engine::turn(RenderGraph& current, ControllerNode& node, double position, i
     }
     node.value = setting(travel);
     node.number = ++controller_number_;
-    node.layered = current.layered(mapping.destination);
+    node.layered = current.layered(node.place);
     node.told = false;
     recorder_.tell_hand({.destination = mapping.destination, .value = node.value}, true, block);
     // In the graphs that fade out too.
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-        graph.take_over_at(mapping.destination, travel, frame);
+        graph.take_over_at(&graph == &current ? node.place : graph.place_of(mapping.destination),
+                           travel, frame);
     });
 }
 

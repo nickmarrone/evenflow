@@ -1661,14 +1661,15 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
                          (destinations_.sounding(voices) & ~known) | plays);
         track.playing.voices.begin_block();
     }
-    const NoteOutputs out{.ports = dealing_.ports,
-                          .instruments = instruments,
-                          .pitch_gates = track.pitch_gate_voices,
-                          .tape = &track.notes_sent,
-                          .voices = replaced_ ? nullptr : &track.playing.voices,
-                          .tuning = track.tuning,
-                          .bend_range = track.bend_range,
-                          .mpe = track.mpe_output};
+    NoteOutputs out{.ports = dealing_.ports,
+                    .instruments = instruments,
+                    .pitch_gates = track.pitch_gate_voices,
+                    .tape = &track.notes_sent,
+                    .voices = replaced_ ? nullptr : &track.playing.voices,
+                    .tuning = track.tuning,
+                    .bend_range = track.bend_range,
+                    .mpe = track.mpe_output};
+    out.keep_near(track.midi_destination.instruments);
     if (replaced_) {
         // The notes of a track the edit removed end where they were sent.
         track.playing.notes.end_all(out);
@@ -2653,11 +2654,18 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             }
         }
     }
-    for (ControllerNode& node : controllers_) {
-        for (const ControllerNode& old : previous.controllers_) {
-            if (old.mapping.id == node.mapping.id
-                && old.mapping.destination == node.mapping.destination) {
-                node.take_over_from(old);
+    // Mostly the same ones in the same order, so each search starts after the one found last.
+    for (std::size_t next = 0; ControllerNode& node : controllers_) {
+        const std::size_t count = previous.controllers_.size();
+        for (std::size_t n = 0; n < count; ++n) {
+            const std::size_t place = (next + n) % count;
+            const ControllerNode& old = previous.controllers_[place];
+            if (old.mapping.id == node.mapping.id) {
+                if (old.mapping.destination == node.mapping.destination) {
+                    node.take_over_from(old);
+                }
+                next = place + 1;
+                break;
             }
         }
     }

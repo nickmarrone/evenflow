@@ -63,11 +63,21 @@ double HalfbandFir::Row::ago(std::size_t count) const noexcept EVENFLOW_REALTIME
 double HalfbandFir::filtered(const Row& row) const noexcept EVENFLOW_REALTIME
 {
     const double* const values = row.values.data() + row.write;
-    double sum = 0.0;
-    for (std::size_t n = 0; n < weights_.size(); ++n) { // it is the same from both ends
-        sum += weights_[n] * values[n];
+    const double* const weights = weights_.data(); // the same from both ends
+    const std::size_t count = weights_.size();
+    // Four sums side by side, as a compiler may not change the order of one.
+    std::array<double, 4> sums{};
+    std::size_t at = 0;
+    for (; at + sums.size() <= count; at += sums.size()) {
+        for (std::size_t n = 0; n < sums.size(); ++n) {
+            sums[n] += weights[at + n] * values[at + n];
+        }
     }
-    return sum;
+    double rest = 0.0;
+    for (; at < count; ++at) {
+        rest += weights[at] * values[at];
+    }
+    return (sums[0] + sums[2]) + (sums[1] + sums[3]) + rest;
 }
 
 std::array<double, 2> HalfbandFir::up(double in) noexcept EVENFLOW_REALTIME

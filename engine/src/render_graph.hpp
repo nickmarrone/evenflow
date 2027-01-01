@@ -852,6 +852,7 @@ struct HardwareNode {
 // A control that moves a parameter (MAP-1), on a port that is there and has Remote on.
 struct ControllerNode {
     ControllerMapping mapping{};
+    DestinationValues::Index place = 0; // of its Destination, in its own graph
     std::size_t port = 0;
     DestinationRange range{};
     double from = 0.0; // the travel at its ends
@@ -1227,17 +1228,22 @@ public:
         destinations_.release(destination, glide_frames);
     }
     // Audio thread: by a controller (MAP-5), `after` frames into the block.
-    void take_over_at(const ModulationDestination& destination, double travel,
+    void take_over_at(DestinationValues::Index destination, double travel,
                       std::size_t after) noexcept EVENFLOW_REALTIME
     {
         destinations_.take_over_at(destination, travel, after);
     }
-    [[nodiscard]] std::optional<double> stands_at(const ModulationDestination& destination)
+    [[nodiscard]] DestinationValues::Index
+    place_of(const ModulationDestination& destination) const noexcept EVENFLOW_REALTIME
+    {
+        return destinations_.place_of(destination);
+    }
+    [[nodiscard]] std::optional<double> stands_at(DestinationValues::Index destination)
         const noexcept EVENFLOW_REALTIME
     {
         return destinations_.stands_at(destination);
     }
-    [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
+    [[nodiscard]] bool layered(DestinationValues::Index destination) const noexcept
         EVENFLOW_REALTIME
     {
         return destinations_.layered(destination);
@@ -1255,6 +1261,12 @@ public:
     [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
     {
         return controllers_;
+    }
+    // Places in controllers(), in their order, of those that this message can be for.
+    [[nodiscard]] std::span<const std::size_t>
+    controllers_hearing(const MidiMessage& message) const noexcept EVENFLOW_REALTIME
+    {
+        return controllers_by_number_[message.data1 % controllers_by_number_.size()];
     }
     // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
     [[nodiscard]] std::optional<double>
@@ -1552,6 +1564,8 @@ private:
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
     std::vector<ControllerPlace> controller_places_;
+    // For each first byte of a message.
+    std::array<std::vector<std::size_t>, 128> controllers_by_number_;
     std::vector<TriggerNode> triggers_;
     std::vector<PadNode> pads_;
     std::vector<std::uint8_t> midi_inputs_mpe_; // whether each is set to MPE, the same

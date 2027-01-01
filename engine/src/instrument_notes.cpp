@@ -414,6 +414,12 @@ void InstrumentNotes::add_sounding(const Event& event, std::uint32_t offset) noe
         }
     }
     if (place != nullptr) {
+        if (sounds_ == 0) {
+            sounds_from_ = event.from;
+        } else if (sounds_from_ != event.from) {
+            sounds_from_.reset();
+        }
+        sounds_ += place->in_use ? 0 : 1;
         *place = {.in_use = true,
                   .started = true,
                   .offset = offset,
@@ -447,6 +453,10 @@ void InstrumentNotes::follow(TrackId from, const NoteVoices& voices,
                              std::bitset<NoteVoices::count>& known,
                              std::bitset<NoteVoices::count>& plays) noexcept EVENFLOW_REALTIME
 {
+    // Every track asks every Instrument, and most of those play for one track only.
+    if (sounds_ == 0 || (sounds_from_ && *sounds_from_ != from)) {
+        return;
+    }
     for (Sounding& each : sounding_) {
         if (!each.in_use || each.from != from) {
             continue;
@@ -454,6 +464,7 @@ void InstrumentNotes::follow(TrackId from, const NoteVoices& voices,
         const NoteVoices::Voice& voice = voices.voice(each.voice);
         if (!voice.in_use || voice.began != each.began) {
             each.in_use = false;
+            --sounds_;
         } else if (tells_ends_) {
             known[each.voice] = true;
             plays[each.voice] = plays[each.voice] || !each.ended;

@@ -60,6 +60,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace evenflow::engine {
@@ -346,14 +347,16 @@ public:
     // units, from where it is, and they wait. Its further readings with it. Nothing if it is
     // not here, or has neither.
     // The same at a travel, so many frames into the next run (MAP-10).
-    void take_over_at(const ModulationDestination& destination, double travel,
-                      std::size_t after) noexcept EVENFLOW_REALTIME;
+    void take_over_at(Index destination, double travel, std::size_t after) noexcept
+        EVENFLOW_REALTIME;
     // The travel of its Base Value now, where a hand is taking it included. None before the
     // first block, or if a hand cannot move it.
-    [[nodiscard]] std::optional<double> stands_at(const ModulationDestination& destination)
-        const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<double> stands_at(Index destination) const noexcept
+        EVENFLOW_REALTIME;
     // Whether anything but a hand sets it now.
-    [[nodiscard]] bool layered(const ModulationDestination& destination) const noexcept
+    [[nodiscard]] bool layered(Index destination) const noexcept EVENFLOW_REALTIME;
+    // Where it is, for these three, which take what it gives; `none` if it is not here.
+    [[nodiscard]] Index place_of(const ModulationDestination& destination) const noexcept
         EVENFLOW_REALTIME;
     // Its values; none if it is not here.
     [[nodiscard]] std::optional<DestinationRange>
@@ -680,7 +683,19 @@ private:
         EVENFLOW_REALTIME;
 
     std::vector<Source> sources_;
+    // Calls function(Destination&) for the one at `first` and its further readings.
+    template <typename Function>
+    void for_each_reading(Index first, Function function) noexcept EVENFLOW_REALTIME
+    {
+        for (Index n = first; n != none; n = next_reading_[n]) {
+            function(destinations_[n]);
+        }
+    }
+
     std::vector<Destination> destinations_;
+    // The first with each id, by a hash of that, and from each to the next with the same.
+    std::unordered_map<std::uint64_t, Index> places_;
+    std::vector<Index> next_reading_;
     std::vector<Control> controls_; // as many as destinations_
     std::vector<Connection> connections_;
     std::vector<std::size_t> stages_; // of the users
