@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 15;
+inline constexpr std::uint32_t version = 16;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -108,6 +108,10 @@ struct EditRecord {
     std::uint32_t load; // the request that filled the slot, see Shared::load
     PluginEdit edit;
 };
+
+// Of Shared::crashed, where it is no slot.
+inline constexpr std::uint32_t crashed_none = 0xffff'ffff;
+inline constexpr std::uint32_t crashed_elsewhere = 0xffff'fffe;
 
 // One plugin instance to run in a block.
 struct Entry {
@@ -216,9 +220,12 @@ struct Sandbox::Shared {
     alignas(64) std::atomic<std::uint32_t> broken[Sandbox::slot_capacity];
 
     // ---- What runs ----
-    // The slot whose plugin runs in the block now, or slot_capacity for none: it stays what
-    // it was if that hangs or ends the process. The Sandbox's audio thread writes it.
-    alignas(64) std::atomic<std::uint32_t> running;
+    // Nonzero for each slot whose plugin runs in the block now: it stays so if that hangs or
+    // ends the process. The thread that runs it writes it.
+    alignas(64) std::atomic<std::uint32_t> running[Sandbox::slot_capacity];
+    // Written as the process crashes, as others may run beside the one that does: the slot
+    // whose plugin ran on that thread, or crashed_elsewhere. Else crashed_none.
+    alignas(64) std::atomic<std::uint32_t> crashed;
 
     // ---- Editors ----
     // The editor of the plugin in each slot: editor_none or the others. The

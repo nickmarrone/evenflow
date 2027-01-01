@@ -23,6 +23,7 @@
 #include "host/scoped_log.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -259,6 +260,48 @@ TEST_CASE("Every plugin of a crashed Sandbox is crashed, and each is reloaded on
 
     // Nothing is reloaded that has not crashed.
     CHECK_FALSE(rig.engine.plugins().reload({{.device = one}, {.device = DeviceId{9999}}}));
+}
+
+TEST_CASE("Of plugins that play side by side only the one that crashes is named",
+          "[engine][PLG-11][PLG-12][TEST-5][test_plugins]")
+{
+    const double mode = GENERATE(0.0, 1.0); // it gives up, or writes where it may not
+    Rig rig(hosting(SandboxMode::shared, 250ms));
+    std::vector<DeviceId> instruments;
+    std::vector<std::pair<TrackId, ClipId>> clips;
+    for (std::size_t n = 0; n < 6; ++n) {
+        const TrackId track = n == 0 ? rig.notes : rig.project.add_midi_track("More");
+        instruments.push_back(rig.project.set_instrument(track, found_plugin(tp::Kind::crash)));
+        const ClipId clip = rig.project.create_midi_clip(track, 0).id;
+        // Many voices, so that the others are still at it when one crashes.
+        for (std::uint8_t pitch = 20; pitch < 100; ++pitch) {
+            rig.project.add_midi_note(clip, MidiNote{.pitch = pitch,
+                                                     .start = 0,
+                                                     .length = ticks_per_quarter_note,
+                                                     .velocity = 100});
+        }
+        if (n == 3) {
+            rig.project.add_midi_note(
+                clip, MidiNote{.pitch = static_cast<std::uint8_t>(tp::crash_note_key),
+                               .start = ticks_per_quarter_note / 8,
+                               .length = ticks_per_quarter_note / 8,
+                               .velocity = 100});
+        }
+        clips.emplace_back(track, clip);
+    }
+    rig.play();
+    REQUIRE(rig.engine.plugins().sandbox_processes().size() == 1);
+    REQUIRE(rig.engine.plugins().set_parameter(instruments[3], tp::param_crash_mode, mode));
+    (void)rig.render(block);
+    CHECK(rig.engine.plugins().running_now().empty());
+    for (const auto& [track, clip] : clips) {
+        REQUIRE(rig.engine.launch_clip(track, clip));
+    }
+    (void)rig.render(12 * block);
+    REQUIRE(tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "crash").size() == 1);
+    CHECK(rig.engine.plugins().running_now() == std::vector{instruments[3]});
+    REQUIRE(rig.take_in_crash());
+    CHECK(rig.engine.plugins().crashed().size() == instruments.size());
 }
 
 TEST_CASE("A reload and another hosting take effect at the engine's next poll",

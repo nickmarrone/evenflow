@@ -326,7 +326,8 @@ public:
     // its deadline again and again (count_block(), PLG-12). Never false again.
     [[nodiscard]] bool failed() noexcept;
     // Whether the plugin in `slot` is in the middle of a block: where that does not end, or
-    // the process has ended, it is the one at fault. No round trip.
+    // the process has ended, it is at fault. Plugins run side by side, but of a crash only the
+    // one that did it is told. No round trip.
     [[nodiscard]] bool runs_now(SandboxSlot slot) const noexcept;
     // Ends the process at once, without asking it: for one that has failed. A
     // request in flight then throws SandboxError, and later ones do too.
