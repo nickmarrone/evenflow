@@ -1,0 +1,40 @@
+# Milestone 5: effects, MIDI effects, a note that bends, and the browser.
+# with: SOUND
+resize Untitled - Evenflow to 2880,1800
+drop Grid > slot:Audio 1, 1 = Beat.wav
+click Grid > track:Audio 1
+click Show the chain
+click Chain > + Device
+pick Saturator
+set Chain > slider:Drive = 18
+at Grid > slot:Audio 1, 1 by 20,24
+click Grid > track:Audio 1
+click Show the chain
+pause 900
+picture effect-saturator.png of Chain > component:Effect 1
+click Chain > component:Effect 1 > Power
+click Chain > + Device
+pick Limiter
+set Chain > Effect 2 settings > slider:Gain = 12
+pause 2500
+picture effect-limiter.png of Chain > component:Effect 2
+press space
+
+click Grid > button:+ Track
+pick Add MIDI Track
+wait Grid > track:MIDI 1
+drop Grid > slot:MIDI 1, 1 = Chords.mid
+click Grid > slot:MIDI 1, 1
+click component:Clip > note:C4 at 0.00
+click component:Clip > Note below the notes
+wait component:Clip > Points: Bend
+double-at component:Clip > Points: Bend by 4,87
+double-at component:Clip > Points: Bend by 260,87
+double-at component:Clip > Points: Bend by 400,45
+double-at component:Clip > Points: Bend by 524,45
+picture note-bend.png of Lower area
+
+press ctrl+alt+b
+click Browser > button:Devices
+pause 300
+picture browser.png of component:Browser

@@ -56,6 +56,8 @@ What you move onto other clips takes their place. Nothing changes until you let 
 
 ### Places
 
+![Two places above the song](pictures/places.png)
+
 A place is a flag on the ruler with a name, such as *Chorus*. Right-click the ruler and choose **Add place here**, or press Ctrl+Alt+P to add one at the position, also while it plays.
 
 Click a flag to go there. While the song plays, Evenflow waits for the next launch quantization, and the flag shows that it waits. Ctrl+Alt+Page Down and Ctrl+Alt+Page Up go to the next and the previous one. Beside the Grid, the places are listed under the next change.

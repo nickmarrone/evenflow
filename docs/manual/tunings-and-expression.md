@@ -33,6 +33,8 @@ If an Instrument cannot give each note its own, all of them follow the newest no
 
 They are recorded with the notes. To see and edit them, open the clip and choose **Note** below the notes, then *Bend*, *Pressure* or *Slide*. The points belong to the selected note, and the bend also shows as a line over the notes. **Thin** and **Clear**, under **Expression** in the menu of the notes, work on all that are selected.
 
+![The middle note of a chord bends up](pictures/note-bend.png)
+
 ### On the modular
 
 The pitch and gate device adds each note's bend to the pitch of its voice, and can send **Pressure** and **Slide** to outputs of their own. All of them, and the speed at which a key was let go, can also [modulate each voice](modulation.md).

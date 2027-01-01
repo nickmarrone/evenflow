@@ -85,6 +85,8 @@ It can move by itself. **Envelope** opens or, below 0, closes it by how loud the
 
 ## Limiter
 
+![The limiter](pictures/effect-limiter.png)
+
 Keeps the sound below **Ceiling**, whatever comes. Turn **Gain** up to make a mix louder, and watch in the graph how much is taken off. Put it last on **Main**.
 
 **Auto Release** finds its own speed. **Between Samples** also catches peaks that only appear once the sound is analogue. **Link** turns both sides down together, so that the picture does not move.
@@ -99,6 +101,8 @@ Lets sound through only while it is louder than **Threshold**, for example to ke
 - It can listen to another track, as the [compressor](#compressor) can. Whether it is open is also a gate for [CV](cv-modules.md).
 
 ## Saturator
+
+![The saturator](pictures/effect-saturator.png)
 
 Adds warmth, and with more **Drive** dirt. **Curve** chooses the kind, and **Bias** adds even harmonics. **Colour** drives the lows or the highs harder. With **Same Loudness** on, more drive does not mean louder, so you can compare fairly.
 

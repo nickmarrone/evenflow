@@ -1,0 +1,25 @@
+# Milestone 5, in a song: mapping, the crossfader, a frozen track and places.
+# with: SOUND SONG
+resize Untitled - Evenflow to 2880,1800
+menu File > Open...
+answer Open a Project folder = Song
+wait Grid > track:Bass
+press ctrl+t
+wait Timeline > track:Bass
+press ctrl+alt+p
+wait Timeline > Places > place:Place 1
+at Timeline > Ruler by 392,72
+press ctrl+alt+p
+wait Timeline > Places > place:Place 2
+picture places.png of Timeline
+press ctrl+t
+click Transport > Map controllers
+wait Mappings > Nothing mapped
+picture mappings.png of window:Song - Evenflow
+press escape
+right-click Grid > track:Drums
+pick Freeze
+wait Mixer > component:Kick: Frozen
+click Grid > track:Kick
+wait Chain > component:Frozen
+picture frozen.png of Lower area

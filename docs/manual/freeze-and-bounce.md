@@ -8,6 +8,8 @@ Right-click the name of a track and choose **Freeze**. Evenflow renders its clip
 
 You can still launch its clips and arrange them on the Timeline, and the fader, pan, Sends and their automation go on working. To change a note or a Device, choose **Unfreeze**: everything is as it was.
 
+![The chain of a frozen track](pictures/frozen.png)
+
 - Select several tracks, or a Group, to freeze them together.
 - If you change the tempo, the frozen sound no longer fits. The card **Frozen** in the chain then offers **Freeze again**.
 - What comes from other tracks, such as a sidechain, is rendered as it is when only what it needs plays. The card says when that may sound different.

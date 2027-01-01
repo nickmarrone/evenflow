@@ -10,6 +10,8 @@ Knobs, faders, pads and pedals can work Evenflow. Any controller that sends MIDI
 4. Click what you want to move, such as a fader or a filter's **Frequency**, and turn the knob.
 5. Map the next one the same way. **Done** or Escape ends it.
 
+![The window while controllers are mapped](pictures/mappings.png)
+
 One knob can move several things: map it to each. Something that is mapped no longer reaches the tracks as MIDI.
 
 A mapping belongs to the Project. If the controller is missing, its mappings are kept, and work again once it is there.

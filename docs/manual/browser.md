@@ -4,6 +4,8 @@ Press Ctrl+Alt+B, or choose **View > Browser**. It opens at the left, and you ca
 
 It has **Sounds**, **Devices**, **Plugins**, **Presets**, **Grooves**, **Tunings** and **This Project**, which lists the audio files in use and goes to where they are.
 
+![The browser with its Devices](pictures/browser.png)
+
 ## Find sounds
 
 Click **+ Folder** and choose a folder with your sounds. Evenflow looks only in folders that you add. It lists them in the background, and notices when something changes in them.

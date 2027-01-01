@@ -131,6 +131,10 @@ void work(AppWindow& app, const std::string& step)
         const auto [path, by] = split(rest, " by ");
         const auto [x, y] = split(by, ",");
         app.click_at(path_of(path), {std::stoi(x), std::stoi(y)});
+    } else if (verb == "double-at") { // double-at <path> by <x>,<y>
+        const auto [path, by] = split(rest, " by ");
+        const auto [x, y] = split(by, ",");
+        app.double_click_at(path_of(path), {std::stoi(x), std::stoi(y)});
     } else if (verb == "scroll") {
         const auto [path, notches] = split(rest, " by ");
         app.scroll(path_of(path), std::stoi(notches));
