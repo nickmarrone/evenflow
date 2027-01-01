@@ -805,6 +805,17 @@ void PluginHost::end_compile() noexcept
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
     prune_cells();
     changed_ = false;
+    play_in_time(block_time_); // those that are new too
+}
+
+void PluginHost::play_in_time(std::chrono::nanoseconds block) noexcept
+{
+    block_time_ = block;
+    for (const Entry& entry : entries_) {
+        if (entry.plugin != nullptr) {
+            entry.plugin->sandbox().play_in_time(block);
+        }
+    }
 }
 
 std::shared_ptr<HostedPlugin> PluginHost::find(DeviceId device) const

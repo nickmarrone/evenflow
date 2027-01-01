@@ -20,6 +20,14 @@ namespace evenflow::engine {
 // Not real-time safe: call it when the thread starts.
 bool request_realtime_priority(std::chrono::nanoseconds block) noexcept;
 
+// The same for a thread that runs plugins, in a process that does nothing else. A plugin may
+// run on for longer than a real-time thread is allowed to: on Linux the thread then goes back
+// to the ordinary priority, where the kernel would end the process. For this it takes the
+// process's SIGXCPU.
+//
+// Not real-time safe.
+bool request_plugin_priority(std::chrono::nanoseconds block) noexcept;
+
 // How long a thread with that priority may run on before it must wait, and for
 // how long at least: well inside what RealtimeKit allows.
 struct RealtimeRest {

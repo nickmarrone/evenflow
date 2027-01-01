@@ -145,6 +145,11 @@ void Engine::prepare(const AudioFormat& format)
                               .realtime = format.realtime,
                               .fade_frames = fade_frames_,
                               .ramp_frames = ramp_frames_});
+    plugins_.play_in_time(
+        format.realtime
+            ? std::chrono::nanoseconds(std::llround(
+                  1.0e9 * static_cast<double>(std::max(format.max_block_frames, 1U)) / rate))
+            : std::chrono::nanoseconds::zero());
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
     // Plugins are activated for the rate and block size too.
     if ((rate_changed || capacity_changed) && compiled_project_) {

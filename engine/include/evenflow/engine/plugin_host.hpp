@@ -379,6 +379,9 @@ private:
     // Lets go of the instances of plugins the compile did not resolve: each
     // unloads once no graph holds it either.
     void end_compile() noexcept;
+    // A device waits for each block, which lasts so long (Sandbox::play_in_time()), or for
+    // none: 0.
+    void play_in_time(std::chrono::nanoseconds block) noexcept;
     // Takes in what happened in the Sandboxes since the last call: what each load
     // that finished made is now the instance of its device (or, if it failed, its
     // device is missing), and a plugin may report another latency than the one
@@ -498,6 +501,7 @@ private:
     std::vector<Entry> entries_;
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
+    std::chrono::nanoseconds block_time_{};
     // Last: it ends before anything the loads use.
     std::unique_ptr<BackgroundWorker> loader_;
 };
