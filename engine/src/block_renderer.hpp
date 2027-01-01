@@ -132,6 +132,7 @@ private:
     std::atomic<std::size_t> band_listened_{0};
 
     double seconds_per_frame_ = 0.0;
+    std::size_t whole_frames_ = 0; // of a device's block, as far as it is rendered in one go
     std::size_t fade_frames_ = 1;
     std::size_t ramp_frames_ = 1;
     std::size_t meter_slot_frames_ = 1;

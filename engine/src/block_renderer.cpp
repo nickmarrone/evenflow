@@ -91,6 +91,7 @@ void BlockRenderer::prepare(const Format& format)
     const double rate = format.sample_rate;
     recent_transport_.clear();
     seconds_per_frame_ = 1.0 / rate;
+    whole_frames_ = std::min<std::size_t>(format.block_frames, Sandbox::max_block_frames);
     fade_frames_ = format.fade_frames;
     ramp_frames_ = format.ramp_frames;
     meter_slot_frames_ = LevelMeter::slot_frames_for(rate);
@@ -143,7 +144,8 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                      .pool = pool_.get(),
                      .performance = performance_,
                      .meter_slot_frames = meter_slot_frames_,
-                     .inputs = {.channels = inputs, .first = first}};
+                     .inputs = {.channels = inputs, .first = first},
+                     .whole_frames = whole_frames_};
     // How far stretched clips move on in their clips with each frame (AUD-10).
     Pace pace = Pace(transport.rate(), transport.song(), transport.start(),
                            transport.loop())

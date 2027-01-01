@@ -6,6 +6,7 @@ So a step is begun as soon as it is known. After a block, each clip that has too
 
 - **No latency.** A step uses audio of the clip that is known already, so it is only done earlier.
 - **Never more than one step ahead.** The step is taken at the tempo at the end of the block before. After a change of tempo one step can therefore still be at the old tempo, and the correction that keeps a clip on its tick makes up for it (AUD-33). More steps ahead would be late for longer.
+- **Enough is enough for a whole block.** A ramp cuts a block in two where its tempo changes ([ADR 0018](0018-tempo-ramps-in-steps.md)). Also after a short last part, a clip looks whether it has sound for a whole block of the device, as that is what comes next.
 - **The result does not depend on time or threads.** Whether a clip leaves a step, and which, follows from its position alone. Who does it and when does not matter, so live play, an export and any number of render threads give the same samples.
 - **The CPU load counts the work ahead,** from the end of a block to the end of its last step, so that it still says how much room is left. Dropouts are still blocks that were late (RT-4).
 

@@ -172,7 +172,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
-| PERF-8 | The benchmark `timeline-song` |
+| PERF-8 | The benchmark `timeline-song`, `engine/launch_preparation_test.cpp` |
 | PERF-9 | The benchmarks `timeline-loop` and `timeline-locate` |
 | PERF-10 | The benchmark `timeline-edits` |
 | PERF-11 | The benchmark `timeline-export` |
