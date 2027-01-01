@@ -120,6 +120,30 @@ TEST_CASE("Each curve is what its integral says, goes through 0 as steeply as th
     }
 }
 
+TEST_CASE("The integrals of the curves are exact wherever they are looked up", "[engine][FX-9][PERF-22]")
+{
+    const double quarter = std::numbers::pi / 2.0;
+    const auto soft = [](double x) { return std::log(std::cosh(x)); };
+    const auto tape = [quarter](double x) {
+        return (x * std::atan(quarter * x)
+                - std::log(1.0 + quarter * quarter * x * x) / (2.0 * quarter)) / quarter;
+    };
+    const auto tube = [&](double x) { return x > 0.0 ? x + std::exp(-x) - 1.0 : soft(x); };
+    double most = 0.0;
+    // Between the places that are kept, beyond the last, and on both sides of it.
+    for (double x = -12.0; x < 12.0; x += 0.000'937) {
+        most = std::max({most, std::abs(shape_integral(ShapeCurve::soft, x) - soft(x)),
+                         std::abs(shape_integral(ShapeCurve::tape, x) - tape(x)),
+                         std::abs(shape_integral(ShapeCurve::tube, x) - tube(x))});
+    }
+    for (const double edge : {-8.0, 8.0}) {
+        for (const double x : {std::nextafter(edge, 0.0), edge, std::nextafter(edge, 2.0 * edge)}) {
+            most = std::max(most, std::abs(shape_integral(ShapeCurve::soft, x) - soft(x)));
+        }
+    }
+    CHECK(most < 1.0e-10);
+}
+
 TEST_CASE("What folds back is 80 dB below a tone driven by 12 dB",
           "[engine][FX-9][SAT-1][DST-1][TEST-27]")
 {

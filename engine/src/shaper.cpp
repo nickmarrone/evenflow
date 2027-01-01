@@ -5,6 +5,7 @@
 #include <evenflow/engine/effects.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -42,7 +43,9 @@ double shape_of(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
     }
 }
 
-double shape_integral(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
+namespace {
+
+double worked_out(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
 {
     constexpr double quarter = std::numbers::pi / 2.0;
     switch (curve) {
@@ -61,6 +64,64 @@ double shape_integral(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
     }
     case ShapeCurve::sine: return 1.0 - std::cos(x);
     default: return log_cosh(x);
+    }
+}
+
+// The integral of a curve that takes logarithms, at places so close together that a cubic
+// between two of them, which has the curve itself as its slope, is right to 1e-10.
+class IntegralTable {
+public:
+    explicit IntegralTable(std::size_t curve) : curve_(curve)
+    {
+        for (std::size_t n = 0; n < points_.size(); ++n) {
+            const double x = static_cast<double>(n) / per_one - reach;
+            points_[n] = {.integral = worked_out(curve, x), .slope = shape_of(curve, x) / per_one};
+        }
+    }
+    [[nodiscard]] double at(double x) const noexcept EVENFLOW_REALTIME
+    {
+        if (!(std::abs(x) < reach)) {
+            return worked_out(curve_, x);
+        }
+        const double place = (x + reach) * per_one;
+        const auto n = static_cast<std::size_t>(place);
+        const double t = place - static_cast<double>(n);
+        const Point& a = points_[n];
+        const Point& b = points_[n + 1];
+        const double rise = b.integral - a.integral;
+        return a.integral
+               + t * (a.slope + t * (3.0 * rise - 2.0 * a.slope - b.slope
+                                     + t * (a.slope + b.slope - 2.0 * rise)));
+    }
+
+private:
+    static constexpr double reach = 8.0;
+    static constexpr double per_one = 128.0;
+    struct Point {
+        double integral = 0.0;
+        double slope = 0.0; // from here to the next, as if it went on so
+    };
+    std::size_t curve_;
+    // One more than there are, as the last place may be rounded up to the end.
+    std::array<Point, static_cast<std::size_t>(2.0 * reach * per_one) + 2> points_{};
+};
+
+// Made before anything plays.
+const IntegralTable soft_table{ShapeCurve::soft};
+const IntegralTable tape_table{ShapeCurve::tape};
+const IntegralTable tube_table{ShapeCurve::tube};
+
+} // namespace
+
+double shape_integral(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
+{
+    switch (curve) {
+    case ShapeCurve::tape: return tape_table.at(x);
+    case ShapeCurve::tube: return tube_table.at(x);
+    case ShapeCurve::hard:
+    case ShapeCurve::fold:
+    case ShapeCurve::sine: return worked_out(curve, x);
+    default: return soft_table.at(x);
     }
 }
 
