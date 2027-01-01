@@ -42,12 +42,22 @@ struct VoiceSource {
 // The gate is on
 // while the voice's note is held; for what has no voices, while any note of the track is, and
 // each note strikes it (TOOL-47).
-enum class NoteValue : std::uint8_t { velocity, pitch, random, gate };
+enum class NoteValue : std::uint8_t {
+    velocity,
+    pitch,
+    random,
+    gate,
+    bend,
+    pressure,
+    slide,
+    release
+};
 
 // One of them as a Modulation Source, a value for each voice. The velocity is unipolar:
 // from 0 for velocity 1 to 1 for velocity 127. The pitch is bipolar: 0 at note 60, and -1
 // and +1 five octaves below and above it, where it stays beyond. The random value is
-// bipolar, and drawn when the note starts.
+// bipolar, and drawn when the note starts. Of its expression (MPE-7) the bend is bipolar on the
+// scale of the pitch, the others unipolar; so is its release velocity, which is 0 until then.
 struct NoteValueSource {
     static constexpr int middle_pitch = 60;
     static constexpr double pitch_octaves = 5.0;
@@ -102,7 +112,8 @@ using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteVa
 {
     const auto* const voice = std::get_if<VoiceSource>(&source);
     if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
-        return note->value == NoteValue::velocity || note->value == NoteValue::gate;
+        return note->value != NoteValue::pitch && note->value != NoteValue::random
+               && note->value != NoteValue::bend;
     }
     return std::holds_alternative<MacroId>(source)
            || std::holds_alternative<LaunchSource>(source)

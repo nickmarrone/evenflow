@@ -21,7 +21,6 @@ namespace evenflow::engine {
 class BendChannels {
 public:
     static constexpr std::size_t count = 15;
-    static constexpr std::uint8_t for_all = 0; // the channel
     static constexpr std::uint8_t slide_controller = 74;
     // The most messages that start() sends.
     static constexpr std::size_t to_start = 3;
@@ -32,6 +31,20 @@ public:
         std::uint8_t channel = 0;
         std::uint8_t pitch = 0;
     };
+
+    // Which channels it has: `size` beside the first, or with `upper` beside the last. For when
+    // no note is held.
+    void set_zone(std::size_t size, bool upper) noexcept EVENFLOW_REALTIME
+    {
+        *this = {};
+        size_ = std::clamp(size, std::size_t{1}, count);
+        upper_ = upper;
+    }
+    // The channel of what goes for all of them.
+    [[nodiscard]] std::uint8_t for_all() const noexcept EVENFLOW_REALTIME
+    {
+        return upper_ ? 15 : 0;
+    }
 
     // Where the note is that started as `key` and has not ended; null if it has no channel.
     [[nodiscard]] const Place* find(Key key) const noexcept EVENFLOW_REALTIME
@@ -45,13 +58,13 @@ public:
     }
     [[nodiscard]] bool full() const noexcept EVENFLOW_REALTIME
     {
-        return std::all_of(channels_.begin(), channels_.end(),
+        return std::all_of(channels_.data(), end(),
                            [](const Channel& each) noexcept { return each.held; });
     }
     // Of those held, the one that started first: what ends when another has no channel left.
     [[nodiscard]] Key oldest() const noexcept EVENFLOW_REALTIME
     {
-        return std::min_element(channels_.begin(), channels_.end(), Before{true})->key;
+        return std::min_element(channels_.data(), end(), Before{true})->key;
     }
 
     // Starts a note that sounds at `pitch`, with a fraction, on the channel that has been
@@ -59,7 +72,7 @@ public:
     template <typename Send>
     Place start(Key key, double pitch, double range, const Send& bend) noexcept EVENFLOW_REALTIME
     {
-        Channel& to = *std::min_element(channels_.begin(), channels_.end(), Before{false});
+        Channel& to = *std::min_element(channels_.data(), end(), Before{false});
         const double nearest = std::clamp(std::round(pitch), 0.0,
                                           static_cast<double>(MidiNote::max_pitch));
         to.held = true;
@@ -67,7 +80,8 @@ public:
         to.key = key;
         to.since = ++time_;
         to.place.pitch = static_cast<std::uint8_t>(nearest);
-        to.place.channel = static_cast<std::uint8_t>(1 + (&to - channels_.data()));
+        const auto index = &to - channels_.data();
+        to.place.channel = static_cast<std::uint8_t>(upper_ ? 14 - index : 1 + index);
         to.off = range > 0.0 ? (pitch - nearest) / range : 0.0;
         to.bent = 0.0;
         bend(bend_of(to));
@@ -150,7 +164,7 @@ public:
                 bend(MidiMessage::pitch_bend(each.place.channel, MidiMessage::no_bend));
             }
         }
-        *this = {};
+        set_zone(size_, upper_);
     }
 
 private:
@@ -180,7 +194,15 @@ private:
                                        MidiMessage::no_bend + static_cast<int>(steps));
     }
 
+    [[nodiscard]] const Channel* end() const noexcept EVENFLOW_REALTIME
+    {
+        return channels_.data() + size_;
+    }
+    [[nodiscard]] Channel* end() noexcept EVENFLOW_REALTIME { return channels_.data() + size_; }
+
     std::array<Channel, count> channels_{};
+    std::size_t size_ = count;
+    bool upper_ = false;
     std::uint64_t time_ = 0;
     double by_ = 0.0;
 };

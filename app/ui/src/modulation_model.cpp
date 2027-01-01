@@ -167,6 +167,10 @@ std::string note_name(engine::NoteValue value)
     case engine::NoteValue::velocity: return "Note velocity";
     case engine::NoteValue::pitch: return "Note pitch";
     case engine::NoteValue::gate: return "Note gate";
+    case engine::NoteValue::bend: return "Note bend";
+    case engine::NoteValue::pressure: return "Note pressure";
+    case engine::NoteValue::slide: return "Note slide";
+    case engine::NoteValue::release: return "Note release";
     case engine::NoteValue::random: break;
     }
     return "Note random";
@@ -1135,7 +1139,8 @@ ModulationModel::View ModulationModel::view() const
     }
     if (view.track && project.track(*view.track->track).kind == engine::TrackKind::midi) {
         using enum engine::NoteValue;
-        for (const engine::NoteValue value : {velocity, pitch, random}) {
+        for (const engine::NoteValue value :
+             {velocity, pitch, random, bend, pressure, slide, release}) {
             view.notes.push_back(
                 {.source = {.track = *view.track->track, .value = value}, .name = note_name(value)});
             list(view.notes.back().source, view.notes.back().name);

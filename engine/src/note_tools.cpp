@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/note_tools.hpp>
+#include <evenflow/engine/automation_edit.hpp>
+#include <evenflow/engine/destination_range.hpp>
 
 #include "note_odds.hpp"
 
@@ -283,6 +285,30 @@ ChangedNotes with_each(std::span<const MidiNote> notes, std::span<const std::siz
 }
 
 } // namespace
+
+ChangedNotes clear_expression(std::span<const MidiNote> notes, std::span<const std::size_t> chosen)
+{
+    return with_each(notes, chosen, [](MidiNote& note) { note.curves = {}; });
+}
+
+ChangedNotes thin_expression(std::span<const MidiNote> notes, std::span<const std::size_t> chosen,
+                             double tolerance)
+{
+    return with_each(notes, chosen, [tolerance](MidiNote& note) {
+        for (const NoteExpressionKind kind :
+             {NoteExpressionKind::bend, NoteExpressionKind::pressure, NoteExpressionKind::slide}) {
+            const AutomationPoints& points = note.curves.points(kind);
+            if (points.size() > 2) {
+                // Of an octave, for a bend: a hundredth of all it can be is much.
+                const DestinationRange range =
+                    kind == NoteExpressionKind::bend ? DestinationRange{.min = -12.0, .max = 12.0}
+                                                     : DestinationRange{};
+                note.curves = note.curves.with(
+                    kind, simplified(points, range, tolerance, 0, points.back().tick));
+            }
+        }
+    });
+}
 
 ChangedNotes set_chance(std::span<const MidiNote> notes, std::span<const std::size_t> chosen,
                         int chance)

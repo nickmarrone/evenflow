@@ -2552,6 +2552,8 @@ private:
     {
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
+        session_->set_midi_files(preferences_.midi_files_as_mpe ? engine::MidiFileNotes::mpe
+                                                                : engine::MidiFileNotes::plain);
         session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_kept_minutes(preferences_.kept_minutes);
         session_->set_from_disk_if_longer_than(preferences_.from_disk_if_longer_than);

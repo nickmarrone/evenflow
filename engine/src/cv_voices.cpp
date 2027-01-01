@@ -10,7 +10,9 @@ namespace evenflow::engine {
 namespace {
 
 constexpr std::array<CvRange, CvVoiceNote::outputs> note_ranges{cv_unipolar, cv_bipolar,
-                                                                cv_unipolar, cv_bipolar};
+                                                                cv_unipolar, cv_bipolar,
+                                                                cv_bipolar,  cv_unipolar,
+                                                                cv_unipolar, cv_unipolar};
 // Of the voltage kind all.
 constexpr std::array<CvInputPort, NoteVoices::count> lanes_in{};
 
@@ -35,20 +37,40 @@ void CvVoiceNote::set(double pitch_at, std::uint8_t velocity_at, double random_a
     velocity_ = cv_unipolar.high
                 * std::max(0.0, (static_cast<double>(velocity_at) - softest) / (hardest - softest));
     random_ = cv_bipolar.high * random_at;
+    for (std::size_t n = 0; n < note_expression_kinds; ++n) {
+        const auto kind = static_cast<NoteExpressionKind>(n);
+        express(kind, neutral(kind));
+    }
+    release_ = 0.0;
+}
+
+void CvVoiceNote::express(NoteExpressionKind kind, double value) noexcept EVENFLOW_REALTIME
+{
+    expression_[static_cast<std::size_t>(kind)] =
+        kind == NoteExpressionKind::bend
+            ? std::clamp(value / notes_in_volt, cv_bipolar.low, cv_bipolar.high)
+            : cv_unipolar.high * value;
 }
 
 void CvVoiceNote::has(const NoteVoices::Voice& voice) noexcept EVENFLOW_REALTIME
 {
     set(voice.pitch + voice.tune, voice.velocity, voice.random);
+    for (std::size_t n = 0; n < note_expression_kinds; ++n) {
+        express(static_cast<NoteExpressionKind>(n), voice.expression[n]);
+    }
+    release_ = cv_unipolar.high * voice.release;
     on_ = voice.held;
 }
 
-void CvVoiceNote::hear(std::span<const NoteVoices::Event> events, std::int64_t now) noexcept
+void CvVoiceNote::hear(std::span<const NoteVoices::Event> events,
+                       std::span<const NoteVoices::Moved> moved, std::int64_t now) noexcept
     EVENFLOW_REALTIME
 {
     events_ = events;
+    moved_ = moved;
     block_ = now;
     next_ = 0;
+    next_moved_ = 0;
     find_next();
 }
 
@@ -57,17 +79,34 @@ void CvVoiceNote::find_next() noexcept EVENFLOW_REALTIME
     while (next_ < events_.size() && events_[next_].voice != voice_) {
         ++next_;
     }
+    while (next_moved_ < moved_.size() && moved_[next_moved_].voice != voice_) {
+        ++next_moved_;
+    }
 }
 
 std::int64_t CvVoiceNote::wakes_at() const noexcept EVENFLOW_REALTIME
 {
-    return next_ < events_.size() ? block_ + static_cast<std::int64_t>(events_[next_].frame)
-                                  : never;
+    const auto at = [this](std::uint32_t frame) noexcept {
+        return block_ + static_cast<std::int64_t>(frame);
+    };
+    return std::min(next_ < events_.size() ? at(events_[next_].frame) : never,
+                    next_moved_ < moved_.size() ? at(moved_[next_moved_].frame) : never);
 }
 
 void CvVoiceNote::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    if (wakes_at() <= stretch.frame()) {
+    const bool noted = next_ < events_.size();
+    const bool moves = next_moved_ < moved_.size();
+    if (wakes_at() <= stretch.frame() && moves
+        && (!noted || moved_[next_moved_].frame < events_[next_].frame)) {
+        // One on the frame of a start is about the note that starts: that comes first.
+        express(moved_[next_moved_].kind, moved_[next_moved_].value);
+        ++next_moved_;
+        find_next();
+        if (wakes_at() <= stretch.frame()) {
+            stretch.cut(0);
+        }
+    } else if (wakes_at() <= stretch.frame()) {
         const NoteVoices::Event& event = events_[next_];
         if (event.starts && on_) {
             // Another note takes the voice: the one before ends first, on the same frame.
@@ -76,6 +115,8 @@ void CvVoiceNote::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
             on_ = event.starts;
             if (event.starts) {
                 set(event.pitch + event.tune, event.velocity, event.random);
+            } else {
+                release_ = cv_unipolar.high * event.release;
             }
             ++next_;
             find_next();
@@ -88,6 +129,10 @@ void CvVoiceNote::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     stretch.out(pitch, pitch_);
     stretch.out(velocity, velocity_);
     stretch.out(random, random_);
+    stretch.out(bend, expression_[static_cast<std::size_t>(NoteExpressionKind::bend)]);
+    stretch.out(pressure, expression_[static_cast<std::size_t>(NoteExpressionKind::pressure)]);
+    stretch.out(slide, expression_[static_cast<std::size_t>(NoteExpressionKind::slide)]);
+    stretch.out(release, release_);
     stretch.rest();
 }
 
@@ -98,6 +143,8 @@ void CvVoiceNote::take_over_from(const CvModule& previous) noexcept EVENFLOW_REA
     pitch_ = was.pitch_;
     velocity_ = was.velocity_;
     random_ = was.random_;
+    expression_ = was.expression_;
+    release_ = was.release_;
 }
 
 // CvFollowedVoice

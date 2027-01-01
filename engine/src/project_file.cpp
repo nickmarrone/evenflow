@@ -50,11 +50,15 @@ static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1
               grid_names.size());
 
 // What a voice puts out, as a Source (CV-17).
-constexpr std::array<std::pair<std::string_view, NoteValue>, 4> note_value_kinds = {{
+constexpr std::array<std::pair<std::string_view, NoteValue>, 8> note_value_kinds = {{
     {"note_velocity", NoteValue::velocity},
     {"note_pitch", NoteValue::pitch},
     {"note_random", NoteValue::random},
     {"note_gate", NoteValue::gate},
+    {"note_bend", NoteValue::bend},
+    {"note_pressure", NoteValue::pressure},
+    {"note_slide", NoteValue::slide},
+    {"note_release", NoteValue::release},
 }};
 
 constexpr std::array<std::pair<std::string_view, VoiceOutput>, 3> voice_source_kinds = {{
@@ -1041,6 +1045,12 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
             output.add("port", Value::string(track.midi_output->port));
         }
         output.add("channel", Value::integer(track.midi_output->channel));
+        if (const std::optional<MpeOutput>& mpe = track.midi_output->mpe) { // MPE-9
+            Value& zone = output.add("mpe", Value::object(true));
+            zone.add("zone", Value::string(mpe->upper ? "upper" : "lower"));
+            zone.add("channels", Value::integer(mpe->channels));
+            zone.add("range", Value::integer(mpe->range));
+        }
     }
     // What a MIDI Track listens to, and when (TRK-10, TRK-11), only when that
     // is not every port and channel while it is selected. No port or channel
@@ -2366,6 +2376,27 @@ private:
                 invalid(member(output, "channel"), "\"channel\" must be from 1 to 16");
             }
             target.channel = static_cast<std::uint8_t>(channel);
+            if (output.find("mpe") != nullptr) { // MPE-9
+                const Value& zone = member(output, "mpe");
+                if (target.track) {
+                    invalid(zone, "MPE goes to a port, not to a track");
+                }
+                const std::string which = text(zone, "zone");
+                const std::uint64_t channels = whole_number(zone, "channels");
+                const std::uint64_t range = whole_number(zone, "range");
+                if (which != "lower" && which != "upper") {
+                    invalid(member(zone, "zone"), "\"zone\" must be \"lower\" or \"upper\"");
+                }
+                if (channels < 1 || channels > MpeOutput::most_channels) {
+                    invalid(member(zone, "channels"), "\"channels\" must be from 1 to 15");
+                }
+                if (range < 1 || range > MpeOutput::most_range) {
+                    invalid(member(zone, "range"), "\"range\" must be from 1 to 96 semitones");
+                }
+                target.mpe = MpeOutput{.upper = which == "upper",
+                                       .channels = static_cast<std::uint8_t>(channels),
+                                       .range = static_cast<std::uint8_t>(range)};
+            }
             track.midi_output = std::move(target);
         }
 
@@ -3123,8 +3154,8 @@ private:
         }
         invalid(member(source, "kind"),
                 "a Source's kind is \"transport\", \"launches\", \"open_gate\", \"macro\", \"voice_pitch\", \"voice_gate\", "
-                "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\" or "
-                "\"note_gate\"");
+                "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\", "
+                "\"note_gate\", \"note_bend\", \"note_pressure\", \"note_slide\" or \"note_release\"");
     }
 
     // What the Scope is set to (TOOL-65).

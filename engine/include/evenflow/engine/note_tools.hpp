@@ -85,6 +85,13 @@ struct HumanizeNotes {
 [[nodiscard]] ChangedNotes switch_notes(std::span<const MidiNote> notes,
                                         std::span<const std::size_t> chosen, bool off);
 
+// Takes their expression out, or leaves only the points it needs to stay within `tolerance` of
+// what it was, as a part of its range (MPE-4).
+[[nodiscard]] ChangedNotes clear_expression(std::span<const MidiNote> notes,
+                                            std::span<const std::size_t> chosen);
+[[nodiscard]] ChangedNotes thin_expression(std::span<const MidiNote> notes,
+                                           std::span<const std::size_t> chosen, double tolerance);
+
 // What of them is left to chance (NOTE-6), each held to what there is: MidiNote::chance,
 // velocity_spread and repeats.
 [[nodiscard]] ChangedNotes set_chance(std::span<const MidiNote> notes,

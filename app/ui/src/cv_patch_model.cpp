@@ -225,7 +225,8 @@ void CvPatchModel::add_what_is_always_there(View& view,
                         .group = track.name};
             using engine::NoteValue;
             for (const NoteValue value :
-                 {NoteValue::pitch, NoteValue::gate, NoteValue::velocity, NoteValue::random}) {
+                 {NoteValue::pitch, NoteValue::gate, NoteValue::velocity, NoteValue::random,
+                  NoteValue::bend, NoteValue::pressure, NoteValue::slide, NoteValue::release}) {
                 jack.also.emplace_back(engine::ModulationSource{
                     engine::NoteValueSource{.track = track.id, .value = value}});
             }

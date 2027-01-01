@@ -134,7 +134,11 @@ void PitchGateVoices::set_pedal(bool down, std::uint32_t frame) noexcept EVENFLO
 void PitchGateVoices::control(const MidiMessage& message, std::uint32_t frame) noexcept
     EVENFLOW_REALTIME
 {
-    if (message.is_pitch_bend()) {
+    if (message.is_note_expression()) {
+        for (PitchGateVoice& voice : voices_) {
+            voice.express(message.note_expression(), frame); // nothing if it does not hold it
+        }
+    } else if (message.is_pitch_bend()) {
         bend_from(message.bend(), frame);
     } else if (message.is_control_change() && message.data1 == MidiMessage::sustain_pedal) {
         set_pedal(message.data2 >= 64, frame);

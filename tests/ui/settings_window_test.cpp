@@ -492,7 +492,7 @@ TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10]")
 }
 
 TEST_CASE("The general preferences are kept, and new Projects start with them",
-          "[ui][AUD-2][TR-10][AUD-31]")
+          "[ui][AUD-2][TR-10][AUD-31][MPE-9]")
 {
     AppWindow app{{}};
     open_settings(app, "General");
@@ -500,6 +500,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     app.choose(in_settings("choice:Launch quantization of a new Project"), "2 bars");
     app.choose(in_settings("choice:Stretch mode of new clips"), "Tape");
     app.choose(in_settings("choice:Imported files"), "Reference in place");
+    app.choose(in_settings("choice:MIDI files with several channels"), "Read as MPE");
     app.choose(in_settings("choice:Sound played from the disk"), "Longer than 5 minutes");
     app.choose(in_settings("choice:Launching the selected Scene"), "Selects the next Scene");
     CHECK(app.value({"Transport", "choice:Launch quantization"}) == "1 bar"); // this one's own
@@ -510,6 +511,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     CHECK(app.value(in_settings("choice:Autosave every")) == "15 seconds");
     CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Tape");
     CHECK(app.value(in_settings("choice:Imported files")) == "Reference in place");
+    CHECK(app.value(in_settings("choice:MIDI files with several channels")) == "Read as MPE");
     CHECK(app.value(in_settings("choice:Sound played from the disk")) == "Longer than 5 minutes");
     CHECK(app.value(in_settings("choice:Launching the selected Scene")) == "Selects the next Scene");
     app.close_window("Settings");

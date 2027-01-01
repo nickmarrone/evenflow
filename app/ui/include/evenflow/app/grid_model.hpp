@@ -261,6 +261,8 @@ public:
     // until it says otherwise.
     [[nodiscard]] bool reference_media_in_place() const noexcept { return reference_media_in_place_; }
     void set_reference_media_in_place(bool reference) noexcept { reference_media_in_place_ = reference; }
+    // Whether MIDI files are read as MPE where they may be (MPE-9).
+    void set_midi_files(engine::MidiFileNotes notes) noexcept { midi_files_ = notes; }
     // Collect (PRJ-12): copies the files clips reference in place into the
     // Project folder and updates the clips, as one undoable step; none if
     // there is nothing to collect. Sets *collected, if given, to the number of
@@ -587,6 +589,7 @@ public:
 private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
+    engine::MidiFileNotes midi_files_ = engine::MidiFileNotes::plain;
     bool selects_next_scene_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
     // Each with what it holds, as one step.

@@ -558,7 +558,8 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
             for (PitchGateNode::Rendered& voice : device->rendered) {
                 for (auto* const buffer :
-                     {&voice.pitch_volts, &voice.pitch, &voice.gate, &voice.velocity}) {
+                     {&voice.pitch_volts, &voice.pitch, &voice.gate, &voice.velocity,
+                      &voice.pressure, &voice.slide}) {
                     buffer->resize(std::max(frames, buffer->size()));
                 }
                 voice.played.resize(std::max(frames, voice.played.size()));
@@ -632,7 +633,7 @@ void PitchGateNode::render(const Part& part) noexcept EVENFLOW_REALTIME
         Rendered& out = rendered[v];
         all[v].render(static_cast<std::uint32_t>(part.first), part.frames, settings, retrigger,
                       out.pitch_volts.data(), out.gate.data(), out.velocity.data(),
-                      out.played.data());
+                      out.pressure.data(), out.slide.data(), out.played.data());
         for (std::size_t n = 0; n < part.frames; ++n) {
             out.pitch[n] = std::clamp(out.pitch_volts[n] / VoiceSource::pitch_octaves, -1.0, 1.0);
         }
@@ -1665,7 +1666,8 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
                           .tape = &track.notes_sent,
                           .voices = replaced_ ? nullptr : &track.playing.voices,
                           .tuning = track.tuning,
-                          .bend_range = track.bend_range};
+                          .bend_range = track.bend_range,
+                          .mpe = track.mpe_output};
     if (replaced_) {
         // The notes of a track the edit removed end where they were sent.
         track.playing.notes.end_all(out);
@@ -1978,9 +1980,13 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                         volts[n] += voice.gate[n] * node.settings.gate_volts;
                     }
                 }
-                if (double* const volts = scratch(lines.velocity, true, at_once)) {
-                    for (std::size_t n = 0; n < count; ++n) {
-                        volts[n] += voice.velocity[n] * node.settings.velocity_max_volts;
+                for (const auto& [line, level] : {std::pair{lines.velocity, &voice.velocity},
+                                                  std::pair{lines.pressure, &voice.pressure},
+                                                  std::pair{lines.slide, &voice.slide}}) {
+                    if (double* const volts = scratch(line, true, at_once)) {
+                        for (std::size_t n = 0; n < count; ++n) {
+                            volts[n] += (*level)[n] * node.settings.velocity_max_volts;
+                        }
                     }
                 }
             }

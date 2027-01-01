@@ -141,7 +141,9 @@ void GraphBuilder::TrackDevices::add(const PitchGateDevice& device)
     for (const PitchGateVoiceOutputs& voice : device.voices) {
         pitch_gate.lines.push_back({.pitch = of_.dynamic_line_of(voice.pitch),
                                     .gate = of_.dynamic_line_of(voice.gate),
-                                    .velocity = of_.dynamic_line_of(voice.velocity)});
+                                    .velocity = of_.dynamic_line_of(voice.velocity),
+                                    .pressure = of_.dynamic_line_of(voice.pressure),
+                                    .slide = of_.dynamic_line_of(voice.slide)});
         PitchTable& table = pitch_gate.tables.emplace_back();
         if (const std::ptrdiff_t line = pitch_gate.lines.back().pitch;
             line != PitchGateNode::no_line && voice.pitch_table) {

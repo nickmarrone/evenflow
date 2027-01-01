@@ -2,6 +2,7 @@
 
 #include "curve_view.hpp"
 
+#include "note_line.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -232,6 +233,27 @@ void CurveView::paint(juce::Graphics& g)
     }
     if (shown_.middle) {
         g.fillRect(0.0F, y_of(0.5) - 0.5F, static_cast<float>(getWidth()), 1.0F);
+    }
+    for (const ClipCurvesModel::NoteLine& other : shown_.others) {
+        g.setColour(parts::to_juce(other.selected ? look::ink : look::muted)
+                        .withAlpha(other.selected ? 0.8F : 0.5F));
+        g.strokePath(
+            note_line(
+                other.curves, other.kind, other.to - other.from,
+                [&](Tick tick) { return static_cast<float>(x_of(other.from + tick)); },
+                [&](double value) {
+                    return y_of(std::clamp(shown_.range.travel_of_setting(value), 0.0, 1.0));
+                }),
+            juce::PathStrokeType(other.selected ? 1.4F : 1.0F));
+    }
+    juce::Graphics::ScopedSaveState whole(g);
+    if (shown_.within) { // its line goes no further than the note
+        const auto left = juce::roundToInt(x_of(shown_.within->first));
+        const auto right = juce::roundToInt(x_of(shown_.within->second));
+        g.setColour(parts::dim());
+        g.fillRect(0, 0, left, getHeight());
+        g.fillRect(right, 0, std::max(0, getWidth() - right), getHeight());
+        g.reduceClipRegion(left - 6, 0, right - left + 12, getHeight());
     }
     const auto shown = g.getClipBounds();
     const look::Colour own = shown_.colour.value_or(look::ink);

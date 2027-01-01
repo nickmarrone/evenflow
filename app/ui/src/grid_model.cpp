@@ -551,7 +551,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         refused = editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
             if (column.kind == engine::TrackKind::midi) {
-                (void)project_.import_midi_file(column.id, scene, file);
+                (void)project_.import_midi_file(column.id, scene, file, midi_files_);
             } else {
                 (void)project_.import_audio_clip(
                     column.id, scene, file, true,
@@ -583,7 +583,7 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
     ReadFile read;
     try {
         if (ending == ".mid" || ending == ".midi") {
-            read.clips = project_.read_midi_clips(file);
+            read.clips = project_.read_midi_clips(file, midi_files_);
         } else {
             read.clips.push_back(project_.read_audio_clip(
                 file, true,

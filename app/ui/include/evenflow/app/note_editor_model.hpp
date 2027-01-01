@@ -258,6 +258,7 @@ public:
         std::uint8_t velocity_spread = 0;
         std::uint8_t repeats = 1;
         std::uint16_t group = 0; // NOTE-7
+        engine::NoteCurves curves{}; // MPE-4
         // Being moved by a drag, so it will not be here when it ends (its
         // landing_notes() are): drawn faint.
         bool lifted = false;
@@ -410,6 +411,15 @@ public:
     // Whether all of them are off. Switched, they all are, or none is.
     [[nodiscard]] bool all_off() const;
     Result switch_off(const Target& target, bool off);
+    // Their bend, pressure and slide (MPE-4).
+    [[nodiscard]] bool has_expression() const;
+    Result clear_expression(const Target& target);
+    Result thin_expression(const Target& target, double tolerance);
+    // Whether a note of the clip is selected.
+    [[nodiscard]] bool is_selected(const engine::MidiNote& note) const
+    {
+        return selection_.contains(key_of(note));
+    }
     // What is left to chance (NOTE-6, NOTE-7).
     // A drag of a slider is one undo step.
     Result set_chance(const Target& target, int percent, app::Gesture drag = {});

@@ -259,3 +259,56 @@ TEST_CASE("Under notes there are the velocities, the controllers or the clip's c
     CHECK(curves.set_points(view.target, wheel, {}, "Clear").empty());
     CHECK(rig.session.project().find_clip(rig.clip)->midi->controllers.empty());
 }
+
+TEST_CASE("The curves of the selected note are drawn, in front of those of the others",
+          "[app][MPE-4]")
+{
+    using Kind = NoteExpressionKind;
+    Rig rig;
+    Project& project = rig.session.project();
+    const AutomationPoints bent{{.tick = 0, .value = 0.0}, {.tick = quarter, .value = 7.0}};
+    (void)rig.session.editor().edit("Notes", [&] {
+        project.add_midi_note(rig.clip, {.pitch = 60,
+                                         .start = quarter,
+                                         .length = quarter,
+                                         .curves = NoteCurves().with(Kind::bend, bent)});
+        project.add_midi_note(rig.clip, {.pitch = 64, .start = quarter, .length = quarter});
+    });
+    std::optional<int> selected;
+    rig.curves.set_selected_notes([&](const MidiNote& note) { return selected == note.pitch; });
+    rig.curves.choose(Kind::bend);
+    auto view = rig.curves.view();
+    CHECK(view.below == ClipCurvesModel::Below::note);
+    REQUIRE(view.items.size() == 3);
+    CHECK(view.items[0].name == "Bend");
+    CHECK_FALSE(view.note);
+    CHECK(view.others.size() == 1);
+    CHECK(view.range.max == 12.0);
+    // Nothing to draw into.
+    CHECK_FALSE(rig.curves.set_points(view.target, Kind::bend, bent, "Draw").empty());
+
+    // Its points lie where the note does in the clip.
+    selected = 60;
+    view = rig.curves.view();
+    REQUIRE(view.note);
+    CHECK(view.others.empty());
+    REQUIRE(view.points.size() == 2);
+    CHECK(view.points[0].tick == quarter);
+    CHECK(view.points[1].tick == 2 * quarter);
+    CHECK(rig.curves.text(Kind::bend, 7.0) == "7.00 semitones");
+    CHECK(rig.curves.value(Kind::pressure, "50") == Approx(0.5));
+
+    // Those of one that is drawn to, kept within it, and only there.
+    selected = 64;
+    CHECK(rig.curves
+              .set_points(view.target, Kind::bend,
+                          {{.tick = 0, .value = 1.0}, {.tick = 2 * quarter, .value = 15.0}}, "Draw")
+              .empty());
+    const auto& notes = project.find_clip(rig.clip)->midi->notes;
+    REQUIRE(notes.size() == 2);
+    CHECK(notes[0].curves.points(Kind::bend) == bent);
+    REQUIRE(notes[1].curves.points(Kind::bend).size() == 2);
+    CHECK(notes[1].curves.points(Kind::bend)[0].tick == 0);
+    CHECK(notes[1].curves.points(Kind::bend)[1].tick == quarter);
+    CHECK(rig.curves.view().range.max == 24.0); // so far that it is seen
+}

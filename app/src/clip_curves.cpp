@@ -19,7 +19,7 @@ namespace {
 
 constexpr int which_width = 226;
 constexpr int length_width = 140;
-constexpr int below_width = 78; // of each of the four
+constexpr int below_width = 74; // of each of the five
 constexpr int gap = 6;
 constexpr double step_points = 10.0;  // the least that a step of the grid has
 constexpr double mark_points = 24.0;
@@ -27,6 +27,11 @@ constexpr double mark_points = 24.0;
 juce::String shown_name(const ClipCurvesModel::Item& item)
 {
     return utf8(item.tag.empty() ? item.name : item.tag + "  " + item.name);
+}
+
+juce::String bends_text(int semitones)
+{
+    return utf8("\xC2\xB1") + juce::String(semitones) + " semitones";
 }
 
 } // namespace
@@ -86,6 +91,7 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
     constexpr std::pair<const char*, const char*> names[] = {
         {"Velocities", "How hard each note is struck"},
         {"Chance", "How often each note plays"},
+        {"Note", "The bend, pressure and slide of the selected note"},
         {"Controller", "What the pitch wheel, the pressure or another controller does in this clip"},
         {"Curve", "A curve of this clip for a parameter or a CV module"}};
     for (std::size_t n = 0; n < below_.size(); ++n) {
@@ -106,7 +112,7 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
     which_.setTooltip("The curve of this clip that shows");
     which_.on_open = [this] { offer_curves(); };
     which_.on_choice = [this] {
-        const int item = which_.getSelectedId() - (shows_controller() ? 1 : 2);
+        const int item = which_.getSelectedId() - (shows_controller() || shows_note() ? 1 : 2);
         if (item >= 0 && item < static_cast<int>(view_.items.size())) {
             model_.choose(view_.items[static_cast<std::size_t>(item)].curve);
         } else {
@@ -122,6 +128,14 @@ ClipCurves::ClipCurves(ClipCurvesModel& model, std::function<std::optional<Scale
     length_.setTooltip("The curve goes round with the clip, or by itself in this length");
     length_.on_open = [this] { offer_lengths(); };
     length_.on_choice = [this] {
+        if (shows_bends()) {
+            const int range = length_.getSelectedId() - 1;
+            if (range >= 0 && range < static_cast<int>(ClipCurvesModel::bend_ranges.size())) {
+                model_.show_bends(ClipCurvesModel::bend_ranges[static_cast<std::size_t>(range)]);
+                refresh();
+            }
+            return;
+        }
         const int chosen = length_.getSelectedId() - 2;
         const auto all = ClipCurvesModel::lengths(view_);
         if (item() != nullptr && chosen < static_cast<int>(all.size())) {
@@ -244,6 +258,7 @@ void ClipCurves::refresh()
 {
     const bool had = view_.chosen.has_value();
     const auto was = view_.below;
+    const bool had_bends = shows_bends();
     view_ = source_ ? model_.view_of(*source_) : model_.view();
     // One with a length of its own has a time of its own.
     scale_ = view_.length || !find_scale_ ? std::nullopt : find_scale_();
@@ -256,31 +271,46 @@ void ClipCurves::refresh()
         below_[n].setToggleState(view_.below == static_cast<ClipCurvesModel::Below>(n),
                                  juce::dontSendNotification);
     }
-    which_.setTitle(shows_controller() ? "Which controller" : "Curve");
-    which_row_.set_name(shows_controller() ? "" : "Curve"); // the switch beside it says it
-    which_row_.setVisible(curves || (!source_ && view_.shown && shows_controller()));
+    which_.setTitle(shows_controller() ? "Which controller"
+                    : shows_note()     ? "Which of the note"
+                                       : "Curve");
+    which_row_.set_name(shows_controller() || shows_note() ? "" : "Curve"); // the switch beside it says it
+    which_row_.setVisible(curves || (!source_ && view_.shown
+                                     && (shows_controller() || shows_note())));
     automation_.setVisible(curves && !view_.on_timeline);
     modulation_.setVisible(curves);
     modulation_.setEnabled(view_.can_add_source);
-    length_row_.setVisible(has && !shows_controller());
+    length_row_.setVisible(has && !shows_controller() && (!shows_note() || shows_bends()));
+    length_.setTitle(shows_bends() ? "Range of the bend" : "Length of the curve");
+    length_.setTooltip(shows_bends() ? "How far up and down the lane goes"
+                                     : "The curve goes round with the clip, or by itself in this "
+                                       "length");
+    length_row_.set_name(shows_bends() ? "Shown" : "Length");
     draw_.setVisible(has);
     curve_.setVisible(has);
     which_.show_text(has ? shown_name(*item()) : juce::String("None"));
     if (has) {
-        length_.setEnabled(!view_.points.empty());
-        length_.show_text(utf8(ClipCurvesModel::length_text(view_, view_.length)));
+        length_.setEnabled(shows_bends() || !view_.points.empty());
+        length_.show_text(shows_bends()
+                              ? bends_text(juce::roundToInt(view_.range.max))
+                              : utf8(ClipCurvesModel::length_text(view_, view_.length)));
         const auto* const source = std::get_if<engine::ModulatorId>(&item()->curve);
         curve_.setTitle("Points: " + utf8(item()->name));
+        const auto within = view_.note ? std::optional(std::pair(view_.note->from, view_.note->to))
+                                       : std::nullopt;
         curve_.show({.points = view_.points,
                      .range = view_.range,
                      .level = view_.level,
                      .colour = source != nullptr ? std::optional(look::source_colour(
                                                        look::Source::clip_modulation))
                                                  : std::nullopt,
+                     .others = view_.others,
+                     .within = within,
                      .middle = source != nullptr
-                                || (shows_controller() && view_.range.min < 0.0)});
+                                || ((shows_controller() || shows_note())
+                                    && view_.range.min < 0.0)});
     }
-    if (has != had || view_.below != was) {
+    if (has != had || view_.below != was || shows_bends() != had_bends) {
         resized();
         repaint();
         if (on_layout) {
@@ -301,7 +331,7 @@ void ClipCurves::done(std::string message)
 void ClipCurves::offer_curves()
 {
     juce::StringArray names;
-    if (!shows_controller()) {
+    if (!shows_controller() && !shows_note()) {
         names.add("None");
     }
     for (const ClipCurvesModel::Item& each : view_.items) {
@@ -328,8 +358,25 @@ void ClipCurves::offer_parameters()
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&automation_));
 }
 
+bool ClipCurves::shows_bends() const
+{
+    return shows_note() && view_.range.min < 0.0;
+}
+
 void ClipCurves::offer_lengths()
 {
+    if (shows_bends()) {
+        juce::StringArray ranges;
+        int now = 0;
+        for (const int range : ClipCurvesModel::bend_ranges) {
+            ranges.add(bends_text(range));
+            if (range == juce::roundToInt(view_.range.max)) {
+                now = ranges.size();
+            }
+        }
+        (void)length_.offer(ranges, now);
+        return;
+    }
     juce::StringArray names{"The clip's"};
     int now = view_.length ? 0 : 1;
     for (const Tick each : ClipCurvesModel::lengths(view_)) {
@@ -376,8 +423,8 @@ void ClipCurves::resized()
         }
         row.removeFromLeft(gap);
     }
-    if (shows_controller()) {
-        put(which_row_, which_width);
+    if (shows_controller() || shows_note()) {
+        put(which_row_, shows_note() ? 120 : which_width);
     } else if (!source_) {
         // Where it is narrow, the name gives way.
         const int rest = (view_.on_timeline ? 0 : 124 + gap) + 126 + gap + length_width + gap + 48;
@@ -387,7 +434,7 @@ void ClipCurves::resized()
         }
         put(modulation_, 126);
     }
-    if (!shows_controller()) {
+    if (!shows_controller() && (!shows_note() || shows_bends())) {
         put(length_row_, length_width);
     }
     put(draw_, 48);

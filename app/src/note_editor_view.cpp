@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "note_editor_view.hpp"
+#include "note_line.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -165,6 +166,13 @@ void NoteEditorView::add_transforms(juce::PopupMenu& menu, juce::Point<int> at)
     add(menu, "Half as Long", [](Model& m, const Target& t) { return m.stretch(t, 1, 2); });
     menu.addSeparator();
     add(menu, "Legato", [](Model& m, const Target& t) { return m.make_legato(t); });
+    juce::PopupMenu expression;
+    for (const double tolerance : {0.01, 0.02, 0.05}) {
+        add(expression, "Thin within " + juce::String(juce::roundToInt(tolerance * 100.0)) + " %",
+            [tolerance](Model& m, const Target& t) { return m.thin_expression(t, tolerance); });
+    }
+    add(expression, "Clear", [](Model& m, const Target& t) { return m.clear_expression(t); });
+    menu.addSubMenu("Expression", expression, model_.has_expression());
     juce::PopupMenu lengths;
     for (const Model::Grid& grid : Model::grid_choices()) {
         if (const engine::Tick length = Model::step_of(grid); length > 0) {
@@ -654,6 +662,23 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
                                   .toFloat();
             g.drawLine({sign.getBottomLeft(), sign.getTopRight()}, 1.6F);
         }
+    }
+    // Over them all, as one goes through its neighbours (MPE-4).
+    for (const auto& note : model_.visible_notes()) {
+        if (note.curves.points(engine::NoteExpressionKind::bend).empty() || note.lifted) {
+            continue;
+        }
+        const float middle = static_cast<float>(note.rect.y) + NoteEditorModel::row_height / 2.0F;
+        const juce::Path bend = note_line(
+            note.curves, engine::NoteExpressionKind::bend, note.length,
+            [&](engine::Tick tick) { return static_cast<float>(model_.x_of(note.start + tick)); },
+            [middle](double semitones) {
+                return middle - static_cast<float>(semitones) * NoteEditorModel::row_height;
+            });
+        g.setColour(parts::to_juce(look::well));
+        g.strokePath(bend, juce::PathStrokeType(3.5F));
+        g.setColour(note.selected ? selection_colour : parts::to_juce(look::ink));
+        g.strokePath(bend, juce::PathStrokeType(1.5F));
     }
     g.setColour(selection_colour);
     for (const auto& heard : heard_) { // over the notes: they may be hardly beside them

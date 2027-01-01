@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/midi_file.hpp>
+#include <evenflow/engine/mpe_output.hpp>
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
@@ -499,6 +501,7 @@ struct MidiOutputTarget {
     std::string port = {}; // empty with a track
     std::uint8_t channel = min_channel;
     std::optional<TrackId> track = {};
+    std::optional<MpeOutput> mpe = {}; // in place of the channel, at a port
 
     [[nodiscard]] static MidiOutputTarget to_track(TrackId track, std::uint8_t channel)
     {
@@ -1120,7 +1123,8 @@ public:
     [[nodiscard]] TimelineClip recorded_clip(const std::filesystem::path& stored,
                                              std::shared_ptr<const AudioData> audio);
     [[nodiscard]] std::vector<TimelineClip>
-    read_midi_clips(const std::filesystem::path& file);
+    read_midi_clips(const std::filesystem::path& file,
+                    MidiFileNotes notes = MidiFileNotes::plain);
 
     // Edits that make room for themselves (TED-3 to TED-7). What a clip is put onto gives way
     // to it: a clip covered whole goes, one covered in part is trimmed, and one covered in
@@ -1579,7 +1583,8 @@ public:
     // Throws MidiFileError if the file cannot be read as a MIDI file or holds
     // no notes; the Project is then unchanged.
     std::vector<ClipId> import_midi_file(TrackId track, std::size_t scene,
-                                         const std::filesystem::path& file);
+                                         const std::filesystem::path& file,
+                                         MidiFileNotes notes = MidiFileNotes::plain);
 
     // Adds a note, keeping the clip's notes free of overlaps (MID-3, MID-25).
     void add_midi_note(ClipId id, const MidiNote& note);
@@ -2321,7 +2326,8 @@ private:
     std::pair<std::vector<TimelineClip>*, std::size_t> audio_on_timeline(ClipId clip);
     AudioClip read_audio(const std::filesystem::path& file, bool fit_to_tempo,
                          MediaStorage storage);
-    std::vector<MidiClip> read_notes(const std::filesystem::path& file);
+    std::vector<MidiClip> read_notes(const std::filesystem::path& file,
+                                     MidiFileNotes notes);
     MidiClip& midi_clip_in(ClipId id);
     ClipBasics& sound_of_clip(ClipId id);
     // For what does not change how the clip sounds.

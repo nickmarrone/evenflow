@@ -9,10 +9,13 @@
 #include <evenflow/engine/controller_curve.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/note_curves.hpp>
 #include <evenflow/engine/stretch.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,10 +36,24 @@ public:
     using Tick = engine::Tick;
     using Target = ClipModel::Target;
     using Curve = std::variant<engine::ModulationDestination, engine::ModulatorId,
-                               engine::MidiController>;
-    enum class Below : std::uint8_t { velocities, chances, controller, curve };
+                               engine::MidiController, engine::NoteExpressionKind>;
+    enum class Below : std::uint8_t { velocities, chances, note, controller, curve };
 
     ClipCurvesModel(ProjectSession& session, LanesModel& lanes);
+
+    // Which notes of the clip are selected, as the note editor knows.
+    using Selected = std::function<bool(const engine::MidiNote&)>;
+    void set_selected_notes(Selected selected) { is_selected_ = std::move(selected); }
+
+    // The curve of a note, over the clip (MPE-4).
+    struct NoteLine {
+        engine::NoteCurves curves;
+        engine::NoteExpressionKind kind = engine::NoteExpressionKind::bend;
+        Tick from = 0;
+        Tick to = 0;
+        bool selected = false;
+        friend bool operator==(const NoteLine&, const NoteLine&) = default;
+    };
 
     struct Item {
         Curve curve;
@@ -64,6 +81,10 @@ public:
         Tick to = 0;
         bool seconds = false; // places are in seconds, as the clip is not stretched
         engine::TimeSignature signature;
+        // Of a curve that notes have: the one whose points these are, the first of those
+        // selected, and the curves of the others.
+        std::optional<NoteLine> note{};
+        std::vector<NoteLine> others{};
         friend bool operator==(const View&, const View&) = default;
     };
     [[nodiscard]] View view() const;
@@ -85,6 +106,10 @@ public:
     std::string set_points(const Target& target, const Curve& curve,
                            const engine::AutomationPoints& points, const char* name);
     std::string set_length(const Target& target, const Curve& curve, std::optional<Tick> length);
+
+    // How far up and down the lane shows a note's bend, in semitones; further if it goes there.
+    static constexpr std::array<int, 4> bend_ranges{2, 12, 24, 96};
+    void show_bends(int semitones) { bends_shown_ = semitones; }
 
     // The lengths of its own that a curve is offered, and what each is called.
     [[nodiscard]] static std::vector<Tick> lengths(const View& view);
@@ -128,6 +153,12 @@ private:
     bool none_ = false;
     std::optional<Below> below_;
     engine::MidiController controller_{};
+    engine::NoteExpressionKind expression_ = engine::NoteExpressionKind::bend;
+    int bends_shown_ = 12;
+    Selected is_selected_;
+    void fill_notes(View& view, const engine::MidiClip& clip) const;
+    std::string set_note_points(const engine::ClipPlace& place, engine::NoteExpressionKind kind,
+                                const engine::AutomationPoints& points, const char* name);
 };
 
 } // namespace evenflow::app

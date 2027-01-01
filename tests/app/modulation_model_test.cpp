@@ -1454,10 +1454,12 @@ TEST_CASE("What the notes of a MIDI Track have is listed as Sources, and mapped 
 {
     VoiceRig rig;
     auto view = rig.modulation.view();
-    REQUIRE(view.notes.size() == 3);
+    REQUIRE(view.notes.size() == 7);
     CHECK(view.notes[0].name == "Note velocity");
     CHECK(view.notes[1].name == "Note pitch");
     CHECK(view.notes[2].name == "Note random");
+    CHECK(view.notes[3].name == "Note bend");
+    CHECK(view.notes[6].name == "Note release");
     const ModulationSource velocity = view.notes[0].source;
     rig.modulation.start_mapping(velocity);
     view = rig.modulation.view();

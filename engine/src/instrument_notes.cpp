@@ -331,7 +331,7 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
                 }
                 // Of a zone it is on the first channel, which is for all of its notes.
                 add(control_event(way_ == ExpressionWay::channels
-                                      ? message.on_channel(BendChannels::for_all)
+                                      ? message.on_channel(bends_.for_all())
                                   : way_ == ExpressionWay::most_recent && message.is_pitch_bend()
                                       ? recent_bend(message.channel())
                                       : message,
@@ -342,7 +342,7 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
                                                         add(control_event(each, offset));
                                                     });
             } else {
-                add(control_event(message.on_channel(BendChannels::for_all), offset));
+                add(control_event(message.on_channel(bends_.for_all()), offset));
             }
         };
     const auto end = [&](std::size_t key, std::uint32_t offset,

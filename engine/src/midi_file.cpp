@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/midi_file.hpp>
+#include <evenflow/engine/mpe_input.hpp>
+#include <evenflow/engine/note_curves.hpp>
 #include <evenflow/engine/path_text.hpp>
 
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <fstream>
 #include <iterator>
@@ -91,13 +94,42 @@ std::uint32_t big_endian(std::span<const std::uint8_t> bytes, std::size_t at, in
 struct Pending {
     std::int64_t start = 0;
     std::uint8_t velocity = 0;
+    std::vector<NoteCurves::Heard> expression{}; // from its start, in ticks of the Project
 };
+
+// A channel message of the file, at a file tick.
+struct Timed {
+    std::int64_t time = 0;
+    MidiMessage message{};
+};
+
+// Whether a track that may be MPE is.
+bool is_mpe(const std::vector<Timed>& events)
+{
+    std::bitset<16> with_notes;
+    bool zone = false;
+    std::array<int, 16> parameter{}; // the registered one that each channel sets
+    parameter.fill(-1);
+    for (const Timed& each : events) {
+        const MidiMessage& message = each.message;
+        const std::size_t channel = message.channel();
+        if (message.is_note_on() && message.data2 > 0) {
+            with_notes.set(channel);
+        } else if (message.is_control_change() && message.data1 == 100) {
+            parameter[channel] = message.data2;
+        } else if (message.is_control_change() && message.data1 == 6) {
+            zone = zone || (parameter[channel] == 6 && (channel == 0 || channel == 15));
+        }
+    }
+    return zone || with_notes.count() > 1;
+}
 
 // How many notes of one pitch on one channel may be sounding at once; a file
 // that never closes them all keeps only this many.
 constexpr std::size_t max_open_per_key = 64;
 
-MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t division)
+MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t division,
+                         MidiFileNotes read_as)
 {
     Reader reader(chunk);
     MidiFileTrack track;
@@ -106,6 +138,7 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
     std::array<std::array<std::vector<Pending>, 128>, 16> open;
     std::vector<MidiNote> notes;
     ControllerTake controllers;
+    std::vector<Timed> events;
     std::int64_t time = 0; // file ticks
     std::uint8_t running = 0;
 
@@ -114,12 +147,13 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
         const std::int64_t numerator = file_ticks * ticks_per_quarter_note;
         return (numerator + division / 2) / division;
     };
-    const auto close = [&](std::uint8_t channel, std::uint8_t pitch, std::int64_t at) {
+    const auto close = [&](std::uint8_t channel, std::uint8_t pitch, std::int64_t at,
+                           std::uint8_t release = MidiNote::usual_release) {
         auto& queue = open[channel][pitch];
         if (queue.empty()) {
             return; // an off for a note never on
         }
-        const Pending began = queue.front();
+        const Pending began = std::move(queue.front());
         queue.erase(queue.begin());
         const Tick start = scale(began.start);
         const Tick end = scale(at);
@@ -127,7 +161,9 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
             notes.push_back(MidiNote{.pitch = pitch,
                                      .start = start,
                                      .length = end - start,
-                                     .velocity = began.velocity});
+                                     .velocity = began.velocity,
+                                     .release = release,
+                                     .curves = NoteCurves::heard(began.expression)});
         }
     };
 
@@ -166,7 +202,6 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
         } else {
             running = status;
             const std::uint8_t kind = status & 0xF0U;
-            const std::uint8_t channel = status & 0x0FU;
             const std::uint8_t first = reader.byte();
             if (first >= 0x80) {
                 throw MidiFileError("an event has a data byte with its high bit set");
@@ -178,16 +213,45 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
                     throw MidiFileError("an event has a data byte with its high bit set");
                 }
             }
-            if (kind == 0x90 && second != 0) {
-                auto& queue = open[channel][first];
-                if (queue.size() < max_open_per_key) {
-                    queue.push_back(Pending{.start = time, .velocity = second});
-                }
-            } else if (kind == 0x80 || kind == 0x90) { // a note off, or a note on with no velocity
-                close(channel, first, time);
-            } else {
-                controllers.add(scale(time), MidiMessage{status, first, second});
+            events.push_back({time, MidiMessage{status, first, second}});
+        }
+    }
+
+    const auto take = [&](std::int64_t at, const MidiMessage& message) {
+        auto& queue = open[message.channel()][message.data1];
+        if (message.is_note_on() && message.data2 != 0) {
+            if (queue.size() < max_open_per_key) {
+                queue.push_back(Pending{.start = at, .velocity = message.data2});
             }
+        } else if (message.is_note_off() || message.is_note_on()) {
+            close(message.channel(), message.data1, at,
+                  message.is_note_off() ? message.data2 : MidiNote::usual_release);
+        } else {
+            controllers.add(scale(at), message);
+        }
+    };
+    const auto express = [&](std::int64_t at, const NoteExpression& now, std::uint8_t channel) {
+        if (auto& queue = open[channel][now.pitch]; !queue.empty()) {
+            // How long a pause is goes by 120 BPM: a file may have any tempo, and seldom says.
+            queue.back().expression.push_back(
+                {.tick = scale(at) - scale(queue.back().start),
+                 .seconds = static_cast<double>(at) / division / 2.0,
+                 .now = now});
+        }
+    };
+    MpeInput mpe(true);
+    const bool by_channel = read_as == MidiFileNotes::mpe && is_mpe(events);
+    for (const auto& [at, message] : events) {
+        if (by_channel) {
+            mpe.take(
+                message, [&, when = at](const MidiMessage& each) { take(when, each); },
+                [&, when = at](const NoteExpression& now, std::uint8_t channel) {
+                    express(when, now, channel);
+                });
+        } else if (message.is_note_expression()) { // a key's own pressure
+            express(at, message.note_expression(), message.channel());
+        } else {
+            take(at, message);
         }
     }
 
@@ -207,7 +271,8 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
 
 } // namespace
 
-std::vector<MidiFileTrack> parse_midi_file(std::span<const std::uint8_t> bytes)
+std::vector<MidiFileTrack> parse_midi_file(std::span<const std::uint8_t> bytes,
+                                           MidiFileNotes notes)
 {
     const auto is_tag = [&](std::size_t at, const char* tag) {
         return bytes.size() >= at + 4 && bytes[at] == static_cast<std::uint8_t>(tag[0])
@@ -248,7 +313,7 @@ std::vector<MidiFileTrack> parse_midi_file(std::span<const std::uint8_t> bytes)
         const std::size_t size = length < available ? length : available;
         if (is_tag(at, "MTrk")) {
             ++seen;
-            MidiFileTrack track = read_track(bytes.subspan(body, size), division);
+            MidiFileTrack track = read_track(bytes.subspan(body, size), division, notes);
             if (!track.notes.empty()) {
                 tracks.push_back(std::move(track));
             }
@@ -261,7 +326,7 @@ std::vector<MidiFileTrack> parse_midi_file(std::span<const std::uint8_t> bytes)
     return tracks;
 }
 
-std::vector<MidiFileTrack> read_midi_file(const std::filesystem::path& file)
+std::vector<MidiFileTrack> read_midi_file(const std::filesystem::path& file, MidiFileNotes notes)
 {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
@@ -269,7 +334,7 @@ std::vector<MidiFileTrack> read_midi_file(const std::filesystem::path& file)
     }
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
                                           std::istreambuf_iterator<char>());
-    return parse_midi_file(bytes);
+    return parse_midi_file(bytes, notes);
 }
 
 } // namespace evenflow::engine

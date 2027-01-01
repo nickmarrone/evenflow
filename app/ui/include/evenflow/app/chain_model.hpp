@@ -168,6 +168,8 @@ public:
         CvOutputView pitch;
         CvOutputView gate;
         CvOutputView velocity;
+        CvOutputView pressure;
+        CvOutputView slide;
         // The pitch table it uses (TUN-10), whether the pitch output has it now, and those
         // there are to choose from.
         std::optional<std::string> table = {};
@@ -817,6 +819,8 @@ public:
     // Sends them to the Instrument of another MIDI Track instead (TRK-26), and the
     // tracks that have one, or that it sends to now.
     std::string set_midi_output_track(const Target& target, engine::TrackId to);
+    // Has the notes go out as MPE, or on the one channel (MPE-9). To a port only.
+    std::string set_midi_output_mpe(const Target& target, std::optional<engine::MpeOutput> mpe);
     [[nodiscard]] std::vector<TrackChoice> midi_output_tracks(const Target& target) const;
     // The channel, 1 to 16, of a track that has a port or a track to send to.
     std::string set_midi_channel(const Target& target, int channel);

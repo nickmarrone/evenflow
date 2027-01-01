@@ -57,17 +57,20 @@ public:
     void set_bend(double bend) noexcept EVENFLOW_REALTIME;
     // The same from a frame of the device block on; these come in order too.
     void bend_from(double bend, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // The expression of a note that it holds, from there on (MPE-7). Another that it plays in
+    // the meantime has its own.
+    void express(const NoteExpression& now, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     // The gate falls at once and nothing is held: the engine stopped (CV-7).
     // The pitch stays where it was.
     void silence() noexcept EVENFLOW_REALTIME;
 
     // Writes frames [first, first + count) of the device block (which
     // begin_block() began), with the retrigger gap in frames: the pitch in volts,
-    // the gate as 1 while it is high and 0 while it is low, and the velocity_level(). And
-    // whose note it plays, or played last: with a `began` of 0 for none.
+    // the gate as 1 while it is high and 0 while it is low, the velocity_level(), and the
+    // note's Pressure and Slide, from 0 to 1. And whose note it plays, or played last: with a `began` of 0 for none.
     void render(std::uint32_t first, std::size_t count, const PitchGateDevice& settings,
                 std::uint32_t retrigger_frames, double* pitch, double* gate,
-                double* velocity, NoteVoices::Place* played) noexcept EVENFLOW_REALTIME;
+                double* velocity, double* pressure, double* slide, NoteVoices::Place* played) noexcept EVENFLOW_REALTIME;
 
     // How many notes the voice holds, and whether `pitch` is one of them.
     [[nodiscard]] std::size_t held_count() const noexcept EVENFLOW_REALTIME
@@ -83,10 +86,16 @@ private:
     static constexpr std::size_t segment_capacity = 512;
     static constexpr std::int32_t no_frame = -1;
 
+    using Expression = std::array<double, note_expression_kinds>;
+    static constexpr Expression at_rest{neutral(NoteExpressionKind::bend),
+                                        neutral(NoteExpressionKind::pressure),
+                                        neutral(NoteExpressionKind::slide)};
+
     struct Held {
         std::uint8_t pitch = 0;
         std::uint8_t velocity = 0;
         NoteVoices::Place voice{};
+        Expression expression = at_rest;
     };
     struct Segment {
         std::uint32_t frame = 0;
@@ -133,6 +142,17 @@ private:
     std::array<Bend, bend_capacity> bends_{};
     std::size_t bend_count_ = 0;
     std::size_t next_bend_ = 0;
+    // The same of the note's own, all of it each time.
+    void express_from(const Expression& now, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    Expression expression_ = at_rest;
+    struct Moved {
+        std::uint32_t frame = 0;
+        Expression expression{};
+    };
+    static constexpr std::size_t moved_capacity = 512;
+    std::array<Moved, moved_capacity> moved_{};
+    std::size_t moved_count_ = 0;
+    std::size_t next_moved_ = 0;
 };
 
 } // namespace evenflow::engine

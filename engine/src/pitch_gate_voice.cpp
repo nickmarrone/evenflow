@@ -33,6 +33,11 @@ void PitchGateVoice::begin_block() noexcept EVENFLOW_REALTIME
     }
     bend_count_ = 0;
     next_bend_ = 0;
+    if (next_moved_ < moved_count_) {
+        expression_ = moved_[moved_count_ - 1].expression;
+    }
+    moved_count_ = 0;
+    next_moved_ = 0;
 }
 
 void PitchGateVoice::add_segment(std::uint32_t frame, bool retrigger) noexcept EVENFLOW_REALTIME
@@ -71,6 +76,7 @@ void PitchGateVoice::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uin
     note_ = pitch;
     velocity_ = velocity;
     voice_ = voice;
+    express_from(at_rest, frame);
     // Moving straight from a note to this one: one was held, or one ended on
     // this very frame.
     const bool retrigger = was_held || emptied_at_ == static_cast<std::int32_t>(frame);
@@ -98,6 +104,7 @@ void PitchGateVoice::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept 
         note_ = held_[held_count_ - 1].pitch;
         velocity_ = held_[held_count_ - 1].velocity;
         voice_ = held_[held_count_ - 1].voice;
+        express_from(held_[held_count_ - 1].expression, frame);
     }
     add_segment(frame, false);
 }
@@ -133,6 +140,26 @@ void PitchGateVoice::bend_from(double bend, std::uint32_t frame) noexcept EVENFL
     bends_[at] = {.frame = frame, .bend = std::clamp(bend, -1.0, 1.0)};
 }
 
+void PitchGateVoice::express(const NoteExpression& now, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    for (std::size_t at = 0; at < held_count_; ++at) {
+        if (held_[at].pitch == now.pitch) {
+            held_[at].expression[static_cast<std::size_t>(now.kind)] = now.value;
+            if (at + 1 == held_count_) { // the one that is heard
+                express_from(held_[at].expression, frame);
+            }
+        }
+    }
+}
+
+void PitchGateVoice::express_from(const Expression& now, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    const std::size_t at = moved_count_ < moved_capacity ? moved_count_++ : moved_capacity - 1;
+    moved_[at] = {.frame = frame, .expression = now};
+}
+
 void PitchGateVoice::silence() noexcept EVENFLOW_REALTIME
 {
     held_count_ = 0;
@@ -145,7 +172,8 @@ void PitchGateVoice::silence() noexcept EVENFLOW_REALTIME
 
 void PitchGateVoice::render(std::uint32_t first, std::size_t count,
                             const PitchGateDevice& settings, std::uint32_t retrigger_frames,
-                            double* pitch, double* gate, double* velocity,
+                            double* pitch, double* gate, double* velocity, double* pressure,
+                            double* slide,
                             NoteVoices::Place* played) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < count; ++n) {
@@ -166,6 +194,9 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
         while (next_bend_ < bend_count_ && bends_[next_bend_].frame <= frame) {
             bend_ = bends_[next_bend_++].bend;
         }
+        while (next_moved_ < moved_count_ && moved_[next_moved_].frame <= frame) {
+            expression_ = moved_[next_moved_++].expression;
+        }
         const bool high = out_gate_ && gap_left_ == 0;
         if (gap_left_ > 0) {
             --gap_left_;
@@ -174,9 +205,12 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
         pitch[n] =
             pitch_volts(out_has_note_ ? out_note_ + out_voice_.tune
                                       : static_cast<double>(settings.reference_note),
-                        settings, bend_);
+                        settings, bend_)
+            + expression_[static_cast<std::size_t>(NoteExpressionKind::bend)] / 12.0;
         gate[n] = high ? 1.0 : 0.0;
         velocity[n] = velocity_level(out_velocity_);
+        pressure[n] = expression_[static_cast<std::size_t>(NoteExpressionKind::pressure)];
+        slide[n] = expression_[static_cast<std::size_t>(NoteExpressionKind::slide)];
         played[n] = out_voice_;
     }
 }

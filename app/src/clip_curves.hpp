@@ -81,6 +81,8 @@ private:
     void offer_curves();
     void offer_parameters();
     void offer_lengths();
+    [[nodiscard]] bool shows_note() const { return view_.below == ClipCurvesModel::Below::note; }
+    [[nodiscard]] bool shows_bends() const;
     void done(std::string message);
 
     ClipCurvesModel& model_;
@@ -96,7 +98,7 @@ private:
     std::optional<PointEditor::Copied> copied_;
     int curve_left_ = 0;
 
-    std::array<juce::TextButton, 4> below_; // in the order of Below
+    std::array<juce::TextButton, 5> below_; // in the order of Below
     ChoiceBox which_;
     NamedRow which_row_{"Curve", which_};
     juce::TextButton automation_{"+ Clip Automation"};

@@ -837,15 +837,31 @@ public:
                             return chain->set_midi_output_track(target, to);
                         }});
         };
-        add_button(channel_, "The MIDI channel, 1 to 16", "Channel");
+        add_button(channel_, "The MIDI channel, 1 to 16, or MPE: a channel for each note, with its "
+                             "own bend, pressure and slide",
+                   "Channel");
         channel_.onClick = [this] {
-            show_names(channel_, channel_names(), std::to_string(channel()), {},
-                       [chain = &model(), target = target_](const std::optional<std::string>& channel) {
-                           return channel ? chain->set_midi_channel(
-                                                target, juce::String(*channel).getIntValue())
-                                          : std::string{};
+            std::vector<std::string> names = channel_names();
+            if (current_ && !current_->track) {
+                names.push_back("MPE");
+            }
+            show_names(channel_, names, mpe() ? "MPE" : std::to_string(channel()), {},
+                       [chain = &model(), target = target_,
+                        now = mpe()](const std::optional<std::string>& channel) {
+                           if (!channel) {
+                               return std::string{};
+                           }
+                           return *channel == "MPE"
+                                      ? chain->set_midi_output_mpe(
+                                            target, now.value_or(engine::MpeOutput{}))
+                                      : chain->set_midi_channel(
+                                            target, juce::String(*channel).getIntValue());
                        });
         };
+        add_button(zone_, "The MPE zone: where its channels begin, how many notes have one, and "
+                          "how far a note bends, as it is set at the other end",
+                   "MPE zone");
+        zone_.onClick = [this] { show_zone(); };
     }
 
     static constexpr int wanted_height = 100;
@@ -876,7 +892,14 @@ public:
                             : current_->track ? utf8(output.track)
                             : missing         ? juce::String(current_->port) + " (missing)"
                                               : juce::String(current_->port));
-        channel_.setButtonText("Ch " + juce::String(channel()));
+        channel_.setButtonText(mpe() ? juce::String("MPE") : "Ch " + juce::String(channel()));
+        zone_.setVisible(mpe().has_value());
+        if (const auto zone = mpe()) {
+            zone_.setButtonText(juce::String(zone->upper ? "Up " : "Low ")
+                                + juce::String(int{zone->channels}) + utf8(", \xC2\xB1")
+                                + juce::String(int{zone->range}));
+        }
+        resized();
         port_.setEnabled(output.in_use);
         channel_.setEnabled(output.in_use && output.target.has_value());
     }
@@ -886,7 +909,12 @@ public:
         auto area = getLocalBounds().withTrimmedTop(heading_height);
         port_.setBounds(area.removeFromTop(26));
         area.removeFromTop(4);
-        channel_.setBounds(area.removeFromTop(26));
+        auto row = area.removeFromTop(26);
+        if (zone_.isVisible()) {
+            zone_.setBounds(row.removeFromRight(row.getWidth() - 50));
+            row.removeFromRight(4);
+        }
+        channel_.setBounds(row);
     }
 
 protected:
@@ -904,9 +932,52 @@ private:
     {
         return current_ ? current_->channel : engine::MidiOutputTarget::min_channel;
     }
+    [[nodiscard]] std::optional<engine::MpeOutput> mpe() const
+    {
+        return current_ ? current_->mpe : std::nullopt;
+    }
+    void show_zone()
+    {
+        const std::optional<engine::MpeOutput> zone = mpe();
+        if (!zone) {
+            return;
+        }
+        const auto choose = [this](engine::MpeOutput wanted) {
+            return [self = juce::Component::SafePointer<MidiOutCard>(this), wanted] {
+                if (self != nullptr) {
+                    self->done(self->model().set_midi_output_mpe(self->target_, wanted));
+                }
+            };
+        };
+        juce::PopupMenu menu;
+        for (const bool upper : {false, true}) {
+            engine::MpeOutput wanted = *zone;
+            wanted.upper = upper;
+            menu.addItem(upper ? "Upper zone: channels 16 and down"
+                               : "Lower zone: channels 1 and up",
+                         true, zone->upper == upper, choose(wanted));
+        }
+        juce::PopupMenu notes;
+        for (std::uint8_t count = 1; count <= engine::MpeOutput::most_channels; ++count) {
+            engine::MpeOutput wanted = *zone;
+            wanted.channels = count;
+            notes.addItem(juce::String(int{count}), true, zone->channels == count, choose(wanted));
+        }
+        menu.addSubMenu("Channels for notes", notes);
+        juce::PopupMenu ranges;
+        for (const std::uint8_t range : std::initializer_list<std::uint8_t>{2, 12, 24, 48, 96}) {
+            engine::MpeOutput wanted = *zone;
+            wanted.range = range;
+            ranges.addItem(utf8("\xC2\xB1") + juce::String(int{range}) + " semitones", true,
+                           zone->range == range, choose(wanted));
+        }
+        menu.addSubMenu("Bend range", ranges);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(zone_));
+    }
 
     juce::TextButton port_{"No port"};
     juce::TextButton channel_{"Ch 1"};
+    juce::TextButton zone_;
     std::vector<std::string> ports_;
     std::optional<engine::MidiOutputTarget> current_;
     bool in_use_ = true;
@@ -2854,8 +2925,8 @@ private:
     std::unique_ptr<SettingCell> cell_;
 };
 
-// Where one voice of the pitch and gate device sends its pitch, gate and velocity (CV-10): a
-// CV output each, or nowhere; and what modulation adds to the pitch (CV-17). Its rows are
+// Where one voice of the pitch and gate device sends its pitch, gate and velocity (CV-10),
+// and its pressure and slide (MPE-7): a CV output each, or nowhere; and what modulation adds to the pitch (CV-17). Its rows are
 // among those of the card, which it covers.
 class VoiceRows final : public Card {
 public:
@@ -2863,6 +2934,8 @@ public:
         : Card(owner, target), voice_(voice), rows_{NamedRow{row_name("pitch"), pitch_},
                                                     NamedRow{row_name("gate"), gate_},
                                                     NamedRow{row_name("velocity"), velocity_},
+                                                    NamedRow{row_name("pressure"), pressure_},
+                                                    NamedRow{row_name("slide"), slide_},
                                                     NamedRow{row_name("table"), table_}}
     {
         setTitle("Voice " + juce::String(voice + 1));
@@ -2873,6 +2946,10 @@ public:
                "the gate is sent to: high while a note is held");
         set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
                "the velocity is sent to; none sends no velocity");
+        set_up(pressure_, &engine::PitchGateVoiceOutputs::pressure,
+               "the note's own pressure is sent to, up to Vel max; none sends none");
+        set_up(slide_, &engine::PitchGateVoiceOutputs::slide,
+               "the note's own slide is sent to, up to Vel max; none sends none");
         add_button(table_, "What puts the pitch in tune with the oscillator: a pitch table that "
                            "was made for the pitch output");
         table_.onClick = [this] {
@@ -2927,6 +3004,8 @@ public:
         pitch_.update(voice.pitch, view.cv_outputs);
         gate_.update(voice.gate, view.cv_outputs);
         velocity_.update(voice.velocity, view.cv_outputs);
+        pressure_.update(voice.pressure, view.cv_outputs);
+        slide_.update(voice.slide, view.cv_outputs);
         table_.update(voice.table, voice.table_found, voice.tables);
         has_table_ = voice.table || !voice.tables.empty();
         // MOD-6: the value moving; there is no control to mark.
@@ -2970,9 +3049,11 @@ private:
     CvOutputButton pitch_{"Pitch output", "None"};
     CvOutputButton gate_{"Gate output", "None"};
     CvOutputButton velocity_{"Velocity output", "None"};
+    CvOutputButton pressure_{"Pressure output", "None"};
+    CvOutputButton slide_{"Slide output", "None"};
     CvOutputButton table_{"Pitch table", "None"};
     bool has_table_ = false;
-    std::array<NamedRow, 4> rows_;
+    std::array<NamedRow, 6> rows_;
     engine::DeviceId device_{};
     juce::Label added_;
     MapButton map_{"Map pitch"};

@@ -44,13 +44,19 @@ struct MidiFileTrack {
     std::vector<ControllerCurve> controllers{};
 };
 
+// Whether what each channel does is of its notes alone (MPE-9), which a file need not say: then
+// a track whose notes are on several channels, or that sets a zone, is read as MPE.
+enum class MidiFileNotes : std::uint8_t { plain, mpe };
+
 // Reads the tracks of a Standard MIDI File held in `bytes`, in the order of
 // the file. Tracks without notes (the tempo track of a type-1 file, say) are
 // left out, so the result may be empty. Throws MidiFileError. Allocates.
-[[nodiscard]] std::vector<MidiFileTrack> parse_midi_file(std::span<const std::uint8_t> bytes);
+[[nodiscard]] std::vector<MidiFileTrack> parse_midi_file(
+    std::span<const std::uint8_t> bytes, MidiFileNotes notes = MidiFileNotes::plain);
 
 // Reads `file` and parses it. Throws MidiFileError, also when the file cannot
 // be opened.
-[[nodiscard]] std::vector<MidiFileTrack> read_midi_file(const std::filesystem::path& file);
+[[nodiscard]] std::vector<MidiFileTrack> read_midi_file(
+    const std::filesystem::path& file, MidiFileNotes notes = MidiFileNotes::plain);
 
 } // namespace evenflow::engine

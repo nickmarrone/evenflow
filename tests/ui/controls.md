@@ -501,14 +501,14 @@ says "None:" and why.
 | A plugin's sidechain: `Track`, `No track`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
-| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
+| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output`, `Pressure output`, `Slide output` | The pitch and gate device has voices, outputs and settings |
 | `Hardware Instrument`: `MIDI port`, `MIDI channel`, `Audio in`, `Measure`; and `Audio in` and `Measure` of `Pitch and gate` | A Hardware Instrument is joined to a port and an input |
 | `Hardware Effect`: `Audio out`, `Audio in`, `Measure`, `Level out`, `Level in` | A Hardware Effect is joined to an output and an input |
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Sound as a voltage`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
-| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1`, or `MPE` and its zone (`MPE zone`) | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `MIDI effects` in the menu of `+ Device`, with `Note length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
@@ -570,6 +570,7 @@ says "None:" and why.
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
 | `Chance` (`Chance below the notes`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
+| `Note` (`Note below the notes`), `Which of the note`, `Shown` (`Range of the bend`), `Points: Bend`, `Points: Pressure`, `Points: Slide`, `Expression`: `Thin within <n> %`, `Clear` | One note of a chord is bent, and its bend thinned and cleared |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <module>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 
@@ -626,7 +627,7 @@ says "None:" and why.
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
 | `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count` | Step sequencers are added, drawn and set from their panel |
 | `Reseed` | Random Modulators are added, set and reseeded from their panel |
-| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
+| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`, `Note bend`, `Note pressure`, `Note slide`, `Note release`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
@@ -786,7 +787,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Autosave interval, Stretch mode, launch quantization, imported files, `Sound played from the disk`, launching the selected Scene | The general preferences are kept, and new Projects start with them |
+| Autosave interval, Stretch mode, launch quantization, imported files, `MIDI files with several channels`, `Sound played from the disk`, launching the selected Scene | The general preferences are kept, and new Projects start with them |
 
 ## A setting with its slider (`control_cell`)
 

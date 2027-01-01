@@ -71,12 +71,12 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MPE-1 | `engine/mpe_input_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `plugins/mpe_test.cpp`, `ui/settings_window_test.cpp` |
 | MPE-2 | `engine/mpe_input_test.cpp`, `engine/note_curves_test.cpp`, `plugins/mpe_test.cpp` |
 | MPE-3 | `engine/note_curves_test.cpp`, `engine/consolidate_test.cpp`, `app/record_notes_test.cpp` |
-| MPE-4 | Not built yet: T36 |
+| MPE-4 | `engine/mpe_output_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/note_editor_test.cpp` |
 | MPE-5 | `plugins/mpe_test.cpp` |
 | MPE-6 | `plugins/mpe_test.cpp` |
-| MPE-7 | Not built yet: T36 |
+| MPE-7 | `engine/expression_cv_test.cpp` |
 | MPE-8 | `plugins/mpe_test.cpp` |
-| MPE-9 | Not built yet: T36 |
+| MPE-9 | `engine/mpe_output_test.cpp`, `ui/chain_view_test.cpp`, `ui/settings_window_test.cpp` |
 
 ## More effects
 

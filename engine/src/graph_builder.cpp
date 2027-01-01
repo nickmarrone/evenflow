@@ -386,6 +386,7 @@ void GraphBuilder::add_midi(const Track& track, TrackNode& node)
                 .port = static_cast<std::int32_t>(port - device_.midi_outputs.begin()),
                 .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1),
                 .source = track.id};
+            node.mpe_output = track.midi_output->mpe;
             const auto at = static_cast<std::size_t>(port - device_.midi_outputs.begin());
             graph_.midi_outputs_[at].used = true;
         }

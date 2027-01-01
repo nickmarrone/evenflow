@@ -31,6 +31,7 @@ std::string to_text(const AppPreferences& preferences)
         << '\n';
     out << "reference_media_in_place\t" << (preferences.reference_media_in_place ? "true" : "false")
         << '\n';
+    out << "midi_files_as_mpe\t" << (preferences.midi_files_as_mpe ? "true" : "false") << '\n';
     out << "autosave_seconds\t" << preferences.autosave_interval.count() << '\n';
     out << "default_launch_quantization\t"
         << launch_quantization_name(preferences.default_launch_quantization) << '\n';
@@ -60,6 +61,10 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
         } else if (key == "reference_media_in_place") {
             if (word == "true" || word == "false") {
                 preferences.reference_media_in_place = word == "true";
+            }
+        } else if (key == "midi_files_as_mpe") {
+            if (word == "true" || word == "false") {
+                preferences.midi_files_as_mpe = word == "true";
             }
         } else if (key == "select_next_scene") {
             if (word == "true" || word == "false") {

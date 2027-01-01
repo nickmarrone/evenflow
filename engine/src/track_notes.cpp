@@ -147,8 +147,54 @@ void TrackNotes::begin_block(const MidiDestination& to, const NoteOutputs& out) 
 {
     if (!(sent_to_ == to)) {
         end_all(out);
+        if (told_zone_) { // that port has its channels back
+            NoteOutputs without = out;
+            without.mpe = std::nullopt;
+            tell_zone(without);
+        }
         sent_to_ = to;
     }
+    if (told_zone_ != out.mpe) {
+        tell_zone(out);
+    }
+}
+
+void TrackNotes::tell_zone(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    MidiBuffer* const port = sent_to_.instruments ? nullptr : port_of(out);
+    if (port == nullptr) {
+        return; // once there is one
+    }
+    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+        end_at_port(pitch, 0, out); // on the channel it is on
+    }
+    const auto send = [&](std::uint8_t channel, std::uint8_t controller, std::uint8_t value)
+                          noexcept EVENFLOW_REALTIME {
+        port->push(0, MidiMessage::control_change(channel, controller, value),
+                   static_cast<std::uint32_t>(sent_to_.source));
+    };
+    // A registered parameter, and then none, so that nothing else changes it.
+    const auto set = [&](std::uint8_t channel, std::uint8_t which, std::uint8_t value)
+                         noexcept EVENFLOW_REALTIME {
+        send(channel, 101, 0);
+        send(channel, 100, which);
+        send(channel, 6, value);
+        send(channel, 101, 127);
+        send(channel, 100, 127);
+    };
+    constexpr std::uint8_t bend_range = 0;
+    constexpr std::uint8_t zone = 6;
+    if (told_zone_ && (!out.mpe || out.mpe->upper != told_zone_->upper)) {
+        set(bends_.for_all(), zone, 0);
+    }
+    bends_.set_zone(out.mpe ? out.mpe->channels : BendChannels::count,
+                    out.mpe && out.mpe->upper);
+    if (out.mpe) {
+        set(bends_.for_all(), zone, out.mpe->channels);
+        // That of one of its channels is that of all.
+        set(out.mpe->upper ? 14 : 1, bend_range, out.mpe->range);
+    }
+    told_zone_ = out.mpe;
 }
 
 void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity,
@@ -178,7 +224,7 @@ void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t f
     }
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] & ~bit_of(source));
     if (out.voices != nullptr) {
-        out.voices->note_off(bit_of(source), pitch, frame);
+        out.voices->note_off(bit_of(source), pitch, frame, release);
     }
     if (played_by_[pitch] == 0) {
         send_off(pitch, frame, out, release);
@@ -191,6 +237,9 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
     // Of a note that the source does not play it is nobody's.
     if (message.is_note_expression() && (played_by_[message.data1] & bit_of(source)) == 0) {
         return;
+    }
+    if (message.is_note_expression() && out.voices != nullptr) {
+        out.voices->express(bit_of(source), message.note_expression(), frame);
     }
     const auto moved = [source](bool from_rest) noexcept {
         return from_rest ? bit_of(source) : std::uint8_t{0};
@@ -222,7 +271,14 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
         const auto send = [&](const MidiMessage& each) noexcept EVENFLOW_REALTIME {
             port->push(frame, each, static_cast<std::uint32_t>(sent_to_.source));
         };
-        if (message.is_note_expression()) {
+        if (message.is_note_expression() && out.mpe) {
+            const NoteExpression now = message.note_expression();
+            if (now.kind == NoteExpressionKind::bend) {
+                bends_.bend_note(now.pitch, now.value, *out.own_channels(), send);
+            } else {
+                bends_.press(now.pitch, now, send);
+            }
+        } else if (message.is_note_expression()) {
             // As an ordinary keyboard would say it, which has only this.
             if (message.expression_kind == NoteExpressionKind::pressure && at_port_[message.data1]) {
                 const BendChannels::Place* const its = bends_.find(message.data1);
@@ -231,12 +287,12 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
                                      : BendChannels::Place{sent_to_.channel, message.data1};
                 send({static_cast<std::uint8_t>(0xA0U | key.channel), key.pitch, message.data2});
             }
-        } else if (out.tuning == nullptr || !out.bend_range) {
+        } else if (!out.own_channels()) {
             send(message.on_channel(sent_to_.channel));
-        } else if (message.is_pitch_bend()) {
+        } else if (message.is_pitch_bend() && !out.mpe) { // MPE has one of the zone's
             bends_.bend_all(message.bend(), send);
         } else {
-            send(message.on_channel(BendChannels::for_all));
+            send(message.on_channel(bends_.for_all()));
         }
     }
     if (out.tape != nullptr) {
@@ -339,11 +395,13 @@ void TrackNotes::start_at_port(std::uint8_t pitch, std::uint8_t velocity, std::u
         port->push(frame, message, static_cast<std::uint32_t>(sent_to_.source));
     };
     BendChannels::Place to{.channel = sent_to_.channel, .pitch = pitch};
-    if (out.tuning != nullptr && out.bend_range) {
+    if (const std::optional<double> range = out.own_channels()) {
         if (bends_.full()) {
             end_at_port(static_cast<std::uint8_t>(bends_.oldest()), frame, out);
         }
-        to = bends_.start(pitch, pitch + tune + out.tuning->offset(pitch), *out.bend_range, send);
+        to = bends_.start(pitch,
+                          pitch + tune + (out.tuning != nullptr ? out.tuning->offset(pitch) : 0.0),
+                          *range, send);
     } else {
         bends_.leave(send);
     }

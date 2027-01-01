@@ -17,6 +17,21 @@ namespace evenflow::engine {
 
 namespace {
 
+constexpr std::size_t output_for(NoteValue value) noexcept
+{
+    switch (value) {
+    case NoteValue::velocity: return CvVoiceNote::velocity;
+    case NoteValue::pitch: return CvVoiceNote::pitch;
+    case NoteValue::gate: return CvVoiceNote::gate;
+    case NoteValue::bend: return CvVoiceNote::bend;
+    case NoteValue::pressure: return CvVoiceNote::pressure;
+    case NoteValue::slide: return CvVoiceNote::slide;
+    case NoteValue::release: return CvVoiceNote::release;
+    case NoteValue::random: break;
+    }
+    return CvVoiceNote::random;
+}
+
 // Between the travel from 0 to 1 and the part of the range from 0 to 1, for
 // Curve::centred_cubic.
 [[nodiscard]] double centred_part_at(double travel) noexcept EVENFLOW_REALTIME
@@ -1094,9 +1109,7 @@ void DestinationValues::build_source(Building& building, SourceIndex index)
         }
     } else if (note != nullptr && source.notes != nullptr) {
         source.node = notes_of(source.notes).first;
-        source.output = note->value == NoteValue::velocity ? CvVoiceNote::velocity
-                        : note->value == NoteValue::pitch  ? CvVoiceNote::pitch
-                                                           : CvVoiceNote::random;
+        source.output = output_for(note->value);
     } else {
         std::tie(source.node, source.given) = building.add<CvGiven>(
             Id(Part::source).add(source.id), {}, source.range, source.range.high);
@@ -2090,6 +2103,13 @@ void DestinationValues::start_voices(Notes& notes) noexcept EVENFLOW_REALTIME
         ++end;
     }
     events = events.subspan(begin, end - begin);
+    std::span<const NoteVoices::Moved> moved = notes.voices->moved();
+    while (!moved.empty() && moved.front().frame < first_) {
+        moved = moved.subspan(1);
+    }
+    while (!moved.empty() && moved.back().frame >= first_ + frames_) {
+        moved = moved.first(moved.size() - 1);
+    }
 
     std::bitset<NoteVoices::count> used = notes.awake;
     if (first_ == 0) {
@@ -2114,12 +2134,15 @@ void DestinationValues::start_voices(Notes& notes) noexcept EVENFLOW_REALTIME
         }
     }
     for (const NoteVoices::Event& event : events) {
-        notes.notes[event.voice]->hear(events, block);
+        notes.notes[event.voice]->hear(events, moved, block);
         if (event.starts) {
             for (const std::size_t node : notes.nodes[event.voice]) {
                 graph_->begin_anew(node, block + static_cast<std::int64_t>(event.frame));
             }
         }
+    }
+    for (const NoteVoices::Moved& each : moved) {
+        notes.notes[each.voice]->hear(events, moved, block);
     }
     for (Source& source : sources_) {
         if (source.notes == notes.voices && source.followed != nullptr) {

@@ -180,6 +180,8 @@ public:
         return reference_media_in_place_;
     }
     void set_reference_media_in_place(bool reference);
+    // Whether MIDI files are read as MPE where they may be (MPE-9); kept likewise.
+    void set_midi_files(engine::MidiFileNotes notes);
     // Whether launching the selected Scene selects the next (GRID-43).
     void set_selects_next_scene(bool on);
     // Whether clips take the automation of their track along (TED-17); for what edits them.
@@ -345,6 +347,7 @@ private:
     RecordModel::RoundTripSource round_trip_;
     RecordModel::OutputLatencySource output_latency_;
     bool reference_media_in_place_ = false;
+    engine::MidiFileNotes midi_files_ = engine::MidiFileNotes::plain;
     bool automation_follows_ = true;
     bool selects_next_scene_ = false;
     std::uint64_t generation_ = 0;
