@@ -65,9 +65,9 @@ says "None:" and why.
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
-| `Launching` in the menu *Edit*: `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Launch Selection`, `Return`, in *Edit > Launching* | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right`, in *Edit > Clips and Time* | A clip is played from a place in it, and nudged |
-| `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up`, in *Edit > Launching* | The next and the previous Scene are selected from the keys and the menu |
+| `Launching` in the menu *Edit*; `Next Scene`, `Ctrl+Page Down`; `Previous Scene`, `Ctrl+Page Up` | The next and the previous Scene are selected from the keys and the menu |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.`, in *Edit > Launching* | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
