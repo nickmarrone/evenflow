@@ -69,6 +69,13 @@
 #include <sys/prctl.h>
 #endif
 
+#if defined(__has_feature)
+#if __has_feature(realtime_sanitizer)
+#include <sanitizer/rtsan_interface.h>
+#define EVENFLOW_SANDBOX_RTSAN 1
+#endif
+#endif
+
 namespace fs = std::filesystem;
 using namespace evenflow::engine;
 namespace protocol = evenflow::engine::sandbox_protocol;
@@ -929,6 +936,11 @@ private:
 
     void run_chain(std::uint32_t begin, std::uint32_t end) noexcept
     {
+        // The pool holds its tasks to the rules of the audio thread (RT-1). Plugins are not ours
+        // to hold to them, which is why they run in here.
+#ifdef EVENFLOW_SANDBOX_RTSAN
+        const __rtsan::ScopedDisabler plugins_do_as_they_like;
+#endif
         const std::uint32_t frames = std::min(shared_.frames, Sandbox::max_block_frames);
         float* previous[2] = {nullptr, nullptr};
         for (std::uint32_t n = begin; n < end; ++n) {
