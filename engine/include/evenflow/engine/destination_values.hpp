@@ -232,6 +232,8 @@ public:
     {
         cv_inputs_.assign(inputs.begin(), inputs.end());
     }
+    // The Project's, for its modules (SCL-8), which it need not outlive.
+    void set_tuning(const Tuning* tuning) noexcept { tuning_ = tuning; }
 
     // The outputs and cables that the Scope shows, each with its trace (TOOL-62). Before
     // reserve_block().
@@ -679,6 +681,7 @@ private:
 
     bool running_ = false;
     std::vector<CvInput> cv_inputs_;
+    const Tuning* tuning_ = nullptr; // only while it is built
     std::span<const float* const> device_channels_;
     std::size_t device_first_ = 0;
     bool feeding_ = false; // in a SourceFeed's feed()

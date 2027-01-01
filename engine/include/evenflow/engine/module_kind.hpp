@@ -32,6 +32,7 @@ namespace evenflow::engine {
 
 struct CurveOfClip;
 struct CvInput;
+class Tuning;
 
 // The word for a kind in the file, its name, what the name of a new one starts with before its
 // number, and the letter of its tag (MOD-23), another for each kind: "step_sequencer",
@@ -50,6 +51,7 @@ struct ModuleMaking {
     bool rate_moves = false;      // something else than the user sets how fast it runs
     const std::vector<CurveOfClip>* clips = nullptr;    // of its track
     const std::vector<CvInput>* device_inputs = nullptr; // those that the audio device has
+    const Tuning* tuning = nullptr;                     // the Project's, if it changes anything
 };
 
 template <typename Kind>

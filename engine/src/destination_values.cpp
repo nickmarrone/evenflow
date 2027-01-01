@@ -975,7 +975,8 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
     ModuleMaking making{.seed = seed,
                         .range = source.range,
                         .clips = &source.clips,
-                        .device_inputs = &cv_inputs_};
+                        .device_inputs = &cv_inputs_,
+                        .tuning = tuning_};
     for (std::size_t n = 0; n < source.settings.size(); ++n) {
         making.rate_moves = making.rate_moves
                             || ((settings[n].key == "rate_hz" || settings[n].key == "synced"

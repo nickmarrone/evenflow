@@ -209,6 +209,19 @@ std::vector<Item> BrowserModel::list_grooves() const
     return all;
 }
 
+std::vector<Item> BrowserModel::list_tunings() const
+{
+    std::vector<Item> all;
+    for (const std::string& name : models_.tunings.names()) {
+        all.push_back({.name = name,
+                       .right = "Scale",
+                       .about = {"Tuning of yours"},
+                       .key = "tuning:" + name,
+                       .what = Scale{}});
+    }
+    return all;
+}
+
 std::vector<Item> BrowserModel::list_media() const
 {
     const engine::Project& project = session_.project();
@@ -274,6 +287,7 @@ std::vector<Item> BrowserModel::list(Section section) const
     case Section::plugins: return list_plugins();
     case Section::presets: return list_presets();
     case Section::grooves: return list_grooves();
+    case Section::tunings: return list_tunings();
     case Section::project: return list_media();
     }
     return {};
@@ -289,6 +303,7 @@ std::string BrowserModel::source_of(Section section) const
     case Section::presets:
         return numbers(library_.presets_version(), models_.catalog.plugins().size(), looked_);
     case Section::grooves: return numbers(looked_, session_.project().grooves().size());
+    case Section::tunings: return numbers(looked_, models_.tunings.version());
     case Section::project: return {}; // it is listed again now and then
     }
     return {};
@@ -475,6 +490,11 @@ std::string BrowserModel::refused(const Item& item, const Place& place) const
                    ? std::string()
                    : "A Device goes on a track or into its Chain.";
     }
+    if (std::holds_alternative<Scale>(item.what)) {
+        return track != nullptr && track->kind == engine::TrackKind::midi
+                   ? std::string()
+                   : "A tuning goes on a MIDI Track; the Project's is chosen in Edit, Tuning.";
+    }
     // A groove.
     if (track == nullptr) {
         return "A groove goes on a MIDI clip or a MIDI Track.";
@@ -611,6 +631,9 @@ std::string BrowserModel::put(const Item& item, const Place& place)
             grid_.pick_track(place.track);
         }
         return add_to_chain(item);
+    }
+    if (std::holds_alternative<Scale>(item.what)) {
+        return models_.tunings.choose(session_.project().tracks().at(place.track).id, item.name);
     }
     return put_groove(std::get<engine::Groove>(item.what), place);
 }

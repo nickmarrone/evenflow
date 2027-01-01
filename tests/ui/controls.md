@@ -23,6 +23,7 @@ says "None:" and why.
 | `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Browser` in the menu *View*, `Ctrl+Alt+B` | A loop is found in the browser and put into a Slot without the mouse |
+| `Tuning...` in the menu *Edit* | The Project and a track are tuned in the window Tuning |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
 | `Arm` in the menu *Edit* > *Timeline*, `Ctrl+J` | A Slot is recorded and looped, and a take chosen, without the mouse |
@@ -88,6 +89,7 @@ says "None:" and why.
 | --- | --- |
 | `Browser` in the menu View, `Ctrl+Alt+B`, `Search the browser`, `+ Folder` (`Add a folder with sounds to the browser`), `How many are found`, `Where the browser looks`, `Found in the browser`, `Chosen in the browser` | A loop is found in the browser and put into a Slot without the mouse |
 | `Sounds`, `Devices`, `Plugins`, `Presets`, `Grooves`, `This Project` | Devices are dragged from the browser, which can be made wider |
+| `Tunings` | The Project and a track are tuned in the window Tuning |
 | `Put it in`, `Load`, `Apply`, `Go to it` | Sounds are swapped with the arrows, and have a star and tags; Devices are dragged from the browser, which can be made wider |
 | `About it`, `Swap with the arrows`, `Tags...`, `Tags`, `Favourite`, `Clear the search`, `Folders of the browser` (`...`, `Take it out of the browser`, `No folder yet`) | Sounds are swapped with the arrows, and have a star and tags |
 
@@ -728,6 +730,12 @@ says "None:" and why.
 | --- | --- |
 | `What`, `Taken` (`Before effects`, `After effects`, `After the strip`), `Goes` (`To a new track`, `In place`), `Tail: let it ring out`, `About the bounce`, `Bounce`, `Cancel` | Clips are bounced to a new track and in place |
 | `Loop` (`With the tail of the time before`, `The first time round`) | None: it only sets what the test "The loop of a bounced Slot has no seam" goes through |
+
+## Tuning (`tuning_window`)
+
+| Control | Test |
+| --- | --- |
+| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings` | The Project and a track are tuned in the window Tuning |
 
 ## Remove unused files (`unused_files_window`)
 

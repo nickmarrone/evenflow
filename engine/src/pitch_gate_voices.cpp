@@ -70,6 +70,12 @@ void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity, std::ui
     if (pitch > MidiNote::max_pitch) {
         return;
     }
+    if (tuning_ != nullptr) {
+        if (!tuning_->plays(pitch)) {
+            return;
+        }
+        voice.tune += tuning_->offset(pitch);
+    }
     by_pedal_[pitch] = false;
     const std::size_t to = voice_for(pitch);
     voices_[to].note_on(pitch, velocity, frame, voice);

@@ -19,6 +19,7 @@
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstmidicontrollers.h>
+#include <pluginterfaces/vst/ivstnoteexpression.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/vsttypes.h>
 #include <public.sdk/source/main/pluginfactory.h>
@@ -513,7 +514,8 @@ private:
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #endif
-class Controller : public vst::EditController, public vst::IMidiMapping
+class Controller : public vst::EditController, public vst::IMidiMapping,
+                   public vst::INoteExpressionController
 {
 public:
     static Steinberg::FUnknown* create(void*)
@@ -588,9 +590,43 @@ public:
         return Steinberg::kResultTrue;
     }
 
+    // The instrument takes the tuning of single notes; the others have no note expression.
+    int32 PLUGIN_API getNoteExpressionCount(int32, Steinberg::int16) SMTG_OVERRIDE
+    {
+        return std::string_view(plugin_spec.slug) == "recorder-instrument" ? 1 : 0;
+    }
+    tresult PLUGIN_API getNoteExpressionInfo(int32 bus, Steinberg::int16 channel, int32 index,
+                                             vst::NoteExpressionTypeInfo& info) SMTG_OVERRIDE
+    {
+        if (bus != 0 || index != 0 || getNoteExpressionCount(bus, channel) == 0) {
+            return Steinberg::kResultFalse;
+        }
+        info = {};
+        info.typeId = vst::kTuningTypeID;
+        info.valueDesc.defaultValue = 0.5;
+        info.valueDesc.maximum = 1.0;
+        info.flags = vst::NoteExpressionTypeInfo::kIsBipolar;
+        return Steinberg::kResultTrue;
+    }
+    tresult PLUGIN_API getNoteExpressionStringByValue(int32, Steinberg::int16,
+                                                      vst::NoteExpressionTypeID,
+                                                      vst::NoteExpressionValue,
+                                                      vst::String128) SMTG_OVERRIDE
+    {
+        return Steinberg::kResultFalse;
+    }
+    tresult PLUGIN_API getNoteExpressionValueByString(int32, Steinberg::int16,
+                                                      vst::NoteExpressionTypeID,
+                                                      const vst::TChar*,
+                                                      vst::NoteExpressionValue&) SMTG_OVERRIDE
+    {
+        return Steinberg::kResultFalse;
+    }
+
     OBJ_METHODS(Controller, vst::EditController)
     DEFINE_INTERFACES
         DEF_INTERFACE(vst::IMidiMapping)
+        DEF_INTERFACE(vst::INoteExpressionController)
     END_DEFINE_INTERFACES(vst::EditController)
     REFCOUNT_METHODS(vst::EditController)
 

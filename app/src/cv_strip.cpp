@@ -70,7 +70,7 @@ public:
         for (std::size_t key = 0; key < keys_.size(); ++key) {
             keys_[key]->setToggleState(quantizer->chosen[note_of(key)],
                                        juce::dontSendNotification);
-            keys_[key]->setEnabled(!quantizer->equal_steps);
+            keys_[key]->setEnabled(!quantizer->equal_steps && !quantizer->by_tuning);
             keys_[key]->light_as(card.on ? look::source_colour(card.kind) : look::muted);
         }
     }

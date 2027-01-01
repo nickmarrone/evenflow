@@ -147,6 +147,7 @@ add_library(evenflow_engine
     src/crossfader.cpp
     src/cue_output.cpp
     src/metronome.cpp
+    src/tuning.cpp
     src/sound_preview.cpp
     src/musical_time.cpp
     src/tempo_map.cpp

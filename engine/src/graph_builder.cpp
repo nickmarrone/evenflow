@@ -47,6 +47,7 @@ GraphBuilder::GraphBuilder(const GraphSources& from)
 std::unique_ptr<RenderGraph> GraphBuilder::build()
 {
     graph_.destinations_.set_cv_inputs(device_.cv_inputs);
+    graph_.destinations_.set_tuning(project_.tuning().tuning().get());
     add_song();
     add_ports();
     add_cv_lines();

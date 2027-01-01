@@ -60,14 +60,14 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| SCL-1 | Not built yet: T34 |
-| SCL-2 | Not built yet: T34 |
-| SCL-3 | Not built yet: T34 |
-| SCL-4 | Not built yet: T34 |
-| SCL-5 | Not built yet: T34 |
-| SCL-6 | Not built yet: T34 |
-| SCL-7 | Not built yet: T34 |
-| SCL-8 | Not built yet: T34 |
+| SCL-1 | `engine/tuning_test.cpp` |
+| SCL-2 | `engine/tuning_test.cpp`, `engine/tuning_playback_test.cpp` |
+| SCL-3 | `engine/tuning_test.cpp`, `engine/tuning_playback_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
+| SCL-4 | `engine/tuning_playback_test.cpp` |
+| SCL-5 | `plugins/per_note_modulation_test.cpp` |
+| SCL-6 | `engine/tuning_playback_test.cpp`, `plugins/per_note_modulation_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
+| SCL-7 | `engine/tuning_playback_test.cpp` |
+| SCL-8 | `engine/cv_holding_test.cpp` |
 | MPE-1 | Not built yet: T35 |
 | MPE-2 | Not built yet: T35 |
 | MPE-3 | Not built yet: T35 |
@@ -143,12 +143,12 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| BRW-1 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`; *Tunings* comes with T34 |
+| BRW-1 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`, `app/tuning_model_test.cpp` |
 | BRW-2 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp` |
 | BRW-3 | `app/sound_index_test.cpp`, `app/browser_model_test.cpp` |
 | BRW-4 | `app/sound_index_test.cpp` |
 | BRW-5 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp`, `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
-| BRW-6 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`; tunings come with T34 |
+| BRW-6 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`, `app/tuning_model_test.cpp` |
 | BRW-7 | `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
 | BRW-8 | `engine/sound_preview_test.cpp`, `app/browser_preview_test.cpp`, `app/main_input_test.cpp`, `ui/browser_test.cpp` |
 | BRW-9 | `app/presets_model_test.cpp` |

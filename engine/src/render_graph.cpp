@@ -1605,7 +1605,9 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
                           .instruments = instruments,
                           .pitch_gates = track.pitch_gate_voices,
                           .tape = &track.notes_sent,
-                          .voices = replaced_ ? nullptr : &track.playing.voices};
+                          .voices = replaced_ ? nullptr : &track.playing.voices,
+                          .tuning = track.tuning,
+                          .bend_range = track.bend_range};
     if (replaced_) {
         // The notes of a track the edit removed end where they were sent.
         track.playing.notes.end_all(out);

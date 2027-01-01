@@ -34,8 +34,8 @@ public:
     // `models` has a Project open, which this must not outlive.
     BrowserModel(BrowserLibrary& library, ProjectModels& models);
 
-    enum class Section { sounds, devices, plugins, presets, grooves, project };
-    static constexpr std::size_t sections = 6;
+    enum class Section { sounds, devices, plugins, presets, grooves, tunings, project };
+    static constexpr std::size_t sections = 7;
 
     struct Sound {
         std::filesystem::path file;
@@ -57,6 +57,8 @@ public:
         From from = From::user;
         std::optional<engine::PluginPreset> own{}; // of a plugin's own
     };
+    // A scale of the user's, by the item's name.
+    struct Scale {};
     struct Media {
         std::vector<Found> uses; // in the order of the tracks
     };
@@ -65,7 +67,7 @@ public:
         std::string right;              // how long, whose, or what for
         std::vector<std::string> about; // up to two lines
         std::string key;                // for its tags; empty if it can have none
-        std::variant<Sound, OwnDevice, Plugin, Preset, engine::Groove, Media> what;
+        std::variant<Sound, OwnDevice, Plugin, Preset, engine::Groove, Scale, Media> what;
     };
 
     void show(Section section);
@@ -156,6 +158,7 @@ private:
     [[nodiscard]] std::vector<Item> list_plugins() const;
     [[nodiscard]] std::vector<Item> list_presets() const;
     [[nodiscard]] std::vector<Item> list_grooves() const;
+    [[nodiscard]] std::vector<Item> list_tunings() const;
     [[nodiscard]] std::vector<Item> list_media() const;
     bool bring_up_to_date(Section section, std::chrono::steady_clock::time_point now);
     void find();

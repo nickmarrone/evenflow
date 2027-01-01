@@ -255,7 +255,7 @@ TEST_CASE("A strip has the settings that do something, each once, and what is ch
 
     // The notes of a Quantizer are its picture.
     const ModulatorId quantizer = rig.add(Quantizer{});
-    CHECK(names(quantizer) == std::vector<std::string>{"Root", "Equal Steps"});
+    CHECK(names(quantizer) == std::vector<std::string>{"Root", "Equal Steps", "By Tuning"});
 
     const ModulatorId notes = rig.add(NotesToCv{});
     const CvPatchModel::View before = rig.view();

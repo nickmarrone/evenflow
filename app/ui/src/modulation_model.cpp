@@ -1553,7 +1553,9 @@ bool ModulationModel::in_use(const engine::Modulator& module, std::size_t settin
                                                       : true;
     }
     if (const auto* const quantizer = std::get_if<engine::Quantizer>(&module.kind)) {
-        return setting != engine::Quantizer::steps || quantizer->equal_steps;
+        using S = engine::Quantizer;
+        return setting == S::tuned || setting == S::signal || setting == S::gates
+               || (!quantizer->by_tuning && (setting != S::steps || quantizer->equal_steps));
     }
     return true;
 }

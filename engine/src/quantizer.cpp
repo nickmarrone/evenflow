@@ -4,6 +4,7 @@
 #include <evenflow/engine/cv_note_events.hpp>
 #include <evenflow/engine/cv_notes.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/tuning.hpp>
 
 #include "kind_settings.hpp"
 #include "setting_limits.hpp"
@@ -42,6 +43,7 @@ constexpr std::array<EffectSetting, Quantizer::count> quantizer_settings{{
     note("note_10", "Sixth"),
     note("note_11", "Minor Seventh"),
     note("note_12", "Seventh"),
+    {.key = "by_tuning", .name = "By Tuning", .type = EffectSetting::Type::flag},
 }};
 
 // How far beyond the middle between two steps, as a part of what lies between them, the input
@@ -53,9 +55,20 @@ constexpr double beyond = 0.05;
 // nothing patched there, the most recent of the notes.
 class CvQuantizer final : public detail::CvKindModule, public CvHeldNotes, public CvMakesNotes {
 public:
-    explicit CvQuantizer(const Quantizer& quantizer)
+    CvQuantizer(const Quantizer& quantizer, const Tuning* tuning)
         : CvKindModule(quantizer, detail::gate_at(Quantizer::gates))
-    {}
+    {
+        for (std::size_t key = 0; key < Tuning::keys; ++key) {
+            const auto pitch = static_cast<std::uint8_t>(key);
+            if (tuning == nullptr || tuning->plays(pitch)) {
+                const double note = static_cast<double>(key) - NoteValueSource::middle_pitch;
+                const double off = tuning != nullptr ? tuning->offset(pitch) : 0.0;
+                tuned_[tuned_count_++] = {.volts = (note + off) / 12.0, .note = note / 12.0};
+            }
+        }
+        std::sort(tuned_.begin(), tuned_.begin() + static_cast<std::ptrdiff_t>(tuned_count_),
+                  [](const Degree& a, const Degree& b) { return a.volts < b.volts; });
+    }
 
     [[nodiscard]] CvLinks links() noexcept override { return {.hears = this, .sends = &made()}; }
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
@@ -87,7 +100,7 @@ public:
                 take(at);
             }
             if (gate.rose) {
-                sound(own, stretch.frame(), step_.volts, usual_velocity);
+                sound(own, stretch.frame(), step_.note, usual_velocity);
             } else if (!gate.on) {
                 quiet(own, stretch.frame());
             }
@@ -101,14 +114,14 @@ public:
             take(at); // where it begins is no new step
             known_ = true;
             if (by_volts) {
-                sound(own, stretch.frame(), step_.volts, usual_velocity);
+                sound(own, stretch.frame(), step_.note, usual_velocity);
             }
         } else if (rescaled || at > step_.up || at < step_.down) {
             const double was = step_.volts;
             take(at);
             if (step_.volts != was) {
                 if (by_volts) {
-                    sound(own, stretch.frame(), step_.volts, usual_velocity);
+                    sound(own, stretch.frame(), step_.note, usual_velocity);
                 }
                 pulse_.strike();
             }
@@ -132,6 +145,9 @@ public:
         sent_ = was.sent_;
         known_ = was.known_;
         step_ = was.step_;
+        by_tuning_ = was.by_tuning_;
+        retuned_ = tuned_count_ != was.tuned_count_
+                   || !std::equal(tuned_.begin(), tuned_.end(), was.tuned_.begin());
         pulse_.take_over_from(was.pulse_);
     }
 
@@ -142,8 +158,9 @@ private:
     void starts(std::int64_t frame, std::uint8_t note, std::uint8_t velocity,
                 Volts& volts) noexcept EVENFLOW_REALTIME override
     {
-        volts.pitch = nearest(volts.pitch).volts;
-        sound(note, frame, volts.pitch, velocity);
+        const Step step = nearest(volts.pitch);
+        volts.pitch = step.volts;
+        sound(note, frame, step.note, velocity);
     }
     void ends(std::int64_t frame, std::uint8_t note) noexcept EVENFLOW_REALTIME override
     {
@@ -168,6 +185,7 @@ private:
 
     struct Step {
         double volts = 0.0;
+        double note = 0.0; // what it is sent as, in volts too
         // Beyond these the input is at another.
         double up = 0.0;
         double down = 0.0;
@@ -176,6 +194,10 @@ private:
     // Whether it is another scale than it was.
     bool read_scale(const CvStretch& stretch) noexcept EVENFLOW_REALTIME
     {
+        const bool other = value(stretch, Quantizer::tuned).first >= 0.5;
+        const bool changed = other != by_tuning_ || (other && retuned_);
+        by_tuning_ = other;
+        retuned_ = false;
         const auto was = scale_;
         const std::size_t had = count_;
         const double lay = root_;
@@ -199,7 +221,7 @@ private:
                 all_of(Quantizer::semitones);
             }
         }
-        return root_ != lay || count_ != had
+        return changed || root_ != lay || count_ != had
                || !std::equal(scale_.begin(), scale_.begin() + static_cast<std::ptrdiff_t>(count_),
                               was.begin());
     }
@@ -214,8 +236,30 @@ private:
     }
 
     void take(double volts) noexcept EVENFLOW_REALTIME { step_ = nearest(volts); }
+    // The same among the degrees of the tuning, which end.
+    [[nodiscard]] Step nearest_tuned(double volts) const noexcept EVENFLOW_REALTIME
+    {
+        const auto first = tuned_.begin();
+        const auto end = first + static_cast<std::ptrdiff_t>(tuned_count_);
+        auto at = std::lower_bound(first, end, volts, [](const Degree& each, double than) noexcept {
+            return each.volts < than;
+        });
+        if (at == end || (at != first && volts - (at - 1)->volts <= at->volts - volts)) {
+            --at;
+        }
+        constexpr double far = 1000.0;
+        const double above = at + 1 == end ? far : (at + 1)->volts - at->volts;
+        const double below = at == first ? far : at->volts - (at - 1)->volts;
+        return {.volts = at->volts,
+                .note = at->note,
+                .up = at->volts + (0.5 + beyond) * above,
+                .down = at->volts - (0.5 + beyond) * below};
+    }
     [[nodiscard]] Step nearest(double volts) const noexcept EVENFLOW_REALTIME
     {
+        if (by_tuning_ && tuned_count_ != 0) {
+            return nearest_tuned(volts);
+        }
         // From the last one below it, which there is.
         std::int64_t step = (static_cast<std::int64_t>(std::floor(volts - root_)) + 1)
                             * static_cast<std::int64_t>(count_);
@@ -229,6 +273,7 @@ private:
         const double above = volts_of(step + 1) - at;
         const double below = at - volts_of(step - 1);
         return {.volts = at,
+                .note = at,
                 .up = at + (0.5 + beyond) * above,
                 .down = at - (0.5 + beyond) * below};
     }
@@ -249,6 +294,16 @@ private:
     std::array<double, Quantizer::max_steps> scale_{}; // from the root up, in volts
     std::size_t count_ = 0;
     double root_ = 0.0; // in volts
+    // Of the tuning: what each key sounds at, from the lowest, and what it is without one.
+    struct Degree {
+        double volts = 0.0;
+        double note = 0.0;
+        friend bool operator==(const Degree&, const Degree&) = default;
+    };
+    std::array<Degree, Tuning::keys> tuned_{};
+    std::size_t tuned_count_ = 0;
+    bool by_tuning_ = false;
+    bool retuned_ = false; // since the graph before
     CvSentNotes<notes + 1> sent_;
     bool known_ = false;
     Step step_{};
@@ -273,9 +328,9 @@ std::string Quantizer::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Quantizer::module(const ModuleMaking& /*making*/) const
+std::unique_ptr<CvModule> Quantizer::module(const ModuleMaking& making) const
 {
-    return std::make_unique<CvQuantizer>(*this);
+    return std::make_unique<CvQuantizer>(*this, making.tuning);
 }
 
 } // namespace evenflow::engine

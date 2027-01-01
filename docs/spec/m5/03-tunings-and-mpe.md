@@ -5,11 +5,14 @@
 - **SCL-1** A *tuning* gives each of the 128 notes a frequency. It is read from a scale file (`.scl`), alone or with a keyboard mapping (`.kbm`). Without one, notes are in equal temperament with A at 440 Hz, and nothing is different from before, bit for bit.
 - **SCL-2** A file that breaks the format is refused, with the line that is wrong. Without a mapping, note 60 is the first degree and sounds at 261.626 Hz. A key that the mapping leaves out is silent.
 - **SCL-3** The Project has one tuning, and a MIDI Track may have another ([Q5](open-points.md#q5)). The files are copied into the Project. *Reference*, 400–480 Hz, moves equal temperament as well.
+  - *Detail (proposed).* There is one *Reference* for all tunings of the Project; a keyboard mapping has its own frequency, and is not moved. Files that are loaded are copied into a folder of the user's, from which they can be chosen for any Project; a mapping with the name of its scale goes along with it. The window *Tuning*, in the menu *Edit*, shows them.
 - **SCL-4** The pitch and gate device puts out the voltage of the tuning, 1 V per octave, on top of which bend, transpose, fine tuning and the pitch table ([TUN-9](../m4/07-tuner.md)) work as before. It is right within 0.1 cent before the interface.
 - **SCL-5** A plugin that takes a tuning for single notes gets it with each note: CLAP by its tuning expression, VST3 by its note expression for tuning. Notes keep their numbers.
 - **SCL-6** For other plugins and for MIDI outputs the user can choose *By pitch bend*: each note goes on a channel of its own with the nearest key and a bend, for up to 15 notes at once, with the bend range that is set on both sides, default ±2 semitones *(proposed)*. Without it the track says that its Instrument is not in the tuning.
+  - *Detail (proposed).* Notes go on channels 2 to 16, each on the one that has been silent for longest; a sixteenth ends the one that started first. The track's own pitch bend is added to each note's, within the same range, and its other controllers go on channel 1. The problem list says which Instruments, Hardware Instruments and MIDI outputs are not in the tuning.
 - **SCL-7** A change of tuning reaches notes that start after it; what sounds keeps its pitch *(proposed)*. In a groove, a Quantizer and *Fit to scale*, notes stay notes: only their pitch is tuned.
 - **SCL-8** The Quantizer ([TOOL](../m4/11-cv-tools.md)) can use the tuning's degrees in place of semitones, for CV *(proposed)*.
+  - *Detail (proposed).* It is the switch *By Tuning*, and goes by the Project's tuning. Notes that the Quantizer sends are the keys of these degrees, as they are tuned where they are played.
 
 ## Expression for single notes (MPE)
 

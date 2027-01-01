@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/app/tuning_model.hpp>
 #include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/path_text.hpp>
 
@@ -62,6 +63,17 @@ void Upkeep::follow_status()
     (void)status_.sync_media(session_.project());
     (void)status_.sync_hardware(session_.project(), hardware_there(engine_));
     status_.follow(engine::ProblemKind::recording_disk, session_.recorder().disk_trouble());
+    std::string no_tuning;
+    for (const engine::Track& track : session_.project().tracks()) {
+        if (const std::string said = untuned(session_.project(), track, engine_.plugins());
+            !said.empty()) {
+            no_tuning += (no_tuning.empty() ? "" : " ") + said;
+        }
+    }
+    status_.follow(engine::ProblemKind::untuned,
+                   no_tuning.empty() ? std::nullopt
+                                     : std::optional(no_tuning + " It can be tuned by pitch bend: "
+                                                                 "Edit, Tuning"));
     std::optional<std::string> found;
     for (const engine::ListedRecording& each : session_.found_recordings()) {
         found = (found ? *found + ", " : std::string("Recordings found: "))

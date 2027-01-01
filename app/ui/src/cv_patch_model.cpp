@@ -97,7 +97,7 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
 bool on_card(const engine::ModulatorKind& kind, std::size_t setting, std::size_t picked)
 {
     if (std::holds_alternative<engine::Quantizer>(kind)) {
-        return setting < engine::Quantizer::notes;
+        return setting < engine::Quantizer::notes || setting == engine::Quantizer::tuned;
     }
     if (std::holds_alternative<engine::Segments>(kind)) {
         using S = engine::Segments;

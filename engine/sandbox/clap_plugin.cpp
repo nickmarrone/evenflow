@@ -440,6 +440,7 @@ public:
         const std::uint32_t dialects = note_dialects();
         takes_midi_ = (dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
         midi_notes_ = takes_midi_ && (dialects & CLAP_NOTE_DIALECT_CLAP) == 0;
+        takes_notes_ = (dialects & CLAP_NOTE_DIALECT_CLAP) != 0;
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
             throw std::runtime_error("the plugin refused to activate");
         }
@@ -449,6 +450,7 @@ public:
     void deactivate() noexcept override { plugin_->deactivate(plugin_); }
 
     [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
+    [[nodiscard]] bool tunes_notes() const override { return takes_notes_; }
 
     [[nodiscard]] std::vector<std::string> further_outputs() const override
     {
@@ -1012,6 +1014,7 @@ private:
     int main_input_ = -1;
     int sidechain_ = -1; // the input that takes one
     int main_output_ = -1;
+    bool takes_notes_ = false; // as notes, with what is said of single ones
     bool midi_notes_ = false; // and nothing else
     bool takes_midi_ = false;
     std::vector<ClapEvent> events_;

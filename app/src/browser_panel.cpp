@@ -35,6 +35,7 @@ const char* name_of(BrowserModel::Section section)
     case BrowserModel::Section::plugins: return "Plugins";
     case BrowserModel::Section::presets: return "Presets";
     case BrowserModel::Section::grooves: return "Grooves";
+    case BrowserModel::Section::tunings: return "Tunings";
     case BrowserModel::Section::project: return "This Project";
     }
     return "";
@@ -218,7 +219,7 @@ void BrowserPanel::show_section(Section section)
     swap_.setVisible(sounds || section == Section::presets);
     swap_.setToggleState(model_.swapping(), juce::dontSendNotification);
     put_.setButtonText(section == Section::project ? "Go to it"
-                       : section == Section::grooves ? "Apply"
+                       : section == Section::grooves || section == Section::tunings ? "Apply"
                        : sounds                      ? "Put it in"
                                                      : "Load");
     show_found(true);
@@ -593,6 +594,10 @@ void BrowserPanel::resized()
     for (std::size_t n = 0; n < buttons_.size(); n += 2) {
         auto line = area.removeFromTop(button_height);
         area.removeFromTop(gap);
+        if (n + 1 == buttons_.size()) {
+            buttons_[n].setBounds(line);
+            break;
+        }
         buttons_[n].setBounds(line.removeFromLeft((line.getWidth() - gap) / 2));
         line.removeFromLeft(gap);
         buttons_[n + 1].setBounds(line);

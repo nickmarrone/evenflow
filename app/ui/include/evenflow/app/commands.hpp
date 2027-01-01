@@ -73,6 +73,7 @@ enum CommandId : int {
     patch_view_command,
     lock_command,
     map_controllers_command,
+    tuning_command,
     new_command,
     report_command,
     find_command,

@@ -21,6 +21,7 @@
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/tuning.hpp>
 
 #include <array>
 #include <bitset>
@@ -40,6 +41,10 @@ public:
     // voice keeps its notes, its gate and its place in the turn. The voices an
     // edit took away are dropped with their notes; those it added are free.
     void take_over_from(const PitchGateVoices& before) noexcept EVENFLOW_REALTIME;
+
+    // Notes that start from now on are in this tuning (SCL-4, SCL-7), which outlives this; none
+    // is equal temperament. One that it has no pitch for is left out (SCL-2).
+    void set_tuning(const Tuning* tuning) noexcept { tuning_ = tuning; }
 
     // As PitchGateVoice's, for the track's notes as a whole.
     void begin_block() noexcept EVENFLOW_REALTIME;
@@ -66,6 +71,7 @@ private:
     // none is free.
     [[nodiscard]] std::size_t free_from(std::size_t from) const noexcept EVENFLOW_REALTIME;
 
+    const Tuning* tuning_ = nullptr;
     VoiceAllocation allocation_;
     std::vector<PitchGateVoice> voices_;
     // For each voice, when its last note began: the count of notes by then.

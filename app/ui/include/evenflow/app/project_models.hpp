@@ -20,6 +20,7 @@
 #include <evenflow/app/tempo_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_model.hpp>
+#include <evenflow/app/tuning_model.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -79,6 +80,7 @@ public:
     ClipModel clips;
     MediaRelinkModel relink;
     NoteEditorModel notes;
+    TuningModel tunings;
 
     // What the controllers' buttons do, for each Project that is opened from now on.
     ControllerMapModel::Commands controller_commands;

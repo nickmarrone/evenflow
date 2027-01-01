@@ -407,11 +407,74 @@ TEST_CASE("A pitch between two semitones goes to the plugin with its note, and s
     CHECK(events[1].integer("note_id") == events[0].integer("note_id"));
     CHECK(events[1].integer("offset") == events[0].integer("offset"));
     if (format == tp::Format::vst3) {
-        CHECK(events[1].kind == "note_tuning");
-        CHECK(events[1].real("cents") == Approx(-40.0));
+        CHECK(events[1].kind == "note_expr");
+        CHECK(events[1].integer("expr") == 2); // VST3's tuning, of 240 semitones
+        CHECK(events[1].real("value") == Approx(0.5 - 0.4 / 240.0));
     } else {
         CHECK(events[1].kind == "note_expr");
         CHECK(events[1].integer("expr") == 2); // CLAP's tuning, in semitones
         CHECK(events[1].real("value") == Approx(-0.4));
     }
+}
+
+TEST_CASE("A plugin gets the tuning with each note, which keeps its number",
+          "[plugins][SCL-5][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    CAPTURE(format == tp::Format::vst3);
+    Session session;
+    session.device = session.project.set_instrument(
+        session.keys, found_plugin(tp::Kind::recorder_instrument, format));
+    session.engine.plugins().set_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                      .plugins = {found_plugin(tp::Kind::recorder_instrument, format)},
+                      .wait = 10s,
+                      .loading = PluginLoading::blocking});
+    // The fifth of this scale is pure, and its octave too.
+    session.project.set_tuning(ChosenTuning(
+        TuningSettings{.scale = TuningSettings::File{"Fifths", "Fifths\n7\n100.\n200.\n300.\n"
+                                                               "400.\n500.\n600.\n3/2\n"}}));
+    session.play({note(60, 0, 1200, 100), note(67, 2400, 1200, 100)}, 8);
+    CHECK(session.engine.plugins().tunes_notes(session.device) == true);
+
+    std::vector<tp::LoggedEvent> events = tp::read_recorder_log(session.log.path());
+    std::erase_if(events, [](const tp::LoggedEvent& event) {
+        return event.kind != "note_on" && event.kind != "note_expr" && event.kind != "note_tuning";
+    });
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].integer("key") == 60);
+    CHECK(events[1].integer("key") == 67);
+    CHECK(events[2].kind == "note_expr");
+    CHECK(events[2].integer("note_id") == events[1].integer("note_id"));
+    const double off = 12.0 * std::log2(1.5) - 7.0;
+    CHECK(events[2].real("value")
+          == Approx(format == tp::Format::vst3 ? 0.5 + off / 240.0 : off).epsilon(1e-9));
+}
+
+TEST_CASE("A plugin that knows only keys gets them by pitch bend", "[plugins][SCL-6][test_plugins]")
+{
+    const tp::ScopedEnvironment midi("EVENFLOW_TEST_PLUGIN_NOTES", "midi");
+    Session session;
+    session.project.set_tuning(ChosenTuning(TuningSettings{.reference_hz = 480.0}));
+    session.project.set_track_bend_range(session.keys, 12.0);
+    session.play({note(60, 0, 1200, 100), note(64, 0, 2400, 100)}, 8);
+    CHECK(session.engine.plugins().tunes_notes(session.device) == false);
+    std::vector<std::vector<std::int64_t>> midi_sent;
+    for (const auto& event :
+         tp::events_of_kind(tp::read_recorder_log(session.log.path()), "midi")) {
+        midi_sent.push_back({event.integer("status"), event.integer("data1"),
+                             event.integer("data2")});
+    }
+    // All are 1.506 semitones up: two keys up, and bent down by 0.494 of 12.
+    REQUIRE(midi_sent.size() == 6);
+    CHECK(midi_sent[0][0] == 0xE1);
+    const double bend =
+        static_cast<double>(midi_sent[0][1] + 128 * midi_sent[0][2] - 8192) / 8192.0;
+    CHECK(bend == Approx((12.0 * std::log2(480.0 / 440.0) - 2.0) / 12.0).margin(2e-4));
+    CHECK(midi_sent[1][0] == 0x91);
+    CHECK(midi_sent[1][1] == 62);
+    CHECK(midi_sent[3][0] == 0x92);
+    CHECK(midi_sent[3][1] == 66);
+    CHECK(midi_sent[4][0] == 0x81);
+    CHECK(midi_sent[4][1] == 62);
 }

@@ -38,6 +38,7 @@
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
+#include "tuning_window.hpp"
 #include "unused_files_window.hpp"
 #include "typing.hpp"
 #include "look_and_feel.hpp"
@@ -1314,6 +1315,7 @@ public:
             menu.addCommandItem(&commands_, undo_command);
             menu.addCommandItem(&commands_, redo_command);
             menu.addCommandItem(&commands_, history_command);
+            menu.addCommandItem(&commands_, tuning_command);
             menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
@@ -1717,6 +1719,7 @@ public:
         export_window_.reset();
         export_.reset();
         unused_files_window_.reset();
+        tuning_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1826,6 +1829,11 @@ public:
                          "Lists the files in the Project's media folder that nothing uses, and "
                          "moves those you tick to the trash",
                          "File", 0);
+            info.setActive(session_ != nullptr);
+            break;
+        case tuning_command:
+            info.setInfo("Tuning...",
+                         "The tuning of the Project and of its MIDI Tracks", "Edit", 0);
             info.setActive(session_ != nullptr);
             break;
         case play_stop_command:
@@ -2316,6 +2324,9 @@ public:
             return true;
         case remove_unused_command:
             show_unused_files();
+            return true;
+        case tuning_command:
+            show_tuning();
             return true;
         case play_stop_command:
             if (const engine::TransportState state = engine_.transport().state();
@@ -2883,6 +2894,18 @@ private:
         }
     }
 
+    // Tunings (SCL-3).
+    void show_tuning()
+    {
+        if (tuning_window_ == nullptr) {
+            tuning_window_ = std::make_unique<TuningWindow>(
+                "Tuning", *window_, *commands_.getKeyMappings(), models_->tunings);
+        } else {
+            tuning_window_->page().look();
+        }
+        tuning_window_->bring_forward();
+    }
+
     // Remove unused files (PRJ-51).
     void show_unused_files()
     {
@@ -3446,6 +3469,7 @@ private:
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
     std::unique_ptr<UnusedFilesWindow> unused_files_window_;
+    std::unique_ptr<TuningWindow> tuning_window_;
     const CrashReports reports_{path_of(settings_folder()) / "reports"};
     const std::string system_ = system_text();
     // How many steps there were and where in them it stood, when last looked at.

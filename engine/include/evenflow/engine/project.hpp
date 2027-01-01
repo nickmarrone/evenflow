@@ -25,6 +25,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/transients.hpp>
+#include <evenflow/engine/tuning.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -691,6 +692,14 @@ struct Track {
     bool frozen = false;
     // What the user chose for Controls in Perform, in the order chosen (PRJ-43).
     std::vector<ModulationDestination> perform_controls{};
+    // Of a MIDI Track, in place of the Project's (SCL-3).
+    std::optional<ChosenTuning> tuning{};
+    // Its Instruments, and the MIDI output it is sent to, get each note's pitch by a bend of up
+    // to so many semitones (SCL-6). Without, by what the plugin has for single notes, if any.
+    std::optional<double> bend_range{};
+    static constexpr double least_bend_range = 1.0;
+    static constexpr double most_bend_range = 96.0;
+    static constexpr double usual_bend_range = 2.0;
 
     // The Device with this id, in its chain or in a Stack there, or null if the track
     // has none. These pointers
@@ -925,6 +934,7 @@ private:
     Crossfader crossfader_;
     std::vector<Groove> grooves_;
     double groove_amount_ = 1.0;
+    ChosenTuning tuning_;
     std::vector<Place> places_; // by their ticks
     LaunchQuantization launch_quantization_;
     double cv_limit_ = cv_default_limit; // TOOL-42
@@ -1371,6 +1381,21 @@ public:
     [[nodiscard]] const Crossfader& crossfader() const noexcept { return crossfader_; }
     void set_crossfader(double position);
     void set_crossfade_curve(CrossfadeCurve curve) noexcept { crossfader_.curve = curve; }
+
+    // ---- Tunings (SCL-3) -----------------------------------------------------------------
+
+    // That of the Project, and with a MIDI Track's own in its place.
+    [[nodiscard]] const ChosenTuning& tuning() const noexcept { return tuning_; }
+    [[nodiscard]] const ChosenTuning& tuning_of(const Track& track) const noexcept
+    {
+        return track.tuning ? *track.tuning : tuning_;
+    }
+    void set_tuning(ChosenTuning tuning) noexcept { tuning_ = std::move(tuning); }
+    // None: as the Project. Throws std::invalid_argument for a track that has no notes, and
+    // std::out_of_range for one there is not.
+    void set_track_tuning(TrackId track, std::optional<ChosenTuning> tuning);
+    // By pitch bend, held to its range in semitones, or none. Throws as set_track_tuning().
+    void set_track_bend_range(TrackId track, std::optional<double> semitones);
 
     // ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
 
@@ -2365,6 +2390,7 @@ private:
     Crossfader crossfader_;
     std::vector<Groove> grooves_;
     double groove_amount_ = 1.0;
+    ChosenTuning tuning_;
     ScopeGroups scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo

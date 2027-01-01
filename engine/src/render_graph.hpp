@@ -517,6 +517,9 @@ struct TakenIn {
 
 struct TrackNode {
     TrackId id{};
+    // What its notes are tuned by at a MIDI output (SCL-6): in RenderGraph::tunings_, or null.
+    const Tuning* tuning = nullptr;
+    std::optional<double> bend_range{};
     TrackKind kind = TrackKind::audio;
     // The Group it is in, in the same graph: null if in none.
     TrackNode* group = nullptr;
@@ -1531,6 +1534,8 @@ private:
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;
+    // What notes are tuned by, which those who play them point to (SCL-3).
+    std::vector<std::shared_ptr<const Tuning>> tunings_;
     // What a follower listens to (FOL-1), copied where it is taken.
     struct FollowerTap {
         DestinationValues::SourceIndex source = 0;

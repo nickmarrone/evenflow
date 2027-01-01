@@ -27,7 +27,8 @@ struct Quantizer {
     static constexpr int min_steps = 2;
     static constexpr int max_steps = 64;
 
-    enum Setting : std::size_t { signal, gates, from, equal, steps, notes, count = notes + semitones };
+    enum Setting : std::size_t { signal, gates, from, equal, steps, notes,
+                                 tuned = notes + semitones, count };
     enum Output : std::size_t { pitch, gate_out, outputs };
 
     double input = 0.0; // in volts, as is the gate
@@ -39,6 +40,9 @@ struct Quantizer {
     int steps_per_octave = 12;
     std::array<bool, semitones> chosen{true, true, true, true, true, true,
                                        true, true, true, true, true, true};
+    // In place of all of these, the pitches that the Project's tuning gives the 128 notes
+    // (SCL-8). Notes it sends are those notes, for they are tuned where they are played.
+    bool by_tuning = false;
 
     template <typename Self, typename Settings>
     static void describe(Self& quantizer, Settings& settings)
@@ -54,6 +58,7 @@ struct Quantizer {
         for (std::size_t n = 0; n < semitones; ++n) {
             settings.flag(keys[n], quantizer.chosen[n], true);
         }
+        settings.flag("by_tuning", quantizer.by_tuning, false);
     }
 
     [[nodiscard]] std::span<const EffectSetting> settings() const noexcept;

@@ -6,6 +6,7 @@
 #include "wav_writer.hpp"
 #include "../support/device.hpp"
 
+#include <evenflow/engine/tuning.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -411,6 +412,26 @@ TEST_CASE("The Quantizer puts out the nearest step of its scale", "[engine][cv][
         CAPTURE(row.in, row.out, row.quantizer.root, row.quantizer.equal_steps);
         CHECK_THAT(quantized(row.quantizer, row.in), WithinAbs(row.out, 1e-9));
     }
+}
+
+TEST_CASE("The Quantizer can go by the degrees of a tuning", "[engine][cv][SCL-8]")
+{
+    // Five steps to the octave, a fifth of it each, from key 60 on.
+    const Tuning tuning(read_scale_file("Five\n5\n240.\n480.\n720.\n960.\n2/1\n"), std::nullopt);
+    const auto quantized = [](const Tuning* by, double volts) {
+        const Quantizer quantizer{.input = volts, .by_tuning = true};
+        Built built;
+        built.add_tool(quantizer, 1, {}, by);
+        const auto graph = built.graph();
+        graph->run(64, 0);
+        return graph->at(0, Quantizer::pitch, 63);
+    };
+    CHECK_THAT(quantized(&tuning, 0.0), WithinAbs(0.0, 1e-9));
+    CHECK_THAT(quantized(&tuning, 0.11), WithinAbs(0.2, 1e-9));
+    CHECK_THAT(quantized(&tuning, -0.29), WithinAbs(-0.2, 1e-9));
+    CHECK_THAT(quantized(&tuning, 1.5), WithinAbs(1.4, 0.2 + 1e-9));
+    // Without a tuning these are the semitones.
+    CHECK_THAT(quantized(nullptr, 0.11), WithinAbs(1.0 / 12.0, 1e-9));
 }
 
 TEST_CASE("Without a gate the Quantizer strikes one for 5 ms at each new step",

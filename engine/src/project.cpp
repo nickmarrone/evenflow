@@ -416,6 +416,28 @@ void Project::set_track_delay(TrackId track, TrackDelay delay)
     find_track(tracks_, track).delay = delay;
 }
 
+void Project::set_track_tuning(TrackId track, std::optional<ChosenTuning> tuning)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only a MIDI Track has a tuning of its own");
+    }
+    target.tuning = std::move(tuning);
+}
+
+void Project::set_track_bend_range(TrackId track, std::optional<double> semitones)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::midi || (semitones && std::isnan(*semitones))) {
+        throw std::invalid_argument("Project: a MIDI Track is tuned by a bend of 1 to 96 semitones");
+    }
+    target.bend_range = semitones;
+    if (semitones) {
+        target.bend_range =
+            std::clamp(*semitones, Track::least_bend_range, Track::most_bend_range);
+    }
+}
+
 void Project::set_placed_as_heard(TrackId track, bool as_heard)
 {
     Track& target = find_track(tracks_, track);
@@ -6289,7 +6311,7 @@ Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, timeline, takes, mixer, devices, midi_output,
                  midi_input, modulators, sends, audio_output, audio_input, delay,
-                 placed_as_heard, frozen, perform_controls] = track;
+                 placed_as_heard, frozen, perform_controls, tuning, bend_range] = track;
     (void)slots;
     (void)timeline;
     (void)takes;
@@ -6312,7 +6334,9 @@ Track head_of(const Track& track)
                  .delay = delay,
                  .placed_as_heard = placed_as_heard,
                  .frozen = frozen,
-                 .perform_controls = perform_controls};
+                 .perform_controls = perform_controls,
+                 .tuning = tuning,
+                 .bend_range = bend_range};
 }
 
 // The element of `items` that `matches`, trying position `hint` first; null if
@@ -6354,6 +6378,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.crossfader_ = crossfader_;
     shot.grooves_ = grooves_;
     shot.groove_amount_ = groove_amount_;
+    shot.tuning_ = tuning_;
     shot.places_ = places_;
     shot.launch_quantization_ = launch_quantization_;
     shot.cv_limit_ = cv_limit_;
@@ -6483,6 +6508,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     crossfader_ = snapshot.crossfader_;
     grooves_ = snapshot.grooves_;
     groove_amount_ = snapshot.groove_amount_;
+    tuning_ = snapshot.tuning_;
     places_ = snapshot.places_;
     launch_quantization_ = snapshot.launch_quantization_;
     cv_limit_ = snapshot.cv_limit_;
@@ -6504,6 +6530,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
         || a.grooves_ != b.grooves_ || a.groove_amount_ != b.groove_amount_
+        || !(a.tuning_ == b.tuning_)
         || a.places_ != b.places_
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.scale_ != b.scale_

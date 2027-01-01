@@ -15,6 +15,7 @@
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstmessage.h>
 #include <pluginterfaces/vst/ivstmidicontrollers.h>
+#include <pluginterfaces/vst/ivstnoteexpression.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/ivstprocesscontext.h>
 #include <pluginterfaces/vst/vstspeaker.h>
@@ -606,6 +607,7 @@ public:
     void deactivate() noexcept override { (void)component_->setActive(false); }
 
     [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
+    [[nodiscard]] bool tunes_notes() const override { return tunes_notes_; }
 
     std::uint32_t latency() override { return processor_->getLatencySamples(); }
 
@@ -836,6 +838,7 @@ private:
         set_up_buses();
         list_parameter_slots();
         map_controllers();
+        tunes_notes_ = has_tuning();
     }
 
     // Main thread: which parameter each controller on each channel moves (MID-41), for the
@@ -1152,7 +1155,9 @@ private:
             event.noteOn.pitch = pitch;
             event.noteOn.velocity = velocity;
             event.noteOn.noteId = note_id;
-            event.noteOn.tuning = static_cast<float>(100.0 * tune); // in cents
+            if (!tunes_notes_) {
+                event.noteOn.tuning = static_cast<float>(100.0 * tune); // in cents
+            }
         } else {
             event.type = vst::Event::kNoteOffEvent;
             event.noteOff = {};
@@ -1162,6 +1167,33 @@ private:
             event.noteOff.noteId = note_id;
         }
         (void)events_->addEvent(event);
+        if (on && tunes_notes_ && tune != 0.0) {
+            vst::Event tuned = event;
+            tuned.type = vst::Event::kNoteExpressionValueEvent;
+            tuned.noteExpressionValue = {};
+            tuned.noteExpressionValue.typeId = vst::kTuningTypeID;
+            tuned.noteExpressionValue.noteId = note_id;
+            tuned.noteExpressionValue.value = std::clamp(0.5 + tune / 240.0, 0.0, 1.0);
+            (void)events_->addEvent(tuned);
+        }
+    }
+
+    // Whether the plugin has the note expression for tuning on its first input for notes.
+    [[nodiscard]] bool has_tuning() const
+    {
+        const Steinberg::FUnknownPtr<vst::INoteExpressionController> expressions(controller_);
+        if (expressions == nullptr) {
+            return false;
+        }
+        const int32 count = expressions->getNoteExpressionCount(0, 0);
+        for (int32 n = 0; n < count; ++n) {
+            vst::NoteExpressionTypeInfo info{};
+            if (expressions->getNoteExpressionInfo(0, 0, n, info) == kResultOk
+                && info.typeId == vst::kTuningTypeID) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A MIDI note on or off, as a note with no id.
@@ -1234,6 +1266,7 @@ private:
 
     std::vector<Bus> inputs_;
     int32 sidechain_ = -1; // the input that takes one
+    bool tunes_notes_ = false; // by note expression
     int32 mode_ = vst::kRealtime;
     std::vector<Bus> outputs_;
     std::vector<vst::AudioBusBuffers> input_buffers_;

@@ -258,10 +258,22 @@ void GraphBuilder::link_layers(HeardNotes& notes)
 
 void GraphBuilder::route_notes()
 {
-    for (TrackNode& node : graph_.tracks_) {
-        node.chain.for_each_notes([this, &node](InstrumentNotes& notes,
+    for (std::size_t n = 0; n < graph_.tracks_.size(); ++n) {
+        TrackNode& node = graph_.tracks_[n];
+        // Of the track whose Instrument plays them, wherever they come from.
+        const std::shared_ptr<const Tuning>& shared =
+            graph_.tunings_.emplace_back(project_.tuning_of(project_.tracks()[n]).tuning());
+        const Tuning* const tuning = shared.get();
+        const std::optional<double> bend_range = project_.tracks()[n].bend_range;
+        node.tuning = tuning;
+        node.bend_range = bend_range;
+        for (const std::unique_ptr<PitchGateNode>& device : node.pitch_gates) {
+            device->voices.set_tuning(tuning);
+        }
+        node.chain.for_each_notes([this, &node, tuning, bend_range](InstrumentNotes& notes,
                                                const std::vector<NoteZones>& through,
                                                const std::vector<LayerId>& layers) {
+            notes.set_tuning(tuning, bend_range);
             graph_.instruments_.push_back(
                 {.track = node.id,
                  .notes = &notes,
