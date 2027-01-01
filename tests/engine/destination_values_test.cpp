@@ -16,8 +16,10 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <vector>
 
 using Catch::Approx;
@@ -1628,4 +1630,71 @@ TEST_CASE("One LFO moves another's rate", "[engine][MOD-19][LFO-3]")
     // Without the Amount it is back at its own.
     One alone(ten, 0.0, {steady, moved}, {offset(2, 2, 1.0)});
     CHECK_FALSE(alone.values.modulated_setting(rate));
+}
+
+TEST_CASE("What only a hand moves rests while none does, and is there at once when one comes",
+          "[engine][MOD-24][MAP-10][PERF-21]")
+{
+    const auto by_hand = [](double base) {
+        auto one = std::make_unique<One>(ten, base, std::vector<Modulator>{},
+                                         std::vector<ModulationAmount>{});
+        one->values.set_by_hand(volume);
+        one->values.connect({});
+        one->values.reserve_block(longest);
+        one->values.set_base(one->index, base);
+        return one;
+    };
+    const auto one = by_hand(0.0);
+    (void)one->run(10 * longest);
+    REQUIRE(one->values.rests(one->index));
+    CHECK(one->values.at(one->index).steady);
+
+    SECTION("a hand, on its frame")
+    {
+        one->values.take_over_at(one->index, 0.8, 100);
+        CHECK_FALSE(one->values.rests(one->index));
+        const std::vector<double> moved = one->run(2 * longest);
+        CHECK(std::ranges::all_of(std::span(moved).first(101),
+                                  [](double value) { return std::abs(value) < 1e-9; }));
+        CHECK(moved[100 + ramp / 2] == Approx(1.5).margin(0.05));
+        CHECK(moved.back() == Approx(3.0));
+        (void)one->run(10 * longest);
+        CHECK_FALSE(one->values.rests(one->index)); // it is held there
+        CHECK(one->values.at(one->index).at(0) == Approx(3.0));
+
+        one->values.release(volume, ramp);
+        const std::vector<double> back = one->run(4 * longest);
+        CHECK(largest_step(back) < 0.05);
+        CHECK(back.back() == 0.0);
+        CHECK(one->values.rests(one->index));
+    }
+    SECTION("its control")
+    {
+        one->values.set_base(one->index, 2.0);
+        const std::vector<double> turned = one->run(4 * longest);
+        CHECK(largest_step(turned) < 0.05);
+        CHECK(turned.back() == 2.0);
+        CHECK(one->values.rests(one->index));
+        // A hand comes in from there.
+        one->values.take_over_at(one->index, 0.8, 0);
+        const std::vector<double> moved = one->run(2 * longest);
+        CHECK(moved.front() == Approx(2.0).margin(0.05));
+        CHECK(moved.back() == Approx(3.0));
+    }
+    SECTION("a hand after an edit")
+    {
+        const auto next = by_hand(0.0);
+        next->values.take_over_from(one->values);
+        next->values.take_over_at(next->index, 0.8, 0);
+        const std::vector<double> moved = next->run(2 * longest);
+        CHECK(largest_step(moved) < 0.05);
+        CHECK(moved.back() == Approx(3.0));
+    }
+    SECTION("an LFO after an edit")
+    {
+        One next(ten, 0.0, {lfo(1, 5.0)}, {offset(1, 1, 0.5)});
+        next.values.take_over_from(one->values);
+        const std::vector<double> moved = next.run(48000);
+        CHECK(*std::ranges::max_element(moved) == Approx(5.0).margin(0.1));
+    }
 }

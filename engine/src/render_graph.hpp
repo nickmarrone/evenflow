@@ -878,6 +878,7 @@ struct ControllerNode {
     // Where the control last said that it is, and for how many seconds it has said nothing.
     std::optional<double> heard{};
     double quiet = 0.0;
+    bool busy = true; // one of RenderGraph::busy_controllers()
 
     // What it has gone through, for the same control in the next graph.
     void take_over_from(const ControllerNode& old) noexcept EVENFLOW_REALTIME
@@ -1261,6 +1262,18 @@ public:
         return triggers_;
     }
     // One for each of controllers(), in their order.
+    // Those of them that said something lately or have something to tell, by their places. Of a
+    // thousand controls few are, and a block looks at no more than these. They are all busy at
+    // first. There is room for each once.
+    [[nodiscard]] std::vector<std::size_t>& busy_controllers() noexcept EVENFLOW_REALTIME
+    {
+        return busy_controllers_;
+    }
+    // The one of the calm ones to look at next.
+    [[nodiscard]] std::size_t& next_calm_controller() noexcept EVENFLOW_REALTIME
+    {
+        return next_calm_controller_;
+    }
     [[nodiscard]] std::span<ControllerPlace> controller_places() noexcept EVENFLOW_REALTIME
     {
         return controller_places_;
@@ -1574,6 +1587,8 @@ private:
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<ControllerNode> controllers_;
     std::vector<ControllerPlace> controller_places_;
+    std::vector<std::size_t> busy_controllers_;
+    std::size_t next_calm_controller_ = 0;
     // For each first byte of a message.
     std::array<std::vector<std::size_t>, 128> controllers_by_number_;
     std::vector<TriggerNode> triggers_;

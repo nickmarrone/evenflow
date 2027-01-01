@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -141,6 +142,8 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
              .to = travel(mapping.maximum)});
     }
     graph_.controller_places_ = std::vector<ControllerPlace>(graph_.controllers_.size());
+    graph_.busy_controllers_.resize(graph_.controllers_.size());
+    std::iota(graph_.busy_controllers_.begin(), graph_.busy_controllers_.end(), std::size_t{0});
     for (std::size_t n = 0; n < graph_.controllers_.size(); ++n) {
         const ControlMessages& control = graph_.controllers_[n].mapping.control;
         for (std::size_t number = 0; number < graph_.controllers_by_number_.size(); ++number) {
