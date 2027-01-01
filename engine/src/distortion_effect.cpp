@@ -53,10 +53,10 @@ DistortionShape::DistortionShape(double sample_rate, std::size_t times)
         part(Kind::bell, 600.0, 0.8, -5.0)};
 }
 
-double DistortionShape::OnePole::high(double in, double step) noexcept EVENFLOW_REALTIME
+Both DistortionShape::OnePole::high(Both in, double step) noexcept EVENFLOW_REALTIME
 {
-    const double way = (in - low) * step;
-    const double under = low + way;
+    const Both way = (in - low) * step;
+    const Both under = low + way;
     low = under + way;
     return in - under;
 }
@@ -113,22 +113,18 @@ void DistortionShape::begin(BuiltInEffect::Settings settings, std::size_t n) noe
         former_speaker_ = speaker_;
         speaker_ = wanted;
         speaker_left_ = fade_frames_;
-        for (Side& side : sides_) {
-            side.former_speaker = side.speaker;
-            side.speaker = {};
-        }
+        held_.former_speaker = held_.speaker;
+        held_.speaker = {};
     }
     begun_ = true;
-    for (Side& side : sides_) {
-        side.stages[0].aim(place_of(at(S::first_curve), ShapeCurve::count), fade_);
-        side.stages[1].aim(place_of(at(S::second_curve), ShapeCurve::count), fade_);
-    }
+    held_.stages[0].aim(place_of(at(S::first_curve), ShapeCurve::count), fade_);
+    held_.stages[1].aim(place_of(at(S::second_curve), ShapeCurve::count), fade_);
 }
 
-double DistortionShape::next(std::size_t side, double in) noexcept EVENFLOW_REALTIME
+Both DistortionShape::next(Both in) noexcept EVENFLOW_REALTIME
 {
-    Side& at = sides_[side];
-    double out = in;
+    Held& at = held_;
+    Both out = in;
     for (std::size_t stage = 0; stage < at.stages.size(); ++stage) {
         out = at.stages[stage].next(gains_[stage] * at.cuts[stage].high(out, cut_steps_[stage]));
     }
@@ -138,19 +134,21 @@ double DistortionShape::next(std::size_t side, double in) noexcept EVENFLOW_REAL
     return out;
 }
 
-double DistortionShape::after(std::size_t side, double in) noexcept EVENFLOW_REALTIME
+Both DistortionShape::after(Both in) noexcept EVENFLOW_REALTIME
 {
-    Side& at = sides_[side];
+    Held& at = held_;
     at.direct += direct_step_ * (in - at.direct);
-    double out = in - at.direct;
+    Both out = in - at.direct;
     if (crush_ > 0.0) {
         if (takes_) {
-            at.held = std::round(out * steps_) / steps_;
+            at.crushed = (out * steps_).each([](double side) noexcept EVENFLOW_REALTIME {
+                return std::round(side);
+            }) / steps_;
         }
-        out += crush_ * (at.held - out);
+        out += crush_ * (at.crushed - out);
     }
-    const auto through = [this](double sound, std::size_t which,
-                                std::array<Biquad, speaker_parts>& parts) noexcept
+    const auto through = [this](Both sound, std::size_t which,
+                                std::array<BiquadOf<Both>, speaker_parts>& parts) noexcept
                              EVENFLOW_REALTIME {
         if (which == DistortionSpeaker::off) {
             return sound;
@@ -160,7 +158,7 @@ double DistortionShape::after(std::size_t side, double in) noexcept EVENFLOW_REA
         }
         return sound;
     };
-    double heard = through(out, speaker_, at.speaker);
+    Both heard = through(out, speaker_, at.speaker);
     if (speaker_left_ != 0) {
         const double share =
             static_cast<double>(speaker_left_) / static_cast<double>(fade_frames_);
@@ -171,7 +169,7 @@ double DistortionShape::after(std::size_t side, double in) noexcept EVENFLOW_REA
 
 void DistortionShape::rest() noexcept EVENFLOW_REALTIME
 {
-    sides_ = {};
+    held_ = {};
     begun_ = false;
     crushes_ = {};
     hold_phase_ = 1.0;

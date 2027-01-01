@@ -83,11 +83,13 @@ TEST_CASE("Oversampling there and back is the sound itself, as late as it says",
                 const std::vector<double> in = sine(hz, rate, 4000);
                 double most = 0.0;
                 for (std::size_t n = 0; n < in.size(); ++n) {
-                    std::array<double, Oversampler::most> samples{};
-                    both.up(in[n], samples);
-                    const double out = both.down(samples);
+                    std::array<Both, Oversampler::most> samples{};
+                    both.up({in[n], -0.5 * in[n]}, samples);
+                    const Both out = both.down(samples);
                     if (n > 1000) {
-                        most = std::max(most, std::abs(out - in[n - both.latency()]));
+                        const double late = in[n - both.latency()];
+                        most = std::max({most, std::abs(out[0] - late),
+                                         std::abs(out[1] + 0.5 * late)});
                     }
                 }
                 INFO(hz << " Hz at " << rate << ", " << both.times() << " times");

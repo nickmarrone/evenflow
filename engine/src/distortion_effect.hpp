@@ -22,8 +22,8 @@ public:
     DistortionShape(double sample_rate, std::size_t times);
 
     void begin(BuiltInEffect::Settings settings, std::size_t n) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double next(std::size_t side, double in) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double after(std::size_t side, double in) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Both next(Both in) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Both after(Both in) noexcept EVENFLOW_REALTIME;
     void rest() noexcept EVENFLOW_REALTIME;
 
     // What a loudspeaker is made of: a low cut, a high cut, and two bells.
@@ -32,18 +32,19 @@ public:
 
 private:
     struct OnePole {
-        double low = 0.0;
+        Both low{};
         // What is above the cut that `step` is of.
-        [[nodiscard]] double high(double in, double step) noexcept EVENFLOW_REALTIME;
+        [[nodiscard]] Both high(Both in, double step) noexcept EVENFLOW_REALTIME;
     };
-    struct Side {
+    // What it has of the sound.
+    struct Held {
         std::array<OnePole, 2> cuts{};
         std::array<Shaper, 2> stages{};
-        std::array<Biquad, 3> tone{};
-        std::array<Biquad, speaker_parts> speaker{};
-        std::array<Biquad, speaker_parts> former_speaker{};
-        double held = 0.0; // of the crush
-        double direct = 0.0;
+        std::array<BiquadOf<Both>, 3> tone{};
+        std::array<BiquadOf<Both>, speaker_parts> speaker{};
+        std::array<BiquadOf<Both>, speaker_parts> former_speaker{};
+        Both crushed{};
+        Both direct{};
     };
 
     double sample_rate_;
@@ -52,7 +53,7 @@ private:
     std::size_t fade_frames_;
     double direct_step_;
     std::array<Speaker, DistortionSpeaker::count> speakers_{};
-    std::array<Side, 2> sides_{};
+    Held held_{};
     bool begun_ = false;
 
     std::array<double, 2> gains_{1.0, 1.0};

@@ -32,10 +32,10 @@ SaturatorShape::SaturatorShape(double sample_rate, std::size_t times)
 {
 }
 
-double SaturatorShape::Tilt::next(double in, double gain, double step) noexcept EVENFLOW_REALTIME
+Both SaturatorShape::Tilt::next(Both in, double gain, double step) noexcept EVENFLOW_REALTIME
 {
-    const double way = (in - low) * step;
-    const double under = low + way;
+    const Both way = (in - low) * step;
+    const Both under = low + way;
     low = under + way;
     return gain * (in - under) + under / gain;
 }
@@ -97,33 +97,32 @@ void SaturatorShape::begin(BuiltInEffect::Settings settings, std::size_t n) noex
     ++frame_;
     output_ *= makeup_.next();
 
-    for (Side& side : sides_) {
-        side.shaper.aim(curve_, fade_);
-        if (first) {
-            side.shaper.rest_at(bias_);
-        }
+    shaper_.aim(curve_, fade_);
+    if (first) {
+        shaper_.rest_at(bias_);
     }
-    biased_ = sides_[0].shaper.steady(bias_);
+    biased_ = shaper_.steady(bias_);
 }
 
-double SaturatorShape::next(std::size_t side, double in) noexcept EVENFLOW_REALTIME
+Both SaturatorShape::next(Both in) noexcept EVENFLOW_REALTIME
 {
-    Side& at = sides_[side];
-    const double tilted = at.before.next(in, tilt_, tilt_step_);
-    const double shaped = at.shaper.next(bias_ + drive_ * tilted) - biased_;
-    return at.after.next(shaped, 1.0 / tilt_, untilt_step_);
+    const Both tilted = before_.next(in, tilt_, tilt_step_);
+    const Both shaped = shaper_.next(bias_ + drive_ * tilted) - biased_;
+    return after_.next(shaped, 1.0 / tilt_, untilt_step_);
 }
 
-double SaturatorShape::after(std::size_t side, double in) noexcept EVENFLOW_REALTIME
+Both SaturatorShape::after(Both in) noexcept EVENFLOW_REALTIME
 {
-    double& direct = sides_[side].direct;
-    direct += direct_step_ * (in - direct);
-    return (in - direct) * output_;
+    direct_ += direct_step_ * (in - direct_);
+    return (in - direct_) * output_;
 }
 
 void SaturatorShape::rest() noexcept EVENFLOW_REALTIME
 {
-    sides_ = {};
+    before_ = {};
+    after_ = {};
+    shaper_ = {};
+    direct_ = {};
     frame_ = 0;
     makeup_ = {};
     made_for_ = {-1.0, 0.0, 0.0, 0.0};

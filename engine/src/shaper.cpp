@@ -125,35 +125,55 @@ double shape_integral(std::size_t curve, double x) noexcept EVENFLOW_REALTIME
     }
 }
 
+namespace {
+
+Both both_integrals(std::size_t curve, Both x) noexcept EVENFLOW_REALTIME
+{
+    return x.each([curve](double side) noexcept EVENFLOW_REALTIME {
+        return shape_integral(curve, side);
+    });
+}
+
+} // namespace
+
 void Shaper::aim(std::size_t curve, std::size_t fade) noexcept EVENFLOW_REALTIME
 {
     if (!started_) {
         started_ = true;
-        now_ = {.curve = curve, .integral = shape_integral(curve, last_)};
+        now_ = {.curve = curve, .integral = both_integrals(curve, last_)};
         return;
     }
     if (curve == now_.curve || left_ != 0) {
         return; // one at a time
     }
     former_ = now_;
-    now_ = {.curve = curve, .integral = shape_integral(curve, last_)};
+    now_ = {.curve = curve, .integral = both_integrals(curve, last_)};
     left_ = fade_ = std::max<std::size_t>(fade, 1);
 }
 
-double Shaper::mean(One& one, double in) const noexcept EVENFLOW_REALTIME
+Both Shaper::mean(One& one, Both in) const noexcept EVENFLOW_REALTIME
 {
-    const double integral = shape_integral(one.curve, in);
-    const double way = in - last_;
+    const Both integral = both_integrals(one.curve, in);
+    const Both way = in - last_;
     // Over a short way the difference is all rounding, and the curve is straight.
-    const double out = std::abs(way) > 1.0e-4 ? (integral - one.integral) / way
-                                              : shape_of(one.curve, 0.5 * (in + last_));
+    const std::array<bool, 2> far{std::abs(way[0]) > 1.0e-4, std::abs(way[1]) > 1.0e-4};
+    Both out;
+    if (far[0] && far[1]) {
+        out = (integral - one.integral) / way;
+    } else {
+        const auto of = [&](std::size_t side) noexcept EVENFLOW_REALTIME {
+            return far[side] ? (integral[side] - one.integral[side]) / way[side]
+                             : shape_of(one.curve, 0.5 * (in[side] + last_[side]));
+        };
+        out = {of(0), of(1)};
+    }
     one.integral = integral;
     return out;
 }
 
-double Shaper::next(double in) noexcept EVENFLOW_REALTIME
+Both Shaper::next(Both in) noexcept EVENFLOW_REALTIME
 {
-    double out = mean(now_, in);
+    Both out = mean(now_, in);
     if (left_ != 0) {
         --left_;
         const double share = static_cast<double>(left_) / static_cast<double>(fade_);
@@ -177,7 +197,7 @@ void Shaper::rest_at(double level) noexcept EVENFLOW_REALTIME
 {
     last_ = level;
     left_ = 0;
-    now_.integral = shape_integral(now_.curve, level);
+    now_.integral = both_integrals(now_.curve, level);
 }
 
 } // namespace evenflow::engine

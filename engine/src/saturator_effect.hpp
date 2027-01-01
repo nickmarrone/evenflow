@@ -21,23 +21,17 @@ public:
     SaturatorShape(double sample_rate, std::size_t times);
 
     void begin(BuiltInEffect::Settings settings, std::size_t n) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double next(std::size_t side, double in) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double after(std::size_t side, double in) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Both next(Both in) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Both after(Both in) noexcept EVENFLOW_REALTIME;
     void rest() noexcept EVENFLOW_REALTIME;
 
 private:
     // Turns the highs up as far as the lows down, about the middle of its range. With the
     // opposite gain it undoes that.
     struct Tilt {
-        double low = 0.0;
-        [[nodiscard]] double next(double in, double gain, double step) noexcept
+        Both low{};
+        [[nodiscard]] Both next(Both in, double gain, double step) noexcept
             EVENFLOW_REALTIME;
-    };
-    struct Side {
-        Tilt before{};
-        Tilt after{};
-        Shaper shaper{};
-        double direct = 0.0; // the direct voltage so far
     };
     // The gain that gives a sine of medium level the loudness it came with.
     [[nodiscard]] double makeup() const noexcept EVENFLOW_REALTIME;
@@ -46,7 +40,10 @@ private:
     std::size_t fade_;        // of a curve, in samples
     std::size_t fade_frames_; // of a switch
     double direct_step_;
-    std::array<Side, 2> sides_{};
+    Tilt before_{};
+    Tilt after_{};
+    Shaper shaper_{};
+    Both direct_{}; // the direct voltage so far
     std::size_t frame_ = 0;
 
     double drive_ = 1.0;
