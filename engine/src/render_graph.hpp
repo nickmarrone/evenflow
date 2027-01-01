@@ -158,6 +158,7 @@ struct MixBus {
     PerformanceMonitor& performance;
     std::size_t meter_slot_frames = 1;
     DeviceInputs inputs{};
+    std::size_t whole_frames = 0; // of a device's block, of which this can be a part
 };
 
 class RenderGraph;
@@ -706,7 +707,7 @@ struct TrackNode {
     // Audio thread: sets out for what monitor and solo let of that be heard.
     void aim_shares() noexcept EVENFLOW_REALTIME;
     // Audio thread: puts that into its block.
-    void render_sound(const DeviceInputs& inputs, std::size_t frames, std::size_t fade_frames,
+    void render_sound(const MixBus& bus, std::size_t frames, std::size_t fade_frames,
                       const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Audio thread: in place of that, while there is none.
     void skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
