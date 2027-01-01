@@ -142,6 +142,9 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
              .to = travel(mapping.maximum)});
     }
     graph_.controller_places_ = std::vector<ControllerPlace>(graph_.controllers_.size());
+    for (const ControllerNode& node : graph_.controllers_) {
+        graph_.last_moves_.resize(std::max(graph_.last_moves_.size(), node.place + 1));
+    }
     graph_.busy_controllers_.resize(graph_.controllers_.size());
     std::iota(graph_.busy_controllers_.begin(), graph_.busy_controllers_.end(), std::size_t{0});
     for (std::size_t n = 0; n < graph_.controllers_.size(); ++n) {

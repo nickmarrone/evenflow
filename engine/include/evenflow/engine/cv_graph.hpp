@@ -270,6 +270,7 @@ private:
         std::int64_t room = 0;                // for lines, in what is left of this one
         std::int64_t kept = 0; // how far back its outputs are heard
         std::size_t stage = 0;
+        std::size_t group = 0; // in groups_
         bool sleeps = false;
         // begin_anew(): the frame, and whether it has.
         std::int64_t anew_at = CvModule::never;
@@ -282,8 +283,10 @@ private:
         bool loop = false;
         std::size_t stage = 0;
         bool done = true; // in this block
+        std::size_t asleep = 0; // how many of them: if all do there is nothing to run
     };
 
+    void set_asleep(Node& node, bool sleeps) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::span<Feed> feeds_of(const Node& node) noexcept EVENFLOW_REALTIME
     {
         return std::span{feeds_}.subspan(node.first_feed, node.feeds);

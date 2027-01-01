@@ -372,6 +372,7 @@ void CvGraph::put_in_order()
         }
         for (const std::size_t n : part) {
             nodes_[n].stage = group.stage;
+            nodes_[n].group = groups_.size();
         }
         groups_.push_back(group);
     }
@@ -463,7 +464,7 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         node.carried = true;
         node.module->take_over_from(before);
         node.at = was.at;
-        node.sleeps = was.sleeps;
+        set_asleep(node, was.sleeps);
         for (std::size_t s = 0; s < node.signals; ++s) {
             const auto output = module.output_before(s, before);
             if (!output || *output >= was.signals) {
@@ -772,6 +773,9 @@ void CvGraph::finish() noexcept EVENFLOW_REALTIME
 void CvGraph::run_group(Group& group) noexcept EVENFLOW_REALTIME
 {
     group.done = true;
+    if (group.asleep == group.count) {
+        return;
+    }
     for (std::int64_t from = block_start_; from < block_end_;) {
         const std::int64_t to = group.loop ? std::min(block_end_, next_point(from)) : block_end_;
         for (std::size_t n = group.first; n < group.first + group.count; ++n) {
@@ -801,7 +805,17 @@ void CvGraph::sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME
                     -1, signal.count - static_cast<std::int64_t>(signal.lines.size() / 2)));
         }
     }
-    node.sleeps = sleeps;
+    set_asleep(node, sleeps);
+}
+
+void CvGraph::set_asleep(Node& node, bool sleeps) noexcept EVENFLOW_REALTIME
+{
+    if (node.sleeps != sleeps) {
+        node.sleeps = sleeps;
+        Group& group = groups_[node.group];
+        group.asleep += sleeps ? 1U : 0U;
+        group.asleep -= sleeps ? 0U : 1U;
+    }
 }
 
 void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcept
