@@ -23,7 +23,7 @@ constexpr std::uint64_t mixed(std::uint64_t value) noexcept
     return value ^ (value >> 31);
 }
 
-enum class Question : std::uint64_t { note, group, velocity };
+enum class Question : std::uint64_t { note, group, velocity, time };
 
 constexpr std::uint64_t series_of(Question question, std::uint64_t what) noexcept
 {
@@ -98,6 +98,54 @@ PlayedNotes played_notes(std::span<const MidiNote> notes, Tick from, Tick to)
                                &std::pair<MidiNote, NoteOdds>::second);
     }
     return played;
+}
+
+NoteMove move_of(const MidiNote& note, const Groove& groove, const GrooveUse& use,
+                 Tick begins) noexcept
+{
+    const double ticks = groove_move(groove, use, note.start - begins, 0.0).ticks;
+    return {.ticks = ticks,
+            .random = groove_move(groove, use, note.start - begins, 1.0).ticks - ticks,
+            .series = series_of(Question::time, name_of(note.start, note.pitch))};
+}
+
+std::vector<NoteMove> grooved(PlayedNotes& played, const Groove& groove, const GrooveUse& use,
+                              Tick begins)
+{
+    std::vector<NoteMove> moves;
+    moves.reserve(played.notes.size());
+    for (MidiNote& note : played.notes) {
+        moves.push_back(move_of(note, groove, use, begins));
+        note.velocity = grooved_velocity(note, groove, use, begins);
+    }
+    return moves;
+}
+
+double cut_moved(const Groove& groove, const GrooveUse& use, double tick, Tick begins) noexcept
+{
+    const Tick at = std::llround(tick);
+    return groove_move(groove, use, at - begins,
+                       2.0 * drawn(series_of(Question::time, name_of(at, 0)), 0) - 1.0)
+        .ticks;
+}
+
+Tick reach_of(std::span<const NoteMove> moves) noexcept
+{
+    double most = 0.0;
+    for (const NoteMove& move : moves) {
+        most = std::max(most, std::abs(move.ticks) + move.random);
+    }
+    return static_cast<Tick>(std::ceil(most * groove_most_amount));
+}
+
+double ticks_moved(const NoteMove& move, std::uint64_t pass, double amount) noexcept
+    EVENFLOW_REALTIME
+{
+    double ticks = move.ticks;
+    if (move.random > 0.0) {
+        ticks += move.random * (2.0 * drawn(move.series, pass) - 1.0);
+    }
+    return ticks * amount;
 }
 
 std::uint64_t ClipPass::place() const noexcept EVENFLOW_REALTIME

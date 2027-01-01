@@ -63,6 +63,7 @@ Signal signal_of(const engine::Project& project, const engine::ModulationSource&
     const auto* const note = std::get_if<engine::NoteValueSource>(&source);
     const bool gate = std::holds_alternative<engine::LaunchSource>(source)
                       || std::holds_alternative<engine::TransportSource>(source)
+                      || std::holds_alternative<engine::OpenGateSource>(source)
                       || (voice != nullptr && voice->output == engine::VoiceOutput::gate)
                       || (note != nullptr && note->value == engine::NoteValue::gate);
     return gate ? Signal::gate : Signal::cv;
@@ -236,6 +237,18 @@ void CvPatchModel::add_what_is_always_there(View& view,
                                      .name = "Launches",
                                      .signal = Signal::gate,
                                      .group = track.name});
+        }
+        int gate = 0;
+        for (const engine::EffectDevice* const effect :
+             track.devices_of<engine::EffectDevice>()) { // GAT-3
+            if (effect->effect == engine::EffectKind::gate) {
+                view.comes_in.push_back(
+                    {.from = engine::ModulationSource{engine::OpenGateSource{effect->id}},
+                     .name = ++gate == 1 ? "Gate opens"
+                                         : "Gate " + std::to_string(gate) + " opens",
+                     .signal = Signal::gate,
+                     .group = track.name});
+            }
         }
         const auto take_notes = [&](const engine::NotesInput& input, const std::string& group,
                                     bool rounds) {

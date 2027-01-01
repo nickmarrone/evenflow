@@ -680,6 +680,187 @@ TEST_CASE("The compressor is set from its card",
     app.wait_gone({"Chain", "component:Compressor graph"});
 }
 
+TEST_CASE("The limiter and the gate are set from their cards, and show what they take off",
+          "[ui][LIM-1][LIM-2][LIM-3][GAT-1][GAT-2][GAT-3][sound]")
+{
+    AppWindow app{{.sound = true}};
+    widen(app);
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    launch(app, {"Grid", "slot:Audio 1, 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](int number, const std::string& control) {
+        return Path{"Chain", "component:Effect " + std::to_string(number) + " settings", control};
+    };
+    const auto turns_down = [&](const std::string& graph) {
+        app.wait_until({"Chain", "component:" + graph, "meter:Reduction"}, "shows reduction",
+                       [](const Part& part) { return part.value != "0.0 dB"; });
+    };
+
+    app.click({"Chain", "+ Device"});
+    app.pick({"Limiter"});
+    app.set(of(1, "slider:Ceiling"), "-20");
+    app.wait_value(of(1, "slider:Ceiling"), "-20.0 dB");
+    app.set(of(1, "slider:Gain"), "12");
+    app.set(of(1, "slider:Release"), "50");
+    app.click(of(1, "toggle:Auto Release"));
+    app.click(of(1, "toggle:Between Samples"));
+    app.choose(of(1, "choice:Look Ahead"), "5 ms");
+    app.wait_value(of(1, "choice:Look Ahead"), "5 ms");
+    app.set(of(1, "slider:Link"), "50");
+    app.wait_value(of(1, "slider:Link"), "50%");
+    turns_down("Limiter graph");
+    app.keep_picture("limiter");
+    app.click(power_of("Effect 1"));
+
+    app.click({"Chain", "+ Device"});
+    app.pick({"Gate"});
+    app.set(of(2, "slider:Hysteresis"), "6");
+    app.set(of(2, "slider:Range"), "-12");
+    app.wait_value(of(2, "slider:Range"), "-12.0 dB");
+    app.set(of(2, "slider:Attack"), "1");
+    app.set(of(2, "slider:Hold"), "20");
+    app.set(of(2, "slider:Release"), "50");
+    app.choose(of(2, "choice:Look Ahead"), "1 ms");
+    app.set(of(2, "slider:Mix"), "90");
+    app.set(of(2, "slider:Threshold"), "-60");
+    app.click(of(2, "toggle:Turn Over")); // then a loud sound shuts it
+    turns_down("Gate graph");
+    app.keep_picture("gate");
+}
+
+TEST_CASE("The saturator is set from its card, and shows its curve",
+          "[ui][SAT-1][SAT-2][FX-9][UI-163]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](const std::string& control) {
+        return Path{"Chain", "component:Effect 1 settings", control};
+    };
+    const auto shows = [&](const std::string& words) {
+        app.wait_until({"Chain", "component:Picture", "text:Shown"}, "shows " + words,
+                       [&](const Part& part) { return part.value.find(words) != std::string::npos; });
+    };
+    app.click({"Chain", "+ Device"});
+    app.pick({"Saturator"});
+    shows("Soft, driven by 0.0 dB");
+    app.set(of("slider:Drive"), "18");
+    app.set(of("slider:Colour"), "15");
+    app.set(of("slider:Bias"), "20");
+    app.choose(of("choice:Curve"), "Tube");
+    shows("Tube, driven by 18.0 dB");
+    app.click(of("toggle:Same Loudness"));
+    app.set(of("slider:Output"), "-3");
+    app.choose(of("choice:Quality"), "8x");
+    app.wait_value(of("choice:Quality"), "8x");
+    app.set(of("slider:Mix"), "80");
+    app.wait_value(of("slider:Mix"), "80%");
+    app.keep_picture("saturator");
+}
+
+TEST_CASE("The distortion is set from its card", "[ui][DST-1][DST-2][DST-3][UI-163]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](const std::string& control) {
+        return Path{"Chain", "component:Effect 1 settings", control};
+    };
+    app.click({"Chain", "+ Device"});
+    app.pick({"Distortion"});
+    for (const auto& [slider, value] :
+         {std::pair{"Drive", "32"}, std::pair{"Low Cut Freq", "100"}, std::pair{"Gain 1", "3"},
+          std::pair{"Tightness", "40"}, std::pair{"Gain 2", "-3"}, std::pair{"Low", "2"},
+          std::pair{"Middle", "-3"}, std::pair{"High", "2"}, std::pair{"Bits", "6"},
+          std::pair{"Rate", "8000"}, std::pair{"Output", "-9"}, std::pair{"Mix", "90"}}) {
+        app.set(of("slider:" + std::string(slider)), value);
+    }
+    app.choose(of("choice:Curve 1"), "Tube");
+    app.choose(of("choice:Curve 2"), "Fold");
+    app.click(of("toggle:Crush"));
+    app.choose(of("choice:Speaker"), "Open Back");
+    app.choose(of("choice:Quality"), "2x");
+    app.wait_until({"Chain", "component:Picture", "text:Shown"}, "says how it is set",
+                   [](const Part& part) {
+                       return part.value == "Tube and Fold, driven by 32.0 dB";
+                   });
+    app.keep_picture("distortion");
+}
+
+TEST_CASE("The chorus, the phaser and the flanger are set from their cards",
+          "[ui][CHO-1][PHA-1][FLA-1][FX-10][UI-163]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](const std::string& control) {
+        return Path{"Chain", "component:Effect 1 settings", control};
+    };
+    const auto shows = [&](const std::string& words) {
+        app.wait_until({"Chain", "component:Picture", "text:Shown"}, "shows " + words,
+                       [&](const Part& part) { return part.value.find(words) != std::string::npos; });
+    };
+    const auto next = [&](const std::string& name) {
+        app.click({"Chain", "+ Device"});
+        app.pick({name});
+        app.wait_value({"Chain", "component:Effect 1", "Caption"}, name);
+    };
+    const auto lfo = [&] {
+        app.choose(of("choice:LFO Wave"), "Triangle");
+        app.choose(of("choice:LFO Cycle"), "1/2");
+        app.click(of("toggle:LFO Sync"));
+        app.set(of("slider:LFO Rate"), "0.5");
+        app.set(of("slider:Stereo Phase"), "180");
+        app.set(of("slider:Mix"), "60");
+        app.wait_value(of("slider:Mix"), "60%");
+    };
+
+    next("Chorus");
+    shows("3 voices a side, 11.0 ms to 17.0 ms late");
+    app.choose(of("choice:Voices"), "4");
+    app.set(of("slider:Delay"), "20");
+    app.set(of("slider:Depth"), "5");
+    app.set(of("slider:Feedback"), "20");
+    app.set(of("slider:Width"), "150");
+    app.set(of("slider:Low Dry"), "200");
+    lfo();
+    shows("4 voices a side, 15.0 ms to 25.0 ms late");
+    app.keep_picture("chorus");
+
+    app.click({"Chain", "component:Effect 1", "Caption"});
+    app.press("delete");
+    app.wait_gone({"Chain", "component:Effect 1"});
+    next("Phaser");
+    app.choose(of("choice:Stages"), "8");
+    app.set(of("slider:Frequency"), "1000");
+    app.set(of("slider:Depth"), "1");
+    app.set(of("slider:Follow Input"), "10");
+    app.set(of("slider:Feedback"), "40");
+    lfo();
+    shows("Notches at ");
+    app.keep_picture("phaser");
+
+    app.click({"Chain", "component:Effect 1", "Caption"});
+    app.press("delete");
+    app.wait_gone({"Chain", "component:Effect 1"});
+    next("Flanger");
+    app.set(of("slider:Delay"), "2");
+    app.set(of("slider:Depth"), "1");
+    app.set(of("slider:Feedback"), "50");
+    lfo();
+    shows(" more");
+    app.click(of("toggle:Through Zero"));
+    app.keep_picture("flanger");
+}
+
 TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][sound]")
 {

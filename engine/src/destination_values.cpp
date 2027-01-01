@@ -234,6 +234,7 @@ private:
     }
     void add_fields(const LaunchSource& of) { add_fields(of.track); }
     void add_fields(const TransportSource&) {}
+    void add_fields(const OpenGateSource& of) { add_fields(of.device); }
     void add_fields(const NoteValueSource& of)
     {
         add(static_cast<std::uint64_t>(of.track)).add(static_cast<std::uint64_t>(of.value));
@@ -277,6 +278,7 @@ private:
     void add_fields(const MacroDestination& of) { add_fields(of.macro); }
     void add_fields(const MainVolumeDestination&) {}
     void add_fields(const CrossfaderDestination&) {}
+    void add_fields(const GrooveAmountDestination&) {}
     void add_fields(const NotesJackDestination& of)
     {
         add(of.to.index());
@@ -1059,7 +1061,8 @@ void DestinationValues::build_source(Building& building, SourceIndex index)
     }
     if ((note != nullptr && note->value == NoteValue::gate)
         || std::holds_alternative<LaunchSource>(source.id)
-        || std::holds_alternative<TransportSource>(source.id)) {
+        || std::holds_alternative<TransportSource>(source.id)
+        || std::holds_alternative<OpenGateSource>(source.id)) {
         std::tie(source.heard, source.starts) =
             building.add<CvTrigger>(Id(Part::source).add(source.id), {});
         source.node = source.heard;

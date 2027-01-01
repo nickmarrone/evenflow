@@ -11,6 +11,7 @@
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/destination_range.hpp>
+#include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -147,6 +148,7 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
         for (const Spot& place : places) {
             INFO(place.name);
             RenderedChannels heard[2];
+            std::size_t late = 0; // what looks ahead or runs at a higher rate (FX-7)
             for (const bool with : {false, true}) {
                 Song song(noise());
                 const TrackId at = place.make(song);
@@ -158,12 +160,17 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
                         if (const auto mix = type.setting("mix")) {
                             song.project.set_effect_setting(at, effect, *mix, 0.0);
                         }
+                        late += make_built_in_effect(type.kind, 48000.0, 1, type.initial())
+                                    ->latency();
                     }
                 }
                 song.play();
-                heard[with ? 1 : 0] = song.render(9600);
+                heard[with ? 1 : 0] = song.render(9600 + (with ? late : 0));
             }
-            CHECK(heard[0] == heard[1]);
+            for (auto& channel : heard[1]) {
+                channel.erase(channel.begin(), channel.begin() + static_cast<std::ptrdiff_t>(late));
+            }
+            CHECK((heard[0] == heard[1]));
             CHECK(largest_step_of_any(heard[0]) > 0.01f);
         }
     }

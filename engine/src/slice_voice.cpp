@@ -3,6 +3,7 @@
 #include "slice_voice.hpp"
 
 #include "high_quality_voice.hpp"
+#include "note_odds.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,15 +27,16 @@ struct Slice {
     std::size_t follows = 0; // the next one
 };
 
-Slice slice_at(const StretchPlan& plan, std::size_t n) noexcept EVENFLOW_REALTIME
+// `amount`: the Project's of groove.
+Slice slice_at(const StretchPlan& plan, std::size_t n, double amount) noexcept EVENFLOW_REALTIME
 {
     const SlicePlan& slices = *plan.slices;
     const SliceStart& start = slices.starts[n];
     const SliceStart& end = slices.starts[n + 1];
     Slice slice{.frame = start.frame,
                 .length = std::max(end.frame - start.frame, 0.0),
-                .tick = start.tick,
-                .end_tick = end.tick,
+                .tick = start.at(amount),
+                .end_tick = end.at(amount),
                 .follows = n + 1};
     if (plan.loop && n + 1 == slices.loop_end) {
         slice.follows = slices.loop_first;
@@ -46,9 +48,12 @@ Slice slice_at(const StretchPlan& plan, std::size_t n) noexcept EVENFLOW_REALTIM
 }
 
 // The slice that has `tick`.
-std::size_t find_slice(const SlicePlan& slices, double tick) noexcept EVENFLOW_REALTIME
+std::size_t find_slice(const SlicePlan& slices, double tick, double amount) noexcept
+    EVENFLOW_REALTIME
 {
-    const auto after = std::ranges::upper_bound(slices.starts, tick, {}, &SliceStart::tick);
+    const auto after = std::ranges::upper_bound(
+        slices.starts, tick, {},
+        [amount](const SliceStart& each) noexcept EVENFLOW_REALTIME { return each.at(amount); });
     const auto n = std::max<std::ptrdiff_t>(after - slices.starts.begin() - 1, 0);
     return std::min(static_cast<std::size_t>(n), slices.starts.size() - 2);
 }
@@ -84,10 +89,40 @@ double frames_since(const Slice& slice, double tick, double ticks_per_frame) noe
                : 0.0;
 }
 
+// Moves the cuts between the first, the last and those of the loop, which stay, so that at any
+// amount they come in the order they had, each at least `least` after the one before.
+void move_cuts(SlicePlan& plan, bool loops, const Groove& groove, const GrooveUse& use,
+               Tick begins, double start_tick, double least)
+{
+    std::vector<SliceStart>& starts = plan.starts;
+    const auto stays = [&](std::size_t n) {
+        return n == 0 || n + 1 == starts.size() || (loops && n == plan.loop_first)
+               || (loops && std::abs(starts[n].tick - start_tick) < least);
+    };
+    for (std::size_t n = 1; n < starts.size(); ++n) {
+        if (stays(n)) {
+            continue;
+        }
+        std::size_t fixed = n + 1;
+        while (!stays(fixed)) {
+            ++fixed;
+        }
+        const double low = starts[n - 1].at(groove_most_amount) + least;
+        const double high =
+            starts[fixed].tick - least * static_cast<double>(fixed - n);
+        const double to = std::clamp(
+            starts[n].tick
+                + groove_most_amount * cut_moved(groove, use, starts[n].tick, begins),
+            low, std::max(low, high));
+        starts[n].moved = (to - starts[n].tick) / groove_most_amount;
+        plan.grooved = plan.grooved || starts[n].moved != 0.0;
+    }
+}
+
 } // namespace
 
 SlicePlan slice(const AudioClip& clip, const StretchPlan& plan, double frame_scale,
-                std::size_t frames, double rate)
+                std::size_t frames, double rate, const Groove* groove, Tick groove_begins)
 {
     SlicePlan made{.starts = {},
                    .length = clip.slices.length,
@@ -144,6 +179,9 @@ SlicePlan slice(const AudioClip& clip, const StretchPlan& plan, double frame_sca
                                    made.starts.size() - 2);
         made.loop_end = made.starts.size() - 1;
     }
+    if (groove != nullptr && clip.groove) {
+        move_cuts(made, plan.loop, *groove, *clip.groove, groove_begins, plan.start_tick, same);
+    }
     return made;
 }
 
@@ -159,7 +197,8 @@ void render_slices(Voice& voice, double* left, double* right, std::size_t frames
     const float* const source_right = audio.channel(audio.channel_count() - 1).data();
     const auto size = voice.reads_nothing ? 0 : static_cast<std::ptrdiff_t>(audio.frames());
     const std::size_t count = voice.fade_length != 0 ? std::min(frames, voice.fade_left) : frames;
-    const bool own_pitch = plan.pitch_scale == 1.0 && slices.length >= 1.0;
+    // With its cuts moved it is not its file any more.
+    const bool own_pitch = plan.pitch_scale == 1.0 && slices.length >= 1.0 && !slices.grooved;
     const auto at_its_speed = [&](double tick) noexcept EVENFLOW_REALTIME {
         return own_pitch
                && at_own_speed(ticks_per_frame,
@@ -176,11 +215,13 @@ void render_slices(Voice& voice, double* left, double* right, std::size_t frames
         voice.rate = ticks_per_frame;
     }
     if (!voice.in_slice) {
-        voice.slice = find_slice(slices, voice.tick);
-        voice.since_slice = frames_since(slice_at(plan, voice.slice), voice.tick, ticks_per_frame);
+        voice.groove = pace.groove();
+        voice.slice = find_slice(slices, voice.tick, voice.groove);
+        voice.since_slice =
+            frames_since(slice_at(plan, voice.slice, voice.groove), voice.tick, ticks_per_frame);
         voice.in_slice = true;
     }
-    Slice slice = slice_at(plan, voice.slice);
+    Slice slice = slice_at(plan, voice.slice, voice.groove);
     Fill fill = fill_of(slice, rate);
     double at = 0.0; // the frame that sounds
     bool finished = false;
@@ -193,8 +234,9 @@ void render_slices(Voice& voice, double* left, double* right, std::size_t frames
             voice.tick = tick;
             voice.elapsed = 0;
             voice.slice = slices.loop_first;
+            voice.groove = pace.groove();
             voice.since_slice = 0.0;
-            slice = slice_at(plan, voice.slice);
+            slice = slice_at(plan, voice.slice, voice.groove);
             fill = fill_of(slice, rate);
         } else if (!plan.loop && tick >= plan.end_tick) {
             finished = true;
@@ -202,8 +244,10 @@ void render_slices(Voice& voice, double* left, double* right, std::size_t frames
         }
         while (tick >= slice.end_tick && voice.slice + 2 < slices.starts.size()) {
             ++voice.slice;
+            // A slice keeps the amount it began with, so that its end does not jump.
+            voice.groove = pace.groove();
             voice.since_slice = 0.0;
-            slice = slice_at(plan, voice.slice);
+            slice = slice_at(plan, voice.slice, voice.groove);
             fill = fill_of(slice, rate);
         }
 
@@ -272,7 +316,8 @@ void render_slices(Voice& voice, double* left, double* right, std::size_t frames
 }
 
 FrameSpans slices_between(const StretchPlan& plan, std::size_t size, const Voice* voice,
-                          double from, double to, std::size_t frames) noexcept EVENFLOW_REALTIME
+                          double from, double to, std::size_t frames,
+                          double groove_amount) noexcept EVENFLOW_REALTIME
 {
     constexpr double beside = 4.0; // what interpolation takes, and rounding
     const SlicePlan& slices = *plan.slices;
@@ -290,8 +335,8 @@ FrameSpans slices_between(const StretchPlan& plan, std::size_t size, const Voice
     const auto rate = slices.fade / longest_fade;
 
     const bool known = voice != nullptr && voice->in_slice;
-    const std::size_t n = known ? voice->slice : find_slice(slices, from);
-    const Slice now = slice_at(plan, n);
+    const std::size_t n = known ? voice->slice : find_slice(slices, from, groove_amount);
+    const Slice now = slice_at(plan, n, known ? voice->groove : groove_amount);
     const double since = known ? voice->since_slice : frames_since(now, from, ticks_per_frame);
     const Fill fill = fill_of(now, rate);
     const double plays = since * plan.pitch_scale;
@@ -309,8 +354,8 @@ FrameSpans slices_between(const StretchPlan& plan, std::size_t size, const Voice
     }
     // From there to where it is at `to`.
     const auto up_to = [&](std::size_t first, double tick) noexcept EVENFLOW_REALTIME {
-        const std::size_t last = std::max(find_slice(slices, tick), first);
-        const Slice slice = slice_at(plan, last);
+        const std::size_t last = std::max(find_slice(slices, tick, groove_amount), first);
+        const Slice slice = slice_at(plan, last, groove_amount);
         const double played = ticks_per_frame > 0.0
                                   ? std::max(tick - slice.tick, 0.0) / ticks_per_frame
                                         * plan.pitch_scale

@@ -217,7 +217,8 @@ FrameSpans read_next(const Voice& voice, std::size_t frames, const Pace& pace) n
     const double from = stretched_tick(voice);
     if (voice.plan->slices != nullptr) {
         return slices_between(*voice.plan, voice.audio->frames(), &voice, from,
-                              from + static_cast<double>(frames) * pace.now(), frames);
+                              from + static_cast<double>(frames) * pace.now(), frames,
+                              pace.groove());
     }
     return between(*voice.plan, voice.audio->frames(), from,
                    from + static_cast<double>(frames) * pace.now());
@@ -235,7 +236,8 @@ FrameSpans read_first(const AudioClipNode& clip, const Into& into, std::size_t f
         }
         if (plan->slices != nullptr) {
             return slices_between(*plan, clip.audio->frames(), nullptr, from,
-                                  from + static_cast<double>(frames) * pace.now(), frames);
+                                  from + static_cast<double>(frames) * pace.now(), frames,
+                                  pace.groove());
         }
         FrameSpans spans = between(*plan, clip.audio->frames(), from,
                                    from + static_cast<double>(frames) * pace.now());

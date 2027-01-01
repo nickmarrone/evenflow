@@ -449,6 +449,10 @@ says "None:" and why.
 | An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
 | The Compressor's settings (`Threshold`, `Ratio`, `Ratio inf:1`, `Knee`, `Attack`, `Release`, `Auto Release`, `Detect`, `Make-up`, `Auto Make-up`, `Look Ahead`, `Mix`) and its graph (`Compressor graph`) | The compressor is set from its card |
+| The Limiter: `Gain`, `Ceiling`, `Release`, `Auto Release`, `Between Samples`, `Look Ahead`, `Link`, and its graph (`Limiter graph`); the Gate: `Threshold`, `Hysteresis`, `Range`, `Attack`, `Hold`, `Release`, `Look Ahead`, `Turn Over`, `Mix`, and its graph (`Gate graph`) | The limiter and the gate are set from their cards, and show what they take off |
+| The Saturator: `Drive`, `Colour`, `Bias`, `Curve`, `Same Loudness`, `Output`, `Quality`, `Mix` | The saturator is set from its card, and shows its curve |
+| The Distortion: `Drive`, `Low Cut Freq`, `Gain 1`, `Curve 1`, `Tightness`, `Gain 2`, `Curve 2`, `Low`, `Middle`, `High`, `Crush`, `Bits`, `Rate`, `Speaker`, `Output`, `Quality`, `Mix` | The distortion is set from its card |
+| The Chorus: `Voices`, `Delay`, `Depth`, `Feedback`, `Width`, `Low Dry`; the Phaser: `Stages`, `Frequency`, `Depth`, `Follow Input`, `Feedback`; the Flanger: `Delay`, `Depth`, `Feedback`, `Through Zero`; and of each `LFO Wave`, `LFO Cycle`, `LFO Sync`, `LFO Rate`, `Stereo Phase`, `Mix` | The chorus, the phaser and the flanger are set from their cards |
 | The Reverb: `Pre-delay`, `Size`, `Decay`, `Early`, `Density`, `Damping Low`, `Damping Low Freq`, `Damping High`, `Damping High Freq`, `Low Cut`, `High Cut`, `Width`, `Freeze`, and `Mix` | The reverb is set from its card |
 | `Map <setting>` (`Map here`) on such a setting | A setting of Evenflow's own effect is mapped in the chain |
 | `Looking for plugins...` | A scan that takes long shows how far it is |
@@ -541,6 +545,7 @@ says "None:" and why.
 | --- | --- |
 | `Clip`, `Scale`, `Tools` (`… page`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Scale`, `None`, `Own choice`, `Root`, `C`..`B` (`… in the scale`), `Fit to scale`, `For new clips too`, `Octave up`, `Octave down`, `Step up`, `Step down` | The pages of a MIDI clip have its scale and the tools for its notes |
+| `Groove` (`Groove page`; the list), `Groove timing`, `Groove velocity`, `Quantize first`, `Groove random`, `Groove amount`, `Write groove`, `From this clip...` with its grids | A groove is taken from a clip and put on another |
 | `To` (`Quantize to`), `Moves` (`Quantize moves`: `Starts`, `Ends`, `Both`), `Strength` (`Quantize strength`), `Swing` (`Quantize swing`), `Leave near ones` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Starts` (`Humanize starts`), `Velocities` (`Humanize velocities`), `Humanize` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Split`, `Join`, `Legato`, `Lengths...` (`Lengths`), `Reverse`, `Turn over`, `Twice`, `Half`, `Switch off`, `Switch on`, `Group`, `Ungroup`, `Velocity spread` | The pages of a MIDI clip have its scale and the tools for its notes |

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Sidechains of the compressor and the filter (CMP-6, FLT-4, SIDE-1..4): through the
+// Sidechains of the compressor, the filter and the gate (CMP-6, FLT-4, GAT-3, SIDE-1..4): through the
 // Engine, on the same sample as the sound they act on. How the Project holds one is in
 // sidechain_test.cpp; plugins that listen are in tests/plugins/plugin_sidechain_test.cpp.
 
@@ -12,6 +12,7 @@
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -240,6 +241,63 @@ TEST_CASE("A filter's envelope follows its sidechain", "[engine][FLT-4][SIDE-1][
     own.set(FilterSetting::sidechain_mix, 0.0);
     // Its own input, at half of full scale, opens it by 4 octaves, to 8 kHz, all along.
     CHECK(loudest(own.play(second / 4), second / 8, second / 4) > 0.4f);
+}
+
+TEST_CASE("A gate opens with the first sample of the kick it listens to", "[engine][GAT-3][SIDE-1]")
+{
+    Session session(steady(0.5f), steady(1.0f, kick_at), EffectKind::gate);
+    session.set(GateSetting::threshold, -6.0);
+    session.set(GateSetting::attack, 0.02);
+    const Samples heard = session.play(4 * block + kick_at);
+    const auto first = std::ranges::find_if(heard, [](float sample) { return sample != 0.0f; });
+    CHECK(static_cast<std::size_t>(first - heard.begin()) == kick_at);
+    CHECK(std::abs(heard.back() - 0.5f) < 0.001f);
+
+    // Its own sound, which is above the threshold too, does not count until the mix says so.
+    Session own(steady(0.8f), steady(0.0f), EffectKind::gate);
+    own.set(GateSetting::threshold, -6.0);
+    CHECK(own.play(4 * block).back() == 0.0f);
+    Session mixed(steady(0.8f), steady(0.0f), EffectKind::gate);
+    mixed.set(GateSetting::threshold, -6.0);
+    mixed.set(GateSetting::sidechain_mix, 0.0);
+    CHECK(mixed.play(4 * block).back() > 0.7f);
+}
+
+TEST_CASE("Whether a gate is open is a gate for CV, one block late", "[engine][GAT-3][TOOL-47]")
+{
+    // The bass is below what its own effect would change.
+    Session session(steady(0.5f), steady(0.0f), EffectKind::compressor);
+    session.limit();
+    // A kick of 600 frames, on a track of its own with a gate that hears it.
+    Samples hit(second, 0.0f);
+    std::fill_n(hit.begin() + kick_at, 600, 1.0f);
+    const auto [drum, clip] = session.add_track("Drum", hit);
+    session.project.set_track_volume(drum, MixerStrip::min_volume_db);
+    const DeviceId gate = session.project.add_device(drum, EffectDevice::of(EffectKind::gate));
+    session.project.set_effect_setting(drum, gate, GateSetting::hold, 0.0);
+    session.listen({});
+    const ModulationSource open = OpenGateSource{gate};
+    REQUIRE(session.project.has(open));
+    CHECK_FALSE(session.project.has(OpenGateSource{session.project.add_device(
+        drum, EffectDevice::of(EffectKind::compressor))}));
+    // It pans the bass from the left to the right.
+    (void)session.project.add_offset(open, TrackPanDestination{session.bass}, 1.0);
+
+    OfflineRenderer renderer(session.engine, stereo);
+    session.start();
+    REQUIRE(session.engine.launch_clip(drum, clip));
+    const auto heard = renderer.render(12 * block);
+    const Samples& left = heard[0];
+    CHECK(Session::first_ducked(left, 0.5f) == kick_at + block);
+    CHECK(left[kick_at + block + 300] < 0.01f);
+    CHECK(left[kick_at + block + 599] < 0.01f);
+    CHECK(left[kick_at + block + 660] > 0.45f);
+
+    // It is there again from the file, and gone with its device.
+    CHECK(read_project_document(project_document(session.project), session.folder.path()).amounts()
+          == session.project.amounts());
+    session.project.remove_device(drum, gate);
+    CHECK(session.project.amounts().empty());
 }
 
 TEST_CASE("Listening plays what an effect hears in place of its output, without a click",

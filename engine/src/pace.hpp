@@ -24,6 +24,10 @@ public:
     [[nodiscard]] constexpr double now() const noexcept { return now_; }
     [[nodiscard]] constexpr bool changes() const noexcept { return song_ != nullptr; }
 
+    // The Project's amount of groove (GRV-4), which goes along with it.
+    [[nodiscard]] constexpr double groove() const noexcept { return groove_; }
+    constexpr void set_groove(double amount) noexcept { groove_ = amount; }
+
     // What it will have done after so many frames.
     struct Then {
         double ticks = 0.0; // on from here
@@ -44,6 +48,7 @@ private:
     [[nodiscard]] Place place_after(double frames) const noexcept EVENFLOW_REALTIME;
 
     double now_ = 0.0;
+    double groove_ = 1.0;
     const TempoMap* song_ = nullptr;
     double tick_ = 0.0; // in the song
     double for_one_ = 0.0; // the speed at a hundredth of a BPM

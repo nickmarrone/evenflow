@@ -132,6 +132,38 @@ struct Entry<CrossfaderDestination> {
 };
 
 template <>
+struct Entry<GrooveAmountDestination> {
+    static constexpr std::string_view key = "groove_amount";
+
+    static bool exists(const Project&, const GrooveAmountDestination&) noexcept { return true; }
+
+    static std::optional<GrooveAmountDestination> copied(const GrooveAmountDestination&,
+                                                       const DestinationCopies&)
+    {
+        return std::nullopt; // as Main's volume
+    }
+
+    static bool in_decibels(const Project&, const GrooveAmountDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const GrooveAmountDestination&,
+                                              double end)
+    {
+        return unless(end >= groove_least_amount && end <= groove_most_amount,
+                      "the amount of groove is from 0 to 1.3");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const GrooveAmountDestination&)
+    {
+        return DestinationReach{DestinationRange::groove_amount(), project.groove_amount()};
+    }
+};
+
+template <>
 struct Entry<NotesJackDestination> {
     static constexpr std::string_view key = "notes_jack";
 

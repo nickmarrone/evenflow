@@ -283,6 +283,10 @@ public:
         }
     }
     // See ClipPlayer.
+    void set_groove_amount(double amount) noexcept EVENFLOW_REALTIME
+    {
+        sound_.set_groove_amount(amount);
+    }
     void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME
     {

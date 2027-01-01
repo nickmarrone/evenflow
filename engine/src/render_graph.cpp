@@ -120,6 +120,7 @@ void RenderGraph::set_mixer(const Project& project) noexcept
     }
     main_.gain.store(db_to_gain(project.main_volume_db()), std::memory_order_relaxed);
     main_.crossfade.store(project.crossfader().position, std::memory_order_relaxed);
+    main_.groove.store(project.groove_amount(), std::memory_order_relaxed);
     for (const MacroNode& node : macros_) {
         if (const Macro* const macro = project.macro(node.id)) {
             node.value->store(macro->value, std::memory_order_relaxed);
@@ -648,6 +649,7 @@ void RenderGraph::set_bases() noexcept EVENFLOW_REALTIME
     }
     destinations_.set_base(main_.volume, main_.gain.load(std::memory_order_relaxed));
     destinations_.set_base(main_.crossfader, main_.crossfade.load(std::memory_order_relaxed));
+    destinations_.set_base(main_.groove_amount, main_.groove.load(std::memory_order_relaxed));
     main_.chain.set_bases(destinations_);
     for (const MacroNode& macro : macros_) {
         destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
@@ -744,6 +746,21 @@ void RenderGraph::press_gates(std::size_t first, std::size_t frames) noexcept
 void RenderGraph::press_gate(const GateLink& link, std::size_t first,
                              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
+    if (link.effect != nullptr) {
+        // What it did in the block before, as many frames into this one.
+        if (GateTape* const tape = link.effect->gate_tape(); tape != nullptr && frames != 0) {
+            for (const GateTape::Change& change : tape->changes()) {
+                const std::size_t at = std::min(change.frame, frames - 1);
+                if (change.open) {
+                    destinations_.press(link.source, at);
+                } else {
+                    destinations_.let_go(link.source, at);
+                }
+            }
+            tape->take();
+        }
+        return;
+    }
     const std::size_t end = first + frames;
     if (link.of_notes) {
         for (const LiveMidiEvent& event : link.track->notes_sent.events()) {
@@ -1469,6 +1486,8 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
                     made ? track.late_notes->tape.events() : std::span<const LiveMidiEvent>{},
                     track.midi_destination, out, track.block.clips_rest, track.playing.waiting);
     if (track.kind == TrackKind::midi) {
+        // As it was at the end of the block before: notes are settled ahead of it anyway.
+        track.playing.player.set_groove_amount(groove_amount());
         track.playing.player.render_midi(block, track.all_clips(), sent);
     }
     sent.finish(block.frames());

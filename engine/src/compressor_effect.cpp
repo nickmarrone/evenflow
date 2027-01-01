@@ -54,6 +54,11 @@ CompressorEffect::CompressorEffect(double sample_rate, std::span<const double> s
     : sample_rate_(std::max(sample_rate, 1.0)),
       fade_frames_(std::max<std::size_t>(
           1, static_cast<std::size_t>(std::lround(sample_rate_ * fade_seconds)))),
+      delay_(sample_rate_, LookAheadChoice::milliseconds,
+             settings.size() > CompressorSetting::look_ahead
+                 ? settings[CompressorSetting::look_ahead]
+                 : 0.0,
+             fade_frames_),
       rms_alpha_(alpha_for(rms_seconds, sample_rate_)),
       auto_release_alpha_(alpha_for(auto_release_seconds, sample_rate_)),
       key_(sample_rate_,
@@ -64,74 +69,10 @@ CompressorEffect::CompressorEffect(double sample_rate, std::span<const double> s
                 CompressorSetting::sidechain_high_cut,
                 CompressorSetting::sidechain_high_cut_frequency}})
 {
-    double longest_ms = 0.0;
-    for (const double ms : LookAheadChoice::milliseconds) {
-        longest_ms = std::max(longest_ms, ms);
-    }
-    max_latency_ = static_cast<std::size_t>(
-        std::llround(longest_ms * 1.0e-3 * sample_rate_));
-    delay_.assign(max_latency_ + 1, Frame{});
-    window_values_.assign(max_latency_ + 2, 0.0);
-    window_indices_.assign(max_latency_ + 2, 0);
-    const double place =
-        settings.size() > CompressorSetting::look_ahead
-            ? settings[CompressorSetting::look_ahead]
-            : 0.0;
-    latency_frames_ = latency_for(place);
-    quiet_run_ = delay_.size();
-}
-
-std::size_t CompressorEffect::latency_for(double place) const noexcept EVENFLOW_REALTIME
-{
-    const auto index = static_cast<std::size_t>(std::clamp<std::int64_t>(
-        static_cast<std::int64_t>(std::llround(place)),
-        0, static_cast<std::int64_t>(LookAheadChoice::count - 1)));
-    const double ms = LookAheadChoice::milliseconds[index];
-    const auto frames =
-        static_cast<std::size_t>(std::llround(ms * 1.0e-3 * sample_rate_));
-    return std::min(frames, max_latency_);
-}
-
-void CompressorEffect::aim_latency(double place) noexcept EVENFLOW_REALTIME
-{
-    if (latency_fade_left_ != 0) {
-        return; // one at a time
-    }
-    const std::size_t wanted = latency_for(place);
-    if (wanted == latency_frames_) {
-        return;
-    }
-    former_latency_ = latency_frames_;
-    latency_fade_left_ = started_ ? fade_frames_ : 0;
-    latency_frames_ = wanted;
-}
-
-std::size_t CompressorEffect::longest_latency() const noexcept EVENFLOW_REALTIME
-{
-    return latency_fade_left_ != 0 ? std::max(former_latency_, latency_frames_)
-                                   : latency_frames_;
-}
-
-CompressorEffect::Frame CompressorEffect::delayed(const Frame& in) noexcept EVENFLOW_REALTIME
-{
-    const std::size_t ring = delay_.size();
-    const bool silent = in[0] == 0.0 && in[1] == 0.0;
-    quiet_run_ = silent ? std::min(quiet_run_ + 1, ring) : 0;
-    const std::size_t at = write_;
-    delay_[at] = in;
-    write_ = at + 1 == ring ? 0 : at + 1;
-    const auto ago = [&](std::size_t frames) noexcept EVENFLOW_REALTIME -> const Frame& {
-        return delay_[at >= frames ? at - frames : at + ring - frames];
-    };
-    const Frame& now = ago(latency_frames_);
-    if (latency_fade_left_ == 0) {
-        return now;
-    }
-    --latency_fade_left_;
-    const double share =
-        static_cast<double>(latency_fade_left_) / static_cast<double>(fade_frames_);
-    const Frame& former = ago(former_latency_);
-    return {now[0] + share * (former[0] - now[0]), now[1] + share * (former[1] - now[1])};
+    const auto longest = static_cast<std::size_t>(std::llround(
+        std::ranges::max(LookAheadChoice::milliseconds) * 1.0e-3 * sample_rate_));
+    window_values_.assign(longest + 2, 0.0);
+    window_indices_.assign(longest + 2, 0);
 }
 
 void CompressorEffect::forget_dynamics() noexcept EVENFLOW_REALTIME
@@ -147,10 +88,7 @@ void CompressorEffect::forget_dynamics() noexcept EVENFLOW_REALTIME
 
 void CompressorEffect::forget_sound() noexcept EVENFLOW_REALTIME
 {
-    std::fill(delay_.begin(), delay_.end(), Frame{});
-    write_ = 0;
-    quiet_run_ = delay_.size();
-    latency_fade_left_ = 0;
+    delay_.reset();
     sample_index_ = 0;
     forget_dynamics();
 }
@@ -188,7 +126,7 @@ double CompressorEffect::window_max(double value) noexcept EVENFLOW_REALTIME
     window_values_[tail] = value;
     window_indices_[tail] = now;
     ++window_count_;
-    const std::uint64_t window = static_cast<std::uint64_t>(longest_latency() + 1);
+    const std::uint64_t window = static_cast<std::uint64_t>(delay_.longest() + 1);
     while (window_count_ > 0 && window_indices_[window_head_] + window <= now) {
         window_head_ = round(window_head_ + 1);
         --window_count_;
@@ -202,8 +140,7 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
     if (frames == 0) {
         return;
     }
-    aim_latency(settings[CompressorSetting::look_ahead].at(0));
-    started_ = true;
+    delay_.aim(settings[CompressorSetting::look_ahead].at(0));
 
     bool all_steady = true;
     for (std::size_t s = 0; s < CompressorSetting::count; ++s) {
@@ -241,7 +178,7 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
             // What it listens to, for Listen (SIDE-4) and its reading.
             const auto [key_left, key_right] = key_.at(settings, n, left[n], right[n]);
             peak = std::max({peak, std::abs(key_left), std::abs(key_right)});
-            const Frame out = delayed({left[n], right[n]});
+            const auto out = delay_.next({left[n], right[n]});
             left[n] = out[0];
             right[n] = out[1];
         }
@@ -351,7 +288,7 @@ void CompressorEffect::process(Settings settings, const ModulationTime& /*time*/
                                  : manual_gain + makeup_auto * (auto_gain - manual_gain);
         const double gain = reduction_gain_.of(-reduction_, gain_of);
 
-        const auto [dry_left, dry_right] = delayed({x_left, x_right});
+        const auto [dry_left, dry_right] = delay_.next({x_left, x_right});
 
         const double wet_left = dry_left * gain * makeup_gain;
         const double wet_right = dry_right * gain * makeup_gain;
@@ -405,12 +342,8 @@ void CompressorEffect::skip(Settings settings, const ModulationTime& /*time*/,
     makeup_auto_mix_.advance(frames);
     neutral_mix_.advance(frames);
 
-    aim_latency(settings[CompressorSetting::look_ahead].at(last));
-    latency_fade_left_ -= std::min(latency_fade_left_, frames);
-    // More silence changes nothing once the delay holds nothing else.
-    for (std::size_t n = 0; n < frames && quiet_run_ < delay_.size(); ++n) {
-        (void)delayed({});
-    }
+    delay_.aim(settings[CompressorSetting::look_ahead].at(last));
+    delay_.skip(frames);
     sample_index_ += frames;
 
     reading_ = {.reduction_db = reduction_};
@@ -468,7 +401,7 @@ void CompressorEffect::skip(Settings settings, const ModulationTime& /*time*/,
 bool CompressorEffect::rings() const noexcept EVENFLOW_REALTIME
 {
     // Without a sound the reduction is not heard, and skip() lets it go on.
-    return quiet_run_ < longest_latency();
+    return delay_.rings();
 }
 
 void CompressorEffect::reset() noexcept EVENFLOW_REALTIME
@@ -479,7 +412,6 @@ void CompressorEffect::reset() noexcept EVENFLOW_REALTIME
     auto_release_mix_ = {};
     makeup_auto_mix_ = {};
     neutral_mix_ = {};
-    started_ = false;
     reading_ = {};
     key_.reset();
 }

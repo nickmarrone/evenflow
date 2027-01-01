@@ -145,13 +145,16 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                      .meter_slot_frames = meter_slot_frames_,
                      .inputs = {.channels = inputs, .first = first}};
     // How far stretched clips move on in their clips with each frame (AUD-10).
-    const Pace pace = Pace(transport.rate(), transport.song(), transport.start(),
+    Pace pace = Pace(transport.rate(), transport.song(), transport.start(),
                            transport.loop())
                           .further(first);
     // What modulates, and every value it moves, before anything uses one.
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
+    if (current != nullptr) {
+        pace.set_groove(current->groove_amount());
+    }
     if (first == 0) {
         recent_transport_.add(transport);
     }

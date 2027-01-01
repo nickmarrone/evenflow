@@ -939,13 +939,13 @@ private:
 };
 
 
-// The compressor's graph (CMP-7): its gain curve and threshold, the current
-// input, a meter of the current reduction, and the last seconds of reduction.
-class CompressorGraphCard final : public Card {
+// The graph of the compressor, the limiter or the gate (CMP-7, LIM-3): how loud it lets through
+// what comes in, and its threshold or ceiling, the current input, a meter of the current reduction, and the last seconds of reduction.
+class DynamicsGraphCard final : public Card {
 public:
-    CompressorGraphCard(ChainView& owner, const ChainModel::Target& target,
-                        engine::DeviceId device)
-        : Card(owner, target), device_(device)
+    DynamicsGraphCard(ChainView& owner, const ChainModel::Target& target,
+                        engine::DeviceId device, engine::EffectKind kind)
+        : Card(owner, target), device_(device), kind_(kind)
     {
     }
 
@@ -959,12 +959,21 @@ public:
         const auto setting = [&](std::size_t index) {
             return index < found->settings.size() ? found->settings[index].value : 0.0;
         };
-        threshold_ = setting(engine::CompressorSetting::threshold);
-        ratio_ = setting(engine::CompressorSetting::ratio);
-        limit_ = setting(engine::CompressorSetting::limit) >= 0.5;
-        knee_ = setting(engine::CompressorSetting::knee);
-        if (found->compressor) {
-            readings_ = *found->compressor;
+        if (kind_ == engine::EffectKind::limiter) {
+            threshold_ = setting(engine::LimiterSetting::ceiling);
+        } else if (kind_ == engine::EffectKind::gate) {
+            threshold_ = setting(engine::GateSetting::threshold);
+            range_ = setting(engine::GateSetting::range);
+            turned_over_ = setting(engine::GateSetting::turn_over) >= 0.5;
+        } else {
+            threshold_ = setting(engine::CompressorSetting::threshold);
+            ratio_ = setting(engine::CompressorSetting::limit) >= 0.5
+                         ? std::numeric_limits<double>::infinity()
+                         : setting(engine::CompressorSetting::ratio);
+            knee_ = setting(engine::CompressorSetting::knee);
+        }
+        if (found->dynamics) {
+            readings_ = *found->dynamics;
         }
         repaint();
     }
@@ -983,8 +992,6 @@ public:
         g.fillRect(history);
 
         // The static curve over -60..0 dB in and out.
-        const double effective_ratio =
-            limit_ ? std::numeric_limits<double>::infinity() : ratio_;
         const auto x_of = [&plot](double db) {
             return static_cast<float>(plot.getX()
                                       + std::clamp((db + 60.0) / 60.0, 0.0, 1.0)
@@ -1005,9 +1012,7 @@ public:
         juce::Path curve;
         for (int step = 0; step <= 60; ++step) {
             const double input = -60.0 + static_cast<double>(step);
-            const double output =
-                input + engine::compressor_gain_reduction_db(input, threshold_,
-                                                             effective_ratio, knee_);
+            const double output = output_of(input);
             const float x = x_of(input);
             const float y = y_of(output);
             if (step == 0) {
@@ -1025,9 +1030,7 @@ public:
         // The current input level, on the curve.
         if (std::isfinite(readings_.input_db)) {
             const double input = std::clamp(readings_.input_db, -60.0, 0.0);
-            const double output =
-                input + engine::compressor_gain_reduction_db(input, threshold_,
-                                                             effective_ratio, knee_);
+            const double output = output_of(input);
             g.setColour(parts::to_juce(look::warning));
             g.fillEllipse(x_of(input) - 3.0f, y_of(output) - 3.0f, 6.0f, 6.0f);
             g.drawVerticalLine(static_cast<int>(x_of(input)), static_cast<float>(plot.getY()),
@@ -1100,15 +1103,30 @@ public:
     }
 
 private:
+    // How loud a steady level comes out, both in decibels, before any make-up gain.
+    [[nodiscard]] double output_of(double input) const
+    {
+        switch (kind_) {
+        case engine::EffectKind::limiter: return std::min(input, threshold_);
+        case engine::EffectKind::gate:
+            return (input >= threshold_) != turned_over_ ? input : input + range_;
+        default:
+            return input
+                   + engine::compressor_gain_reduction_db(input, threshold_, ratio_, knee_);
+        }
+    }
+
     engine::DeviceId device_;
+    engine::EffectKind kind_;
     double threshold_ = -20.0;
     double ratio_ = 4.0;
-    bool limit_ = false;
     double knee_ = 6.0;
-    ChainModel::CompressorReadingsView readings_;
+    double range_ = 0.0;
+    bool turned_over_ = false;
+    ChainModel::DynamicsReadings readings_;
 };
 
-// The picture of the EQ, the filter, the delay or the reverb (FX-8).
+// The picture of any effect that turns nothing down by itself (FX-8, UI-163).
 class EffectPictureCard final : public Card {
 public:
     EffectPictureCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
@@ -1116,12 +1134,19 @@ public:
     {
     }
 
-    void update(const ChainModel::View&) override
+    void update(const ChainModel::View& view) override
     {
+        const auto found =
+            std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const double level = found != view.effects.end() && found->dynamics
+                                 ? std::pow(10.0, found->dynamics->input_db / 20.0)
+                                 : 0.0;
+        if (level != level_) {
+            level_ = level;
+            repaint();
+        }
         const EffectPicture& now = model().picture_of(target_, device_);
-        if (now.words != picture_.words || now.curve != picture_.curve
-            || now.fainter_curve != picture_.fainter_curve || now.bars != picture_.bars
-            || now.marks != picture_.marks) {
+        if (now != picture_) {
             picture_ = now;
             repaint();
         }
@@ -1130,6 +1155,10 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto area = getLocalBounds().toFloat();
+        if (!picture_.wave.empty()) {
+            paint_shape(g, area);
+            return;
+        }
         g.setColour(parts::to_juce(look::well));
         g.fillRect(area);
         g.setColour(parts::to_juce(look::line));
@@ -1147,8 +1176,11 @@ public:
             g.setColour(parts::to_juce(bar.faint ? look::muted : look::ink));
             g.fillRect(x, area.getHeight() - height, bar_width, height);
         }
-        stroke(g, picture_.fainter_curve, look::muted, 1.0F);
-        stroke(g, picture_.curve, look::ink, 1.8F);
+        for (const std::vector<double>& voice : picture_.voices) {
+            stroke(g, area, voice, look::muted, 1.8F);
+        }
+        stroke(g, area, picture_.fainter_curve, look::muted, 1.0F);
+        stroke(g, area, picture_.curve, look::ink, 1.8F);
     }
 
     std::vector<PaintedPart> painted_parts() const override
@@ -1162,19 +1194,50 @@ public:
 private:
     static constexpr float bar_width = 4.0F;
 
-    void stroke(juce::Graphics& g, const std::vector<double>& heights, look::Colour colour,
-                float width) const
+    // The curve in a square, with a dot where the sound is on it, and a sine through it.
+    void paint_shape(juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        const auto square =
+            area.removeFromLeft(std::min(area.getHeight(), area.getWidth() * 0.5F));
+        area.removeFromLeft(8.0F);
+        g.setColour(parts::to_juce(look::well));
+        g.fillRect(square);
+        g.fillRect(area);
+        g.setColour(parts::to_juce(look::line));
+        for (const juce::Rectangle<float>& well : {square, area}) {
+            g.drawHorizontalLine(juce::roundToInt(well.getCentreY()), well.getX(),
+                                 well.getRight());
+        }
+        g.setColour(parts::to_juce(look::edge));
+        g.drawLine({square.getBottomLeft(), square.getTopRight()}, 1.0F);
+        stroke(g, square, picture_.curve, look::ink, 1.8F);
+        stroke(g, area, picture_.wave, look::live, 1.8F);
+        if (level_ > 0.001 && !picture_.curve.empty()) {
+            const double across = 0.5 + 0.5 * std::min(level_, 1.0);
+            const auto place = static_cast<std::size_t>(
+                std::lround(across * static_cast<double>(picture_.curve.size() - 1)));
+            const juce::Point<float> at{
+                square.getX() + static_cast<float>(across) * square.getWidth(),
+                square.getY()
+                    + static_cast<float>(1.0 - picture_.curve[place]) * square.getHeight()};
+            g.setColour(parts::to_juce(look::live));
+            g.fillEllipse(juce::Rectangle<float>(8.0F, 8.0F).withCentre(at));
+        }
+    }
+
+    static void stroke(juce::Graphics& g, juce::Rectangle<float> area,
+                       const std::vector<double>& heights, look::Colour colour, float width)
     {
         if (heights.size() < 2) {
             return;
         }
         juce::Path path;
-        const float across = static_cast<float>(getWidth()) / static_cast<float>(heights.size() - 1);
+        const float across = area.getWidth() / static_cast<float>(heights.size() - 1);
         for (std::size_t n = 0; n < heights.size(); ++n) {
-            const juce::Point<float> at{static_cast<float>(n) * across,
-                                        1.0F
+            const juce::Point<float> at{area.getX() + static_cast<float>(n) * across,
+                                        area.getY() + 1.0F
                                             + static_cast<float>(1.0 - heights[n])
-                                                  * (static_cast<float>(getHeight()) - 2.0F)};
+                                                  * (area.getHeight() - 2.0F)};
             if (n == 0) {
                 path.startNewSubPath(at);
             } else {
@@ -1187,6 +1250,7 @@ private:
 
     engine::DeviceId device_;
     EffectPicture picture_;
+    double level_ = 0.0; // of what comes in, as a gain
 };
 
 // A plugin's further outputs, folded out at the right of its card (UI-83, PLG-62): which track
@@ -2078,8 +2142,8 @@ public:
             bands_ = std::make_unique<BandButtons>();
             bands_->on_choose = [this](std::size_t band) { choose_band(band); };
             addAndMakeVisible(*bands_);
-        } else if (own_ && kind_ == engine::EffectKind::compressor) {
-            picture_ = std::make_unique<CompressorGraphCard>(owner, target, device);
+        } else if (own_ && ChainModel::shows_dynamics(kind_)) {
+            picture_ = std::make_unique<DynamicsGraphCard>(owner, target, device, kind_);
         } else if (own_ && has_effect_picture(kind_)) {
             picture_ = std::make_unique<EffectPictureCard>(owner, target, device);
         }
@@ -2100,9 +2164,11 @@ public:
             further_.setTitle(title + " outputs");
         }
         if (picture_) {
-            picture_->setTitle(kind_ == engine::EffectKind::compressor      ? "Compressor graph"
-                               : kind_ == engine::EffectKind::parametric_eq ? "Parametric EQ graph"
-                                                                            : "Picture");
+            const bool graph = ChainModel::shows_dynamics(kind_)
+                               || kind_ == engine::EffectKind::parametric_eq;
+            picture_->setTitle(graph ? juce::String(std::string(engine::effect_type(kind_).name))
+                                           + " graph"
+                                     : juce::String("Picture"));
         }
     }
 
@@ -2119,7 +2185,7 @@ public:
         content.buttons = cables_ ? 200 : own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
         content.least = 34 + name_width() + head_width() + 40;
         if (picture_) {
-            content.picture = bands_ ? 380 : kind_ == engine::EffectKind::compressor ? 290 : 280;
+            content.picture = bands_ ? 380 : ChainModel::shows_dynamics(kind_) ? 290 : 280;
             content.picture_always = bands_ != nullptr;
         }
         if (sidechain_) {

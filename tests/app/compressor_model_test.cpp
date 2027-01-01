@@ -77,20 +77,20 @@ TEST_CASE("A compressor's readings reach the chain model and keep their history"
 
     // Before the audio plays the history holds silence.
     auto view = chain.view();
-    REQUIRE(view.effects.at(0).compressor);
-    CHECK(view.effects.at(0).compressor->history.size()
-          == ChainModel::compressor_history_length);
-    CHECK(view.effects.at(0).compressor->history.back() == 0.0);
+    REQUIRE(view.effects.at(0).dynamics);
+    CHECK(view.effects.at(0).dynamics->history.size()
+          == ChainModel::dynamics_history_length);
+    CHECK(view.effects.at(0).dynamics->history.back() == 0.0);
 
     // Poll it as the chain view does, with audio running.
     for (int n = 0; n < 32; ++n) {
         (void)renderer.render(128);
         view = chain.view();
     }
-    const auto& readings = *view.effects.at(0).compressor;
+    const auto& readings = *view.effects.at(0).dynamics;
     CHECK_THAT(readings.input_db, Catch::Matchers::WithinAbs(-6.0206, 0.05));
     CHECK_THAT(readings.reduction_db, Catch::Matchers::WithinAbs(10.485, 0.5));
-    CHECK(readings.history.size() == ChainModel::compressor_history_length);
+    CHECK(readings.history.size() == ChainModel::dynamics_history_length);
     // The oldest readings have rolled out of the ring.
     CHECK(readings.history.front() > 0.0);
     CHECK(readings.history.back() > 0.0);

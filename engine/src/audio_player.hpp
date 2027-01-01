@@ -172,6 +172,7 @@ struct Voice {
     std::size_t slice = 0;
     double since_slice = 0.0;
     bool in_slice = false; // the two are known
+    double groove = 1.0; // the Project's amount of it as that slice began (GRV-4)
 
     // One that is played from the disk (DSK-5): whether what it needs is not there, how far it
     // has faded out for that, of `lack_length` frames, and whether it reads nothing at all.

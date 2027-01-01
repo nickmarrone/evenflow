@@ -161,6 +161,16 @@ struct EffectNode {
     {
         return std::exchange(playing.untold, false);
     }
+    // Of a gate (GAT-3): when it opened and shut in the last block. One that is switched off
+    // is shut.
+    [[nodiscard]] GateTape* gate_tape() noexcept EVENFLOW_REALTIME
+    {
+        GateTape* const tape = playing.effect->gate_tape();
+        if (tape != nullptr && !is_on() && rests()) {
+            tape->tell(0, false);
+        }
+        return tape;
+    }
     // Has the effect forget all that it heard.
     void reset() noexcept EVENFLOW_REALTIME
     {

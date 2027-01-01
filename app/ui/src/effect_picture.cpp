@@ -4,6 +4,7 @@
 
 #include <evenflow/app/spectrum.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/lfo.hpp>
 
 #include <algorithm>
 #include <array>
@@ -154,12 +155,212 @@ EffectPicture reverb_picture(std::span<const double> values)
     return picture;
 }
 
+// What a sine at full scale comes out as, in time with it: `cycles` of them, once it has settled.
+constexpr std::size_t frames_a_cycle = 240; // 200 Hz at 48 kHz
+std::vector<double> sine_through(EffectKind kind, std::span<const double> values,
+                                 std::size_t cycles)
+{
+    constexpr std::size_t settling = 20;
+    const auto& settings = engine::effect_type(kind).settings;
+    std::vector<engine::DestinationBlock> blocks(settings.size());
+    for (std::size_t n = 0; n < blocks.size(); ++n) {
+        blocks[n].value = settings[n].base_of(values[n]);
+    }
+    const std::unique_ptr<engine::BuiltInEffect> effect =
+        engine::make_built_in_effect(kind, 48000.0, 0, values);
+    std::vector<double> left((settling + cycles + 1) * frames_a_cycle);
+    for (std::size_t n = 0; n < left.size(); ++n) {
+        left[n] = std::sin(2.0 * std::numbers::pi * static_cast<double>(n % frames_a_cycle)
+                           / static_cast<double>(frames_a_cycle));
+    }
+    std::vector<double> right = left;
+    for (std::size_t first = 0; first < left.size(); first += frames_a_cycle) {
+        effect->process(blocks, {.seconds_per_frame = 1.0 / 48000.0}, left.data() + first,
+                        right.data() + first, frames_a_cycle);
+    }
+    const auto from =
+        static_cast<std::ptrdiff_t>(settling * frames_a_cycle + effect->latency());
+    return {left.begin() + from,
+            left.begin() + from + static_cast<std::ptrdiff_t>(cycles * frames_a_cycle + 1)};
+}
+
+// Heights about the middle, with room for what is above full scale.
+void fit(std::vector<double>& heights)
+{
+    double most = 1.0;
+    for (const double height : heights) {
+        most = std::max(most, std::abs(height));
+    }
+    for (double& height : heights) {
+        height = 0.5 + 0.46 * height / most;
+    }
+}
+
+// `curve_values`: the settings without what goes by the frequency, and at the quality that has
+// no delay.
+EffectPicture shape_picture(EffectKind kind, std::span<const double> values,
+                            std::span<const double> curve_values, const std::string& words)
+{
+    EffectPicture picture;
+    picture.wave = sine_through(kind, values, 2);
+    // Over one cycle the sine goes over each value twice: up, and down again. What is between
+    // the two is what is late in the effect, not its curve.
+    const std::vector<double> cycle = sine_through(kind, curve_values, 2);
+    const auto at = [&](double turn) {
+        const double place = turn * static_cast<double>(frames_a_cycle);
+        const auto whole = static_cast<std::size_t>(place);
+        const double share = place - static_cast<double>(whole);
+        return cycle[whole] + share * (cycle[whole + 1] - cycle[whole]);
+    };
+    constexpr int points = 97;
+    for (int n = 0; n < points; ++n) {
+        const double in = 2.0 * n / (points - 1) - 1.0;
+        const double turn = std::asin(in) / (2.0 * std::numbers::pi); // from -1/4 to 1/4
+        picture.curve.push_back(0.5 * (at(1.0 + turn) + at(0.5 - turn)));
+    }
+    fit(picture.wave);
+    fit(picture.curve);
+    picture.words = words;
+    return picture;
+}
+
+std::string choice_name(EffectKind kind, std::size_t setting, double value)
+{
+    const auto& choices = engine::effect_type(kind).settings[setting].choices;
+    const auto place = static_cast<std::size_t>(std::max(value, 0.0));
+    return std::string(choices[std::min(place, choices.size() - 1)].name);
+}
+
+EffectPicture saturator_picture(std::span<const double> values)
+{
+    using S = engine::SaturatorSetting;
+    std::vector<double> curve(values.begin(), values.end());
+    curve[S::quality] = engine::EffectQuality::live;
+    curve[S::colour] = 0.0;
+    return shape_picture(EffectKind::saturator, values, curve,
+                         choice_name(EffectKind::saturator, S::curve, values[S::curve]) + ", driven by "
+                             + with_unit(values[S::drive], 1, "dB"));
+}
+
+EffectPicture distortion_picture(std::span<const double> values)
+{
+    using D = engine::DistortionSetting;
+    std::vector<double> curve(values.begin(), values.end());
+    curve[D::quality] = engine::EffectQuality::live;
+    curve[D::low_cut] = 20.0;
+    for (const std::size_t setting :
+         {D::tightness, D::low, D::middle, D::high, D::crush, D::speaker}) {
+        curve[setting] = 0.0;
+    }
+    const auto name = [&](std::size_t setting) {
+        return choice_name(EffectKind::distortion, setting, values[setting]);
+    };
+    return shape_picture(EffectKind::distortion, values, curve,
+                         name(D::first_curve) + " and " + name(D::second_curve) + ", driven by "
+                             + with_unit(values[D::drive], 1, "dB"));
+}
+
+EffectPicture chorus_picture(std::span<const double> values)
+{
+    using C = engine::ChorusSetting;
+    const double delay = values[C::delay];
+    const double depth = values[C::depth];
+    const int voices = 1 + static_cast<int>(std::clamp(values[C::voices], 0.0, 3.0));
+    engine::Lfo lfo;
+    lfo.waveform = engine::lfo_waveform_words[std::min(
+                       static_cast<std::size_t>(std::max(values[C::lfo_waveform], 0.0)),
+                       engine::lfo_waveform_words.size() - 1)]
+                       .value;
+    const auto [least, most] =
+        std::ranges::minmax(std::array{delay - depth, delay + depth});
+    // One cycle of the LFO across, and from no delay up to the longest there can be.
+    EffectPicture picture;
+    for (int voice = 0; voice < voices; ++voice) {
+        std::vector<double> heights;
+        for (std::size_t n = 0; n < curve_points; ++n) {
+            const double place = static_cast<double>(n) / static_cast<double>(curve_points)
+                                 + static_cast<double>(voice) / voices;
+            const double late =
+                delay
+                + depth
+                      * engine::lfo_output(lfo, place - std::floor(place),
+                                           static_cast<std::uint64_t>(place));
+            heights.push_back(std::clamp(late / 50.0, 0.0, 1.0));
+        }
+        if (voice == 0) {
+            picture.curve = std::move(heights);
+        } else {
+            picture.voices.push_back(std::move(heights));
+        }
+    }
+    picture.words = std::to_string(voices) + (voices == 1 ? " voice" : " voices") + " a side, "
+                    + with_unit(std::max(least, 0.0), 1, "ms") + " to " + with_unit(most, 1, "ms")
+                    + " late";
+    return picture;
+}
+
+// The response of one that takes notches out, and where they are.
+EffectPicture notches_picture(EffectKind kind, std::span<const double> values)
+{
+    constexpr double lowest_db = -36.0;
+    constexpr double highest_db = 24.0;
+    EffectPicture picture;
+    const std::vector<double> frequencies = picture_frequencies(2 * curve_points - 1);
+    const std::vector<double> levels = effect_response_db(kind, values, frequencies);
+    std::vector<double> notches;
+    for (std::size_t n = 0; n < levels.size(); ++n) {
+        picture.curve.push_back(
+            std::clamp((levels[n] - lowest_db) / (highest_db - lowest_db), 0.0, 1.0));
+        if (n > 0 && n + 1 < levels.size() && levels[n] < levels[n - 1]
+            && levels[n] <= levels[n + 1] && levels[n] < -6.0) {
+            notches.push_back(frequencies[n]);
+        }
+    }
+    if (notches.empty()) {
+        picture.words = "No notches";
+        return picture;
+    }
+    picture.words = notches.size() == 1 ? "A notch at " : "Notches at ";
+    constexpr std::size_t named = 3;
+    for (std::size_t n = 0; n < std::min(notches.size(), named); ++n) {
+        picture.words += (n == 0 ? "" : ", ") + frequency_text(notches[n]);
+    }
+    if (notches.size() > named) {
+        picture.words += " and " + std::to_string(notches.size() - named) + " more";
+    }
+    return picture;
+}
+
+EffectPicture phaser_picture(std::span<const double> values)
+{
+    // Where the LFO and the envelope leave it.
+    std::vector<double> at_rest(values.begin(), values.end());
+    at_rest[engine::PhaserSetting::depth] = 0.0;
+    at_rest[engine::PhaserSetting::follow] = 0.0;
+    return notches_picture(EffectKind::phaser, at_rest);
+}
+
+EffectPicture flanger_picture(std::span<const double> values)
+{
+    using F = engine::FlangerSetting;
+    std::vector<double> at_rest(values.begin(), values.end());
+    at_rest[F::depth] = 0.0;
+    if (values[F::through_zero] >= 0.5) {
+        // In the middle of its way there is nothing to see: so it is shown at the end of it.
+        at_rest[F::through_zero] = 0.0;
+        at_rest[F::delay] = std::max(values[F::depth], 0.05);
+    }
+    return notches_picture(EffectKind::flanger, at_rest);
+}
+
 } // namespace
 
 bool has_effect_picture(EffectKind kind) noexcept
 {
     return kind == EffectKind::eq || kind == EffectKind::filter || kind == EffectKind::delay
-           || kind == EffectKind::reverb;
+           || kind == EffectKind::reverb || kind == EffectKind::saturator
+           || kind == EffectKind::distortion || kind == EffectKind::chorus
+           || kind == EffectKind::phaser || kind == EffectKind::flanger;
 }
 
 std::vector<double> effect_response_db(EffectKind kind, std::span<const double> values,
@@ -223,6 +424,16 @@ EffectPicture effect_picture(EffectKind kind, std::span<const double> values, en
         return delay_picture(values, tempo);
     case EffectKind::reverb:
         return reverb_picture(values);
+    case EffectKind::saturator:
+        return saturator_picture(values);
+    case EffectKind::distortion:
+        return distortion_picture(values);
+    case EffectKind::chorus:
+        return chorus_picture(values);
+    case EffectKind::phaser:
+        return phaser_picture(values);
+    case EffectKind::flanger:
+        return flanger_picture(values);
     default:
         return {};
     }

@@ -27,6 +27,8 @@ namespace evenflow::engine {
 struct MidiClipNode {
     std::vector<MidiNote> notes; // valid_notes()
     std::vector<NoteOdds> odds{}; // of each note, or empty (NOTE-6)
+    std::vector<NoteMove> moves{}; // the same, of its groove (GRV-3)
+    Tick reach = 0; // reach_of() those
     std::vector<ControllerCurve> controllers{}; // at most one for each (MID-43)
     // Where playback begins, and, without a loop, where it ends.
     Tick start = 0;
@@ -84,6 +86,9 @@ public:
     // same ticks draws anew what is left to chance (NOTE-6).
     void set_jumps(std::uint64_t jumps) noexcept EVENFLOW_REALTIME { jumps_ = jumps; }
 
+    // The Project's amount of groove (GRV-4), for the notes whose place is not settled yet.
+    void set_groove_amount(double amount) noexcept EVENFLOW_REALTIME { groove_amount_ = amount; }
+
     // How loud the notes are that start from now on: 1 as they are, and never silent.
     void set_level(double level) noexcept EVENFLOW_REALTIME { level_ = level; }
 
@@ -117,6 +122,13 @@ private:
     // The clip goes: those that rest go back to 0, and the others stay.
     void rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    // Settles when the clip's `n`th note is heard, once for each pass and no later than it can
+    // be, and starts it if that is now, `cursor`, or has it wait. `from`: where in the clip
+    // it plays from.
+    void settle(const MidiClipNode& clip, std::size_t n, Tick from, bool resumes, Tick cursor,
+                std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    void sound(std::uint8_t pitch, std::uint8_t velocity, Tick ends, std::uint32_t frame,
+               BlockNotes& out) noexcept EVENFLOW_REALTIME;
     // Its next pass is as if it had begun on that tick.
     void begin_pass(Tick began) noexcept EVENFLOW_REALTIME;
     // How loud the clip's `n`th note is at this pass; 0 if it does not play.
@@ -138,7 +150,19 @@ private:
     // until it loops, which starts a new anchor.
     Tick anchor_clip_ = 0;
     Tick anchor_transport_ = 0;
-    std::size_t next_note_ = 0;
+    std::size_t next_note_ = 0; // that is not settled
+    Tick settled_to_ = 0; // of the clip: no note that starts before is still to be settled
+    double groove_amount_ = 1.0;
+    // Notes that are settled and not heard yet, in the transport's ticks. One for which there
+    // is no room is heard at once.
+    struct Waiting {
+        Tick at = 0;
+        Tick ends = 0;
+        std::uint8_t pitch = 0;
+        std::uint8_t velocity = 0;
+    };
+    std::array<Waiting, 128> waiting_{};
+    std::size_t waits_ = 0;
     Tick position_ = 0; // in the clip, after the ticks rendered last
 
     // The notes sounding: the transport tick each ends on, or not_sounding.

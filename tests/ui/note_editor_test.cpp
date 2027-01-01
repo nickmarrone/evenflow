@@ -716,6 +716,57 @@ TEST_CASE("A rhythm, a line and chords are made, and made again", "[ui][NOTE-10]
     app.wait_until("there are two chords", [&] { return all_notes(app).size() == 6; });
 }
 
+TEST_CASE("A groove is taken from a clip and put on another", "[ui][UI-161][GRV-2][GRV-3][GRV-5]")
+{
+    AppWindow app;
+    make_clip(app);
+    const auto on_page = [](const std::string& control) {
+        return Path{"component:Clip", control};
+    };
+    // A note that is late: added freely, half a step behind the second sixteenth.
+    app.click(in_editor("toggle:Snap"));
+    add_note(app, "C4", 0.35);
+    app.press("escape");
+    app.click(on_page("button:Groove page"));
+    app.click(on_page("button:From this clip..."));
+    app.pick({"1/16"});
+    app.wait_until("it says how it is called", [&] {
+        return app.look().text({}).find("Saved as the groove") != std::string::npos;
+    });
+
+    app.click(in_editor("toggle:Snap"));
+    app.double_click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_until("another clip shows", [&] { return all_notes(app).empty(); });
+    app.press("escape");
+    add_note(app, "C4", 0.3);
+    app.press("escape");
+    wait_notes(app, {"C4 at 0.25: 100 for 0.25"});
+    app.choose(on_page("choice:Groove"), "MIDI clip 1-16");
+    app.wait_for(in_editor("heard:"));
+    const int later = app.part(in_editor("heard:")).x - app.part(in_editor("note:C4 at 0.25")).x;
+    CHECK(later > 0);
+    app.drag(on_page("slider:Groove timing"), 200, 0); // twice as much
+    app.wait_until(in_editor("heard:"), "is farther off", [&](const Part& part) {
+        return part.x > app.part(in_editor("note:C4 at 0.25")).x + later + 2;
+    });
+    app.keep_picture("note-tabs-groove");
+    app.drag(on_page("slider:Groove velocity"), -40, 0);
+    app.drag(on_page("slider:Quantize first"), 40, 0);
+    app.drag(on_page("slider:Groove random"), 20, 0);
+    app.drag(on_page("slider:Groove random"), -200, 0);
+    app.drag(on_page("slider:Groove amount"), -200, 0);
+    app.wait_gone(in_editor("heard:"));
+    app.press("ctrl+z");
+    app.wait_for(in_editor("heard:"));
+    app.click(on_page("button:Write groove"));
+    app.wait_gone(in_editor("heard:"));
+    app.wait_until("the note is where it was heard", [&] {
+        const auto now = all_notes(app);
+        return now.size() == 1 && now.front().find("C4 at 0.25") == std::string::npos;
+    });
+    app.wait_value(on_page("choice:Groove"), "None");
+}
+
 TEST_CASE("The clips that play with one are seen behind its notes", "[ui][NOTE-11]")
 {
     AppWindow app;

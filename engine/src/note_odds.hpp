@@ -4,6 +4,7 @@
 // Which notes of a clip play at a pass, and how loud (NOTE-6, NOTE-7): drawn as it plays, and
 // the same for the same pass, wherever in it the playing begins.
 
+#include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -31,6 +32,28 @@ struct PlayedNotes {
 };
 // `from` and `to`: what of the clip can play. A group chooses among the notes that start there.
 [[nodiscard]] PlayedNotes played_notes(std::span<const MidiNote> notes, Tick from, Tick to);
+
+// How far the groove of a clip moves one of its notes (GRV-3).
+struct NoteMove {
+    double ticks = 0.0; // times the Project's amount, as is what is random
+    double random = 0.0; // at most, either way
+    std::uint64_t series = 0;
+};
+// Of one, whose velocity it leaves.
+[[nodiscard]] NoteMove move_of(const MidiNote& note, const Groove& groove, const GrooveUse& use,
+                               Tick begins) noexcept;
+// Of each of `played.notes`, whose velocities it changes. `begins`: where in the clip the groove
+// begins.
+[[nodiscard]] std::vector<NoteMove> grooved(PlayedNotes& played, const Groove& groove,
+                                            const GrooveUse& use, Tick begins);
+// How far it moves a cut of an audio clip at `tick`, at an amount of 1; what is random is the
+// same each time.
+[[nodiscard]] double cut_moved(const Groove& groove, const GrooveUse& use, double tick,
+                               Tick begins) noexcept;
+// The farthest that one of them goes, at the highest amount.
+[[nodiscard]] Tick reach_of(std::span<const NoteMove> moves) noexcept;
+[[nodiscard]] double ticks_moved(const NoteMove& move, std::uint64_t pass, double amount) noexcept
+    EVENFLOW_REALTIME;
 
 // One time through a clip: `began` on that tick of the transport, had it been played from
 // where the pass begins, after that many jumps of the transport.

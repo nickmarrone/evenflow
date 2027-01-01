@@ -369,6 +369,31 @@ void MixerModel::set_crossfader(double position, Gesture gesture)
         Delivery::mixer());
 }
 
+ControlModulation MixerModel::groove_amount_modulation() const
+{
+    return control_modulation(project_, engine_, engine::GrooveAmountDestination{});
+}
+
+ControlSpec MixerModel::groove_amount_control()
+{
+    return {.min = engine::groove_least_amount,
+            .max = engine::groove_most_amount,
+            .default_value = 1.0,
+            .unit = "%",
+            .decimals = 0,
+            .share = true};
+}
+
+void MixerModel::set_groove_amount(double amount, Gesture gesture)
+{
+    if (take_over(project_, engine_, engine::GrooveAmountDestination{}, amount)) {
+        return;
+    }
+    editor_.edit(
+        played("Change Groove Amount"), [&] { project_.set_groove_amount(amount); }, gesture,
+        Delivery::mixer());
+}
+
 void MixerModel::set_crossfade_curve(engine::CrossfadeCurve curve)
 {
     if (curve != project_.crossfader().curve) {

@@ -70,14 +70,17 @@ add_library(evenflow_engine
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp
+    src/distortion_effect.cpp
     src/devices.cpp
     src/durable_file.cpp
     src/effects.cpp
+    src/effect_lfo.cpp
     src/effect_node.cpp
     src/eq_effect.cpp
     src/engine.cpp
     src/file_tempo.cpp
     src/filter_effect.cpp
+    src/gate_effect.cpp
     src/high_quality_voice.cpp
     src/instrument_notes.cpp
     src/note_voices.cpp
@@ -100,6 +103,9 @@ add_library(evenflow_engine
     src/midi_file.cpp
     src/midi_note.cpp
     src/midi_clip_transforms.cpp
+    src/groove.cpp
+    src/groove_file.cpp
+    src/halfband_iir.cpp
     src/heard_notes.cpp
     src/note_makers.cpp
     src/note_odds.cpp
@@ -117,6 +123,9 @@ add_library(evenflow_engine
     src/graph_notes.cpp
     src/latency_plan.cpp
     src/lfo.cpp
+    src/limiter_effect.cpp
+    src/look_ahead_delay.cpp
+    src/peak_between_samples.cpp
     src/follower.cpp
     src/envelope.cpp
     src/follower_player.cpp
@@ -172,12 +181,20 @@ add_library(evenflow_engine
     src/recording.cpp
     src/slot_recording.cpp
     src/audio_file_writer.cpp
+    src/chorus_effect.cpp
     src/flac_writer.cpp
+    src/flanger_effect.cpp
+    src/oversampler.cpp
+    src/phaser_effect.cpp
+    src/phaser_notches.cpp
     src/timeline_export.cpp
     src/takes.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp
+    src/saturator_effect.cpp
+    src/shaper.cpp
+    src/swept_delay.cpp
     src/timeline_runs.cpp
     src/track_launches.cpp
     src/transport.cpp

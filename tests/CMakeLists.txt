@@ -242,6 +242,9 @@ add_executable(evenflow_tests
     engine/media_search_test.cpp
     engine/media_test.cpp
     engine/midi_clip_test.cpp
+    engine/gate_effect_test.cpp
+    engine/groove_playback_test.cpp
+    engine/groove_test.cpp
     engine/note_makers_test.cpp
     engine/note_odds_test.cpp
     engine/note_tools_test.cpp
@@ -270,6 +273,7 @@ add_executable(evenflow_tests
     engine/envelope_playback_test.cpp
     engine/modulator_trigger_test.cpp
     engine/lfo_test.cpp
+    engine/limiter_effect_test.cpp
     engine/meter_test.cpp
     engine/mixer_playback_test.cpp
     engine/mixer_test.cpp
@@ -343,6 +347,8 @@ add_executable(evenflow_tests
     engine/beats_test.cpp
     engine/drum_loops.cpp
     engine/from_disk_test.cpp
+    engine/modulation_effects_test.cpp
+    engine/saturator_effect_test.cpp
     engine/spsc_queue_test.cpp
     engine/transients_test.cpp
     engine/transport_test.cpp

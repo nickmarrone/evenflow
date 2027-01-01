@@ -73,6 +73,7 @@ struct EveryKind {
         MainVolumeDestination{},
         NotesJackDestination{.to = midi, .jack = NotesJack::gate},
         CrossfaderDestination{},
+        GrooveAmountDestination{},
     };
 
     EveryKind()
@@ -90,7 +91,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 16,
+    static_assert(std::variant_size_v<ModulationDestination> == 17,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);
@@ -138,7 +139,8 @@ TEST_CASE("Every kind of Destination does what each must",
             CHECK(every.project.has(destination));
             // There is one Main, always.
             if (std::holds_alternative<MainVolumeDestination>(destination)
-                || std::holds_alternative<CrossfaderDestination>(destination)) {
+                || std::holds_alternative<CrossfaderDestination>(destination)
+                || std::holds_alternative<GrooveAmountDestination>(destination)) {
                 CHECK_FALSE(copied_destination(destination, {.tracks = tracks}));
                 continue;
             }
@@ -261,8 +263,8 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
         for (const TrackId track : {every.audio, every.midi}) {
             (void)project.duplicate_track(track);
         }
-        // Main's and the crossfader's are not on a track.
-        REQUIRE(project.lanes().size() == 2 * lanes.size() - 2);
+        // Main's, the crossfader's and that of the groove are not on a track.
+        REQUIRE(project.lanes().size() == 2 * lanes.size() - 3);
         for (std::size_t n = 0; n < project.lanes().size(); ++n) {
             const AutomationLane& lane = project.lanes()[n];
             INFO(destination_key(lane.destination));
@@ -284,10 +286,11 @@ TEST_CASE("A Lane of every kind of Destination is saved, opened, undone, copied 
     SECTION("removed with its track")
     {
         project.remove_track(every.audio);
-        REQUIRE(project.lanes().size() == 2);
+        REQUIRE(project.lanes().size() == 3);
         for (const ModulationDestination& stays :
              {ModulationDestination{MainVolumeDestination{}},
-              ModulationDestination{CrossfaderDestination{}}}) {
+              ModulationDestination{CrossfaderDestination{}},
+              ModulationDestination{GrooveAmountDestination{}}}) {
             CHECK(std::ranges::find(project.lanes(), stays, &AutomationLane::destination)
                   != project.lanes().end());
         }

@@ -84,6 +84,12 @@ void GraphBuilder::add_sources()
             add_launches(*launches);
         } else if (std::holds_alternative<TransportSource>(amount.source)) {
             graph_.destinations_.add_source(amount.source);
+        } else if (const auto* const gate = std::get_if<OpenGateSource>(&amount.source)) {
+            if (EffectNode* const effect = graph_.effect_node(gate->device); effect != nullptr) {
+                graph_.gates_.push_back({.source = graph_.destinations_.add_source(*gate),
+                                         .effect = effect,
+                                         .of_notes = false});
+            }
         }
     }
     add_macros(project_.main());
@@ -329,6 +335,7 @@ void GraphBuilder::set_uses()
     graph_.main_.chain.set_use(graph_.destinations_, {.user = main_user, .pass = 1});
     graph_.destinations_.set_use(graph_.main_.volume, {.user = main_user, .pass = 2});
     graph_.destinations_.set_use(graph_.main_.crossfader, {.user = main_user, .pass = 2});
+    graph_.destinations_.set_use(graph_.main_.groove_amount, {.user = main_user, .pass = 2});
     for (const CvLevelNode& node : graph_.cv_levels_) {
         graph_.destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
     }

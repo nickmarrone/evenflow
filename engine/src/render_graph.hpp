@@ -769,6 +769,8 @@ struct MainNode {
     DestinationValues::Index volume = 0; // MIX-14
     std::atomic<double> crossfade{0.0};  // the same of the crossfader (XFD-1)
     DestinationValues::Index crossfader = 0;
+    std::atomic<double> groove{1.0}; // the same of the amount of groove (GRV-4)
+    DestinationValues::Index groove_amount = 0;
 };
 
 // A hardware output of the device that tracks go to (TRK-20), and the sum of what
@@ -871,6 +873,14 @@ public:
     }
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
+    // The Project's amount of groove (GRV-4) as it was at the end of what was rendered last.
+    [[nodiscard]] double groove_amount() const noexcept EVENFLOW_REALTIME
+    {
+        // Before the first block there is no last value.
+        return destinations_.unmodulated(main_.groove_amount)
+                   ? main_.groove.load(std::memory_order_relaxed)
+                   : destinations_.last(main_.groove_amount);
+    }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
     bool routed_alone = false;
     [[nodiscard]] MainNode& main() noexcept EVENFLOW_REALTIME { return main_; }
@@ -1481,10 +1491,12 @@ private:
     std::size_t stage_count_ = 0; // of the graph alone
     bool in_time_ = true;         // check_stages()
     std::size_t block_frames_ = 0;
-    // A gate that a track's notes or launches press (TOOL-47), and that track.
+    // A gate that a track's notes or launches press (TOOL-47), and that track, or an effect that
+    // is one (GAT-3).
     struct GateLink {
         DestinationValues::SourceIndex source = 0;
         TrackNode* track = nullptr;
+        EffectNode* effect = nullptr;
         bool of_notes = true;
     };
     std::vector<GateLink> gates_;

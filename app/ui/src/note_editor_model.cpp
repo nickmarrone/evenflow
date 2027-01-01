@@ -5,6 +5,7 @@
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/pitch_names.hpp>
 
+#include <evenflow/engine/groove_file.hpp>
 #include <evenflow/engine/heard_notes.hpp>
 
 #include <algorithm>
@@ -60,7 +61,7 @@ Tick floor_tick(double value)
     return static_cast<Tick>(std::floor(value));
 }
 
-NoteEditorModel::Result refused(const char* message)
+NoteEditorModel::Result refused(std::string message)
 {
     return {.message = message, .dirty = std::nullopt};
 }
@@ -141,6 +142,7 @@ bool NoteEditorModel::refresh()
         view.note_count = clip.notes.size();
         view.colour = clip.colour ? clip.colour : session_.project().track(place->track).colour;
         view.scale = clip.scale;
+        view.groove = clip.groove;
         print = fingerprint(clip);
         if (!view_.shown || view_.target != view.target) {
             view_ = view; // the area is for the new clip from here
@@ -1502,14 +1504,15 @@ NoteEditorModel::Result NoteEditorModel::work(
 
 NoteEditorModel::Result
 NoteEditorModel::work_on_clip(const Target& target, const char* step,
-                              const std::function<void(engine::Project&)>& change)
+                              const std::function<void(engine::Project&)>& change,
+                              app::Gesture gesture)
 {
     if (!usable(target)) {
         return refused("That clip is no longer in the Project.");
     }
     gesture_ = {};
     try {
-        session_.editor().edit(step, [&] { change(session_.project()); });
+        session_.editor().edit(step, [&] { change(session_.project()); }, gesture);
         return whole_area();
     } catch (const std::exception&) {
         return refused("That cannot be done to this clip.");
@@ -1562,6 +1565,138 @@ void NoteEditorModel::set_fold(Fold fold)
     centre_pitch_ = middle;
     centre_on_pitch();
     clamp_view();
+}
+
+// ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
+
+std::vector<engine::Groove> NoteEditorModel::groove_choices() const
+{
+    std::vector<engine::Groove> all = engine::factory_grooves();
+    const auto add = [&all](const std::vector<engine::Groove>& more) {
+        for (const engine::Groove& each : more) {
+            if (std::ranges::find(all, each.name, &engine::Groove::name) == all.end()) {
+                all.push_back(each);
+            }
+        }
+    };
+    if (!grooves_.empty()) {
+        add(engine::grooves_in(grooves_));
+    }
+    add(session_.project().grooves());
+    return all;
+}
+
+std::string NoteEditorModel::groove_name() const
+{
+    const engine::Groove* const its =
+        view_.groove ? session_.project().groove(view_.groove->groove) : nullptr;
+    return its != nullptr ? its->name : std::string();
+}
+
+NoteEditorModel::Result NoteEditorModel::set_groove(const Target& target,
+                                                    const std::optional<engine::Groove>& groove)
+{
+    return work_on_clip(target, "Change Groove", [&](engine::Project& project) {
+        if (!groove) {
+            project.set_clip_groove(target.clip, std::nullopt);
+            return;
+        }
+        engine::GrooveUse use = view_.groove.value_or(engine::GrooveUse{});
+        use.groove = project.add_groove(*groove);
+        project.set_clip_groove(target.clip, use);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::change_groove(const Target& target,
+                                                       const engine::GrooveUse& use,
+                                                       app::Gesture gesture)
+{
+    return work_on_clip(
+        target, "Change Groove Amounts",
+        [&](engine::Project& project) { project.set_clip_groove(target.clip, use); }, gesture);
+}
+
+NoteEditorModel::Result NoteEditorModel::write_groove(const Target& target)
+{
+    return work_on_clip(target, "Write Groove", [&](engine::Project& project) {
+        project.write_groove(target.clip);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::take_groove(const Target& target, const Grid& grid)
+{
+    if (!usable(target)) {
+        return refused("That clip is no longer in the Project.");
+    }
+    if (grooves_.empty()) {
+        return refused("There is no folder for grooves.");
+    }
+    // As the name of a file, on any system.
+    std::string name;
+    for (const char each : clip_now()->name + " " + grid_name(grid)) {
+        name += std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos ? '-' : each;
+    }
+    const std::vector<engine::Groove> there = groove_choices();
+    std::string free = name;
+    for (int n = 2; std::ranges::find(there, free, &engine::Groove::name) != there.end(); ++n) {
+        free = name + " (" + std::to_string(n) + ")";
+    }
+    engine::Groove taken;
+    try {
+        taken = session_.project().groove_from_clip(target.clip, step_of(grid), free);
+    } catch (const std::invalid_argument&) {
+        return refused("The clip has no notes to take a groove from, or its bars are not whole "
+                       "steps of that grid.");
+    }
+    try {
+        engine::write_groove_file(grooves_, taken);
+    } catch (const std::exception& failed) {
+        return refused(std::string("The groove could not be saved: ") + failed.what());
+    }
+    return refused("Saved as the groove \"" + free + "\".");
+}
+
+double NoteEditorModel::groove_amount() const
+{
+    return session_.project().groove_amount();
+}
+
+void NoteEditorModel::set_groove_amount(double amount, app::Gesture gesture)
+{
+    if (take_over(session_.project(), engine_, engine::GrooveAmountDestination{}, amount)) {
+        return;
+    }
+    session_.editor().edit(
+        played("Change Groove Amount"), [&] { session_.project().set_groove_amount(amount); },
+        gesture, Delivery::mixer());
+}
+
+std::vector<NoteEditorModel::Rect> NoteEditorModel::heard_outlines() const
+{
+    std::vector<Rect> outlines;
+    const MidiClip* const clip = clip_now();
+    const engine::Groove* const groove =
+        view_.groove ? session_.project().groove(view_.groove->groove) : nullptr;
+    if (clip == nullptr || groove == nullptr) {
+        return outlines;
+    }
+    const Tick begins = session_.project().groove_begins(view_.target.clip);
+    for (const NoteBox& note : visible_notes()) {
+        if (note.off || note.silent) {
+            continue;
+        }
+        const double ticks =
+            engine::groove_move(*groove, *view_.groove, note.start - begins, 0.0).ticks
+            * groove_amount();
+        const Tick start = std::max(note.start + static_cast<Tick>(std::llround(ticks)), clip->start);
+        if (start != note.start) {
+            outlines.push_back({.x = x_of(start),
+                                .y = note.rect.y,
+                                .width = std::max(1, x_of(start + note.length) - x_of(start)),
+                                .height = note.rect.height});
+        }
+    }
+    return outlines;
 }
 
 // ---- Scale and transforms (NOTE-5, NOTE-9) -----------------------------------------

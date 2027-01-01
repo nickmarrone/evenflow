@@ -230,6 +230,167 @@ struct CompressorSetting {
     static constexpr std::size_t count = 17;
 };
 
+// The limiter's settings (LIM-1..3), in the order they work in. It has no Mix: what was mixed
+// back in could be above the ceiling.
+struct LimiterSetting {
+    static constexpr std::size_t gain = 0;    // dB
+    static constexpr std::size_t ceiling = 1; // dBFS
+    static constexpr std::size_t release = 2; // ms
+    static constexpr std::size_t release_auto = 3;
+    static constexpr std::size_t between = 4; // whether it looks between the samples
+    static constexpr std::size_t look_ahead = 5; // LimiterLookAhead
+    static constexpr std::size_t link = 6;       // percent
+    static constexpr std::size_t count = 7;
+};
+// What its Look Ahead can be (LIM-2), and how long each is in milliseconds.
+struct LimiterLookAhead {
+    static constexpr std::size_t one_ms = 0;
+    static constexpr std::size_t three_ms = 1;
+    static constexpr std::size_t five_ms = 2;
+    static constexpr std::size_t count = 3;
+    static constexpr std::array<double, count> milliseconds{{1.0, 3.0, 5.0}};
+};
+
+// The gate's settings (GAT-1..3, FX-4), in the order they work in.
+struct GateSetting {
+    static constexpr std::size_t threshold = 0;  // dBFS
+    static constexpr std::size_t hysteresis = 1; // dB
+    static constexpr std::size_t range = 2;      // dB: the level when it is shut
+    static constexpr std::size_t attack = 3;     // ms
+    static constexpr std::size_t hold = 4;       // ms
+    static constexpr std::size_t release = 5;    // ms
+    static constexpr std::size_t look_ahead = 6; // GateLookAhead
+    static constexpr std::size_t turn_over = 7;
+    static constexpr std::size_t mix = 8; // percent
+    // What it listens to, as the compressor's.
+    static constexpr std::size_t sidechain_mix = 9; // percent
+    static constexpr std::size_t sidechain_low_cut = 10;
+    static constexpr std::size_t sidechain_low_cut_frequency = 11; // Hz
+    static constexpr std::size_t sidechain_high_cut = 12;
+    static constexpr std::size_t sidechain_high_cut_frequency = 13; // Hz
+    static constexpr std::size_t count = 14;
+};
+struct GateLookAhead {
+    static constexpr std::size_t off = 0;
+    static constexpr std::size_t one_ms = 1;
+    static constexpr std::size_t five_ms = 2;
+    static constexpr std::size_t count = 3;
+    static constexpr std::array<double, count> milliseconds{{0.0, 1.0, 5.0}};
+};
+
+// How the saturator and the distortion are worked out (FX-9), as Quality's values are: four
+// times the rate without a delay, or two, four or eight times with one.
+struct EffectQuality {
+    static constexpr std::size_t live = 0;
+    static constexpr std::size_t twice = 1;
+    static constexpr std::size_t four_times = 2;
+    static constexpr std::size_t eight_times = 3;
+    static constexpr std::size_t count = 4;
+    static constexpr std::array<std::size_t, count> doublings{{2, 1, 2, 3}};
+};
+// Their curves (SAT-1).
+struct ShapeCurve {
+    static constexpr std::size_t soft = 0;
+    static constexpr std::size_t tape = 1;
+    static constexpr std::size_t tube = 2;
+    static constexpr std::size_t hard = 3;
+    static constexpr std::size_t fold = 4;
+    static constexpr std::size_t sine = 5;
+    static constexpr std::size_t count = 6;
+};
+
+// The saturator's settings (SAT-1..2, FX-4, FX-9), in the order they work in.
+struct SaturatorSetting {
+    static constexpr std::size_t drive = 0;  // dB
+    static constexpr std::size_t colour = 1; // percent: below 0 the lows are driven harder
+    static constexpr std::size_t bias = 2;   // percent
+    static constexpr std::size_t curve = 3;  // ShapeCurve
+    static constexpr std::size_t same_loudness = 4;
+    static constexpr std::size_t output = 5;  // dB
+    static constexpr std::size_t quality = 6; // EffectQuality
+    static constexpr std::size_t mix = 7;     // percent
+    static constexpr std::size_t count = 8;
+};
+
+// The distortion's settings (DST-1..3, FX-4, FX-9), in the order they work in.
+struct DistortionSetting {
+    static constexpr std::size_t drive = 0;   // dB, half of it for each stage
+    static constexpr std::size_t low_cut = 1; // Hz
+    static constexpr std::size_t first_gain = 2; // dB, as is the second
+    static constexpr std::size_t first_curve = 3; // ShapeCurve
+    static constexpr std::size_t tightness = 4;   // percent
+    static constexpr std::size_t second_gain = 5;
+    static constexpr std::size_t second_curve = 6;
+    static constexpr std::size_t low = 7; // dB, as are the next two
+    static constexpr std::size_t middle = 8;
+    static constexpr std::size_t high = 9;
+    static constexpr std::size_t crush = 10; // whether it does
+    static constexpr std::size_t bits = 11;
+    static constexpr std::size_t rate = 12;    // Hz
+    static constexpr std::size_t speaker = 13; // DistortionSpeaker
+    static constexpr std::size_t output = 14;  // dB
+    static constexpr std::size_t quality = 15; // EffectQuality
+    static constexpr std::size_t mix = 16;     // percent
+    static constexpr std::size_t count = 17;
+};
+struct DistortionSpeaker {
+    static constexpr std::size_t off = 0;
+    static constexpr std::size_t small_box = 1;
+    static constexpr std::size_t open_back = 2;
+    static constexpr std::size_t tall_stack = 3;
+    static constexpr std::size_t count = 4;
+};
+
+// The chorus's settings (CHO-1, FX-4, FX-10).
+struct ChorusSetting {
+    static constexpr std::size_t voices = 0; // a side: 0 is one of them
+    static constexpr std::size_t delay = 1;  // ms, as is the depth
+    static constexpr std::size_t depth = 2;
+    static constexpr std::size_t feedback = 3; // percent
+    static constexpr std::size_t width = 4;    // percent
+    static constexpr std::size_t low_dry = 5;  // Hz: under it the sound stays as it is
+    static constexpr std::size_t lfo_waveform = 6; // as the filter's, in this order
+    static constexpr std::size_t lfo_synced = 7;
+    static constexpr std::size_t lfo_cycle = 8;
+    static constexpr std::size_t lfo_rate = 9;
+    static constexpr std::size_t lfo_phase = 10; // in degrees, of the right side
+    static constexpr std::size_t mix = 11;       // percent
+    static constexpr std::size_t count = 12;
+    static constexpr std::size_t most_voices = 4;
+};
+
+// The phaser's settings (PHA-1..2, FX-4, FX-10).
+struct PhaserSetting {
+    static constexpr std::size_t stages = 0;    // in pairs: 0 is two of them
+    static constexpr std::size_t frequency = 1; // Hz
+    static constexpr std::size_t depth = 2;     // octaves, of the LFO
+    static constexpr std::size_t follow = 3;    // percent of four octaves, of the envelope
+    static constexpr std::size_t feedback = 4;  // percent
+    static constexpr std::size_t lfo_waveform = 5; // as the filter's, in this order
+    static constexpr std::size_t lfo_synced = 6;
+    static constexpr std::size_t lfo_cycle = 7;
+    static constexpr std::size_t lfo_rate = 8;
+    static constexpr std::size_t lfo_phase = 9; // in degrees, of the right side
+    static constexpr std::size_t mix = 10;       // percent
+    static constexpr std::size_t count = 11;
+    static constexpr std::size_t most_pairs = 6;
+};
+
+// The flanger's settings (FLA-1..2, FX-4, FX-10).
+struct FlangerSetting {
+    static constexpr std::size_t delay = 0; // ms, as is the depth
+    static constexpr std::size_t depth = 1;
+    static constexpr std::size_t feedback = 2;     // percent
+    static constexpr std::size_t through_zero = 3; // whether the dry sound is late (FLA-1)
+    static constexpr std::size_t lfo_waveform = 4; // as the filter's, in this order
+    static constexpr std::size_t lfo_synced = 5;
+    static constexpr std::size_t lfo_cycle = 6;
+    static constexpr std::size_t lfo_rate = 7;
+    static constexpr std::size_t lfo_phase = 8; // in degrees, of the right side
+    static constexpr std::size_t mix = 9;       // percent
+    static constexpr std::size_t count = 10;
+};
+
 // The reverb's settings (RVB-1..6, FX-4), in the order they work in.
 struct ReverbSetting {
     static constexpr std::size_t pre_delay = 0;              // ms

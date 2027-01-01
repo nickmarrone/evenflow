@@ -498,7 +498,7 @@ TEST_CASE("The filter's envelope moves the cutoff and has its times",
 }
 
 TEST_CASE("The filter's LFO swings the cutoff freely, in stereo, and synced",
-          "[engine][FLT-5][TEST-6]")
+          "[engine][FLT-5][FX-10][TEST-6]")
 {
     const double rate = GENERATE(from_range(measured_rates));
     INFO("rate " << rate);

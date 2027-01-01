@@ -59,14 +59,23 @@ ClipNode recording_node(const std::shared_ptr<SlotRecording>& recording,
     return node;
 }
 
-MidiClipNode notes_of(const MidiClip& clip)
+// `begins`: where in it a groove begins (GRV-7).
+MidiClipNode notes_of(const Project& project, const MidiClip& clip, Tick begins)
 {
     const bool loops = clip.loop && clip.loop_end() > clip.loop_begin();
     PlayedNotes played =
         loops ? played_notes(clip.notes, std::min(clip.start, clip.loop_begin()), clip.loop_end())
               : played_notes(clip.notes, clip.start, clip.region_end());
+    std::vector<NoteMove> moves;
+    const Groove* const groove = clip.groove ? project.groove(clip.groove->groove) : nullptr;
+    if (groove != nullptr) {
+        moves = grooved(played, *groove, *clip.groove, begins);
+    }
+    const Tick reach = reach_of(moves);
     return MidiClipNode{.notes = std::move(played.notes),
                         .odds = std::move(played.odds),
+                        .moves = std::move(moves),
+                        .reach = reach,
                         .controllers = clip.controllers,
                         .start = clip.start,
                         .region_end = clip.region_end(),
@@ -77,7 +86,8 @@ MidiClipNode notes_of(const MidiClip& clip)
 
 } // namespace
 
-AudioClipNode ClipCompiler::sound_of(const Track& track, const AudioClip& clip) const
+AudioClipNode ClipCompiler::sound_of(const Track& track, const AudioClip& clip,
+                                     Tick groove_begins) const
 {
     // The clip's region is in frames of its file; the audio the
     // graph plays may be at another rate.
@@ -116,7 +126,9 @@ AudioClipNode ClipCompiler::sound_of(const Track& track, const AudioClip& clip) 
             .pitch_scale = clip.sounding_pitch_scale()};
         if (clip.stretch_mode == StretchMode::slices && made.start_tick < made.end_tick) {
             made.slices = std::make_shared<const SlicePlan>(
-                slice(clip, made, frame_scale, played.frames(), played.sample_rate()));
+                slice(clip, made, frame_scale, played.frames(), played.sample_rate(),
+                      clip.groove ? project_.groove(clip.groove->groove) : nullptr,
+                      groove_begins));
         }
         plan = std::make_shared<const StretchPlan>(std::move(made));
     }
@@ -148,7 +160,7 @@ ClipCompiler::grid(const Track& track,
     };
     for (const Slot& slot : track.slots) {
         if (slot.clip.midi()) {
-            add(*slot.clip.midi(), notes_of(*slot.clip.midi()));
+            add(*slot.clip.midi(), notes_of(project_, *slot.clip.midi(), slot.clip.midi()->start));
         }
         if (slot.clip.audio() && slot.clip.audio()->offline()) {
             // A clip whose media is away plays silence (AUD-50): a clip like any other, so it
@@ -164,7 +176,7 @@ ClipCompiler::grid(const Track& track,
                                                                .stretch = nullptr},
                                                   .plan = nullptr});
         } else if (slot.clip.audio()) {
-            add(*slot.clip.audio(), sound_of(track, *slot.clip.audio()));
+            add(*slot.clip.audio(), sound_of(track, *slot.clip.audio(), slot.clip.audio()->start_tick));
         }
     }
     // Last, for the Scenes know the others by their places.
@@ -199,9 +211,11 @@ TimelineRuns ClipCompiler::timeline(const Track& track) const
         run.clip.id = placed.id();
         run.start = placed.position;
         if (placed.clip.midi()) {
-            run.clip.content = notes_of(*placed.clip.midi());
+            run.clip.content = notes_of(project_, *placed.clip.midi(),
+                                        placed.clip.midi()->start - placed.position);
         } else {
-            AudioClipNode audio = sound_of(track, *placed.clip.audio());
+            AudioClipNode audio = sound_of(
+                track, *placed.clip.audio(), placed.clip.audio()->start_tick - placed.position);
             if (audio.plan != nullptr && !audio.plan->loop) {
                 // It ends on the sample that is decided on, fading out from there
                 // (TLN-7).
