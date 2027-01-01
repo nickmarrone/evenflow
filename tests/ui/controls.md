@@ -26,7 +26,7 @@ says "None:" and why.
 | `Tempo sync...` in the menu *File* | Tempo sync is switched on in its window, and says who is there |
 | `Tuning...` in the menu *File* | The Project and a track are tuned in the window Tuning |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
-| `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
+| `All Back to Timeline` in the menu *Edit* > *Launching*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
 | `Arm` in the menu *Edit* > *Timeline*, `Ctrl+J` | A Slot is recorded and looped, and a take chosen, without the mouse |
 | `Quantize` in the menu *Edit* > *Clips and Time*, `Ctrl+U` | Anchors are set on the transients, and the hits quantized, from the bar over the waveform |
 | `Punch` in the menu *Edit* > *Timeline*, `Ctrl+Shift+P` | Bars are counted in, and Punch records the loop range alone |
