@@ -519,6 +519,12 @@ struct TakenIn {
     bool main = false;           // Main itself, which is recorded alone (TRK-33)
 };
 
+// What a track's MIDI effects made of a block's notes. They keep them until the next one.
+struct MadeNotes {
+    std::span<const LiveMidiEvent> notes;
+    bool anew = false; // NoteEffects::begins_anew(), before they did
+};
+
 struct TrackNode {
     TrackId id{};
     // What its notes are tuned by at a MIDI output (SCL-6): in RenderGraph::tunings_, or null.
@@ -562,6 +568,8 @@ struct TrackNode {
     NoteEffects note_effects;
     NoteTape notes_before;
     bool takes_before = false;
+    // This block's, where they were made before the tracks are dealt with in turn.
+    std::optional<MadeNotes> made_ahead{};
     [[nodiscard]] std::span<const LiveMidiEvent> taken_notes() const noexcept EVENFLOW_REALTIME
     {
         return takes_before && !notes_from->note_effects.empty()
@@ -1456,10 +1464,12 @@ public:
     // with those of `live`, what came in, that each track hears while `selected` is
     // the selected track (MID-40). A stopped transport ends the clips' notes. Those of a track
     // with TrackNode::late_notes come in the first run_modulation() after it. What this is given
-    // stays until the block is rendered.
+    // stays until the block is rendered. What MIDI effects make of the notes is worked out on
+    // `pool`, if there is one.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                      TrackId selected, std::span<MidiBuffer* const> ports,
-                     std::span<const TrackInstrument> instruments) noexcept EVENFLOW_REALTIME;
+                     std::span<const TrackInstrument> instruments,
+                     WorkerPool* pool) noexcept EVENFLOW_REALTIME;
 
     // For LateNotes::feed(): deals them, and tells the modulation.
     void deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME;
@@ -1631,6 +1641,15 @@ private:
     Dealing dealing_;
     std::size_t run_from_ = 0; // the first of the frames that run_modulation() is for
     void deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME;
+    // Plays the track's clips, previews and input with `notes`, into `into`.
+    void play_notes(TrackNode& track, TrackNotes& notes, const MidiDestination& to,
+                    const NoteOutputs& into) noexcept EVENFLOW_REALTIME;
+    // What the track's MIDI effects make of them.
+    [[nodiscard]] MadeNotes make_notes(TrackNode& track) noexcept EVENFLOW_REALTIME;
+    // The same for the tracks where it goes by nothing but the track itself, side by side.
+    // deal_notes() hands it out after that, one track after the other.
+    void make_ahead(WorkerPool* pool) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool can_make_ahead(const TrackNode& track) const noexcept EVENFLOW_REALTIME;
     // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
     struct LaneLink {
         TrackNode* track = nullptr;

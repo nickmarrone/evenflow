@@ -866,7 +866,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     }
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
-                          instruments);
+                          instruments, block_renderer_->pool());
     });
     if (current != nullptr) {
         // Before tell_notes(): what is played goes by that.

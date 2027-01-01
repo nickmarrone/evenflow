@@ -1359,14 +1359,15 @@ Tuned nearest_note(double pitch) noexcept EVENFLOW_REALTIME
 
 void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                               TrackId selected, std::span<MidiBuffer* const> ports,
-                              std::span<const TrackInstrument> instruments) noexcept
-    EVENFLOW_REALTIME
+                              std::span<const TrackInstrument> instruments,
+                              WorkerPool* pool) noexcept EVENFLOW_REALTIME
 {
     dealing_ = {.block = &block,
                 .live = live,
                 .selected = selected,
                 .ports = ports,
                 .instruments = instruments};
+    make_ahead(pool);
     for (const auto& layer : layer_notes_) {
         layer->dealt = false;
         layer->taken.begin_block();
@@ -1637,6 +1638,76 @@ void RenderGraph::deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME
     }
 }
 
+bool RenderGraph::can_make_ahead(const TrackNode& track) const noexcept EVENFLOW_REALTIME
+{
+    return track.kind == TrackKind::midi && !replaced_ && !track.note_effects.empty()
+           && track.playing.with_effects && track.notes_from == nullptr && !track.late_notes;
+}
+
+void RenderGraph::make_ahead(WorkerPool* pool) noexcept EVENFLOW_REALTIME
+{
+    std::size_t count = 0;
+    for (const TrackNode& track : tracks_) {
+        count += can_make_ahead(track) ? 1U : 0U;
+    }
+    if (pool == nullptr || count < 2) {
+        return; // deal_notes() does it
+    }
+    auto make = [this](std::size_t n) noexcept EVENFLOW_REALTIME {
+        if (can_make_ahead(tracks_[n])) {
+            tracks_[n].made_ahead = make_notes(tracks_[n]);
+        }
+    };
+    pool->run(tracks_.size(), make);
+}
+
+MadeNotes RenderGraph::make_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
+{
+    track.notes_before.begin_block();
+    play_notes(track, track.playing.notes_in, {},
+               {.ports = {}, .instruments = {}, .pitch_gates = {}, .tape = &track.notes_before});
+    const bool anew = track.note_effects.begins_anew();
+    // As they were at the end of the block before, like the groove.
+    track.note_effects.read_settings(destinations_);
+    return {.notes = track.note_effects.run(track.notes_before.events(), note_time()),
+            .anew = anew};
+}
+
+void RenderGraph::play_notes(TrackNode& track, TrackNotes& notes, const MidiDestination& to,
+                             const NoteOutputs& into) noexcept EVENFLOW_REALTIME
+{
+    const TransportBlock& block = *dealing_.block;
+    // Another track's notes are heard whichever track is selected.
+    const bool monitored = track.midi_monitor == InputMonitor::on
+                           || (track.midi_monitor == InputMonitor::automatic
+                               && (track.notes_from != nullptr || track.id == dealing_.selected
+                                   || track.armed.load(std::memory_order_relaxed)));
+    track.block.hears_notes = monitored;
+    const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
+    if (!(heard == track.playing.hearing)) {
+        // The end of a note it has started hearing may not come any more.
+        notes.end_all_of(NoteSource::input, into);
+        notes.rest_controllers_of(NoteSource::input, into);
+        track.playing.hearing = heard;
+    }
+    const bool made = track.late_notes && !track.late_notes->made.empty();
+    if (std::exchange(track.playing.has_made_notes, made) && !made) {
+        notes.end_all_of(NoteSource::made, into); // nor of one that CV made
+    }
+    const LiveNotes notes_in(track.notes_from != nullptr ? track.taken_notes() : dealing_.live,
+                             heard);
+    track.playing.waiting.set_delay(track.input_latency);
+    BlockNotes sent(notes, track.playing.previews, notes_in,
+                    made ? track.late_notes->tape.events() : std::span<const LiveMidiEvent>{},
+                    to, into, track.block.clips_rest, track.playing.waiting);
+    if (track.kind == TrackKind::midi) {
+        // As it was at the end of the block before: notes are settled ahead of it anyway.
+        track.playing.player.set_groove_amount(groove_amount());
+        track.playing.player.render_midi(block, track.all_clips(), sent);
+    }
+    sent.finish(block.frames());
+}
+
 void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
 {
     const TransportBlock& block = *dealing_.block;
@@ -1681,55 +1752,19 @@ void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
         track.playing.notes.end_all(out); // which started another way
         track.playing.notes_in = {};
     }
-    track.notes_before.begin_block();
-    TrackNotes& notes = effects ? track.playing.notes_in : track.playing.notes;
-    const NoteOutputs into = effects ? NoteOutputs{.ports = {},
-                                                   .instruments = {},
-                                                   .pitch_gates = {},
-                                                   .tape = &track.notes_before}
-                                     : out;
-    // Another track's notes are heard whichever track is selected.
-    const bool monitored = track.midi_monitor == InputMonitor::on
-                           || (track.midi_monitor == InputMonitor::automatic
-                               && (track.notes_from != nullptr || track.id == dealing_.selected
-                                   || track.armed.load(std::memory_order_relaxed)));
-    track.block.hears_notes = monitored;
-    const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
-    if (!(heard == track.playing.hearing)) {
-        // The end of a note it has started hearing may not come any more.
-        notes.end_all_of(NoteSource::input, into);
-        notes.rest_controllers_of(NoteSource::input, into);
-        track.playing.hearing = heard;
-    }
-    const bool made = track.late_notes && !track.late_notes->made.empty();
-    if (std::exchange(track.playing.has_made_notes, made) && !made) {
-        notes.end_all_of(NoteSource::made, into); // nor of one that CV made
-    }
-    const LiveNotes notes_in(track.notes_from != nullptr ? track.taken_notes() : dealing_.live,
-                             heard);
-    track.playing.waiting.set_delay(track.input_latency);
-    BlockNotes sent(notes, track.playing.previews, notes_in,
-                    made ? track.late_notes->tape.events() : std::span<const LiveMidiEvent>{},
-                    effects ? MidiDestination{} : track.midi_destination, into,
-                    track.block.clips_rest, track.playing.waiting);
-    if (track.kind == TrackKind::midi) {
-        // As it was at the end of the block before: notes are settled ahead of it anyway.
-        track.playing.player.set_groove_amount(groove_amount());
-        track.playing.player.render_midi(block, track.all_clips(), sent);
-    }
-    sent.finish(block.frames());
     if (!effects) {
+        track.notes_before.begin_block();
+        play_notes(track, track.playing.notes, track.midi_destination, out);
         return;
     }
+    const MadeNotes made =
+        track.made_ahead ? *std::exchange(track.made_ahead, std::nullopt) : make_notes(track);
     TrackNotes& made_notes = track.playing.notes;
     made_notes.begin_block(track.midi_destination, out);
-    if (track.note_effects.begins_anew()) {
+    if (made.anew) {
         made_notes.end_all_of(NoteSource::clips, out);
     }
-    // As they were at the end of the block before, like the groove.
-    track.note_effects.read_settings(destinations_);
-    for (const LiveMidiEvent& event :
-         track.note_effects.run(track.notes_before.events(), note_time())) {
+    for (const LiveMidiEvent& event : made.notes) {
         if (!event.message.is_note()) {
             made_notes.control(NoteSource::clips, event.message, event.frame, out);
         } else if (starts_note(event)) {
