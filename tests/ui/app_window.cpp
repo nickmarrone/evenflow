@@ -295,7 +295,9 @@ AppWindow::AppWindow(Options options)
     try {
         desktop_ = std::make_unique<Desktop>(options_.scale);
         if (options_.sound) {
-            sound_ = std::make_unique<support::PipeWireDaemon>();
+            sound_ = std::make_unique<support::PipeWireDaemon>(
+                support::Pace::real_time, options_.real_time ? support::ClientPriority::real_time
+                                                             : support::ClientPriority::ordinary);
         }
     } catch (const Unavailable& reason) {
         skipped = true;

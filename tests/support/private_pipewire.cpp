@@ -84,7 +84,7 @@ std::string config_for(Pace pace)
 
 } // namespace
 
-PipeWireDaemon::PipeWireDaemon(Pace pace)
+PipeWireDaemon::PipeWireDaemon(Pace pace, ClientPriority priority)
 {
     const auto pipewire = find_in_path("pipewire");
     const auto pw_jack = find_in_path("pw-jack");
@@ -106,7 +106,9 @@ PipeWireDaemon::PipeWireDaemon(Pace pace)
     write_file(clients / "jack.conf", client_config);
 
     environment_ = clean_environment();
-    environment_.push_back("PIPEWIRE_CONFIG_DIR=" + clients.string());
+    if (priority == ClientPriority::ordinary) {
+        environment_.push_back("PIPEWIRE_CONFIG_DIR=" + clients.string());
+    }
     environment_.push_back("XDG_RUNTIME_DIR=" + runtime_.path().string());
     environment_.push_back("PIPEWIRE_RUNTIME_DIR=" + runtime_.path().string());
     environment_.push_back("PIPEWIRE_REMOTE=" + socket.string());

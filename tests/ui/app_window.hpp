@@ -94,6 +94,7 @@ public:
 
     struct Options {
         bool sound = false; // a JACK server to play through, else there is none
+        bool real_time = false; // and with the priority that it has outside of tests
         int scale = 1; // the display's: pixels to a point
         bool test_plugins = false; // a scan finds the test plugins, and only those
         // What the test plugins' own windows do, if they have any
