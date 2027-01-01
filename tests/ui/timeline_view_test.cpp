@@ -351,9 +351,9 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
         INFO(what);
         std::vector<std::chrono::steady_clock::duration> waits;
         for (int n = 0; n < 60; ++n) {
-            move(n);
             const auto asked = std::chrono::steady_clock::now();
-            REQUIRE_FALSE(app.look().parts().empty());
+            move(n); // which ends once the app has dealt with it
+            REQUIRE_FALSE(app.look_now().parts().empty());
             waits.push_back(std::chrono::steady_clock::now() - asked);
             std::this_thread::sleep_for(std::chrono::milliseconds(7));
         }
@@ -364,10 +364,10 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
         INFO("median " << in_ms(waits[30]) << " ms, longest " << in_ms(waits.back()) << " ms");
         CHECK(waits[56] < frame);
     };
-    const Path clips{"Timeline", "component:Clips"};
+    const Part clips = app.part({"Timeline", "component:Clips"});
     const auto turned = [&](int up, const char* held) {
         return [&app, &clips, up, held](int n) {
-            app.scroll_at(clips, {300, 100}, n % 20 < 10 ? up : -up, held);
+            app.scroll_at({clips.x + 300, clips.y + 100}, n % 20 < 10 ? up : -up, held);
         };
     };
     measure("Playing", [](int) {});

@@ -946,7 +946,12 @@ void AppWindow::scroll_at(const Path& path, Point offset, int notches_up,
     const auto step = Evidence::of_this_test().step(
         "turn the wheel over " + words(path) + " by " + std::to_string(notches_up) + with(held));
     const Part target = ready(path);
-    desktop_->move_to({target.x + offset.x, target.y + offset.y});
+    scroll_at({target.x + offset.x, target.y + offset.y}, notches_up, held);
+}
+
+void AppWindow::scroll_at(Point at, int notches_up, const std::string& held)
+{
+    desktop_->move_to(at);
     hold(held, true);
     for (int n = 0; n < std::abs(notches_up); ++n) {
         desktop_->turn_wheel(notches_up > 0);

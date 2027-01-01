@@ -127,6 +127,8 @@ public:
 
     // Once each view has shown what the last step did.
     [[nodiscard]] Look look() const;
+    // At once, as soon as the app answers: to measure how long that takes.
+    [[nodiscard]] Look look_now() const;
     // The part, once it is there and its views show what the last step did.
     [[nodiscard]] Part part(const Path& path) const;
     [[nodiscard]] std::string value(const Path& path) const { return part(path).value; }
@@ -168,6 +170,8 @@ public:
     void scroll(const Path& path, int notches_up, const std::string& held = {});
     void scroll_at(const Path& path, Point offset, int notches_up,
                    const std::string& held = {});
+    // At a point of the screen, without looking first: to measure how long it takes.
+    void scroll_at(Point at, int notches_up, const std::string& held = {});
     void hover(const Path& path);
     // Presses the left button on the part's middle, does `meanwhile`, and lets go.
     void press_and_hold(const Path& path, const std::function<void()>& meanwhile);
@@ -239,7 +243,6 @@ private:
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
     void wait_for_keyboard();
-    [[nodiscard]] Look look_now() const;
     // Ends a step: fails the test if the app does not get done with it.
     void handled();
     void wait_to_be(const char* state) const;
