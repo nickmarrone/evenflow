@@ -7,10 +7,7 @@
 
 #include <evenflow/app/plugin_settings.hpp>
 
-#include <catch2/catch_test_case_info.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/reporters/catch_reporter_event_listener.hpp>
-#include <catch2/reporters/catch_reporter_registrars.hpp>
 
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -46,8 +43,8 @@ namespace {
 // Under a sanitizer, beside other tests, the app may need a minute to render a file.
 constexpr auto patience = EVENFLOW_SANITIZED != 0 ? 90s : 30s;
 
-// The app being worked, for keep_evidence().
-AppWindow* current = nullptr;
+// Something the tests need is missing, which is no failure.
+bool skipped = false;
 
 std::string unescaped(std::string_view text)
 {
@@ -100,8 +97,19 @@ std::string words(const Path& path)
     return text;
 }
 
+// For the list of steps.
+std::string with(const std::string& held)
+{
+    return held.empty() ? held : " with " + held;
+}
+
+std::string at(Point point)
+{
+    return " " + std::to_string(point.x) + "," + std::to_string(point.y);
+}
+
 // What the probe at `socket` tells; none if the app does not answer.
-std::optional<std::string> ask(const fs::path& socket)
+std::optional<std::string> ask(const fs::path& socket, std::chrono::seconds most = patience)
 {
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -111,7 +119,7 @@ std::optional<std::string> ask(const fs::path& socket)
     }
     std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
     const int connection = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    const timeval limit{.tv_sec = std::chrono::seconds(patience).count(), .tv_usec = 0};
+    const timeval limit{.tv_sec = most.count(), .tv_usec = 0};
     (void)::setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
     std::optional<std::string> told;
     if (::connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) {
@@ -165,31 +173,6 @@ std::vector<std::string> split_keys(const std::string& keys)
     }
     return names;
 }
-
-// Keeps the evidence at the moment a check fails, before the test unwinds.
-class EvidenceKeeper final : public Catch::EventListenerBase {
-public:
-    using EventListenerBase::EventListenerBase;
-
-    void testCaseStarting(const Catch::TestCaseInfo& info) override
-    {
-        test_ = info.name;
-        kept_ = false;
-    }
-    void assertionEnded(const Catch::AssertionStats& stats) override
-    {
-        if (!kept_ && !stats.assertionResult.isOk()) {
-            kept_ = true;
-            AppWindow::keep_evidence(test_);
-        }
-    }
-
-private:
-    std::string test_;
-    bool kept_ = false;
-};
-
-CATCH_REGISTER_LISTENER(EvidenceKeeper)
 
 } // namespace
 
@@ -301,15 +284,16 @@ AppWindow::AppWindow(Options options)
       home_(folder_.path() / "home"),
       settings_(home_ / ".config" / "Evenflow"),
       temporary_(folder_.path() / "tmp"),
-      probe_(folder_.path() / "probe"),
-      log_(folder_.path() / "app.log")
+      probe_(folder_.path() / "probe")
 {
+    const auto step = Evidence::of_this_test().step("make the desktop and its sound server");
     try {
         desktop_ = std::make_unique<Desktop>(options_.scale);
         if (options_.sound) {
             sound_ = std::make_unique<support::PipeWireDaemon>();
         }
     } catch (const Unavailable& reason) {
+        skipped = true;
         SKIP(reason.what());
     }
     for (const fs::path& folder : {settings_, temporary_, folder_.path() / "bin"}) {
@@ -340,12 +324,10 @@ AppWindow::AppWindow(Options options)
         options_.prepare(*this);
     }
     start();
-    current = this;
 }
 
 AppWindow::~AppWindow()
 {
-    current = nullptr;
     if (app_ != nullptr && std::uncaught_exceptions() == 0) {
         note_lost_keys();
         // It may have quit, but not crashed after the last step.
@@ -423,9 +405,13 @@ void AppWindow::start()
         environment.push_back("JACK_NO_START_SERVER=1");
         environment.push_back("XDG_RUNTIME_DIR=" + folder_.path().string());
     }
+    const auto step = Evidence::of_this_test().step("start the app");
     std::error_code ignored;
     fs::remove(probe_, ignored); // one that crashed leaves it
-    const fs::path program = EVENFLOW_APP;
+    log_ = folder_.path()
+           / (logs_.empty() ? "app.log" : "app-" + std::to_string(logs_.size() + 1) + ".log");
+    logs_.push_back(log_);
+    const fs::path program = options_.program.empty() ? fs::path(EVENFLOW_APP) : options_.program;
     std::vector<std::string> command;
     if (sound_) {
         command.push_back(sound_->pw_jack().string());
@@ -472,6 +458,7 @@ void AppWindow::start_beside(const fs::path& program, std::vector<std::string> a
 
 void AppWindow::hold_up(std::chrono::milliseconds time)
 {
+    const auto step = Evidence::of_this_test().step("stop the app for " + std::to_string(time.count()) + " ms");
     REQUIRE(app_->running());
     REQUIRE(::kill(app_->pid(), SIGSTOP) == 0);
     std::this_thread::sleep_for(time);
@@ -480,12 +467,14 @@ void AppWindow::hold_up(std::chrono::milliseconds time)
 
 void AppWindow::crash_and_restart()
 {
+    const auto step = Evidence::of_this_test().step("crash the app");
     app_->kill_now();
     start();
 }
 
 void AppWindow::restart_after_quit()
 {
+    const auto step = Evidence::of_this_test().step("wait for the app to quit");
     if (!app_->wait_for_exit(patience)) {
         FAIL("the app did not quit");
     }
@@ -494,26 +483,58 @@ void AppWindow::restart_after_quit()
     start();
 }
 
-void AppWindow::keep_evidence(const std::string& test)
+std::vector<Evidence::Writer> AppWindow::evidence() const
 {
-    if (current == nullptr) {
-        return;
+    const auto copy = [](const fs::path& file) {
+        return [file](const fs::path& folder) {
+            if (fs::exists(file)) {
+                fs::copy_file(file, folder / file.filename());
+            }
+        };
+    };
+    std::vector<Evidence::Writer> writers;
+    if (desktop_) {
+        writers.emplace_back([this](const fs::path& folder) { save_picture(folder / "screen.png"); });
     }
-    std::string name;
-    for (const char c : test) {
-        name += std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '-';
+    for (const fs::path& log : logs_) {
+        writers.push_back(copy(log));
     }
-    try {
-        const fs::path folder = fs::path(EVENFLOW_UI_FAILURES) / name;
-        fs::create_directories(folder);
-        current->save_picture(folder / "screen.png");
-        fs::copy_file(current->log_, folder / "app.log", fs::copy_options::overwrite_existing);
-        support::write_file(folder / "parts.txt",
-                            Look(ask(current->probe_).value_or(std::string{})).text());
-        UNSCOPED_INFO("the screen is in " << folder.string());
-    } catch (const std::exception&) {
-        // The failure itself is what matters.
+    writers.push_back(copy(folder_.path() / "plugins.log"));
+    writers.push_back(copy(folder_.path() / "beside.log"));
+    if (sound_) {
+        writers.emplace_back([this](const fs::path& folder) {
+            support::write_file(folder / "sound-server.log", sound_->log_tail(1'000'000));
+        });
     }
+    writers.emplace_back([this](const fs::path& folder) {
+        std::error_code none;
+        for (const auto& report : fs::directory_iterator(settings_ / "reports", none)) {
+            fs::copy_file(report.path(), folder / report.path().filename());
+        }
+    });
+    // Last, as an app that hangs does not answer.
+    if (app_) {
+        writers.emplace_back([this](const fs::path& folder) {
+            const auto told = ask(probe_, 10s);
+            support::write_file(folder / "parts.txt",
+                                told ? Look(*told).text() : "the app does not answer\n");
+        });
+    }
+    return writers;
+}
+
+AppWindow::Watched::Watched(const AppWindow& window) : exceptions_(std::uncaught_exceptions())
+{
+    Evidence::of_this_test().set_source([&window] { return window.evidence(); });
+}
+
+AppWindow::Watched::~Watched()
+{
+    Evidence& evidence = Evidence::of_this_test();
+    if (std::uncaught_exceptions() > exceptions_ && !skipped) {
+        (void)evidence.keep("the test was left by an exception");
+    }
+    evidence.set_source({});
 }
 
 // ---- Looking -----------------------------------------------------------------------
@@ -559,6 +580,8 @@ void AppWindow::note_lost_keys() const
         return;
     }
     gaps_.insert("nothing has the keys after the step on " + last_step_);
+    // The test fails at its end, when the window no longer shows it.
+    (void)Evidence::of_this_test().keep("nothing has the keys after the step on " + last_step_);
     had_keys_ = false; // told once
 }
 
@@ -573,6 +596,7 @@ Part AppWindow::part(const Path& path) const
     last_step_ = words(path);
     std::vector<Part> found;
     std::vector<Part> before;
+    const auto step = Evidence::of_this_test().step("find " + words(path));
     const bool still = support::wait_until(
         [&] {
             before = std::exchange(found, look().find(path));
@@ -591,6 +615,7 @@ Part AppWindow::part(const Path& path) const
 
 void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
 {
+    const auto step = Evidence::of_this_test().step("wait: " + what);
     if (!support::wait_until(condition, patience)) {
         FAIL("waited in vain: " << what << "\nThe app's log ends:\n" << last_words());
     }
@@ -601,6 +626,12 @@ void AppWindow::wait_until(const Path& path, const std::string& what,
 {
     wait_until(words(path) + " " + what, [&] {
         const auto found = look().find(path);
+        Evidence::of_this_test().saw(
+            found.size() != 1 ? std::to_string(found.size()) + " of them"
+                              : '"' + found.front().value + '"' + (found.front().on ? " on" : "")
+                                    + (found.front().enabled ? "" : " disabled")
+                                    + (found.front().focused ? " focused" : "")
+                                    + (found.front().selected ? " selected" : ""));
         return found.size() == 1 && condition(found.front());
     });
 }
@@ -625,12 +656,15 @@ void AppWindow::wait_gone(const Path& path) const
 void AppWindow::wait_value(const Path& path, const std::string& value) const
 {
     std::string last;
+    const auto step =
+        Evidence::of_this_test().step("wait: " + words(path) + " shows \"" + value + '"');
     const bool reached = support::wait_until(
         [&] {
             const auto found = look().find(path);
             last = found.size() == 1 ? found.front().value
                    : found.empty()    ? std::string("(not there)")
                                       : "(" + std::to_string(found.size()) + " of them)";
+            Evidence::of_this_test().saw(last);
             return last == value;
         },
         patience);
@@ -696,33 +730,39 @@ void AppWindow::click_point(Point at, Button button, int times, const std::strin
 
 void AppWindow::click(const Path& path, const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step("click " + words(path) + with(held));
     click_point(ready(path).centre(), Button::left, 1, held);
 }
 
 void AppWindow::right_click(const Path& path)
 {
+    const auto step = Evidence::of_this_test().step("right-click " + words(path));
     click_point(ready(path).centre(), Button::right, 1, {});
 }
 
 void AppWindow::double_click(const Path& path)
 {
+    const auto step = Evidence::of_this_test().step("double-click " + words(path));
     click_point(ready(path).centre(), Button::left, 2, {});
 }
 
 void AppWindow::click_at(const Path& path, Point offset, const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step("click " + words(path) + at(offset) + with(held));
     const Part target = ready(path);
     click_point({target.x + offset.x, target.y + offset.y}, Button::left, 1, held);
 }
 
 void AppWindow::double_click_at(const Path& path, Point offset, const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step("double-click " + words(path) + at(offset) + with(held));
     const Part target = ready(path);
     click_point({target.x + offset.x, target.y + offset.y}, Button::left, 2, held);
 }
 
 void AppWindow::right_click_at(const Path& path, Point offset)
 {
+    const auto step = Evidence::of_this_test().step("right-click " + words(path) + at(offset));
     const Part target = ready(path);
     click_point({target.x + offset.x, target.y + offset.y}, Button::right, 1, {});
 }
@@ -762,18 +802,21 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held,
 
 void AppWindow::press_and_hold(const Path& path, const std::function<void()>& meanwhile)
 {
+    const auto step = Evidence::of_this_test().step("hold the button on " + words(path));
     hold_point(ready(path).centre(), meanwhile);
 }
 
 void AppWindow::press_and_hold_at(const Path& path, Point offset,
                                   const std::function<void()>& meanwhile)
 {
+    const auto step = Evidence::of_this_test().step("hold the button on " + words(path) + at(offset));
     const Part part = ready(path);
     hold_point({part.x + offset.x, part.y + offset.y}, meanwhile);
 }
 
 void AppWindow::hold_key(const std::string& keys, const std::function<void()>& meanwhile)
 {
+    const auto step = Evidence::of_this_test().step("hold " + keys);
     wait_for_keyboard();
     hold(keys, true);
     try {
@@ -806,12 +849,14 @@ void AppWindow::hold_point(Point at, const std::function<void()>& meanwhile)
 
 void AppWindow::drag(const Path& path, int dx, int dy, const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step("drag " + words(path) + " by" + at({dx, dy}) + with(held));
     const Point from = ready(path).centre();
     drag_points(from, {from.x + dx, from.y + dy}, held);
 }
 
 void AppWindow::drag_at(const Path& path, Point from, Point to, const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step("drag " + words(path) + at(from) + " to" + at(to) + with(held));
     const Part target = ready(path);
     drag_points({target.x + from.x, target.y + from.y}, {target.x + to.x, target.y + to.y}, held);
 }
@@ -819,6 +864,7 @@ void AppWindow::drag_at(const Path& path, Point from, Point to, const std::strin
 void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held,
                         const std::function<void()>& meanwhile)
 {
+    const auto step = Evidence::of_this_test().step("drag " + words(from) + " to " + words(to) + with(held));
     const Point end = part(to).centre();
     drag_points(ready(from).centre(), end, held, meanwhile);
 }
@@ -826,6 +872,8 @@ void AppWindow::drag_to(const Path& from, const Path& to, const std::string& hel
 void AppWindow::drag_through(const Path& from, const Path& over, const Path& to, Point offset,
                              const std::function<void()>& meanwhile)
 {
+    const auto step = Evidence::of_this_test().step(
+        "drag " + words(from) + " over " + words(over) + " to " + words(to) + at(offset));
     drag_to(from, over, {}, [&] {
         const Point start = part(over).centre();
         const Part there = part(to);
@@ -852,6 +900,8 @@ void AppWindow::scroll(const Path& path, int notches_up, const std::string& held
 void AppWindow::scroll_at(const Path& path, Point offset, int notches_up,
                           const std::string& held)
 {
+    const auto step = Evidence::of_this_test().step(
+        "turn the wheel over " + words(path) + " by " + std::to_string(notches_up) + with(held));
     const Part target = ready(path);
     desktop_->move_to({target.x + offset.x, target.y + offset.y});
     std::this_thread::sleep_for(30ms);
@@ -865,6 +915,7 @@ void AppWindow::scroll_at(const Path& path, Point offset, int notches_up,
 
 void AppWindow::hover(const Path& path)
 {
+    const auto step = Evidence::of_this_test().step("point at " + words(path));
     desktop_->move_to(part(path).centre());
 }
 
@@ -884,6 +935,7 @@ void AppWindow::wait_for_keyboard()
 
 void AppWindow::press(const std::string& keys)
 {
+    const auto step = Evidence::of_this_test().step("press " + keys);
     wait_for_keyboard();
     const std::vector<std::string> names = split_keys(keys);
     for (const std::string& key : names) {
@@ -918,6 +970,7 @@ bool AppWindow::keys_in(const std::string& area)
 
 void AppWindow::tab_to(const Path& path)
 {
+    const auto step = Evidence::of_this_test().step("press Tab until " + words(path) + " has the keys");
     // More than there are controls in an area.
     for (int n = 0; n < 200; ++n) {
         const auto found = look().find(path);
@@ -931,6 +984,7 @@ void AppWindow::tab_to(const Path& path)
 
 void AppWindow::type(const std::string& text)
 {
+    const auto step = Evidence::of_this_test().step("type \"" + text + '"');
     wait_for_keyboard();
     for (const char character : text) {
         desktop_->type(character);
@@ -940,6 +994,7 @@ void AppWindow::type(const std::string& text)
 
 void AppWindow::enter(const Path& field, const std::string& text)
 {
+    const auto step = Evidence::of_this_test().step("enter \"" + text + "\" into " + words(field));
     click(field);
     std::this_thread::sleep_for(50ms);
     press("ctrl+a");
@@ -953,6 +1008,7 @@ void AppWindow::enter(const Path& field, const std::string& text)
 
 void AppWindow::set(const Path& slider, const std::string& text)
 {
+    const auto step = Evidence::of_this_test().step("set " + words(slider) + " to \"" + text + '"');
     wait_for(slider);
     Path box = slider;
     box.emplace_back("ignored:");
@@ -974,6 +1030,7 @@ void AppWindow::set(const Path& slider, const std::string& text)
 
 void AppWindow::pick(const std::vector<std::string>& items)
 {
+    const auto step = Evidence::of_this_test().step("pick " + words(items));
     const Point opener = last_click_;
     const Button button = last_button_;
     int opened_again = 0;
@@ -1043,6 +1100,7 @@ void AppWindow::pick(const std::vector<std::string>& items)
 
 void AppWindow::pick_from_menu(const std::vector<std::string>& items)
 {
+    const auto step = Evidence::of_this_test().step("pick from the menu bar " + words(items));
     const Path menu{"menu bar:", "menu item:" + items.front()};
     click(menu);
     // A click that comes while the last menu still goes away lights the bar and opens nothing.
@@ -1065,6 +1123,7 @@ void AppWindow::pick_from_menu(const std::vector<std::string>& items)
 
 void AppWindow::choose(const Path& box, const std::string& item)
 {
+    const auto step = Evidence::of_this_test().step("choose \"" + item + "\" from " + words(box));
     click(box);
     pick({item});
 }
@@ -1084,6 +1143,7 @@ std::vector<std::string> AppWindow::window_titles() const
 
 void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
 {
+    const auto step = Evidence::of_this_test().step("answer \"" + title + "\" with " + file.string());
     // JUCE's own chooser, since there is no other here.
     const std::string window = "window:" + title;
     click({window, "editor:File name"});
@@ -1102,6 +1162,7 @@ void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
 
 void AppWindow::drop_file(const fs::path& file, const Path& path)
 {
+    const auto step = Evidence::of_this_test().step("drop " + file.string() + " on " + words(path));
     desktop_->drop_file(file, part(path).centre());
 }
 
@@ -1122,6 +1183,7 @@ Desktop::Window AppWindow::find_window(const std::string& title) const
 
 void AppWindow::close_window(const std::string& title)
 {
+    const auto step = Evidence::of_this_test().step("close \"" + title + '"');
     desktop_->ask_to_close(find_window(title).id);
 }
 

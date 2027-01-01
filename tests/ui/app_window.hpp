@@ -18,12 +18,13 @@
 //
 // A name can start with its role ("button:", "slot:", "menu item:"), and a role
 // alone fits any name. A path must fit one thing only. Every step waits for what
-// it needs, and fails the test if that does not come; then the screen, the parts
-// on it and the app's log are kept in the build's ui-failures folder.
+// it needs, and fails the test if that does not come; what there was is then kept
+// in the build's ui-failures folder (evidence.hpp).
 
 #include "../support/private_pipewire.hpp"
 #include "../support/processes.hpp"
 #include "desktop.hpp"
+#include "evidence.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -99,6 +100,8 @@ public:
         // A program with the Link library alone runs beside the app, at 97 BPM, and the two
         // have a network of their own (TEST-29).
         bool beside_peer = false;
+        // What runs, if not the app.
+        std::filesystem::path program{};
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };
@@ -217,12 +220,10 @@ public:
     // The colour of the screen there, as six hexadecimal digits.
     [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 
-    // Keeps the screen, the parts and the log of the app running now, if any, for
-    // the test that failed.
-    static void keep_evidence(const std::string& test);
-
 private:
     void start();
+    // What to keep of what runs.
+    [[nodiscard]] std::vector<Evidence::Writer> evidence() const;
     [[nodiscard]] Desktop::Window find_window(const std::string& title) const;
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
@@ -250,7 +251,8 @@ private:
     std::filesystem::path settings_;
     std::filesystem::path temporary_;
     std::filesystem::path probe_;
-    std::filesystem::path log_;
+    std::filesystem::path log_;  // of the app that runs
+    std::vector<std::filesystem::path> logs_; // and of those before it
     std::unique_ptr<Desktop> desktop_;
     std::unique_ptr<support::PipeWireDaemon> sound_;
     std::vector<std::unique_ptr<support::ChildProcess>> beside_;
@@ -258,6 +260,20 @@ private:
     Point last_click_{-1, -1};
     Button last_button_ = Button::left;
     std::chrono::steady_clock::time_point last_click_time_;
+
+    // The last member, and so the first to go: all of the above is still there to be kept if
+    // the test ends here by an exception that no check told of.
+    class Watched {
+    public:
+        explicit Watched(const AppWindow& window);
+        ~Watched();
+        Watched(const Watched&) = delete;
+        Watched& operator=(const Watched&) = delete;
+
+    private:
+        int exceptions_;
+    };
+    Watched watched_{*this};
 };
 
 } // namespace evenflow::test::ui

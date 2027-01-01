@@ -23,11 +23,15 @@ Your own desktop, settings, plugins and sound are left alone. Each run has an X 
 
 ## When one fails
 
-It leaves a folder named after the test in `build/<preset>/ui-failures/`, as things were when the check failed:
+It prints its last steps, and leaves a folder in `build/<preset>/ui-failures/<test>/`, one for each of the last five runs that failed, as things were when the first check failed (or, if nothing had the keys, when that was seen):
 
+- `steps.txt`: every step, when it began, how long it took, and what a wait saw last.
 - `screen.png`: the screen.
-- `app.log`: what the app wrote.
 - `parts.txt`: what was on the windows, by role, name, value, place and state.
+- `app.log`, and `app-2.log` after a restart: what the app wrote. Its crash reports are beside it.
+- `sound-server.log`, `plugins.log`, `beside.log`: of the sound server, the test plugins and a program beside the app, where there are any.
+
+A test that is lost before the window shows leaves the same. `lacks.txt` says what could not be kept. `tests/ui/evidence.hpp` is what keeps it. With `EVENFLOW_UI_STEPS` in the environment a test that passes prints its steps too: that shows what takes long.
 
 In CI the folders are kept as the artifact `ui-failures-<preset>` of the job that failed.
 

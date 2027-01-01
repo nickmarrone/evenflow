@@ -512,6 +512,8 @@ if(EVENFLOW_WITH_JACK)
         ui/chain_view_test.cpp
         ui/clip_view_test.cpp
         ui/desktop.cpp
+        ui/evidence.cpp
+        ui/evidence_test.cpp
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/browser_test.cpp
