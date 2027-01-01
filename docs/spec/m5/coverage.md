@@ -182,12 +182,12 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | PRJ-54 | Not built yet: T41 |
 | PRJ-55 | Not built yet: T41 |
 | PRJ-56 | Not built yet: T41 |
-| PERF-21 | Not built yet: T40 |
-| PERF-22 | Not built yet: T40 |
-| PERF-23 | Not built yet: T40 |
-| PERF-24 | Not built yet: T40 |
-| PERF-25 | Not built yet: T40 |
-| PERF-26 | Not built yet: T40 |
+| PERF-21 | The benchmark `controller-mappings` |
+| PERF-22 | The benchmark `later-effects` |
+| PERF-23 | The benchmark `expressive-notes` |
+| PERF-24 | The benchmark `freezing` |
+| PERF-25 | The benchmark `browser-list` |
+| PERF-26 | `benchmarks/against_milestone.py`, which compares with milestone 4's engine |
 
 ## The window
 

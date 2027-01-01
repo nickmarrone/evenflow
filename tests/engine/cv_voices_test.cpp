@@ -59,7 +59,7 @@ struct Voices {
     {
         for (const NoteVoices::Event& event : voices.events()) {
             let_sleep(event.voice, false);
-            notes[event.voice]->hear(voices.events(), graph->now());
+            notes[event.voice]->hear(voices.events(), voices.moved(), graph->now());
         }
         followed->hear(voices, graph->now());
         graph->run(block, graph->now());

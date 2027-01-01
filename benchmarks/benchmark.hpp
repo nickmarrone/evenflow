@@ -2,8 +2,8 @@
 #pragma once
 
 // The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-8 to PERF-11, PERF-13 to
-// PERF-18), each judged against its target. against_milestone.py measures PERF-7, PERF-12 and
-// PERF-19.
+// PERF-18, PERF-20 to PERF-25), each judged against its target. against_milestone.py measures
+// PERF-7, PERF-12, PERF-19 and PERF-26.
 
 #include "job_progress.hpp"
 #include "wav_writer.hpp"
@@ -73,6 +73,16 @@ Result found_transients(const Options& options, JobProgress& progress);
 Result slices(const Options& options, JobProgress& progress);
 // 64 CV modules of four channels, beside the same without them (PERF-20).
 Result cv_modules(const Options& options, JobProgress& progress);
+// 1000 controller mappings with 32 knobs that move at once (PERF-21).
+Result controller_mappings(const Options& options, JobProgress& progress);
+// One of each effect of milestone 5 (PERF-22).
+Result later_effects(const Options& options, JobProgress& progress);
+// 32 MIDI Tracks with MIDI effects, a groove and notes that bend (PERF-23).
+Result expressive_notes(const Options& options, JobProgress& progress);
+// The tracks of PERF-4 are frozen while they play (PERF-24).
+Result freezing(const Options& options, JobProgress& progress);
+// 100 000 sounds listed while a song plays, and the browser opened (PERF-25).
+Result browser_list(const Options& options, JobProgress& progress);
 
 // A parametric EQ with all eight bands at work, and a compressor that is never at rest.
 engine::EffectDevice working_eq();

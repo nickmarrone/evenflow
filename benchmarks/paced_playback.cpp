@@ -24,10 +24,13 @@ namespace {
 
 Result play(const engine::Project& project, bool launches, const std::string& what,
             const Options& options, JobProgress& progress, double prepared,
-            const std::function<void(engine::Engine&, double)>& meanwhile)
+            const std::function<void(engine::Engine&, double)>& meanwhile, const Pace& pace)
 {
     const engine::SceneId scene = project.scenes().front().id;
     engine::Engine engine;
+    if (pace.set_up) {
+        pace.set_up(engine);
+    }
     engine.update(project);
     engine.transport().set_tempo(project.tempo());
     const PacedDevice device(engine);
@@ -48,11 +51,12 @@ Result play(const engine::Project& project, bool launches, const std::string& wh
     for (int wait = 0; wait < 6000 && !device.heard(); ++wait) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    const double seconds = options.brief ? 0.5 : 60.0;
+    const double most = options.brief && !pace.done ? 0.5 : pace.seconds;
+    double played = 0.0;
     double load = 0.0;
     double highest_load = 0.0;
     const auto start = Clock::now();
-    for (double at = 0.0; at < seconds;
+    for (double at = 0.0; at < most && !(pace.done && pace.done(at));
          at = std::chrono::duration<double>(Clock::now() - start).count()) {
         if (meanwhile) {
             for (int n = 0; n < 10; ++n) {
@@ -64,7 +68,8 @@ Result play(const engine::Project& project, bool launches, const std::string& wh
         }
         load = engine.performance().cpu_load();
         highest_load = std::max(highest_load, load);
-        progress.update(prepared + (1.0 - prepared) * at / seconds);
+        progress.update(prepared + (1.0 - prepared) * at / most);
+        played = at;
     }
     const std::uint64_t dropouts = engine.performance().dropouts();
     const double ahead = engine.performance().load_ahead();
@@ -75,7 +80,7 @@ Result play(const engine::Project& project, bool launches, const std::string& wh
     }
 
     std::ostringstream measured;
-    measured << std::fixed << std::setprecision(1) << dropouts << " dropouts in " << seconds
+    measured << std::fixed << std::setprecision(1) << dropouts << " dropouts in " << played
              << " s of " << what << " on " << threads << " threads (target: none); load "
              << 100.0 * load << " %, at most " << 100.0 * highest_load << " %, "
              << 100.0 * ahead << " % ahead between blocks; slowest block "
@@ -114,16 +119,18 @@ std::size_t count_problems(engine::Engine& engine, engine::ProblemKind kind)
 
 Result play_on_time(const engine::Project& project, const std::string& what,
                     const Options& options, JobProgress& progress, double prepared,
-                    const std::function<void(engine::Engine&, double)>& meanwhile)
+                    const std::function<void(engine::Engine&, double)>& meanwhile,
+                    const Pace& pace)
 {
-    return play(project, true, what, options, progress, prepared, meanwhile);
+    return play(project, true, what, options, progress, prepared, meanwhile, pace);
 }
 
 Result play_timeline_on_time(const engine::Project& project, const std::string& what,
                              const Options& options, JobProgress& progress, double prepared,
-                             const std::function<void(engine::Engine&, double)>& meanwhile)
+                             const std::function<void(engine::Engine&, double)>& meanwhile,
+                             const Pace& pace)
 {
-    return play(project, false, what, options, progress, prepared, meanwhile);
+    return play(project, false, what, options, progress, prepared, meanwhile, pace);
 }
 
 } // namespace evenflow::benchmark

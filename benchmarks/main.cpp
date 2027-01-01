@@ -49,6 +49,11 @@ constexpr Benchmark benchmarks[] = {
     {"found-transients", "PERF-17", found_transients},
     {"slices", "PERF-18", slices},
     {"cv-modules", "PERF-20", cv_modules},
+    {"controller-mappings", "PERF-21", controller_mappings},
+    {"later-effects", "PERF-22", later_effects},
+    {"expressive-notes", "PERF-23", expressive_notes},
+    {"freezing", "PERF-24", freezing},
+    {"browser-list", "PERF-25", browser_list},
 };
 
 int usage(std::ostream& out)

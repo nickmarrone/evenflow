@@ -71,8 +71,10 @@ struct Cost {
 };
 
 // `done` is told how much is, from 0 to 1.
-inline Cost compare(Player& without, Player& with, std::size_t rounds,
-                    const std::function<void(double)>& done)
+// Each has time_block(), as a Player.
+template <typename Played>
+Cost compare(Played& without, Played& with, std::size_t rounds,
+             const std::function<void(double)>& done)
 {
     std::vector<double> seconds_without;
     std::vector<double> seconds_with;
