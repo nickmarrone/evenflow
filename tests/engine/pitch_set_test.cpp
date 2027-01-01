@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "pitch_set.hpp"
+#include "../../engine/src/pitch_set.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
