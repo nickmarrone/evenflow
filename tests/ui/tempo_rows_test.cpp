@@ -14,10 +14,7 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-AppWindow::Options with_song()
-{
-    return {.sound = true, .prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
-}
+const Path ruler{"Timeline", "Ruler"};
 
 Path tempo_at(const std::string& position)
 {
@@ -30,9 +27,9 @@ Path signature_at(const std::string& position)
 }
 
 // Its song, with the rows open.
-void open_rows(AppWindow& app)
+void open_rows(SongStage& song)
 {
-    open_song(app);
+    AppWindow& app = song.app;
     app.click({"Timeline", "button:Tempo"});
     app.wait_for(tempo_at("1.1"));
 }
@@ -42,11 +39,12 @@ void open_rows(AppWindow& app)
 TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the mouse",
           "[ui][TMP-9][TMP-12][sound]")
 {
-    AppWindow app(with_song());
-    open_rows(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    open_rows(song);
     const std::string first = app.value(tempo_at("1.1"));
     const Path row{"Timeline", "Tempo changes"};
-    app.double_click_at(row, {24 * 8 + 3, 13}); // the ninth bar
+    app.double_click_at(row, song.at(row, 9.1, 13));
     app.wait_value(tempo_at("9.1"), first);
     app.double_click(tempo_at("9.1"));
     app.wait_for({"editor:Tempo from here"});
@@ -55,7 +53,7 @@ TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the 
     app.wait_value(tempo_at("9.1"), "90.00");
 
     // From bar to bar, and freely with Alt.
-    app.drag(tempo_at("9.1"), 50, 0);
+    app.drag(tempo_at("9.1"), song.bars(2) + 2, 0);
     app.wait_for(tempo_at("11.1"));
     app.press("ctrl+z");
     app.wait_for(tempo_at("9.1"));
@@ -72,7 +70,7 @@ TEST_CASE("Tempo changes are added, dragged, typed, ramped and deleted with the 
     });
 
     // Where the ruler is clicked.
-    app.right_click_at({"Timeline", "Ruler"}, {24 * 4 + 2, 36});
+    app.right_click_at(ruler, song.at(ruler, 5.1, 36));
     app.pick({"Add tempo change here"});
     app.wait_until(tempo_at("5.1"), "goes on with the ramp", [](const Part& part) {
         return part.value.find("ramps to the next") != std::string::npos;
@@ -90,10 +88,11 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
           "counts by them",
           "[ui][TMP-8][TMP-9][TMP-12][sound]")
 {
-    AppWindow app(with_song());
-    open_rows(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    open_rows(song);
     app.click({"Timeline", "Add time signature"}); // there is one at the start
-    app.click_at({"Timeline", "Ruler"}, {24 * 8, 36});
+    app.click_at(ruler, song.at(ruler, 9, 36));
     app.wait_value({"Timeline", "ruler:Position"}, "9.1.1");
     app.click({"Timeline", "Add time signature"});
     app.wait_for(signature_at("9.1"));
@@ -103,7 +102,7 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
     app.press("return");
     app.wait_value(signature_at("9.1"), "3/4");
     // Four bars of 3/4 on, by the ruler.
-    app.click_at({"Timeline", "Ruler"}, {24 * 8 + 18 * 4, 36});
+    app.click_at(ruler, song.at(ruler, 13, 36));
     app.wait_value({"Timeline", "ruler:Position"}, "13.1.1");
     app.click(signature_at("9.1"));
     app.press("left");
@@ -117,7 +116,8 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
     app.press("ctrl+right");
     app.press("delete");
     app.wait_gone(signature_at("10.1"));
-    app.right_click_at({"Timeline", "Time signature changes"}, {24 * 12 + 2, 13});
+    const Path signatures{"Timeline", "Time signature changes"};
+    app.right_click_at(signatures, song.at(signatures, 13.1, 13));
     app.pick({"Add time signature here"});
     app.wait_value(signature_at("13.1"), "4/4");
     app.right_click(signature_at("13.1"));
@@ -133,10 +133,11 @@ TEST_CASE("Time signatures are added, moved, typed and deleted with the keys, an
 TEST_CASE("A tempo typed against the Timeline is held until its release",
           "[ui][TMP-10][TMP-11][sound]")
 {
-    AppWindow app(with_song());
-    open_rows(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    open_rows(song);
     const Path tempo{"Transport", "Tempo"};
-    app.click_at({"Timeline", "Ruler"}, {24 * 8, 36});
+    app.click_at(ruler, song.at(ruler, 9, 36));
     app.wait_value({"Timeline", "ruler:Position"}, "9.1.1");
     app.click({"Timeline", "Add tempo change"});
     app.wait_for(tempo_at("9.1"));
@@ -171,8 +172,9 @@ TEST_CASE("A tempo typed against the Timeline is held until its release",
 
 TEST_CASE("The tempo is taken from a clip, by the menu", "[ui][TMP-13][sound]")
 {
-    AppWindow app(with_song());
-    open_rows(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    open_rows(song);
     write_tone(app.home() / "Tone.wav", 48.0);
     app.drop_file(app.home() / "Tone.wav", {"Timeline", "clip:Stabs"});
     app.wait_for({"Timeline", "clip:Tone"});

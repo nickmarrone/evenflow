@@ -96,8 +96,7 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
         return saved && saved->cue_output && saved->cue_output->left == 2
                && saved->metronome_to_cue;
     });
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "settings-cue-output.png");
+    app.keep_picture("settings-cue-output");
     // Main takes the pair over.
     app.choose(in_settings("choice:Main output"), "Phones");
     app.wait_value(in_settings("choice:Cue output"), "None");
@@ -363,11 +362,9 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
         app.wait_for(in_settings(std::string("editor:MIDI Out ") + state));
     }
     app.enter(in_settings("editor:MIDI Out playing"), "64");
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "answers-typed.png");
+    app.keep_picture("answers-typed");
     app.wait_value(in_settings("editor:MIDI Out playing"), "64");
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "settings-midi-answers.png");
+    app.keep_picture("settings-midi-answers");
     app.click(in_settings("MIDI Out sync"));
     wait_on(app, in_settings("MIDI Out sync"));
     app.set(in_settings("slider:MIDI Out offset"), "-12.5");

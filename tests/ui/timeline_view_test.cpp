@@ -26,32 +26,13 @@ const Path ruler{"Timeline", "component:Ruler", "ruler:Position"};
 const Path loop{"Timeline", "loop:Loop range"};
 const Path position{"Transport", "Position"};
 
-AppWindow::Options with_song(int more = 0, bool sound = false)
-{
-    return {.sound = sound,
-            .prepare = [more](const AppWindow& app) { write_song(app.home() / "Song", more); }};
-}
-
-Path clip(const std::string& name)
-{
-    return {"Timeline", "clip:" + name};
-}
-
-// The middle of the ruler's `bar`, from the ruler's own corner. The song is seen from bar 1 on
-// at the zoom it starts with, a bar of 24 points.
-Point at_bar(const AppWindow& app, int bar)
-{
-    const Part mark = app.part({"Timeline", "mark:" + std::to_string(bar)});
-    const Part whole = app.part(ruler);
-    return {mark.x - whole.x, whole.height / 2};
-}
-
 } // namespace
 
 TEST_CASE("The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes",
           "[ui][UI-120][UI-121]")
 {
-    AppWindow app(with_song());
+    SongStage song({.opened = false});
+    AppWindow& app = song.app;
     CHECK(app.part({"Transport", "button:Build"}).on);
     app.pick_from_menu({"File", "Open..."});
     app.answer_chooser("Open a Project folder", app.home() / "Song");
@@ -99,12 +80,12 @@ TEST_CASE("The switch and Ctrl+T show the Timeline or the Grid, and nothing else
 
 TEST_CASE("Rows select, rename, fold and mix, and are made higher", "[ui][UI-121]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({});
+    AppWindow& app = song.app;
     const auto selected = [](const Part& part) { return part.selected; };
     app.click({"Timeline", "track:Pad"});
     app.wait_until({"Timeline", "track:Pad"}, "is selected", selected);
-    app.click(clip("Stabs"));
+    app.click(clip_named("Stabs"));
     app.wait_until({"Timeline", "track:Keys"}, "is selected", selected);
 
     app.double_click({"Timeline", "track:Keys"});
@@ -144,27 +125,27 @@ TEST_CASE("Rows select, rename, fold and mix, and are made higher", "[ui][UI-121
 
 TEST_CASE("The clips of the Timeline show what they are", "[ui][UI-122]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    CHECK(app.value(clip("Root")) == "notes, at 1.1.1");
-    CHECK(app.value(clip("Chords")) == "notes, off, at 9.1.1");
-    const Part root = app.part(clip("Root"));
-    const Part chords = app.part(clip("Chords"));
+    SongStage song({});
+    AppWindow& app = song.app;
+    CHECK(app.value(clip_named("Root")) == "notes, at 1.1.1");
+    CHECK(app.value(clip_named("Chords")) == "notes, off, at 9.1.1");
+    const Part root = app.part(clip_named("Root"));
+    const Part chords = app.part(clip_named("Chords"));
     CHECK(root.width == 4 * chords.width + 3); // sixteen bars and four, each a point short
     CHECK(root.colour == "D9A584");
     // Far out, a clip can still be seen.
     for (int n = 0; n < 16; ++n) {
         app.press("ctrl+minus");
     }
-    app.wait_until(clip("Stabs"), "is as narrow as it gets",
+    app.wait_until(clip_named("Stabs"), "is as narrow as it gets",
                    [](const Part& part) { return part.width >= 3 && part.width <= 4; });
 }
 
 TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124][sound]")
 {
-    AppWindow app(with_song(0, true));
-    open_song(app);
-    app.click_at(ruler, at_bar(app, 9));
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    app.click_at(ruler, song.at(ruler, 9, 20));
     app.wait_value(position, "9.1.1");
     app.double_click(position);
     app.enter({"Transport", "editor:Position"}, "5.3");
@@ -175,7 +156,7 @@ TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124][so
     app.wait_value(position, "5.3.1");
 
     app.click(ruler);
-    app.click_at(ruler, at_bar(app, 5));
+    app.click_at(ruler, song.at(ruler, 5, 20));
     app.wait_value(position, "5.1.1");
     app.press("right");
     app.wait_value(position, "6.1.1");
@@ -190,19 +171,19 @@ TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124][so
     app.wait_gone({"Timeline", "mark:0:30"});
     // It plays from there, and the clip under it lights.
     app.click({"Transport", "button:Play"});
-    wait_on(app, clip("Stabs"));
+    wait_on(app, clip_named("Stabs"));
 }
 
 TEST_CASE("The loop range is dragged, switched and undone", "[ui][UI-124][TR-18]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({});
+    AppWindow& app = song.app;
     CHECK(app.value(loop) == "1.1.1 to 5.1.1");
-    app.drag(loop, 96, 0); // four bars
+    app.drag(loop, song.bars(4), 0);
     app.wait_value(loop, "5.1.1 to 9.1.1");
-    app.drag({"Timeline", "loop end:End of the loop"}, 96, 0);
+    app.drag({"Timeline", "loop end:End of the loop"}, song.bars(4), 0);
     app.wait_value(loop, "5.1.1 to 13.1.1");
-    app.drag({"Timeline", "loop start:Start of the loop"}, -96, 0);
+    app.drag({"Timeline", "loop start:Start of the loop"}, -song.bars(4), 0);
     app.wait_value(loop, "1.1.1 to 13.1.1");
     app.press("ctrl+z");
     app.wait_value(loop, "5.1.1 to 13.1.1");
@@ -229,51 +210,51 @@ TEST_CASE("The loop range is dragged, switched and undone", "[ui][UI-124][TR-18]
 TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is remembered",
           "[ui][UI-125]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    const Part before = app.part(clip("Chords"));
+    SongStage song({});
+    AppWindow& app = song.app;
+    const Part before = app.part(clip_named("Chords"));
     const Part clips = app.part({"Timeline", "component:Clips"});
     // Around the pointer: what is under it stays.
     app.scroll_at({"Timeline", "component:Clips"}, {before.x - clips.x, 8}, 1, "ctrl");
-    app.wait_until(clip("Chords"), "is wider",
+    app.wait_until(clip_named("Chords"), "is wider",
                    [&](const Part& part) { return part.width > before.width + 5; });
-    CHECK(std::abs(app.part(clip("Chords")).x - before.x) <= 1);
+    CHECK(std::abs(app.part(clip_named("Chords")).x - before.x) <= 1);
     app.scroll_at({"Timeline", "component:Clips"}, {300, 8}, -1, "shift");
-    app.wait_until(clip("Chords"), "is further left",
+    app.wait_until(clip_named("Chords"), "is further left",
                    [&](const Part& part) { return part.x < before.x - 20; });
 
     app.click({"Timeline", "button:Show all"});
-    app.wait_until(clip("Root"), "is all in sight", [&](const Part& part) {
+    app.wait_until(clip_named("Root"), "is all in sight", [&](const Part& part) {
         return part.x >= clips.x && part.width > clips.width * 9 / 10;
     });
     app.press("ctrl+equal");
-    app.wait_until(clip("Chords"), "is out of the middle", [&](const Part& part) {
+    app.wait_until(clip_named("Chords"), "is out of the middle", [&](const Part& part) {
         return part.width > clips.width / 4 + 10;
     });
-    const int once = app.part(clip("Stabs")).width;
+    const int once = app.part(clip_named("Stabs")).width;
     app.pick_from_menu({"View", "Zoom In"});
-    app.wait_until(clip("Stabs"), "is wider still",
+    app.wait_until(clip_named("Stabs"), "is wider still",
                    [once](const Part& part) { return part.width > once; });
     app.pick_from_menu({"View", "Zoom Out"});
     app.pick_from_menu({"View", "Show Whole Timeline"});
-    app.wait_until(clip("Root"), "is all in sight again", [&](const Part& part) {
+    app.wait_until(clip_named("Root"), "is all in sight again", [&](const Part& part) {
         return part.x >= clips.x && part.width > clips.width * 9 / 10;
     });
-    const int wide = app.part(clip("Chords")).width;
+    const int wide = app.part(clip_named("Chords")).width;
 
     app.press("ctrl+q");
     app.restart_after_quit();
     app.pick_from_menu({"File", "Open..."});
     app.answer_chooser("Open a Project folder", app.home() / "Song");
-    app.wait_until(clip("Chords"), "is as wide as it was",
+    app.wait_until(clip_named("Chords"), "is as wide as it was",
                    [wide](const Part& part) { return part.width == wide; });
 }
 
 TEST_CASE("Follow keeps the position in sight, and waits while the user looks elsewhere",
           "[ui][UI-125][sound]")
 {
-    AppWindow app(with_song(0, true));
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     const Path follow{"Timeline", "button:Follow"};
     CHECK(app.part(follow).on);
     // Near the right edge, zoomed in: the position leaves the view soon.
@@ -304,8 +285,8 @@ TEST_CASE("Follow keeps the position in sight, and waits while the user looks el
 TEST_CASE("In the smallest window four rows are in sight, and any is brought there",
           "[ui][UI-128][UI-131][UI-135]")
 {
-    AppWindow app(with_song(20));
-    open_song(app);
+    SongStage song({.more = 20});
+    AppWindow& app = song.app;
     app.resize_window("Song - Evenflow", {1280, 720});
     const Path last{"Timeline", "track:More 20"};
     app.wait_until("the window is small", [&] {
@@ -331,8 +312,8 @@ TEST_CASE("In the smallest window four rows are in sight, and any is brought the
 
 TEST_CASE("What only the Grid shows is not changed from the Timeline", "[ui][UI-120]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({});
+    AppWindow& app = song.app;
     app.press("ctrl+t");
     app.click_at({"Grid", "slot:Keys, 1"}, {60, 10});
     app.press("ctrl+t");
@@ -400,7 +381,8 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
 TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline brings it back",
           "[ui][UI-123][UI-128][sound]")
 {
-    AppWindow app(with_song(0, true));
+    SongStage song({.sound = true, .opened = false});
+    AppWindow& app = song.app;
     app.pick_from_menu({"File", "Open..."});
     app.answer_chooser("Open a Project folder", app.home() / "Song");
     const Path on_timeline{"Grid", "timeline:Bass"};
@@ -422,13 +404,13 @@ TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline bri
     app.press("ctrl+t");
     const Path head{"Timeline", "track:Bass"};
     app.wait_value(head, "with the Grid, plays Root");
-    CHECK(app.value(clip("Root")) == "notes, waits, as its track is with the Grid, at 1.1.1");
-    CHECK_FALSE(app.part(clip("Root")).on);
+    CHECK(app.value(clip_named("Root")) == "notes, waits, as its track is with the Grid, at 1.1.1");
+    CHECK_FALSE(app.part(clip_named("Root")).on);
     CHECK(app.shows(all_back));
 
     // And comes back at the next one.
     app.click({"Timeline", "button:Back to Timeline: Bass"});
-    app.wait_until(clip("Root"), "plays", [](const Part& part) { return part.on; });
+    app.wait_until(clip_named("Root"), "plays", [](const Part& part) { return part.on; });
     app.wait_gone(all_back);
     app.wait_gone({"Timeline", "button:Back to Timeline: Bass"});
     CHECK(app.value(head).empty());
@@ -437,7 +419,8 @@ TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline bri
 TEST_CASE("All tracks go back to the Timeline together, or those that are selected",
           "[ui][UI-123][GRID-63][sound]")
 {
-    AppWindow app(with_song(0, true));
+    SongStage song({.sound = true, .opened = false});
+    AppWindow& app = song.app;
     app.pick_from_menu({"File", "Open..."});
     app.answer_chooser("Open a Project folder", app.home() / "Song");
     app.wait_for({"Grid", "timeline:Bass"});
@@ -474,18 +457,14 @@ TEST_CASE("All tracks go back to the Timeline together, or those that are select
 TEST_CASE("A fader follows its Lane, is taken over from it by hand, and given back",
           "[ui][AUT-10][MOD-26][sound]")
 {
-    AppWindow app({.sound = true, .prepare = [](const AppWindow& window) {
-                       const auto folder = window.home() / "Song";
-                       write_song(folder);
-                       evenflow::engine::Project project = evenflow::engine::open_project(folder);
-                       const auto kick = std::ranges::find(project.tracks(), "Kick",
-                                                           &evenflow::engine::Track::name);
-                       project.set_automation(
-                           evenflow::engine::TrackVolumeDestination{kick->id},
-                           {{.tick = 0, .value = -20.0}});
-                       evenflow::engine::save_project(project);
-                   }});
-    open_song(app);
+    SongStage song({.sound = true, .edit = [](evenflow::engine::Project& project) {
+                        const auto kick = std::ranges::find(project.tracks(), "Kick",
+                                                            &evenflow::engine::Track::name);
+                        project.set_automation(
+                            evenflow::engine::TrackVolumeDestination{kick->id},
+                            {{.tick = 0, .value = -20.0}});
+                    }});
+    AppWindow& app = song.app;
     app.press("ctrl+t"); // the Grid, with the mixer
     const Path volume{"Mixer", "slider:Kick volume"};
     app.wait_value(volume, "-20.0 dB");

@@ -15,16 +15,9 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-constexpr int bar_width = 24; // as the Timeline opens
-
 const Path ruler{"Timeline", "Ruler"};
 const Path position{"Timeline", "ruler:Position"};
 const Path name_field{"Timeline", "editor:Place name"};
-
-AppWindow::Options with_song()
-{
-    return {.sound = true, .prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
-}
 
 Path place(const std::string& name)
 {
@@ -32,15 +25,16 @@ Path place(const std::string& name)
 }
 
 // By the menu of the ruler.
-void add_at_bar(AppWindow& app, int bar, const std::string& name)
+void add_at_bar(SongStage& song, int bar, const std::string& name)
 {
-    app.right_click_at(ruler, {bar_width * (bar - 1) + 2, 36});
+    AppWindow& app = song.app;
+    app.right_click_at(ruler, song.at(ruler, bar + 0.1, 36));
     app.pick({"Add place here"});
     app.wait_until({"Timeline", "Places"}, "has it",
                    [](const Part& part) { return !part.value.empty(); });
     app.press("ctrl+z"); // it is a step
     app.press("ctrl+shift+z");
-    app.right_click_at(ruler, {bar_width * (bar - 1) + 6, 36});
+    app.right_click_at(ruler, song.at(ruler, bar + 0.25, 36));
     app.pick({"Rename Place..."});
     app.wait_for(name_field);
     app.type(name);
@@ -53,16 +47,16 @@ void add_at_bar(AppWindow& app, int bar, const std::string& name)
 TEST_CASE("Places are added, named, moved, coloured and deleted with the mouse",
           "[ui][TLN-14][TLN-16][TLN-17][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    add_at_bar(app, 5, "Verse");
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    add_at_bar(song, 5, "Verse");
     app.wait_value(place("Verse"), "5.1");
-    add_at_bar(app, 13, "Drop");
+    add_at_bar(song, 13, "Drop");
 
     // A click goes there, a drag moves, freely with Alt.
     app.click(place("Drop"));
     app.wait_value(position, "13.1.1");
-    app.drag(place("Drop"), 2 * bar_width, 0);
+    app.drag(place("Drop"), song.bars(2), 0);
     app.wait_value(place("Drop"), "15.1");
     app.wait_value(position, "13.1.1"); // it was a drag, no click
     app.press("ctrl+z");
@@ -91,11 +85,11 @@ TEST_CASE("Places are added, named, moved, coloured and deleted with the mouse",
 TEST_CASE("Places are added and gone to with the keys, also while it plays",
           "[ui][TLN-14][TLN-15][TLN-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.press("ctrl+alt+p");
     app.wait_for(place("Place 1"));
-    app.click_at(ruler, {bar_width * 8, 36});
+    app.click_at(ruler, song.at(ruler, 9, 36));
     app.wait_value(position, "9.1.1");
     app.press("ctrl+alt+p");
     app.wait_for(place("Place 2"));
@@ -160,10 +154,10 @@ TEST_CASE("Places are added and gone to with the keys, also while it plays",
 TEST_CASE("Each stretch between places is exported into files of its own",
           "[ui][TLN-16][EXP-3][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    add_at_bar(app, 3, "Verse");
-    add_at_bar(app, 7, "Drop");
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    add_at_bar(song, 3, "Verse");
+    add_at_bar(song, 7, "Drop");
     app.pick_from_menu({"File", "Export..."});
     const auto in_window = [](const std::string& part) { return Path{"window:Export", part}; };
     const Path apart = in_window("toggle:Files for each place");
@@ -189,12 +183,12 @@ TEST_CASE("Each stretch between places is exported into files of its own",
 TEST_CASE("Beside the Grid places are listed under the next change, and gone to from there",
           "[ui][UI-166][TEST-30][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.resize_window("Song - Evenflow", {1440, 900});
-    add_at_bar(app, 3, "Intro");
-    add_at_bar(app, 7, "Verse");
-    add_at_bar(app, 13, "Drop");
+    add_at_bar(song, 3, "Intro");
+    add_at_bar(song, 7, "Verse");
+    add_at_bar(song, 13, "Drop");
     app.press("ctrl+t");
     const auto listed = [](const std::string& name) {
         return Path{"Grid", "Next", "Go to", "place:" + name};

@@ -515,6 +515,7 @@ if(EVENFLOW_WITH_JACK)
         ui/done_test.cpp
         ui/evidence.cpp
         ui/evidence_test.cpp
+        ui/song.cpp
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/browser_test.cpp

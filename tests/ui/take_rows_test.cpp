@@ -19,13 +19,6 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-std::filesystem::path pictures()
-{
-    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
-    std::filesystem::create_directories(folder);
-    return folder;
-}
-
 // "Voice" with three takes of four bars and one that was broken off, the third of them in
 // use; and "Bass", which has none.
 AppWindow::Options takes_of_a_voice()
@@ -111,7 +104,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
     wait_used(app, "Take 2", "used 4.1.1 to 5.1.1");
     app.click({"Timeline", "Use by dragging"});
     wait_off(app, {"Timeline", "Use by dragging"});
-    app.save_picture(pictures() / "takes.png");
+    app.keep_picture("takes");
     app.press("ctrl+z");
     wait_used(app, "Take 2", "not used");
     app.click_at(strip("Take 2"), {bar_at(app, 1), 12});
@@ -125,7 +118,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
     wait_used(app, "Take 1", "listened to");
     app.click({"Timeline", "button:Listen: Voice, Take 3"});
     app.wait_until(listen, "is off", is_off);
-    app.save_picture(pictures() / "takes-listen.png");
+    app.keep_picture("takes-listen");
     app.click({"Timeline", "button:Listen: Voice, Take 3"});
 
     // All of them are made higher together, and are closed again.

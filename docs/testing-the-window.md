@@ -54,6 +54,7 @@ TEST_CASE("Mute works from the strip", "[ui][MIX-3]")
 
 - A path names a part from the outside in, and must fit one part only. A name can start with a role (`button:Play`), and a role alone (`slot:`) fits any name.
 - Every step waits until its part is there, and ends when the app has dealt with it: with the input, the messages it set off and what the window does by itself after that. The next look waits until each view has looked anew. So what a step changes in the window shows at once: `app.click(mute); CHECK(app.part(mute).on);`.
+- A test of the Timeline takes a `SongStage` (`tests/ui/song.hpp`): the app with a Song open in it, changed as the test wants. It knows where the bars are, as the ruler tells it: `app.click_at(ruler, song.at(ruler, 9, 20))`, `app.drag(loop, song.bars(4), 0)`. Do not write down how wide a bar is.
 - What other threads do (the sound, a file that loads, a plugin) is not waited for: wait for what it should lead to (`wait_value`, `wait_until`). Never sleep.
 - A step that the app does not get done with fails there, and says what the app still waited for.
 - If you write a view that looks anew less than 30 times a second, say so with `set_refresh_ms`, and if it does something once a little later, with a `OneOff` (`app/src/one_off.hpp`).

@@ -13,21 +13,10 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-// With sound, since the position is the engine's.
-AppWindow::Options with_song()
-{
-    return {.sound = true, .prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
-}
-
 const Path clips{"Timeline", "component:Clips"};
 const Path time_selected{"Timeline", "time selection:Time selection"};
 const Path position{"Transport", "Position"};
 const Path loop{"Timeline", "loop:Loop range"};
-
-Path clip(const std::string& name)
-{
-    return {"Timeline", "clip:" + name};
-}
 
 bool is_selected(const Part& part)
 {
@@ -46,16 +35,16 @@ void wait_told(const AppWindow& app, const std::string& what)
 TEST_CASE("The keys go to the ends of the Timeline, set its loop range and record",
           "[ui][UI-137][UI-139][TEST-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.press("end");
     app.wait_value(position, "17.1.1");
     app.press("home");
     app.wait_value(position, "1.1.1");
 
-    app.click(clip("Stabs"));
-    app.click(clip("Wash"), "ctrl");
-    app.wait_until(clip("Wash"), "is selected", is_selected);
+    app.click(clip_named("Stabs"));
+    app.click(clip_named("Wash"), "ctrl");
+    app.wait_until(clip_named("Wash"), "is selected", is_selected);
     app.press("ctrl+alt+l");
     app.wait_value(loop, "5.1.1 to 17.1.1");
     const Path loops{"Timeline", "button:Loop"};
@@ -79,8 +68,8 @@ TEST_CASE("The keys go to the ends of the Timeline, set its loop range and recor
 TEST_CASE("The keys bring tracks back to the Timeline, the selected ones or all",
           "[ui][UI-137][UI-139][GRID-63][TEST-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.press("ctrl+t");
     const Path bass{"Grid", "button:Back to Timeline: Bass"};
     const Path keys{"Grid", "button:Back to Timeline: Keys"};
@@ -99,9 +88,9 @@ TEST_CASE("The keys bring tracks back to the Timeline, the selected ones or all"
 TEST_CASE("The arrows go from clip to clip, and say which it is",
           "[ui][UI-138][UI-65][TEST-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    app.click(clip("Stabs"));
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    app.click(clip_named("Stabs"));
     wait_told(app, "clip Stabs: notes, at 5.1.1");
     wait_told(app, "on Keys, 1 bar long");
     app.press("escape"); // the arrows would move it
@@ -115,17 +104,17 @@ TEST_CASE("The arrows go from clip to clip, and say which it is",
     app.press("left");
     wait_told(app, "clip Stabs");
     app.press("return"); // selects it
-    app.wait_until(clip("Stabs"), "is selected", is_selected);
+    app.wait_until(clip_named("Stabs"), "is selected", is_selected);
     app.press("right"); // now it moves
-    app.wait_value(clip("Stabs"), "notes, at 6.1.1");
+    app.wait_value(clip_named("Stabs"), "notes, at 6.1.1");
 }
 
 TEST_CASE("Shift with the arrows selects time, and Return makes a clip of it",
           "[ui][UI-138][UI-139][TED-1][TEST-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
-    app.click(clip("Stabs"));
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
+    app.click(clip_named("Stabs"));
     app.press("home");
     app.press("escape");
     app.press("shift+right");
@@ -149,10 +138,10 @@ TEST_CASE("Shift with the arrows selects time, and Return makes a clip of it",
 TEST_CASE("A clip is made, moved, split and automated without the mouse",
           "[ui][UI-137][UI-138][UI-139][TEST-16][sound]")
 {
-    AppWindow app(with_song());
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     const Path heads{"Timeline", "component:Tracks"};
-    app.click(clip("Stabs")); // into the Timeline, whose controls Tab goes round
+    app.click(clip_named("Stabs")); // into the Timeline, whose controls Tab goes round
     app.press("escape");
     app.tab_to(heads);
     app.press("up"); // to the one selected

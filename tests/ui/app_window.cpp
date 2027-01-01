@@ -65,7 +65,7 @@ constexpr std::string_view roles[] = {"place", "chance", "behind", "heard", "blo
     // What views paint themselves (painted_parts()).
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
     "notes", "lane", "velocity", "wave", "marker", "anchor",
-    "jack", "cable", "away", "still sounding", "clip", "ruler", "loop", "loop start", "loop end",
+    "jack", "cable", "away", "still sounding", "clip", "ruler", "bars", "loop", "loop start", "loop end",
     "mark", "timeline", "time selection", "landing", "fade", "point", "hand", "handle",
     "tempo change", "time signature change", "take", "take row", "record control", "add notes",
     "waits to record", "records", "transient", "slice",
