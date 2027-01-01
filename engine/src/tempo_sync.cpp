@@ -11,6 +11,13 @@
 #include <cmath>
 #include <utility>
 
+#if defined(__has_feature)
+#if __has_feature(realtime_sanitizer)
+#include <sanitizer/rtsan_interface.h>
+#define EVENFLOW_TEMPO_SYNC_RTSAN 1
+#endif
+#endif
+
 namespace evenflow::engine {
 
 using std::chrono::microseconds;
@@ -208,6 +215,12 @@ void TempoSync::tell(const Transport& transport) noexcept EVENFLOW_REALTIME
         state.setIsPlaying(runs, heard_at_);
         others_play_ = runs;
     }
+    // Only on a change of ours. It waits for nobody: it writes into buffers without locks, and
+    // wakes the library's thread, as we wake our workers. RealtimeSanitizer lets no condition
+    // variable be signalled, so for this one call it looks away.
+#ifdef EVENFLOW_TEMPO_SYNC_RTSAN
+    const __rtsan::ScopedDisabler wakes_a_thread;
+#endif
     shared->link.commitAudioSessionState(state);
 }
 
