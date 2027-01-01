@@ -156,6 +156,20 @@ void BrowserPanel::close()
     }
 }
 
+void BrowserPanel::go_to(const Found& found)
+{
+    swap(false);
+    field_.setText({}, juce::dontSendNotification);
+    catch_up();
+    show_section(static_cast<Section>(found.section));
+    chosen_key_ = found.key;
+    show_found(false);
+    list_.scrollToEnsureRowIsOnscreen(list_.getSelectedRow());
+    if (field_.isShowing()) {
+        field_.grabKeyboardFocus();
+    }
+}
+
 void BrowserPanel::set_footer(juce::Component* footer, int height)
 {
     footer_ = footer;

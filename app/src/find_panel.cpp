@@ -27,7 +27,7 @@ FindPanel::FindPanel()
     field_.setTitle("Name");
     field_.setFont(parts::font(16.0F));
     dress_field(field_, true);
-    field_.setTextToShowWhenEmpty("A track, Scene, clip or device", parts::to_juce(look::muted));
+    field_.setTextToShowWhenEmpty("A track, Scene, clip, Device, place, or what is in the browser", parts::to_juce(look::muted));
     field_.onTextChange = [this] { catch_up(); };
     field_.addKeyListener(this);
     addAndMakeVisible(field_);

@@ -136,3 +136,24 @@ TEST_CASE("A clip on the Timeline is found, and gone to there", "[ui][UI-134]")
     app.press("delete"); // the keys are on it
     app.wait_gone({"Timeline", "clip:Wash"});
 }
+
+TEST_CASE("What is in the browser is found too, and chosen there", "[ui][UI-169][TEST-30]")
+{
+    AppWindow app;
+    add_midi_track(app, "Keys");
+    app.click({"Grid", "track:Keys"});
+    CHECK_FALSE(app.shows({"Browser", "Search the browser"}));
+    open_and_type(app, "arpegg");
+    app.wait_for({"Find", "Arpeggiator, Device, Browser: MIDI effect"});
+    app.keep_picture("find-in-browser");
+    app.press("return");
+    app.wait_gone(field);
+    app.wait_value({"Browser", "label:Chosen in the browser"}, "Arpeggiator");
+    app.press("return"); // which puts it where it belongs
+    app.wait_for({"Chain", "component:MIDI effect 1"});
+
+    open_and_type(app, "arpegg");
+    app.click({"Find", "Arpeggiator, MIDI effect, Keys"});
+    app.wait_gone(field);
+    app.wait_value({"Chain", "Track"}, "Keys");
+}

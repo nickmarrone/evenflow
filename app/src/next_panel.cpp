@@ -22,7 +22,8 @@ constexpr int field_height = 24;
 constexpr int button_height = 26;
 constexpr int large_button_height = 46;
 constexpr int names_width = 80;
-constexpr int small_change_height = 76; // over what still sounds
+constexpr int small_change_height = 76; // over what still sounds, or places
+constexpr int under_places = 9;
 constexpr int rows = 2 + NextActionEditor::wide_rows;
 
 } // namespace
@@ -103,9 +104,35 @@ void NextPanel::list_sounding(PerformModel& model)
     resized();
 }
 
+void NextPanel::list_places(PlacesModel& model)
+{
+    places_ = std::make_unique<PlacesList>(model);
+    addChildComponent(*places_);
+    resized();
+}
+
+bool NextPanel::shares_room() const
+{
+    return large_ && (lists_sounding() || (places_ != nullptr && !places_->empty()));
+}
+
+int NextPanel::places_height() const
+{
+    if (places_ == nullptr) {
+        return 0;
+    }
+    // In Perform what still sounds keeps room for two; in Build the clip gives way.
+    const int above = large_ ? small_change_height : change_height;
+    const int below = (large_ ? large_button_height : button_height) + margin
+                      + (lists_sounding() ? 110 : 0);
+    const int high = places_->height_for(getWidth() - 2 * (margin + 2),
+                                         getHeight() - above - below - under_places);
+    return high == 0 ? 0 : high + under_places;
+}
+
 juce::Rectangle<int> NextPanel::change_bounds() const
 {
-    if (lists_sounding()) {
+    if (shares_room()) {
         return getLocalBounds().withHeight(small_change_height);
     }
     return large_ ? getLocalBounds().withTrimmedBottom(large_button_height + margin)
@@ -115,7 +142,8 @@ juce::Rectangle<int> NextPanel::change_bounds() const
 bool NextPanel::room_for_clip() const
 {
     return !large_
-           && getHeight() >= change_height + title_height + rows * row + button_height + 2 * margin;
+           && getHeight() >= change_height + places_height() + title_height + rows * row
+                                 + button_height + 2 * margin;
 }
 
 void NextPanel::show_state()
@@ -126,6 +154,13 @@ void NextPanel::show_state()
     if (sounding_ != nullptr && sounding_->isVisible() != (large_ && !sounding_->empty())) {
         sounding_->setVisible(!sounding_->isVisible());
         repaint(); // the change gives it room, or takes it back
+        resized();
+        return;
+    }
+    if (places_ != nullptr && places_->refresh()) {
+        resized(); // which comes here again
+        repaint();
+        return;
     }
     auto next = grid_.next_change();
     if (next != next_) {
@@ -175,13 +210,20 @@ void NextPanel::resized()
     stop_all_.setBounds(buttons.removeFromLeft(wide));
     buttons.removeFromLeft(8);
     cancel_.setBounds(buttons.removeFromLeft(wide));
+    const int places = places_height();
+    if (places_ != nullptr) {
+        places_->setBounds(margin + 2, large_ ? small_change_height : change_height,
+                           std::max(0, getWidth() - 2 * (margin + 2)),
+                           std::max(0, places - under_places));
+        places_->setVisible(places > 0);
+    }
     if (sounding_ != nullptr) {
         sounding_->setBounds(getLocalBounds()
-                                 .withTrimmedTop(small_change_height)
+                                 .withTrimmedTop(small_change_height + places)
                                  .withBottom(getHeight() - high - margin - 4)
                                  .reduced(6, 0));
     }
-    area.removeFromTop(change_height + title_height);
+    area.removeFromTop(change_height + places + title_height);
     area.setWidth(std::min(area.getWidth(), 300));
     const auto next_row = [&area] { return area.removeFromTop(row).withHeight(field_height); };
     for (const auto& [name, field] :
@@ -224,7 +266,8 @@ void NextPanel::paint(juce::Graphics& g)
         return;
     }
     g.setColour(parts::to_juce(look::line));
-    g.fillRect(0, change_height - 1, getWidth(), 1);
+    area.removeFromTop(places_height());
+    g.fillRect(0, area.getY() - 1, getWidth(), 1);
     auto title = area.removeFromTop(title_height).withTrimmedTop(2);
     g.setColour(clip_.colour ? juce::Colour(clip_.colour->red, clip_.colour->green,
                                             clip_.colour->blue)
@@ -265,7 +308,7 @@ void NextPanel::paint_large(juce::Graphics& g) const
         }
     };
     using enum parts::Weight;
-    if (lists_sounding() && next_) {
+    if (shares_room() && next_) {
         area.removeFromTop(10);
         g.setFont(parts::font(14.0F));
         g.setColour(parts::to_juce(look::muted));

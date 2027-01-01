@@ -14,7 +14,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-4 | `engine/controller_mapping_test.cpp`, `app/command_mappings_test.cpp`, `ui/recording_test.cpp` |
 | MAP-5 | `engine/controller_playback_test.cpp`, `app/perform_model_test.cpp` |
 | MAP-6 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp` |
-| MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. Finding the coding while mapping, not built yet: T7 |
+| MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`, `app/controller_map_model_test.cpp` |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`; *Tap* and places, not built yet: their own tickets |
 | MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
@@ -201,11 +201,11 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | `ui/freeze_test.cpp` |
 | UI-165 | `app/window_frame_test.cpp`, `ui/browser_test.cpp` |
-| UI-166 | Not built yet: T39 |
+| UI-166 | `ui/place_flags_test.cpp` |
 | UI-167 | `ui/tempo_sync_test.cpp` |
-| UI-168 | Not built yet: T39 |
-| UI-169 | Not built yet: T39 |
-| UI-170 | Not built yet: T39 |
+| UI-168 | `app/edit_lock_test.cpp` |
+| UI-169 | `app/find_test.cpp`, `app/browser_model_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-170 | `ui/keyboard_test.cpp`; that each control has a row in `tests/ui/controls.md` is checked with UI-66 |
 
 ## Milestone 5 acceptance
 
@@ -215,7 +215,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
 | TEST-28 | `plugins/mpe_test.cpp`, `app/record_notes_test.cpp` |
 | TEST-29 | `engine/tempo_sync_test.cpp` |
-| TEST-30 | Not built yet: T39 |
+| TEST-30 | `ui/place_flags_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp`, `ui/keyboard_test.cpp` |
 | TEST-31 | Not built yet: T41 |
 | 64 | Not built yet: T41 |
 | 65 | Not built yet: T41 |

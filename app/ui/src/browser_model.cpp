@@ -14,6 +14,7 @@
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -331,6 +332,56 @@ bool BrowserModel::bring_up_to_date(Section section, std::chrono::steady_clock::
     return true;
 }
 
+std::vector<Found> BrowserModel::named(const std::string& text, std::size_t most)
+{
+    const NameMatch wanted(text);
+    if (wanted.empty()) {
+        return {};
+    }
+    struct Ranked {
+        int rank = 0;
+        std::size_t section = 0;
+        std::size_t item = 0;
+    };
+    std::vector<Ranked> ranked;
+    bool shown_changed = false;
+    for (std::size_t n = 0; n < sections; ++n) {
+        const auto section = static_cast<Section>(n);
+        if (section == Section::project) {
+            continue;
+        }
+        shown_changed = bring_up_to_date(section, std::chrono::steady_clock::now()) || shown_changed;
+        const auto& items = lists_[n].items;
+        for (std::size_t item = 0; item < items.size(); ++item) {
+            if (const auto rank = wanted.rank(items[item].name)) {
+                ranked.push_back({*rank, n, item});
+            }
+        }
+    }
+    if (shown_changed) {
+        find(); // what is shown goes by these lists
+        listed_for_find_ = true;
+    }
+    std::ranges::stable_sort(ranked, {}, &Ranked::rank);
+    ranked.resize(std::min(ranked.size(), most));
+    std::vector<Found> found;
+    found.reserve(ranked.size());
+    for (const Ranked& each : ranked) {
+        const Item& item = lists_[each.section].items[each.item];
+        static constexpr std::array<const char*, sections> kinds{
+            "Sound", "Device", "Plugin", "Preset", "Groove", "Tuning", ""};
+        const bool sound = std::holds_alternative<Sound>(item.what);
+        const std::string of = sound && item.about.size() > 1 ? item.about[1] : item.right;
+        found.push_back({.kind = Found::Kind::browser,
+                         .name = item.name,
+                         .what = kinds.at(each.section),
+                         .where = of.empty() ? "Browser" : "Browser: " + of,
+                         .section = each.section,
+                         .key = item.key});
+    }
+    return found;
+}
+
 bool BrowserModel::refresh(std::chrono::steady_clock::time_point now)
 {
     bool changed = bring_up_to_date(section_, now);
@@ -342,7 +393,7 @@ bool BrowserModel::refresh(std::chrono::steady_clock::time_point now)
     if (changed) {
         find();
     }
-    return changed;
+    return std::exchange(listed_for_find_, false) || changed;
 }
 
 void BrowserModel::find()

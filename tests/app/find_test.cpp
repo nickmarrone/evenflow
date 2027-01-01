@@ -201,3 +201,18 @@ TEST_CASE("Takes are found, and Outboards by the tracks that hear them", "[app][
     CHECK(find_in(project, "desk", {.outboards = outboards, .inputs = inputs}).empty());
     CHECK(project.track(bass).audio_input.hardware.empty());
 }
+
+TEST_CASE("A MIDI effect is found, and said to be one", "[app][UI-169]")
+{
+    const evenflow::test::TempFolder folder;
+    engine::Project project{folder.path()};
+    const auto keys = project.add_midi_track("Keys");
+    const auto effect =
+        project.add_device(keys, engine::EffectDevice::of(engine::EffectKind::arpeggiator));
+    const auto found = find_in(project, "arp");
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].kind == Found::Kind::device);
+    CHECK(found[0].what == "MIDI effect");
+    CHECK(found[0].where == "Keys");
+    CHECK(found[0].device == effect);
+}

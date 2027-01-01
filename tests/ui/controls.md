@@ -112,6 +112,7 @@ says "None:" and why.
 | --- | --- |
 | `Name`, the field; `Found`, what has it; the arrows, `Return` and `Escape` | Something is found by part of its name, and gone to, with the keyboard alone |
 | A click on what was found | A click goes to what was found, a device in a Stack too; A Source on another track is found by its tag |
+| What is in the browser | What is in the browser is found too, and chosen there |
 
 ## The report window (`report_window`)
 
@@ -207,6 +208,12 @@ says "None:" and why.
 | --- | --- |
 | `Launch mode`, `Launch quantization`, `Next Action`, `Stop all clips`, `Cancel waiting` | The next change is shown, with how the selected clip is launched |
 | `Still sounding` in Perform | What still sounds is listed in Perform, and cleared there |
+
+## The places beside the Grid (`places_list`)
+
+| Control | Test |
+| --- | --- |
+| `Go to`, with a flag for each place; the arrows and `Return` | Beside the Grid places are listed under the next change, and gone to from there |
 
 ## What still sounds (`sounding_list`)
 

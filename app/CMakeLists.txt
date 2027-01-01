@@ -272,6 +272,7 @@ if(EVENFLOW_WITH_JACK)
         src/lane_rows.cpp
         src/take_rows.cpp
         src/place_flags.cpp
+        src/places_list.cpp
         src/tempo_rows.cpp
         src/timeline_view.cpp
         src/modulation_view.cpp

@@ -184,3 +184,51 @@ TEST_CASE("Each stretch between places is exported into files of its own", "[ui]
     CHECK(std::filesystem::exists(out / "Song 2 Verse Main.wav"));
     CHECK(std::filesystem::exists(out / "Song 3 Drop Main.wav"));
 }
+
+TEST_CASE("Beside the Grid places are listed under the next change, and gone to from there",
+          "[ui][UI-166][TEST-30]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    app.resize_window("Song - Evenflow", {1440, 900});
+    add_at_bar(app, 3, "Intro");
+    add_at_bar(app, 7, "Verse");
+    add_at_bar(app, 13, "Drop");
+    app.press("ctrl+t");
+    const auto listed = [](const std::string& name) {
+        return Path{"Grid", "Next", "Go to", "place:" + name};
+    };
+    app.wait_for(listed("Drop"));
+    CHECK(app.part(listed("Intro")).value.empty());
+    app.click(listed("Verse"));
+    app.wait_value(listed("Verse"), "here");
+    app.keep_picture("places-beside-the-grid");
+
+    // While it plays one waits, in the Grid as on the ruler, and a second click lets go of it.
+    app.choose({"Transport", "Launch quantization"}, "8 bars");
+    app.click({"Transport", "button:Play"});
+    app.click(listed("Drop"));
+    app.wait_value(listed("Drop"), "waits");
+    app.click({"Transport", "button:Perform"});
+    app.wait_value(listed("Drop"), "waits");
+    app.keep_picture("places-in-perform");
+    app.click(listed("Drop"));
+    app.wait_value(listed("Drop"), "");
+    app.click({"Transport", "button:Stop"});
+    app.click({"Transport", "button:Build"});
+
+    // With Lock on too, and with the keys.
+    app.click({"Transport", "button:Lock"});
+    app.click(listed("Intro"));
+    app.wait_value(listed("Intro"), "here");
+    app.click({"Grid", "track:Pad"});
+    const Path list{"Grid", "Next", "component:Go to"};
+    app.tab_to(list);
+    app.press("right"); // onto the one where it is
+    app.wait_until(list, "says which one", [](const Part& part) {
+        return part.value.find("Intro") != std::string::npos;
+    });
+    app.press("right");
+    app.press("return");
+    app.wait_value(listed("Verse"), "here");
+}
