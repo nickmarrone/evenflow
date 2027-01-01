@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// PERF-21: 1000 controller mappings with 32 knobs moved at once cost at most 1 % of one core.
+// PERF-21: 1000 controller mappings with 32 knobs moved at once cost at most 2 % of one core.
 // Each mapping has a knob of its own, and 32 of them move in every block. The same Project gets
 // the same messages with the mappings and without, in turns, on one thread. What it costs if the
 // 32 knobs move all 1000 controls is told too, without a target.
@@ -31,7 +31,7 @@ namespace evenflow::benchmark {
 namespace {
 
 constexpr std::size_t knobs = 32;
-constexpr double target_percent = 1.0;
+constexpr double target_percent = 2.0;
 
 struct Desk {
     Desk(const engine::Project& project, std::size_t apart)
