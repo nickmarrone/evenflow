@@ -107,7 +107,7 @@ TEST_CASE("A frozen track sounds as it did", "[engine][FRZ-1][FRZ-2][FRZ-3][acce
     CHECK(difference(launched, song.played(0, frames, true)) < below_90_db);
 }
 
-TEST_CASE("A track is rendered with the clips that it hears, and no others", "[engine][FRZ-6][PERF-24]")
+TEST_CASE("A track is rendered with the tracks that it hears, and no others", "[engine][FRZ-6][PERF-24]")
 {
     Frozen song;
     Project& project = song.project;
@@ -118,10 +118,18 @@ TEST_CASE("A track is rendered with the clips that it hears, and no others", "[e
     }
     const auto hears = [&](TrackId track) {
         const FreezePlan plan = freeze_plan(project, song.track, {});
+        REQUIRE(plan.jobs.size() == 2);
+        const auto is_in = [track](const FreezeJob& job) {
+            return std::ranges::count(job.project.tracks(), track, &Track::id) != 0;
+        };
         const Project& rendered = plan.jobs.front().project;
         REQUIRE(rendered.track(song.track).timeline.size() == 2);
-        REQUIRE(rendered.track(track).devices == project.track(track).devices);
-        return !rendered.track(track).timeline.empty();
+        REQUIRE(rendered.track(song.track).devices == project.track(song.track).devices);
+        // The one in a Slot, too.
+        REQUIRE(is_in(plan.jobs.front()) == is_in(plan.jobs.back()));
+        REQUIRE((!is_in(plan.jobs.front())
+                 || rendered.track(track).timeline == project.track(track).timeline));
+        return is_in(plan.jobs.front());
     };
     CHECK_FALSE(hears(other));
     CHECK_FALSE(hears(between));
@@ -152,6 +160,36 @@ TEST_CASE("A track is rendered with the clips that it hears, and no others", "[e
         (void)project.add_offset(LaunchSource{other}, TrackPanDestination{song.track}, 0.5);
         CHECK(hears(other));
         CHECK_FALSE(hears(between));
+    }
+    SECTION("by a follower")
+    {
+        const ModulatorId follower = project.add_follower(song.track);
+        CHECK_FALSE(hears(other));
+        Modulator listens = project.modulator(follower);
+        listens.follower()->source = other;
+        project.set_modulator(listens);
+        CHECK(hears(other));
+        CHECK_FALSE(hears(between));
+    }
+    SECTION("all of them, once a follower is the Project's")
+    {
+        (void)project.add_follower(std::nullopt);
+        CHECK(hears(other));
+        CHECK(hears(between));
+    }
+    SECTION("and not what it goes to")
+    {
+        const TrackId group = project.group_tracks({song.track, other}, "Group");
+        const TrackId back = project.add_return("Return");
+        for (const TrackId each : {group, back, main_track}) {
+            (void)project.add_device(each, EffectDevice::of(EffectKind::reverb));
+        }
+        CHECK_FALSE(hears(group));
+        CHECK_FALSE(hears(back));
+        CHECK_FALSE(hears(other));
+        const FreezePlan plan = freeze_plan(project, song.track, {});
+        CHECK(plan.jobs.front().project.main().devices.empty());
+        CHECK(project.main().devices.size() == 1);
     }
     SECTION("all of them, once one moves what is the Project's")
     {
