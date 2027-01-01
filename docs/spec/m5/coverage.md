@@ -197,7 +197,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-159 | `ui/controller_map_test.cpp` |
 | UI-160 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
-| UI-162 | Not built yet: T26 |
+| UI-162 | `app/chain_model_test.cpp`, `engine/midi_effect_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | Not built yet: T29 |
 | UI-165 | Not built yet: T32 |

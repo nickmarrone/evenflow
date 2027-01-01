@@ -1977,6 +1977,12 @@ std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
     return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
 }
 
+std::optional<MidiEffectNotes> Engine::midi_effect_notes(DeviceId device) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->midi_effect_notes(device) : std::nullopt;
+}
+
 GearLevels Engine::gear_levels(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();

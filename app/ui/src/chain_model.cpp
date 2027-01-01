@@ -318,7 +318,69 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
     if (effect.effect == engine::EffectKind::parametric_eq) {
         view.parametric_eq = picture_of_parametric_eq(effect);
     }
+    if (type.notes) {
+        view.notes = engine_.midi_effect_notes(effect.id).value_or(MidiNotesView{});
+    }
     return view;
+}
+
+std::vector<std::size_t>
+ChainModel::settings_shown(engine::EffectKind kind, const std::vector<EffectSettingView>& settings)
+{
+    using Kind = engine::EffectKind;
+    const auto value = [&settings](std::size_t setting) { return settings[setting].value; };
+    const auto on = [&value](std::size_t setting) { return value(setting) >= 0.5; };
+    // The settings of a scale, from `first` on, which the pitches of the user's own end.
+    const auto of_scale = [&](std::size_t n, std::size_t first) {
+        using S = engine::EffectScaleSetting;
+        return n < first + S::own
+               || value(first + S::name) >= static_cast<double>(engine::named_scales().size());
+    };
+    const auto shows = [&](std::size_t n) {
+        switch (kind) {
+        case Kind::note_length: {
+            using S = engine::NoteLengthSetting;
+            const auto unit = static_cast<std::size_t>(value(S::unit));
+            return n == S::unit || n == S::at_release || n == S::note + unit;
+        }
+        case Kind::arpeggiator: {
+            using S = engine::ArpeggiatorSetting;
+            return n < S::first_step && n != (on(S::unit) ? S::note : S::milliseconds)
+                   && (n != S::steps || on(S::pattern));
+        }
+        case Kind::chord: {
+            using S = engine::ChordSetting;
+            if (n >= S::scale) {
+                return on(S::in_scale) && of_scale(n, S::scale);
+            }
+            if (n < S::first_note) {
+                return true;
+            }
+            // The notes there are, and the switch of one more.
+            const std::size_t note = (n - S::first_note) / S::note_values;
+            const bool is_switch = (n - S::first_note) % S::note_values == S::note_on;
+            return on(S::of_note(note, S::note_on))
+                   || (is_switch && (note == 0 || on(S::of_note(note - 1, S::note_on))));
+        }
+        case Kind::scale: return n < engine::ScaleSetting::scale || of_scale(n, engine::ScaleSetting::scale);
+        case Kind::random: {
+            using S = engine::NoteRandomSetting;
+            return n < S::scale || (on(S::in_scale) && of_scale(n, S::scale));
+        }
+        case Kind::velocity: {
+            using S = engine::VelocitySetting;
+            return n == S::mode || (n == S::value) == on(S::mode);
+        }
+        default: return true;
+        }
+    };
+    std::vector<std::size_t> all;
+    for (std::size_t n = 0; n < settings.size(); ++n) {
+        if (shows(n)) {
+            all.push_back(n);
+        }
+    }
+    return all;
 }
 
 std::vector<ChainModel::EffectSettingView>

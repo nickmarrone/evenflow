@@ -2011,9 +2011,9 @@ TEST_CASE("MIDI effects are added, moved and written into a clip", "[ui][MFX-1][
         app.click({"Chain", "+ Device"});
         app.pick(items);
     };
-    add({"MIDI effects", "Note Length"});
-    app.wait_value({"Chain", "component:MIDI effect 1", "Caption"}, "Note Length");
-    add({"MIDI effects", "From Preset", "Note Length", "Evenflow", "Staccato"});
+    add({"MIDI effects", "Note length"});
+    app.wait_value({"Chain", "component:MIDI effect 1", "Caption"}, "Note length");
+    add({"MIDI effects", "From Preset", "Note length", "Evenflow", "Staccato"});
     app.wait_for({"Chain", "component:MIDI effect 2"});
     add({"Hardware Instrument"});
     app.wait_for({"Chain", "component:Instrument"});
@@ -2035,13 +2035,74 @@ TEST_CASE("MIDI effects are added, moved and written into a clip", "[ui][MFX-1][
     pick_for(app, {"Chain", "component:MIDI in", "Port"}, "MIDI 1", "MIDI 1");
     app.click({"Chain", "component:MIDI in", "Monitor"});
     app.pick({"Before its MIDI effects"});
-    app.wait_for({"menu bar"});
+    app.wait_for({"menu bar:"});
     app.pick_from_menu({"Edit", "Undo Change MIDI Input Track"});
 
     app.double_click({"Grid", "slot:MIDI 1, 1"});
-    const Path notes{"component:Clip", "component:Notes"};
+    const Path notes{"component:Clip", "component:Notes", "notes:Notes"};
     app.wait_for(notes);
-    app.right_click(notes);
+    app.double_click(notes);
+    app.wait_for({"component:Clip", "component:Notes", "note:"});
+    app.press("shift+f10");
     app.pick({"Transform", "Notes to Clip"});
     app.pick_from_menu({"Edit", "Undo Notes to Clip"});
+}
+
+TEST_CASE("The pattern of an arpeggiator is written without the mouse, and with it",
+          "[ui][UI-162][ARP-3]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click({"Chain", "+ Device"});
+    app.pick({"MIDI effects", "Arpeggiator"});
+    const std::string pattern = "component:MIDI effect 1 pattern";
+    const auto step = [&pattern](int n) {
+        return Path{"Chain", pattern, "step:Step " + std::to_string(n)};
+    };
+    app.wait_value(step(1), "100%");
+    app.click({"Chain", "component:MIDI effect 1 settings", "Pattern"});
+    app.wait_for({"Chain", "component:MIDI effect 1 settings", "slider:Steps"});
+
+    app.click(step(1)); // and now the keys
+    app.wait_value(step(1), "off");
+    app.press("shift+f10");
+    app.pick({"Plays"});
+    app.wait_value(step(1), "100%");
+    app.press("right");
+    app.press("return");
+    app.wait_value(step(2), "off");
+    app.press("right");
+    app.press("alt+down");
+    app.wait_until(step(3), "is softer", [](const Part& part) { return part.value == "89%"; });
+    app.press("shift+f10");
+    app.pick({"Octave", "2 up"});
+    app.wait_value(step(3), "89%, octave +2");
+    app.press("right");
+    app.press("shift+f10");
+    app.pick({"Tie to the one before"});
+    app.wait_value(step(4), "tied");
+    app.press("right");
+    app.press("shift+f10");
+    app.pick({"Velocity", "50%"});
+    app.wait_value(step(5), "50%");
+    app.keep_picture("arpeggiator");
+    app.pick_from_menu({"Edit", "Undo Change Step 5 Velocity"});
+    app.wait_value(step(5), "100%");
+}
+
+TEST_CASE("Chord, Scale and Random show their notes on keys", "[ui][UI-162]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    const char* const effects[]{"Chord", "Scale", "Random"};
+    for (int n = 0; n < 3; ++n) {
+        app.click({"Chain", "+ Device"});
+        app.pick({"MIDI effects", effects[n]});
+        const std::string card = "component:MIDI effect " + std::to_string(n + 1);
+        app.wait_value({"Chain", card, "Caption"}, effects[n]);
+        app.wait_value({"Chain", card + " notes", "text:Shown"}, "In: none. Out: none");
+    }
+    app.click({"Chain", "component:MIDI effect 1 settings", "In Scale"});
+    app.wait_for({"Chain", "component:MIDI effect 1 settings", "Root"});
+    app.keep_picture("midi-effects-on-keys");
 }

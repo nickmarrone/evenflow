@@ -316,6 +316,12 @@ public:
     };
 
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
+    using MidiNotesView = engine::MidiEffectNotes;
+    // Which of a built-in effect's settings its card shows as controls, as those are set: not
+    // those that do nothing now, nor what its picture shows.
+    [[nodiscard]] static std::vector<std::size_t>
+    settings_shown(engine::EffectKind kind, const std::vector<EffectSettingView>& settings);
+
     struct EffectView {
         engine::DeviceId id{};
         InstrumentStatus status;
@@ -339,6 +345,8 @@ public:
         // In its state B, not A (DEV-1).
         bool in_b = false;
         std::optional<HardwareView> hardware = std::nullopt; // of a Hardware Effect
+        // Of a MIDI effect: the notes that go through it (UI-162).
+        std::optional<MidiNotesView> notes = std::nullopt;
     };
 
     // One Layer of the Stack shown, with its strip (STK-10).

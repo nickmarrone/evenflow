@@ -502,3 +502,29 @@ TEST_CASE("Notes to clip needs a MIDI clip and an effect, and makes a Scene if i
     CHECK(rig.project.notes_to_clip(rig.a, 0) == scenes);
     CHECK(rig.project.scenes().size() == scenes + 1);
 }
+
+TEST_CASE("What goes through a MIDI effect is told, however short", "[engine][UI-162]")
+{
+    Rig rig;
+    EffectDevice chord = EffectDevice::of(EffectKind::chord);
+    const DeviceId effect = rig.project.add_device(rig.a, chord);
+    CHECK_FALSE(rig.engine.midi_effect_notes(effect));
+    rig.engine.update(rig.project);
+    rig.device.start();
+    rig.run(64);
+    CHECK(rig.engine.midi_effect_notes(effect) == MidiEffectNotes{});
+    rig.press(100, 60);
+    rig.release(110, 60);
+    rig.run(1024);
+    const auto seen = rig.engine.midi_effect_notes(effect);
+    REQUIRE(seen);
+    CHECK(seen->in.count() == 1);
+    CHECK(seen->in[60]);
+    CHECK(seen->out.count() == 3);
+    CHECK(seen->out[67]);
+    CHECK(rig.engine.midi_effect_notes(effect) == MidiEffectNotes{}); // and then it is over
+    rig.press(2000, 62);
+    rig.run(1024);
+    CHECK(rig.engine.midi_effect_notes(effect)->in[62]);
+    CHECK(rig.engine.midi_effect_notes(effect)->in[62]); // for as long as it sounds
+}

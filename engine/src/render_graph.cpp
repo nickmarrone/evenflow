@@ -55,6 +55,21 @@ std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexc
     return node != nullptr ? node->take_reading() : std::nullopt;
 }
 
+std::optional<MidiEffectNotes> RenderGraph::midi_effect_notes(DeviceId device) noexcept
+{
+    for (TrackNode& track : tracks_) {
+        if (auto notes = track.note_effects.seen(device)) {
+            return notes;
+        }
+    }
+    for (const auto& layer : layer_notes_) {
+        if (auto notes = layer->effects.seen(device)) {
+            return notes;
+        }
+    }
+    return std::nullopt;
+}
+
 GearLevels RenderGraph::gear_levels(DeviceId device) noexcept
 {
     EffectNode* const node = effect_node(device);

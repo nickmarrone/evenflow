@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/midi_effect_notes.hpp>
 #include <evenflow/engine/answer_test.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
@@ -790,6 +791,9 @@ public:
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    // What goes through a MIDI effect, and did since the last call. None if no graph plays with
+    // it. UI thread.
+    [[nodiscard]] std::optional<MidiEffectNotes> midi_effect_notes(DeviceId device) noexcept;
     // How loud a Hardware Device sent and was answered since the last call. UI thread.
     [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // The latest `into.size()` frames (at most a few thousand) of what goes into or

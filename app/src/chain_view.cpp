@@ -3,6 +3,7 @@
 #include "chain_view.hpp"
 #include "monitor_names.hpp"
 #include "mapping_list.hpp"
+#include "midi_effect_pictures.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -1266,6 +1267,73 @@ private:
     double level_ = 0.0; // of what comes in, as a gain
 };
 
+// The notes that go through a MIDI effect, on keys (UI-162).
+class NoteKeysCard final : public Card {
+public:
+    NoteKeysCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device)
+    {
+        addAndMakeVisible(keys_);
+    }
+    void name_parts(const juce::String& title) override { keys_.setTitle(title + " notes"); }
+    void update(const ChainModel::View& view) override
+    {
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found != view.effects.end() && found->notes) {
+            keys_.show(*found->notes);
+        }
+    }
+    void resized() override
+    {
+        keys_.setBounds(getLocalBounds().withHeight(std::min(64, getHeight())));
+    }
+
+private:
+    engine::DeviceId device_;
+    NoteKeysPicture keys_;
+};
+
+// The pattern of an Arpeggiator.
+class PatternCard final : public Card {
+public:
+    PatternCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device)
+    {
+        pattern_.on_change = [this](std::size_t setting, double value, Gesture gesture) {
+            done(model().set_effect_setting(target_, device_, setting, value, gesture));
+        };
+        addAndMakeVisible(pattern_);
+    }
+    void name_parts(const juce::String& title) override { pattern_.setTitle(title + " pattern"); }
+    void update(const ChainModel::View& view) override
+    {
+        using A = engine::ArpeggiatorSetting;
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        if (found == view.effects.end() || found->settings.size() != A::count) {
+            return;
+        }
+        const auto value = [&found](std::size_t setting) { return found->settings[setting].value; };
+        std::vector<PatternPicture::Step> steps(
+            static_cast<std::size_t>(std::clamp(value(A::steps), 1.0, double{A::most_steps})));
+        for (std::size_t n = 0; n < steps.size(); ++n) {
+            steps[n] = {.on = value(A::of_step(n, A::step_on)) >= 0.5,
+                        .velocity = juce::roundToInt(value(A::of_step(n, A::step_velocity))),
+                        .octave = juce::roundToInt(value(A::of_step(n, A::step_octave))),
+                        .tie = value(A::of_step(n, A::step_tie)) >= 0.5};
+        }
+        pattern_.show(std::move(steps), found->notes ? found->notes->step : std::nullopt,
+                      value(A::pattern) >= 0.5);
+    }
+    void resized() override
+    {
+        pattern_.setBounds(getLocalBounds().withHeight(std::min(92, getHeight())));
+    }
+
+private:
+    engine::DeviceId device_;
+    PatternPicture pattern_;
+};
+
 // A plugin's further outputs, folded out at the right of its card (UI-83, PLG-62): which track
 // takes each, and a track for those that none does (PLG-61).
 class OutputsPart final : public Card {
@@ -2159,6 +2227,10 @@ public:
             picture_ = std::make_unique<DynamicsGraphCard>(owner, target, device, kind_);
         } else if (own_ && has_effect_picture(kind_)) {
             picture_ = std::make_unique<EffectPictureCard>(owner, target, device);
+        } else if (own_ && kind_ == engine::EffectKind::arpeggiator) {
+            picture_ = std::make_unique<PatternCard>(owner, target, device);
+        } else if (own_ && shows_keys(kind_)) {
+            picture_ = std::make_unique<NoteKeysCard>(owner, target, device);
         }
         if (picture_) {
             addAndMakeVisible(*picture_);
@@ -2179,6 +2251,7 @@ public:
         if (picture_) {
             const bool graph = ChainModel::shows_dynamics(kind_)
                                || kind_ == engine::EffectKind::parametric_eq;
+            picture_->name_parts(title);
             picture_->setTitle(graph ? juce::String(std::string(engine::effect_type(kind_).name))
                                            + " graph"
                                      : juce::String("Picture"));
@@ -2198,8 +2271,15 @@ public:
         content.buttons = cables_ ? 200 : own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
         content.least = 34 + name_width() + head_width() + 40;
         if (picture_) {
-            content.picture = bands_ ? 380 : ChainModel::shows_dynamics(kind_) ? 290 : 280;
-            content.picture_always = bands_ != nullptr;
+            const bool pattern = kind_ == engine::EffectKind::arpeggiator;
+            content.picture = bands_                              ? 380
+                              : pattern                           ? 396
+                              : ChainModel::shows_dynamics(kind_) ? 290
+                                                                  : 280;
+            content.picture_always = bands_ != nullptr || pattern;
+            if (pattern || shows_keys(kind_)) {
+                content.picture_height = pattern ? 92 : 64;
+            }
         }
         if (sidechain_) {
             content.folds.push_back(sidechain_->fold_content());
@@ -2331,6 +2411,11 @@ public:
             level_.update(model().device_level(device_), (now - last_reading_) / 1000.0);
             last_reading_ = now;
             face_.show_level(level_.view());
+            const auto its =
+                std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+            if (its != view.effects.end() && its->notes) {
+                face_.show_notes(its->notes->out.any());
+            }
         }
         set_caption(juce::String(name_), false);
         state_a_.setToggleState(!in_b_, juce::dontSendNotification);
@@ -2461,6 +2546,11 @@ private:
         settings_.show(settings, which);
     }
 
+    [[nodiscard]] static bool shows_keys(engine::EffectKind kind)
+    {
+        return kind == engine::EffectKind::chord || kind == engine::EffectKind::scale
+               || kind == engine::EffectKind::random;
+    }
     void show_settings(const ChainModel::EffectView& effect)
     {
         std::vector<std::size_t> which;
@@ -2471,7 +2561,7 @@ private:
             return found != effect.settings.end() ? found->value : 0.0;
         };
         const bool synced = kind_ == engine::EffectKind::delay && value_of("Sync") >= 0.5;
-        for (std::size_t n = 0; n < effect.settings.size(); ++n) {
+        for (const std::size_t n : ChainModel::settings_shown(kind_, effect.settings)) {
             const std::string& name = effect.settings[n].name;
             if (sidechain_ && name.starts_with("Sidechain ")) {
                 continue; // in the part that folds out

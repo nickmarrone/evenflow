@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace evenflow::engine {
@@ -93,6 +94,11 @@ public:
     virtual void process(std::span<const LiveMidiEvent> in, const NoteTime& time,
                          std::span<const double> settings,
                          NoteWriter& out) noexcept EVENFLOW_REALTIME = 0;
+    // Of a pattern, the step that it is on, while it plays.
+    [[nodiscard]] virtual std::optional<std::size_t> step() const noexcept EVENFLOW_REALTIME
+    {
+        return std::nullopt;
+    }
     // Forgets all notes. What it had started is ended for it.
     virtual void reset() noexcept EVENFLOW_REALTIME = 0;
 };

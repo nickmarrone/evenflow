@@ -21,6 +21,10 @@ public:
     void process(std::span<const LiveMidiEvent> in, const NoteTime& time,
                  std::span<const double> settings,
                  NoteWriter& out) noexcept EVENFLOW_REALTIME override;
+    [[nodiscard]] std::optional<std::size_t> step() const noexcept EVENFLOW_REALTIME override
+    {
+        return key_count_ > 0 ? std::optional(on_step_) : std::nullopt;
+    }
     void reset() noexcept EVENFLOW_REALTIME override;
 
 private:
@@ -118,6 +122,7 @@ private:
     double expected_tick_ = -never;
 
     std::size_t step_ = 0;   // of the pattern, since it started again
+    std::size_t on_step_ = 0; // that it played last
     std::size_t played_ = 0; // notes since then
     std::size_t place_ = 0;  // of the last of them
     NoteChance chance_;

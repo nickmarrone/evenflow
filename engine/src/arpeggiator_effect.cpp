@@ -315,6 +315,7 @@ void ArpeggiatorEffect::play(const Step& step, std::uint32_t frame, const Settin
         second_of_two_ = !second_of_two_;
     }
 
+    on_step_ = index % s.steps;
     const PatternStep now = pattern_step(s, index);
     const bool tied_on = pattern_step(s, after).tie;
     const bool in_ticks = clock_ != Clock::seconds;

@@ -473,7 +473,8 @@ says "None:" and why.
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
-| `MIDI effects` in the menu of `+ Device`, with `Note Length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
+| `MIDI effects` in the menu of `+ Device`, with `Note length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
+| `Chord`, `Scale` and `Random` under `MIDI effects`, with their notes on keys | Chord, Scale and Random show their notes on keys |
 | `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
@@ -736,6 +737,12 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Map <setting>`, `<setting> now` | A setting of Evenflow's own effect is mapped in the chain; Macros are mapped, set, named and removed, and shown on the strip |
+
+## The pictures of the MIDI effects (`midi_effect_pictures`)
+
+| Control | Test |
+| --- | --- |
+| The steps of the pattern of an `Arpeggiator`, with a click, a drag and a menu: `Plays`, `Tie to the one before`, `Octave`, `Velocity` | The pattern of an arpeggiator is written without the mouse, and with it |
 
 ## The card of a Device (`device_card`)
 

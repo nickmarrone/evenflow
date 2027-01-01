@@ -1486,7 +1486,7 @@ constexpr std::array<EffectType, 22> types{{
      .hardware = true},
     {.kind = EffectKind::note_length,
      .key = "note_length",
-     .name = "Note Length",
+     .name = "Note length",
      .settings = note_length_settings,
      .notes = true},
     {.kind = EffectKind::arpeggiator,

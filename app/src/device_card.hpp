@@ -34,6 +34,8 @@ public:
     void show_warning(const juce::String& words); // in the head; empty for none
     void show_selected(bool selected);
     void show_level(const MeterModel::View& level); // of a folded card that is on
+    // In place of its level, a light that is on while notes go through (UI-162).
+    void show_notes(bool notes);
 
     [[nodiscard]] look::CardState state() const noexcept { return state_; }
     [[nodiscard]] bool folded() const noexcept { return folded_; }
@@ -56,6 +58,7 @@ private:
     std::unique_ptr<FoldButton> fold_;
     look::CardState state_ = look::CardState::on;
     MeterModel::View level_;
+    std::optional<bool> notes_;
     bool folded_ = false;
     bool selected_ = false;
     int head_room_ = 0;

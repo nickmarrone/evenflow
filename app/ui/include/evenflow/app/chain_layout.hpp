@@ -35,6 +35,8 @@ struct CardContent {
     int least = 0;          // the width its head needs
     int picture = 0;        // the least width of its picture; 0 for none
     bool picture_always = false; // it works by its picture, which stands left of the settings
+    // Of a low one, which stands over the settings where four rows of them have room under it.
+    int picture_height = card_picture_height;
     std::vector<CardFold> folds{}; // from left to right
     friend bool operator==(const CardContent&, const CardContent&) = default;
 };

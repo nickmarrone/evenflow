@@ -9,6 +9,7 @@
 // anew (MFX-2). So nothing hangs, whatever an effect was in the middle of.
 
 #include "note_effect.hpp"
+#include "notes_seen.hpp"
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -29,6 +30,9 @@ public:
     [[nodiscard]] bool empty() const noexcept EVENFLOW_REALTIME { return effects_.empty(); }
     // Sets those of its settings that a graph is not made for anew.
     void set(const EffectDevice& device) noexcept;
+
+    // What goes through the one of this Device, if it is one of them.
+    [[nodiscard]] std::optional<MidiEffectNotes> seen(DeviceId device) noexcept;
 
     // Audio thread.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
@@ -54,6 +58,10 @@ private:
         std::vector<double> values;
         std::unique_ptr<NoteEffect> effect;
         std::unique_ptr<NoteWriter> out;
+        std::unique_ptr<NotesSeen> seen_in = std::make_unique<NotesSeen>();
+        std::unique_ptr<NotesSeen> seen_out = std::make_unique<NotesSeen>();
+        std::unique_ptr<std::atomic<std::int32_t>> step =
+            std::make_unique<std::atomic<std::int32_t>>(-1); // or none
     };
     static constexpr std::size_t no_destination = static_cast<std::size_t>(-1);
 

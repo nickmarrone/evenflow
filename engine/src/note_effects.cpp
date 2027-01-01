@@ -47,6 +47,19 @@ void NoteEffects::set(const EffectDevice& device) noexcept
     }
 }
 
+std::optional<MidiEffectNotes> NoteEffects::seen(DeviceId device) noexcept
+{
+    const auto found = std::ranges::find(effects_, device, &Each::id);
+    if (found == effects_.end()) {
+        return std::nullopt;
+    }
+    const std::int32_t step = found->step->load(std::memory_order_relaxed);
+    return MidiEffectNotes{.in = found->seen_in->take(),
+                           .out = found->seen_out->take(),
+                           .step = step >= 0 ? std::optional(static_cast<std::size_t>(step))
+                                             : std::nullopt};
+}
+
 void NoteEffects::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME
 {
     for (const Each& each : effects_) {
@@ -84,6 +97,8 @@ void NoteEffects::take_over_from(NoteEffects& old) noexcept EVENFLOW_REALTIME
     }
     for (std::size_t n = 0; n < effects_.size(); ++n) {
         std::swap(effects_[n].effect, old.effects_[n].effect);
+        std::swap(effects_[n].seen_in, old.effects_[n].seen_in);
+        std::swap(effects_[n].seen_out, old.effects_[n].seen_out);
         effects_[n].out->take_over_from(*old.effects_[n].out);
     }
 }
@@ -94,6 +109,9 @@ void NoteEffects::clear() noexcept EVENFLOW_REALTIME
     for (Each& each : effects_) {
         each.effect->reset();
         each.out->forget();
+        each.seen_in->clear();
+        each.seen_out->clear();
+        each.step->store(-1, std::memory_order_relaxed);
     }
 }
 
@@ -105,6 +123,8 @@ std::span<const LiveMidiEvent> NoteEffects::run(std::span<const LiveMidiEvent> i
         for (Each& each : effects_) {
             each.effect->reset();
             each.out->forget();
+            each.seen_in->clear();
+            each.seen_out->clear();
         }
         for (std::size_t pitch = 0; pitch < held_.size(); ++pitch) {
             if (const Held& held = held_[pitch]; held.velocity != 0) {
@@ -133,8 +153,13 @@ std::span<const LiveMidiEvent> NoteEffects::run(std::span<const LiveMidiEvent> i
     for (Each& each : effects_) {
         each.out->begin_block();
         if (each.enabled) {
+            each.seen_in->follow(notes);
             each.effect->process(notes, time, each.values, *each.out);
             notes = each.out->events();
+            each.seen_out->follow(notes);
+            const auto step = each.effect->step();
+            each.step->store(step ? static_cast<std::int32_t>(*step) : -1,
+                             std::memory_order_relaxed);
         }
     }
     return notes;

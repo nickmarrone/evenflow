@@ -38,14 +38,16 @@ CardPlan card_plan(const CardContent& content, int height)
         plan.buttons = {x, top, content.buttons, inside};
         x += content.buttons + card_margin;
     }
-    if (content.picture > 0 && content.picture_always) {
+    // Over the settings, when they still have at least the rows of the least height.
+    const bool low = content.picture_height < card_picture_height;
+    const int under = inside - content.picture_height - card_margin;
+    const bool over = content.picture > 0 && (low || !content.picture_always)
+                      && under >= (low ? 4 * card_cell_height
+                                       : card_least_height - card_head_height - card_margin);
+    if (content.picture > 0 && content.picture_always && !over) {
         plan.picture = {x, top, content.picture, inside};
         x += content.picture + card_margin;
     }
-    // Over the settings, when they still have at least the rows of the least height.
-    const int under = inside - card_picture_height - card_margin;
-    const bool over = content.picture > 0 && !content.picture_always
-                      && under >= card_least_height - card_head_height - card_margin;
     std::size_t rows = rows_in(over ? under : inside);
     int columns = columns_of(content.settings, rows);
     const auto across = [](int count) { return count * (card_cell_width + card_margin); };
@@ -68,9 +70,9 @@ CardPlan card_plan(const CardContent& content, int height)
                                             / static_cast<std::size_t>(columns));
     }
     if (over) {
-        plan.picture = {x, top, across(columns) - card_margin, card_picture_height};
+        plan.picture = {x, top, across(columns) - card_margin, content.picture_height};
     }
-    const int settings_top = over ? top + card_picture_height + card_margin : top;
+    const int settings_top = over ? top + content.picture_height + card_margin : top;
     for (std::size_t n = 0; n < content.settings; ++n) {
         plan.settings.push_back(
             {x + static_cast<int>(n / rows) * (card_cell_width + card_margin),

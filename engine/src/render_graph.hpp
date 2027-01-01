@@ -1281,6 +1281,8 @@ public:
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
     [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // What the effect with that id lets its panel read of its sound (PEQ-7), as
+    // Engine::midi_effect_notes(). UI thread.
+    [[nodiscard]] std::optional<MidiEffectNotes> midi_effect_notes(DeviceId device) noexcept;
     // Engine::effect_sound(). UI thread.
     [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
                                                           std::span<float> into) noexcept;
