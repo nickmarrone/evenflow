@@ -60,6 +60,41 @@ TEST_CASE("A launch asked for shortly before its boundary is as ready as it can 
     CHECK(rig.player.playing() == ClipId{1});
 }
 
+TEST_CASE("After a block that was cut, the step for the next whole one is left as after any other",
+          "[engine][PERF-1][PERF-8][TMP-5]")
+{
+    // As where the tempo changes: what is left of the block is shorter than the next one.
+    Rig rig;
+    rig.play(200, [&](Tick now) { rig.launch(0, now); });
+    rig.play(slow_bar_blocks);
+    const std::array<std::uint32_t, 3> parts{block_frames - 20, 20, block_frames};
+    int in_cut_blocks = 0;
+    int after_them = 0;
+    for (int n = 0; n < 300; ++n) {
+        for (std::size_t part = 0; part < parts.size(); ++part) {
+            const TransportBlock block = rig.transport.process(parts[part]);
+            rig.player.follow_transport(block);
+            rig.player.begin_block(block, {.grid = rig.clips});
+            std::array<double, block_frames> left{};
+            std::array<double, block_frames> right{};
+            const int before = steps;
+            rig.player.render_audio({.grid = rig.clips}, left.data(), right.data(), parts[part],
+                                    fade_frames, block.rate().ticks_per_sample(), block_frames);
+            (part == 2 ? after_them : in_cut_blocks) += steps - before;
+            if (part == 0) {
+                continue; // no time in between
+            }
+            std::array<Stretcher*, 8> waiting{};
+            const std::size_t count = rig.player.steps_left(waiting);
+            for (Stretcher* const stretcher : std::span(waiting).first(count)) {
+                stretcher->do_step();
+            }
+        }
+    }
+    CHECK(after_them == 0);
+    CHECK(in_cut_blocks < 100); // only those that the last few frames need
+}
+
 TEST_CASE("Launches that are replaced or taken back leave no stretcher behind",
           "[engine][PERF-1][GRID-5]")
 {

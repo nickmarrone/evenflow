@@ -915,7 +915,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             skip_sides(track.place, frames, fade_frames);
             return;
         }
-        track.render_sound(bus.inputs, frames, fade_frames, pace);
+        track.render_sound(bus, frames, fade_frames, pace);
         fill_sides(track.place, track.chain, frames, fade_frames);
         block.sound_ready = true;
     };
@@ -1202,7 +1202,7 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
             if (!track.block.sound_ready) {
-                track.render_sound(bus.inputs, frames, fade_frames, pace);
+                track.render_sound(bus, frames, fade_frames, pace);
                 fill_sides(track.place, track.chain, frames, fade_frames);
                 track.block.sound_ready = true;
             }
@@ -1250,7 +1250,7 @@ void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept
     }
 }
 
-void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
+void TrackNode::render_sound(const MixBus& bus, std::size_t frames,
                              std::size_t fade_frames,
                              const Pace& pace) noexcept EVENFLOW_REALTIME
 {
@@ -1263,7 +1263,8 @@ void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
         return share.settled() && share.value() == 1.0;
     };
     if (!sums_tracks(kind)) {
-        playing.player.render_audio(all_clips(), left, right, frames, fade_frames, pace);
+        playing.player.render_audio(all_clips(), left, right, frames, fade_frames, pace,
+                                    bus.whole_frames);
         clip_delay.process({left, right}, frames, fade_frames);
         if (!is_whole(playing.clip_share)) {
             for (std::size_t n = 0; n < frames; ++n) {
@@ -1273,7 +1274,7 @@ void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
             }
         }
     }
-    playing.hardware.add_to(left, right, inputs, frames);
+    playing.hardware.add_to(left, right, bus.inputs, frames);
     const auto take_in = [&](double* to_left, double* to_right) noexcept EVENFLOW_REALTIME {
         add_inputs(place, to_left, to_right, frames);
         for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
@@ -1292,8 +1293,8 @@ void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
     take_in(in_left, in_right);
     if (recorded) {
         for (std::size_t n = 0; n < frames; ++n) {
-            block.brought[0][inputs.first + n] = static_cast<float>(in_left[n]);
-            block.brought[1][inputs.first + n] = static_cast<float>(in_right[n]);
+            block.brought[0][bus.inputs.first + n] = static_cast<float>(in_left[n]);
+            block.brought[1][bus.inputs.first + n] = static_cast<float>(in_right[n]);
         }
     }
     for (std::size_t n = 0; n < frames; ++n) {
