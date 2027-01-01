@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <utility>
 
@@ -65,6 +66,23 @@ std::string joined(const std::vector<std::string>& words, const char* between)
     return all;
 }
 
+// Each name once in lower case, and not for each comparison: there may be 100 000 sounds.
+std::vector<Item> by_name(std::vector<Item> all)
+{
+    std::vector<std::pair<std::string, std::size_t>> order;
+    order.reserve(all.size());
+    for (const Item& item : all) {
+        order.emplace_back(lower(item.name), order.size());
+    }
+    std::ranges::sort(order);
+    std::vector<Item> sorted;
+    sorted.reserve(all.size());
+    for (const auto& [name, place] : order) {
+        sorted.push_back(std::move(all[place]));
+    }
+    return sorted;
+}
+
 } // namespace
 
 BrowserModel::BrowserModel(BrowserLibrary& library, ProjectModels& models)
@@ -79,6 +97,9 @@ std::vector<Item> BrowserModel::list_sounds() const
 {
     std::vector<Item> all;
     for (const SoundIndex::Folder& folder : library_.sounds().folders()) {
+        const std::string top = engine::utf8(folder.path.filename());
+        std::filesystem::path in; // of the one before, which most are in too
+        std::string where = top;
         for (const SoundFile& file : *folder.files) {
             Item item{.name = engine::utf8(file.path.stem()),
                       .right = file.midi        ? "MIDI"
@@ -87,23 +108,21 @@ std::vector<Item> BrowserModel::list_sounds() const
                       .about = {},
                       .key = file.content,
                       .what = Sound{file.path, file.midi}};
-            const std::string inside =
-                engine::utf8(file.path.parent_path().lexically_relative(folder.path));
-            std::string where = engine::utf8(folder.path.filename());
-            if (inside != ".") {
-                where += " / " + inside;
+            if (std::filesystem::path now = file.path.parent_path(); now.native() != in.native()) {
+                const std::string inside = engine::utf8(now.lexically_relative(folder.path));
+                where = inside != "." ? top + " / " + inside : top;
+                in = std::move(now);
             }
             item.about = {file.midi ? "MIDI file"
                                     : minutes(file.seconds) + ", " + rate_text(file.sample_rate)
                                           + (file.channels == 1 ? ", mono" : ", stereo")
                                           + (file.bpm > 0.0 ? ", " + one_decimal(file.bpm) + " BPM"
                                                             : std::string()),
-                          std::move(where)};
+                          where};
             all.push_back(std::move(item));
         }
     }
-    std::ranges::stable_sort(all, {}, [](const Item& item) { return lower(item.name); });
-    return all;
+    return by_name(std::move(all));
 }
 
 std::vector<Item> BrowserModel::list_devices() const
@@ -127,8 +146,7 @@ std::vector<Item> BrowserModel::list_devices() const
     add("Instrument Stack", "Instrument", {.kind = Own::instrument_stack});
     add("CV level", "CV", {.kind = Own::cv_level});
     add("Clock", "CV", {.kind = Own::clock});
-    std::ranges::stable_sort(all, {}, [](const Item& item) { return lower(item.name); });
-    return all;
+    return by_name(std::move(all));
 }
 
 std::vector<Item> BrowserModel::list_plugins() const
@@ -146,8 +164,7 @@ std::vector<Item> BrowserModel::list_plugins() const
                        .key = std::string("plugin:") + word_of(plugin.format) + ":" + plugin.id,
                        .what = Plugin{plugin}});
     }
-    std::ranges::stable_sort(all, {}, [](const Item& item) { return lower(item.name); });
-    return all;
+    return by_name(std::move(all));
 }
 
 std::vector<Item> BrowserModel::list_presets() const
@@ -190,8 +207,7 @@ std::vector<Item> BrowserModel::list_presets() const
             all.back().about.push_back(joined(own.features, ", "));
         }
     }
-    std::ranges::stable_sort(all, {}, [](const Item& item) { return lower(item.name); });
-    return all;
+    return by_name(std::move(all));
 }
 
 std::vector<Item> BrowserModel::list_grooves() const
@@ -276,8 +292,7 @@ std::vector<Item> BrowserModel::list_media() const
                        .key = {},
                        .what = Media{std::move(places)}});
     }
-    std::ranges::stable_sort(all, {}, [](const Item& item) { return lower(item.name); });
-    return all;
+    return by_name(std::move(all));
 }
 
 std::vector<Item> BrowserModel::list(Section section) const
