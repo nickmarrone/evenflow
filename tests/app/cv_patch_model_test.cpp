@@ -488,6 +488,57 @@ TEST_CASE("A cable between two that can do both is switched from notes to CV and
     CHECK(rig.view().cables.front().signal == Signal::cv);
 }
 
+TEST_CASE("Every kind of module has the jacks that it should",
+          "[app][cv][TOOL-8][TOOL-9][TOOL-10][TOOL-11][TOOL-12][TOOL-13][TOOL-14][TOOL-15]"
+          "[TOOL-16][TOOL-17][TOOL-18][TOOL-19][TOOL-21][TOOL-23][TOOL-25][TOOL-27][TOOL-29]"
+          "[TOOL-30][TOOL-31][TOOL-36][TOOL-37][TOOL-54][TOOL-56][TOOL-57][TOOL-59][TOOL-60]"
+          "[TOOL-66][TOOL-67][TOOL-71]")
+{
+    struct Kind {
+        ModulatorKind kind;
+        std::string called;
+        std::vector<std::string> jacks;
+    };
+    const std::vector<Kind> kinds{
+        {Attenuverter{}, "ATT 1", {"Mix"}},
+        {Vca{}, "VCA 1", {"Mix"}},
+        {Rectifier{}, "REC 1", {"Input"}},
+        {Logic{}, "LOG 1", {"And"}},
+        {Compare{}, "CMP 1", {"A", "B", "A above B", "Not above"}},
+        {DivMult{}, "DIV 1", {"Gate"}},
+        {BernoulliGate{}, "BRN 1", {"Heads", "Tails"}},
+        {Noise{}, "NOI 1", {""}}, // the only one, which the strip calls Out
+        {Hold{}, "HLD 1", {"Input", "Gate"}},
+        {Slew{}, "SLW 1", {"Input"}},
+        {Quantizer{}, "QNT 1", {"Input"}},
+        {Segments::usual(), "SEG 1", {"Gate", "Rise", "Fall", "EOC"}},
+        {GateSequencer{}, "GSQ 1", {"Gate", "Velocity"}},
+        {NotesToCv{}, "NCV 1", {"Pitch", "Gate", "Velocity"}},
+        {Lfo{}, "LFO 1", {"Rise", "Fall", "EOC"}},
+        {Envelope{}, "ENV 1", {"Gate", "Rise", "Fall", "EOC"}},
+        {RandomModulator{}, "RND 1", {""}}};
+    Rig rig;
+    for (const Kind& each : kinds) {
+        const ModulatorId id = rig.add(each.kind);
+        const CvPatchModel::View view = rig.view();
+        const CvPatchModel::Card* const card = view.card(id);
+        REQUIRE(card != nullptr);
+        CHECK(card->name == each.called);
+        std::vector<std::string> there;
+        for (const auto& input : card->inputs) {
+            there.push_back(input.name);
+        }
+        for (const auto& output : card->outputs) {
+            there.push_back(output.name);
+        }
+        for (const std::string& jack : each.jacks) {
+            CAPTURE(each.called, jack, there);
+            CHECK(std::ranges::find(there, jack) != there.end());
+        }
+        CHECK_FALSE(card->outputs.empty());
+    }
+}
+
 TEST_CASE("The range of an output is chosen, but not that of a pitch", "[app][cv][TOOL-43]")
 {
     Rig rig;

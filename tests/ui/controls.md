@@ -380,13 +380,13 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Random notes are patched with cables, from Noise to the track |
+| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Every kind of module is in the menu, and its strip has its jacks and their ranges |
 | The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
 | The jacks with the keys: `Patch From` with the modules, `To <jack>` and `From <jack>` with `Invert`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
 | `Patch To`, and of a cable `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Show in Scope`, `Go to <module>` | A cable has a strength, and its menu leads to the other end and to the Scope |
 | `Carry Notes`, `Carry CV` of a cable | Random notes are patched with cables, from Noise to the track |
 | `Goes To` in the menu of a strip, with `<destination> strength`, `<destination> by octaves`, `Invert <destination>` and `Remove <destination>` | Where a module goes folds out of its strip |
-| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
+| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module is in the menu, and its strip has its jacks and their ranges |
 | `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
 | `Open <module>`, `Fold <module>`, `Go to <module>` beside the tabs, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `CV of the track`, `CV of the Project` (`Project`) | The CV of the Project is patched into that of a track |

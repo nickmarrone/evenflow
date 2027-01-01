@@ -641,61 +641,35 @@ TEST_CASE("The step that a row of gates is at is lit while it plays", "[ui][TOOL
     app.keep_picture("cv-gates-playing");
 }
 
-TEST_CASE("Every kind of module has a strip with its jacks, and a range for its outputs",
-          "[ui][TOOL-8][TOOL-9][TOOL-10][TOOL-11][TOOL-12][TOOL-13][TOOL-14][TOOL-15][TOOL-16]"
-          "[TOOL-17][TOOL-18][TOOL-19][TOOL-21][TOOL-23][TOOL-25][TOOL-27][TOOL-29][TOOL-30]"
-          "[TOOL-31][TOOL-36][TOOL-37][TOOL-43][TOOL-54][TOOL-56][TOOL-57][TOOL-59][TOOL-60]"
-          "[TOOL-66][TOOL-67][TOOL-71]")
+TEST_CASE("Every kind of module is in the menu, and its strip has its jacks and their ranges",
+          "[ui][TOOL-41][TOOL-43]")
 {
     AppWindow app;
     add_midi_track(app);
     show_modules(app);
     app.click({"Fill the window"});
-    struct Kind {
-        const char* name;
-        const char* called;
-        std::vector<const char*> jacks;
-    };
-    for (const Kind& kind : std::vector<Kind>{
-             {"Attenuverter", "ATT 1", {"Mix"}},
-             {"VCA", "VCA 1", {"Mix"}},
-             {"Rectifier", "REC 1", {"Input"}},
-             {"Logic", "LOG 1", {"And"}},
-             {"Compare", "CMP 1", {"A", "B", "A above B", "Not above"}},
-             {"Div / Mult", "DIV 1", {"Gate"}},
-             {"Bernoulli Gate", "BRN 1", {"Heads", "Tails"}},
-             {"Noise", "NOI 1", {"Out"}},
-             {"Hold", "HLD 1", {"Input", "Gate"}},
-             {"Slew", "SLW 1", {"Input"}},
-             {"Quantizer", "QNT 1", {"Input", "Out"}},
-             {"Keyframes", "KEY 1", {}},
-             {"Segments", "SEG 1", {"Gate", "Rise", "Fall", "EOC"}},
-             {"Gate Sequencer", "GSQ 1", {"Gate", "Velocity"}},
-             {"Notes to CV", "NCV 1", {"Pitch", "Gate", "Velocity"}},
-             {"LFO", "LFO 1", {"Rise", "Fall", "EOC"}},
-             {"Envelope", "ENV 1", {"Gate", "Rise", "Fall", "EOC"}},
-             {"Random", "RND 1", {"Out"}},
-         }) {
-        app.click({"+ CV module"});
-        app.pick({kind.name});
-        app.wait_for({"component:CV modules", kind.called});
-        const std::string called = kind.called;
-        for (const char* const name : kind.jacks) {
-            app.wait_for(jack(called + " " + name));
-        }
-        if (called == "NOI 1") {
-            app.click(jack("NOI 1 Out"));
-            app.pick({"Range", "0\u20138 V"});
-            app.click(jack("NOI 1 Out"));
-            app.pick({"Range", "Usual"});
-            app.pick_from_menu({"Edit", "Undo Change Output Range"});
-            app.pick_from_menu({"Edit", "Undo Change Output Range"});
-        }
-        app.keep_picture("cv-strip-" + called.substr(0, 3));
-        app.click({"button:" + called + " menu"});
-        app.pick({"Remove"});
-        app.wait_gone({"component:CV modules", called});
+    app.click({"+ CV module"});
+    const Look menu = app.look();
+    for (const char* const kind :
+         {"LFO", "Envelope", "Segments", "Keyframes", "Step sequencer", "Gate Sequencer",
+          "Div / Mult", "Bernoulli Gate", "Logic", "Compare", "Random", "Noise", "Hold",
+          "Attenuverter", "VCA", "Slew", "Rectifier", "Quantizer", "Follower", "Notes to CV",
+          "Hardware CV In", "Hardware CV Out"}) {
+        CAPTURE(kind);
+        CHECK(menu.find({std::string("menu item:") + kind}).size() == 1);
     }
+    // The jacks of every kind are checked at the model (cv_patch_model_test.cpp).
+    app.pick({"Compare"});
+    app.wait_for({"component:CV modules", "CMP 1"});
+    for (const char* const name : {"A", "B", "A above B", "Not above"}) {
+        CHECK(app.shows(jack(std::string("CMP 1 ") + name)));
+    }
+    add_module(app, "Noise", "NOI 1");
+    app.click(jack("NOI 1 Out"));
+    app.pick({"Range", "0\u20138 V"});
+    app.click(jack("NOI 1 Out"));
+    app.pick({"Range", "Usual"});
+    app.pick_from_menu({"Edit", "Undo Change Output Range"});
 }
 
 TEST_CASE("Where a module goes folds out of its strip", "[ui][TOOL-41][TOOL-45]")

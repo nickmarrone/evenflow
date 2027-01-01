@@ -236,39 +236,39 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`; `app/cv_patch_model_test.cpp` |
 | TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
 | TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`; `app/cv_patch_model_test.cpp` |
-| TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-37 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-36 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-10 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-11 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-37 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-36 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-10 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-11 | `engine/cv_holding_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`; its notes chosen on its strip: `ui/cv_view_test.cpp` |
-| TOOL-13 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-14 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-15 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-16 | `engine/cv_chance_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-17 | `engine/cv_chance_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-18 | `engine/cv_chance_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-13 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-14 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-15 | `engine/cv_mixing_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-16 | `engine/cv_chance_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-17 | `engine/cv_chance_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-18 | `engine/cv_chance_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-55 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-56 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-57 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-56 | `engine/gate_sequencer_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-57 | `engine/gate_sequencer_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-58 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-59 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-19 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-59 | `engine/gate_sequencer_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-19 | `engine/cv_holding_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-20 | `engine/cv_holding_test.cpp` |
-| TOOL-60 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-21 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-60 | `engine/cv_holding_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-21 | `engine/cv_keyframes_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-22 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-23 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-23 | `engine/cv_keyframes_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-24 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-25 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-25 | `engine/cv_keyframes_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-26 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-27 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-27 | `engine/cv_segments_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-28 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-29 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-30 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-31 | `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-29 | `engine/cv_segments_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-30 | `engine/cv_segments_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-31 | `engine/cv_segments_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-32 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-41 | `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-33 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
@@ -279,12 +279,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-63 | `app/scope_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-64 | `app/scope_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-66 | `engine/cv_lfo_test.cpp`, `engine/cv_envelope_test.cpp`, `engine/cv_segments_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-67 | `engine/cv_envelope_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-66 | `engine/cv_lfo_test.cpp`, `engine/cv_envelope_test.cpp`, `engine/cv_segments_test.cpp`, `app/cv_patch_model_test.cpp` |
+| TOOL-67 | `engine/cv_envelope_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-68 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-69 | `ui/cv_view_test.cpp` |
 | TOOL-70 | `engine/modulation_playback_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-71 | `engine/cv_random_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-71 | `engine/cv_random_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-72 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
