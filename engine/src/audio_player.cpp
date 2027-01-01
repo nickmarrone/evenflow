@@ -80,6 +80,9 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
         const double direct = voice.follow_speed(
             at_own_speed(voice.rate, plan.map.own_frames_per_tick_at(tick, voice.anchor_hint)),
             plan.map.own_frame_at(tick, voice.anchor_hint), fade_frames, read);
+        if (direct != 0.0) {
+            read = read_round(plan, size, read);
+        }
         const double gain = voice.next_gain(voice.rate);
         if (direct == 0.0 || direct == 1.0) {
             const double at = direct == 0.0 ? frame : read;
@@ -382,6 +385,18 @@ double interpolate(const float* data, std::ptrdiff_t size, double position) noex
                     * (p2 - p0
                        + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
                               + t * (3.0 * (p1 - p2) + p3 - p0)));
+}
+
+double read_round(const StretchPlan& plan, std::ptrdiff_t size, double read) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!plan.loop || (read >= 0.0 && read < static_cast<double>(size))) {
+        return read;
+    }
+    std::size_t hint = 0;
+    const double length = plan.map.own_frame_at(plan.loop_end_tick, hint)
+                          - plan.map.own_frame_at(plan.loop_start_tick, hint);
+    return read < 0.0 ? read + length : read - length;
 }
 
 double Voice::edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME

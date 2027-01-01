@@ -129,7 +129,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | FRZ-2 | `engine/freeze_test.cpp` |
 | FRZ-3 | `engine/freeze_test.cpp` |
 | FRZ-4 | `engine/freeze_test.cpp` |
-| FRZ-5 | `engine/freeze_test.cpp` |
+| FRZ-5 | `engine/freeze_test.cpp`, `engine/stretch_ahead_test.cpp` |
 | FRZ-6 | `app/freezer_test.cpp` |
 | FRZ-7 | `app/freezer_test.cpp` |
 | FRZ-8 | `engine/real_time_export_test.cpp` |
@@ -185,7 +185,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | PERF-21 | The benchmark `controller-mappings` |
 | PERF-22 | The benchmark `later-effects` |
 | PERF-23 | The benchmark `expressive-notes` |
-| PERF-24 | The benchmark `freezing` |
+| PERF-24 | The benchmark `freezing`, `engine/stretch_ahead_test.cpp` |
 | PERF-25 | The benchmark `browser-list` |
 | PERF-26 | `benchmarks/against_milestone.py`, which compares with milestone 4's engine |
 

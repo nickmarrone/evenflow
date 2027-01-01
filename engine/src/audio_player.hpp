@@ -42,6 +42,9 @@ struct StretchPlan {
     // Smooth: the factor the pitch is moved by (AUD-43), exactly 1
     // where there is no transposition. The stretchers are made for it.
     double pitch_scale = 1.0;
+    // Smooth: where a voice plays its source directly, its stretcher is not fed, and is got
+    // ready only once the tempo moves away (FRZ-5). Of what was rendered of a frozen track.
+    bool rests = false;
     // In Slices, where it is cut.
     std::shared_ptr<const SlicePlan> slices{};
 
@@ -153,6 +156,16 @@ struct Voice {
     std::size_t trim = 0;        // output frames still to drop (the start delay)
     bool lead_with_audio = false;
     bool sounded = false; // it has been rendered: `direct` below is set
+    // Where the plan lets its stretcher rest (StretchPlan::rests).
+    enum class Rest : std::uint8_t {
+        none,  // it is fed
+        rests, // it is not
+        wakes, // it is got ready to take over from direct play in `wakes_in` frames
+    };
+    Rest rest = Rest::none;
+    std::size_t wakes_in = 0;
+    std::size_t direct_for = 0; // so many frames that could have done without it
+    bool leaves_direct = false; // it has woken, and is heard alone once before direct play is
     // A stretched voice, in either mode, that runs at exactly its own speed
     // plays its source directly, whole frame by whole frame, so it is
     // bit-identical to the file (AUD-32). Moving in or out of that takes the
@@ -283,6 +296,12 @@ private:
 // beyond the data's ends count as the end frame, so the interpolation never
 // rings past them; positions outside the data are silent.
 [[nodiscard]] double interpolate(const float* data, std::ptrdiff_t size, double position) noexcept
+    EVENFLOW_REALTIME;
+
+// Where direct play reads the source of a clip that goes round, for `read` by
+// Voice::follow_speed(): that is up to half a frame beside the voice's place, which at either
+// end of a file of `size` frames can be outside it. There the loop's other end goes on.
+[[nodiscard]] double read_round(const StretchPlan& plan, std::ptrdiff_t size, double read) noexcept
     EVENFLOW_REALTIME;
 
 // Whether a stretched clip whose Anchors last `frames_per_tick` frames a tick

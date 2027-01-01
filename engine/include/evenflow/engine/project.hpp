@@ -180,6 +180,10 @@ struct AudioClip : ClipBasics {
     static constexpr int max_transpose = 48;
     static constexpr double max_detune_cents = 50.0;
 
+    // What was rendered of a frozen track: its stretcher rests while the tempo is the one that
+    // it was rendered at (FRZ-5). Never in the document.
+    bool stretcher_rests = false;
+
     // The media file, relative to the Project folder (PRJ-4).
     std::filesystem::path file;
     // The file's audio, held in memory so a launch never waits for the disk

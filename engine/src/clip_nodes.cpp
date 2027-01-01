@@ -122,7 +122,8 @@ AudioClipNode ClipCompiler::sound_of(const Track& track, const AudioClip& clip,
             .loop = loops,
             .loop_start_tick = static_cast<double>(loop_start),
             .loop_end_tick = static_cast<double>(loop_start + loop_length),
-            .pitch_scale = clip.sounding_pitch_scale()};
+            .pitch_scale = clip.sounding_pitch_scale(),
+            .rests = clip.stretcher_rests};
         if (clip.stretch_mode == StretchMode::slices && made.start_tick < made.end_tick) {
             made.slices = std::make_shared<const SlicePlan>(
                 slice(clip, made, frame_scale, played.frames(), played.sample_rate(),

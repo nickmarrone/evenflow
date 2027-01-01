@@ -51,7 +51,9 @@ void feed_ahead(Voice& voice, std::size_t frames, const Pace& pace) noexcept
 // Where the voice runs at exactly its own speed it plays its source directly
 // (AUD-32), crossfading to and from the stretcher's output over `fade_frames`
 // (Voice::direct). The stretcher is fed all the while, so it is ready the
-// moment the tempo moves away.
+// moment the tempo moves away. Only where the plan lets it rest (StretchPlan::rests) it is
+// not: then the source goes on at the tempo's speed until the stretcher is ready, always as
+// many frames later, whoever does its steps and when.
 void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
                          std::size_t fade_frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME;

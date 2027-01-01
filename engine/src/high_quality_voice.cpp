@@ -27,6 +27,13 @@ constexpr double taken_up_frames = 1.0;
 // The most pushes one render may make (a guard: a working stretcher needs a
 // handful per block, and a few more to fill up at the start).
 constexpr int max_pushes = 1024;
+// A stretcher that rested takes over after so many frames, in which the clip plays its source
+// at the tempo's speed, and so off its pitch. Its steps are spread over them, which is no more
+// of them than it takes when it plays: many tracks wake at once.
+constexpr std::size_t wakes_over = 7'200;
+constexpr std::size_t between_steps = 600;
+// Played directly for so long, it rests: not where a ramp only passes through its tempo.
+constexpr std::size_t rests_after = 48'000;
 
 double wrap_into_loop(const StretchPlan& plan, double tick) noexcept EVENFLOW_REALTIME
 {
@@ -162,7 +169,7 @@ NextInput fill_next(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
     // When that is heard: after the output put aside, and what is in the stretcher.
     const double ahead =
         static_cast<double>(engine.start_delay()) - static_cast<double>(voice.trim);
-    const std::size_t aside = stretcher.output_aside();
+    const std::size_t aside = stretcher.output_aside() + voice.wakes_in;
     const Pace::Then heard = pace.changes()
                                  ? pace.after(static_cast<double>(aside) + std::max(ahead, 0.0))
                                  : Pace::Then{.speed = pace.now()};
@@ -228,10 +235,10 @@ void leave_next_step(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
     }
 }
 
-// Fills the stretcher with what comes before the voice's tick and sets it to
-// drop its start delay: done when the Transport's speed is known, before the
-// voice's first render or in it.
-void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+// Fills the stretcher with what comes before tick `from`, where the voice is or will be
+// once it is heard, and sets it to drop its start delay: done when the Transport's
+// speed is known, before the voice's first render or in it.
+void prime(Voice& voice, double from, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
@@ -239,11 +246,12 @@ void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
     stretcher.drop_step();
     engine.reset();
 
-    voice.feed_frame = whole_frame(source_frame(plan, voice.tick));
-    voice.feed_offset = 0.0;
-    voice.feed_tick = voice.tick;
+    const double in_clip = wrap_into_loop(plan, from);
+    voice.feed_frame = whole_frame(source_frame(plan, in_clip));
+    voice.feed_offset = from - in_clip;
+    voice.feed_tick = from;
     voice.ratio = nominal_ratio(
-        voice, ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint));
+        voice, ticks_per_frame, plan.map.frames_per_tick_at(in_clip, voice.anchor_hint));
     engine.set_ratio(voice.ratio);
 
     voice.trim = engine.start_delay();
@@ -265,6 +273,97 @@ void prime(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
 void drop_start_delay(Voice& voice) noexcept EVENFLOW_REALTIME
 {
     voice.trim -= voice.stretcher->take_output(voice.trim).frames;
+}
+
+// Whether `voice`, at `tick`, plays its source directly.
+bool is_direct(const Voice& voice, double tick, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    std::size_t hint = voice.anchor_hint;
+    return plays_directly(*voice.plan, ticks_per_frame,
+                          voice.plan->map.own_frames_per_tick_at(tick, hint));
+}
+
+void rest(Voice& voice) noexcept EVENFLOW_REALTIME
+{
+    voice.stretcher->drop_step();
+    voice.ratio = 0.0;
+    voice.trim = 0;
+    voice.takes_up = false;
+    voice.rest = Voice::Rest::rests;
+}
+
+// Gets the stretcher of `voice`, which rests, ready for where the voice will be.
+void wake(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
+{
+    const auto over = static_cast<double>(wakes_over);
+    const Pace::Then then =
+        pace.changes() ? pace.after(over) : Pace::Then{.ticks = over * pace.now(), .speed = pace.now()};
+    voice.rest = Voice::Rest::wakes;
+    voice.wakes_in = wakes_over;
+    voice.leaves_direct = true;
+    voice.direct_for = 0;
+    voice.lead_with_audio = true;
+    prime(voice, voice.tick + static_cast<double>(voice.elapsed) * voice.rate + then.ticks, then.speed);
+}
+
+// After a block of `frames` frames: goes on with that, a step at a time. Each clip has
+// moments of its own for them. What is left at the end is done then.
+void go_on_waking(Voice& voice, std::size_t frames, const Pace& pace) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t moment = static_cast<std::size_t>(voice.clip) * 211 % between_steps;
+    const std::size_t at = wakes_over - voice.wakes_in + moment;
+    if (at / between_steps == (at - std::min(at, frames)) / between_steps) {
+        return;
+    }
+    while (voice.trim > 0 && voice.stretcher->output_ready() > 0) {
+        drop_start_delay(voice);
+    }
+    if (voice.trim > 0) {
+        leave_next_step(voice, pace);
+    }
+}
+
+// Renders `voice` while its stretcher rests or wakes: from its source, at the Transport's
+// speed. Returns for how many of `count` frames that was, and whether the clip ended.
+struct Rested {
+    std::size_t frames = 0;
+    bool finished = false;
+};
+Rested render_rested(Voice& voice, double* left, double* right, std::size_t count,
+                     const Pace& pace) noexcept EVENFLOW_REALTIME
+{
+    const StretchPlan& plan = *voice.plan;
+    const AudioData& audio = *voice.audio;
+    const float* source_left = audio.channel(0).data();
+    const float* source_right = audio.channel(audio.channel_count() - 1).data();
+    const auto size = voice.reads_nothing ? 0 : static_cast<std::ptrdiff_t>(audio.frames());
+    std::size_t hint = 0;
+    for (std::size_t n = 0; n < count; ++n, ++voice.elapsed) {
+        if (voice.rest == Voice::Rest::wakes && voice.wakes_in == 0) {
+            voice.rest = Voice::Rest::none;
+            return {.frames = n};
+        }
+        const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate;
+        if (!plan.loop && tick >= plan.end_tick) {
+            return {.frames = n, .finished = true};
+        }
+        const double in_clip = wrap_into_loop(plan, tick);
+        if (voice.rest == Voice::Rest::rests && voice.rate > 0.0
+            && !plays_directly(plan, voice.rate, plan.map.own_frames_per_tick_at(in_clip, hint))) {
+            wake(voice, pace.further(n));
+        }
+        const double gain = voice.next_gain(voice.rate);
+        double read = plan.map.own_frame_at(in_clip, hint) - voice.direct_phase;
+        if (voice.rest == Voice::Rest::rests) {
+            read = std::round(read);
+        } else {
+            --voice.wakes_in;
+        }
+        read = read_round(plan, size, read);
+        left[n] += gain * interpolate(source_left, size, read);
+        right[n] += gain * interpolate(source_right, size, read);
+    }
+    return {.frames = count};
 }
 
 } // namespace
@@ -293,6 +392,10 @@ void feed_ahead(Voice& voice, std::size_t frames, const Pace& pace) noexcept
     if (voice.stretcher == nullptr || voice.ratio == 0.0) {
         return;
     }
+    if (voice.rest == Voice::Rest::wakes) {
+        go_on_waking(voice, frames, pace);
+        return;
+    }
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
     if (stretcher.step_due() || stretcher.output_aside() != 0) {
@@ -316,7 +419,10 @@ bool prepare_high_quality(Voice& voice, std::size_t frames, const Pace& pace) no
     EVENFLOW_REALTIME
 {
     if (voice.ratio == 0.0) {
-        prime(voice, pace.now());
+        if (voice.plan->rests && is_direct(voice, voice.tick, pace.now())) {
+            return true; // it is not needed
+        }
+        prime(voice, voice.tick, pace.now());
         return false;
     }
     while (voice.trim > 0 && voice.stretcher->output_ready() > 0) {
@@ -348,8 +454,12 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     const auto size = voice.reads_nothing ? 0 : static_cast<std::ptrdiff_t>(audio.frames());
     std::size_t hint = 0; // the Anchors' segment at the frame heard
     const double ticks_per_frame = pace.now();
-    if (voice.ratio == 0.0) {
-        prime(voice, ticks_per_frame);
+    if (!voice.sounded && voice.ratio == 0.0 && plan.rests
+        && is_direct(voice, voice.tick, ticks_per_frame)) {
+        voice.rest = Voice::Rest::rests;
+    }
+    if (voice.ratio == 0.0 && voice.rest == Voice::Rest::none) {
+        prime(voice, voice.tick, ticks_per_frame);
     }
     if (!voice.sounded) {
         voice.sounded = true;
@@ -369,6 +479,11 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
 
     std::size_t n = 0;
     bool finished = false;
+    if (voice.rest != Voice::Rest::none) {
+        const Rested rested = render_rested(voice, left, right, count, pace);
+        n = rested.frames;
+        finished = rested.finished;
+    }
     int pushes = 0;
     while (n < count && !finished) {
         if (stretcher.output_ready() == 0) {
@@ -394,10 +509,15 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
             double sample_right = static_cast<double>(stretcher.out_right[i]);
             const double in_clip = wrap_into_loop(plan, tick);
             double read = 0.0;
-            const double direct = voice.follow_speed(
-                plays_directly(plan, voice.rate, plan.map.own_frames_per_tick_at(in_clip, hint)),
-                plan.map.own_frame_at(in_clip, hint), fade_frames, read);
+            const bool own_speed =
+                plays_directly(plan, voice.rate, plan.map.own_frames_per_tick_at(in_clip, hint));
+            const double direct =
+                voice.follow_speed(own_speed && !voice.leaves_direct,
+                                   plan.map.own_frame_at(in_clip, hint), fade_frames, read);
+            voice.leaves_direct = voice.leaves_direct && direct != 0.0;
+            voice.direct_for = own_speed && direct == 1.0 ? voice.direct_for + 1 : 0;
             if (direct != 0.0) {
+                read = read_round(plan, size, read);
                 const double direct_left = interpolate(source_left, size, read);
                 const double direct_right = interpolate(source_right, size, read);
                 if (direct == 1.0) {
@@ -420,6 +540,8 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
                                >= plan.end_tick;
     if (finished || at_end || (voice.fade_length != 0 && voice.fade_left == 0)) {
         clear_voice(voice);
+    } else if (plan.rests && voice.rest == Voice::Rest::none && voice.direct_for >= rests_after) {
+        rest(voice);
     }
 }
 
