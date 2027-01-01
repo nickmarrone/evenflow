@@ -245,6 +245,11 @@ add_executable(evenflow_tests
     engine/gate_effect_test.cpp
     engine/groove_playback_test.cpp
     engine/groove_test.cpp
+    engine/note_effects_test.cpp
+    engine/arpeggiator_test.cpp
+    engine/note_changers_test.cpp
+    engine/midi_effect_document_test.cpp
+    engine/midi_effect_playback_test.cpp
     engine/note_makers_test.cpp
     engine/note_odds_test.cpp
     engine/note_tools_test.cpp

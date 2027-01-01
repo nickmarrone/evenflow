@@ -127,8 +127,8 @@ TEST_CASE("A preset is saved from a plugin and loaded onto another, as one undo 
     CHECK(rig.gain(second) == -9.0);
 
     // As a device of its own.
-    REQUIRE(rig.presets.groups(true).empty());
-    auto groups = rig.presets.groups(false);
+    REQUIRE(rig.presets.groups(PresetsModel::Of::instruments).empty());
+    auto groups = rig.presets.groups(PresetsModel::Of::effects);
     std::erase_if(groups, [](const PresetsModel::Group& group) { return group.presets.empty(); });
     REQUIRE(groups.size() == 1);
     CHECK_THAT(groups[0].name, ContainsSubstring("(CLAP)"));
@@ -317,10 +317,14 @@ TEST_CASE("The presets that come with an effect are loaded and added, and stay a
     // Added, it is the preset and not the user's default.
     REQUIRE(rig.presets.load(subject, "Slapback") == "");
     REQUIRE(rig.presets.save_as_default(subject) == "");
-    const auto groups = rig.presets.groups(false);
+    const auto groups = rig.presets.groups(PresetsModel::Of::effects);
     CHECK(groups.size()
-          == static_cast<std::size_t>(std::ranges::count(engine::effect_types(), false,
-                                                         &engine::EffectType::instrument)));
+          == static_cast<std::size_t>(
+              std::ranges::count_if(engine::effect_types(), [](const engine::EffectType& type) {
+                  return !type.instrument && !type.notes;
+              })));
+    const auto of_notes = rig.presets.groups(PresetsModel::Of::midi_effects);
+    CHECK(std::ranges::count(of_notes, "Note length", &PresetsModel::Group::name) == 1);
     REQUIRE(rig.presets.add_built_in(rig.target(), "delay", "Slapback") == "");
     const engine::DeviceId added = rig.chain.view().effects.back().id;
     CHECK(effect(added).values[engine::DelaySetting::left_time] == 95.0);

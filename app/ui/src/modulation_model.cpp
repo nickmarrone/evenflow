@@ -140,7 +140,8 @@ std::string layer_of(const engine::Track& track, engine::DeviceId device)
     std::string name;
     engine::for_each_layer(track.devices, [&](const engine::StackDevice&,
                                               const engine::Layer& layer) {
-        if (!layer.devices.empty() && engine::id_of(layer.devices.front()) == device) {
+        if (const engine::Device* const plays = engine::instrument_in(layer.devices);
+            plays != nullptr && engine::id_of(*plays) == device) {
             name = layer.name + ": ";
         }
     });

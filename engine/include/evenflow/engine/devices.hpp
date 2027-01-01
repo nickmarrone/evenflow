@@ -588,7 +588,13 @@ void set_id(Device& device, DeviceId id) noexcept;
 [[nodiscard]] EffectDevice audio_input_of(const PitchGateDevice& device);
 
 [[nodiscard]] bool takes_instrument_position(const Device& device) noexcept;
-// Whether such a Device is in this chain. It is first.
+// A MIDI effect (MFX-1), which changes the notes of a MIDI Track on their way to its Instrument
+// and has no sound. They stand first in a chain, before the Instrument.
+[[nodiscard]] bool is_midi_effect(const Device& device) noexcept;
+// Where in this chain its Instrument is, or would be: after the MIDI effects.
+[[nodiscard]] std::size_t instrument_place(const std::vector<Device>& devices) noexcept;
+// The Instrument there; null without one.
+[[nodiscard]] const Device* instrument_in(const std::vector<Device>& devices) noexcept;
 [[nodiscard]] bool instrument_position_taken(const std::vector<Device>& devices) noexcept;
 
 // Throws std::invalid_argument, naming the setting, if one of the Device's

@@ -9,6 +9,7 @@
 // effect does to the sound is in built_in_effect.hpp.
 
 #include <evenflow/engine/effect_type.hpp>
+#include <evenflow/engine/scales.hpp>
 
 #include <array>
 #include <cstddef>
@@ -339,6 +340,133 @@ struct DistortionSpeaker {
     static constexpr std::size_t open_back = 2;
     static constexpr std::size_t tall_stack = 3;
     static constexpr std::size_t count = 4;
+};
+
+// The settings of Note Length (LEN-1).
+struct NoteLengthSetting {
+    static constexpr std::size_t unit = 0;         // what gives the length: one of these
+    static constexpr std::size_t by_note = 0;
+    static constexpr std::size_t by_time = 1;
+    static constexpr std::size_t by_share = 2;
+    static constexpr std::size_t note = 1;         // the place in the list, from 1/64
+    static constexpr std::size_t milliseconds = 2;
+    static constexpr std::size_t share = 3;        // percent of its own
+    static constexpr std::size_t at_release = 4;
+    static constexpr std::size_t count = 5;
+    // Which of lfo_cycle_words the first of the list is, and how many there are.
+    static constexpr std::size_t first_note = 1;
+    static constexpr std::size_t notes = 20;
+};
+
+// The settings of the Arpeggiator (ARP-1 to ARP-4).
+struct ArpeggiatorSetting {
+    static constexpr std::size_t order = 0; // one of these
+    static constexpr std::size_t up = 0;
+    static constexpr std::size_t down = 1;
+    static constexpr std::size_t up_and_down = 2;
+    static constexpr std::size_t down_and_up = 3;
+    static constexpr std::size_t as_played = 4;
+    static constexpr std::size_t together = 5;
+    static constexpr std::size_t random = 6;
+    static constexpr std::size_t walk = 7;
+    static constexpr std::size_t octaves = 1;
+    static constexpr std::size_t unit = 2; // what gives the rate: one of these
+    static constexpr std::size_t by_note = 0;
+    static constexpr std::size_t by_time = 1;
+    static constexpr std::size_t note = 3; // the place in the list, which lfo_cycle_words begin with
+    static constexpr std::size_t notes = 19;
+    static constexpr std::size_t milliseconds = 4;
+    static constexpr std::size_t gate = 5;  // percent of a step
+    static constexpr std::size_t swing = 6; // percent of two steps that the first has
+    static constexpr std::size_t repeats = 7;
+    static constexpr std::size_t hold = 8;
+    static constexpr std::size_t start_again = 9; // one of these
+    static constexpr std::size_t with_first_key = 0;
+    static constexpr std::size_t with_every_key = 1;
+    static constexpr std::size_t with_bar = 2;
+    static constexpr std::size_t pattern = 10; // whether there is one
+    static constexpr std::size_t steps = 11;   // of the pattern
+    // From here on the pattern's, these for each of its steps.
+    static constexpr std::size_t first_step = 12;
+    static constexpr std::size_t step_on = 0;
+    static constexpr std::size_t step_velocity = 1; // percent of the key's
+    static constexpr std::size_t step_octave = 2;
+    static constexpr std::size_t step_tie = 3; // the note before goes on through it
+    static constexpr std::size_t step_values = 4;
+    static constexpr std::size_t most_steps = 32;
+    static constexpr std::size_t count = first_step + most_steps * step_values;
+
+    [[nodiscard]] static constexpr std::size_t of_step(std::size_t step, std::size_t value) noexcept
+    {
+        return first_step + step * step_values + value;
+    }
+};
+
+// The settings by which Chord, Scale and Random have a Scale, from the one that each calls
+// `scale` on.
+struct EffectScaleSetting {
+    static constexpr std::size_t root = 0;
+    static constexpr std::size_t name = 1; // the place in named_scales(), or `own` behind them
+    static constexpr std::size_t own = 2;  // from here on, whether it has each pitch above the root
+    static constexpr std::size_t count = own + Scale::pitches;
+};
+// The Scale that they are; one chosen without a pitch has all.
+[[nodiscard]] Scale scale_of(std::span<const double> settings) noexcept;
+
+// The settings of Chord (CHD-1).
+struct ChordSetting {
+    static constexpr std::size_t in_scale = 0;
+    static constexpr std::size_t strum = 1; // ms from the first note to the last
+    static constexpr std::size_t direction = 2; // of that: 0 upward, 1 downward
+    // From here on these for each added note.
+    static constexpr std::size_t first_note = 3;
+    static constexpr std::size_t note_on = 0;
+    static constexpr std::size_t note_interval = 1; // semitones, or steps of the scale
+    static constexpr std::size_t note_velocity = 2; // percent of the key's
+    static constexpr std::size_t note_values = 3;
+    static constexpr std::size_t most_notes = 6;
+    static constexpr std::size_t scale = first_note + most_notes * note_values;
+    static constexpr std::size_t count = scale + EffectScaleSetting::count;
+
+    [[nodiscard]] static constexpr std::size_t of_note(std::size_t note, std::size_t value) noexcept
+    {
+        return first_note + note * note_values + value;
+    }
+};
+
+// The settings of Scale (SCA-1).
+struct ScaleSetting {
+    static constexpr std::size_t others = 0; // those beside it: 0 moved to it, 1 left out
+    static constexpr std::size_t transpose = 1;
+    static constexpr std::size_t transpose_first = 2; // before the scale, else after
+    static constexpr std::size_t scale = 3;
+    static constexpr std::size_t count = scale + EffectScaleSetting::count;
+};
+
+// The settings of Random (NRN-1).
+struct NoteRandomSetting {
+    static constexpr std::size_t pitch = 0; // the most, in semitones or steps of the scale
+    static constexpr std::size_t pitch_chance = 1; // percent
+    static constexpr std::size_t pitch_direction = 2; // one of these
+    static constexpr std::size_t upward = 0;
+    static constexpr std::size_t downward = 1;
+    static constexpr std::size_t both = 2;
+    static constexpr std::size_t in_scale = 3;
+    static constexpr std::size_t velocity = 4; // the most
+    static constexpr std::size_t velocity_direction = 5;
+    static constexpr std::size_t drop = 6; // percent
+    static constexpr std::size_t scale = 7;
+    static constexpr std::size_t count = scale + EffectScaleSetting::count;
+};
+
+// The settings of Velocity (NRN-2).
+struct VelocitySetting {
+    static constexpr std::size_t mode = 0; // 0 the curve, 1 always `value`
+    static constexpr std::size_t low = 1;
+    static constexpr std::size_t high = 2;
+    static constexpr std::size_t curve = 3; // percent: above 0 soft ones become harder
+    static constexpr std::size_t value = 4;
+    static constexpr std::size_t count = 5;
 };
 
 // The chorus's settings (CHO-1, FX-4, FX-10).

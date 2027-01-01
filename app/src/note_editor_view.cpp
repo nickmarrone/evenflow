@@ -186,6 +186,8 @@ void NoteEditorView::add_transforms(juce::PopupMenu& menu, juce::Point<int> at)
     add(velocities, "In a Line from the First to the Last",
         [](Model& m, const Target& t) { return m.draw_velocities(t); });
     menu.addSubMenu("Velocities", velocities);
+    menu.addSeparator();
+    add(menu, "Notes to Clip", [](Model& m, const Target& t) { return m.notes_to_clip(t); });
 }
 
 void NoteEditorView::add_odds(juce::PopupMenu& menu)

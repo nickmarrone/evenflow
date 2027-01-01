@@ -1787,6 +1787,26 @@ NoteEditorModel::Result NoteEditorModel::stretch(const Target& target, int times
     });
 }
 
+NoteEditorModel::Result NoteEditorModel::notes_to_clip(const Target& target)
+{
+    for (const engine::Track& track : session_.project().tracks()) {
+        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
+            const MidiClip* const clip = track.slots[scene].clip.midi();
+            if (clip == nullptr || clip->id != target.clip) {
+                continue;
+            }
+            if (engine::instrument_place(track.devices) == 0) {
+                return refused("The track has no MIDI effects.");
+            }
+            return work_on_clip(target, "Notes to Clip",
+                                [id = track.id, scene](engine::Project& project) {
+                                    project.notes_to_clip(id, scene);
+                                });
+        }
+    }
+    return refused("Only a clip in a Slot has another below it.");
+}
+
 NoteEditorModel::Result NoteEditorModel::make_legato(const Target& target)
 {
     return work(target, "Make Notes Legato", [](const MidiClip& clip, auto chosen) {

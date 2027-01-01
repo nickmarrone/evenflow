@@ -34,7 +34,7 @@ Project apart_from(const Project& beside)
 
 bool goes_on_midi_track(const Device& device)
 {
-    return takes_instrument_position(device);
+    return takes_instrument_position(device) || is_midi_effect(device);
 }
 
 char lower(char c) noexcept

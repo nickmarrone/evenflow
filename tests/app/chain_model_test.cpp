@@ -622,3 +622,89 @@ TEST_CASE("The filter's settings are shown with their choices and curves",
     CHECK(effect.settings[Setting::mix].value == 100.0);
     CHECK(effect.settings[Setting::mix].control.unit == "%");
 }
+
+TEST_CASE("MIDI effects are added before the Instrument, with one or without", "[app][MFX-1][MFX-6]")
+{
+    using evenflow::engine::EffectKind;
+    UtilityRig rig;
+    CHECK_FALSE(rig.chain.add_effect(rig.chain.view().target, EffectKind::note_length).empty());
+    CHECK(rig.chain.view().midi_effects == 0);
+
+    rig.session.grid().select_track(rig.midi);
+    const auto midi = rig.chain.view().target;
+    CHECK(rig.chain.add_effect(midi, EffectKind::note_length).empty());
+    CHECK(rig.chain.choose_instrument(midi, choice_of(Kind::recorder_instrument)).empty());
+    CHECK(rig.chain.add_effect(midi, EffectKind::utility).empty());
+    CHECK(rig.chain.add_effect(midi, EffectKind::note_length).empty());
+    auto view = rig.chain.view();
+    REQUIRE(view.effects.size() == 3);
+    CHECK(view.midi_effects == 2);
+    CHECK(view.effects[0].status.text == "Note length");
+    CHECK(view.effects[2].status.text == "Utility");
+    CHECK(view.instrument);
+
+    const auto first = view.effects[0].id;
+    CHECK(rig.chain.move_effect(midi, first, 1).empty());
+    CHECK(rig.chain.view().effects[1].id == first);
+    CHECK(rig.chain.remove_effect(midi, first).empty());
+    CHECK(rig.chain.view().midi_effects == 1);
+
+    // Another track's notes, before or after them.
+    CHECK_FALSE(rig.chain.set_midi_input_before_effects(midi, true).empty());
+    const auto other = rig.session.project().add_midi_track("Other");
+    CHECK(rig.chain.set_midi_input_track(midi, other).empty());
+    CHECK(rig.chain.set_midi_input_before_effects(midi, true).empty());
+    CHECK(rig.chain.view().midi_input.source.before_effects);
+}
+
+TEST_CASE("The card of a MIDI effect shows the settings that do something", "[app][UI-162]")
+{
+    using namespace evenflow::engine;
+    UtilityRig rig;
+    rig.session.grid().select_track(rig.midi);
+    const auto midi = rig.chain.view().target;
+    const auto shown = [&](EffectKind kind) {
+        std::vector<std::string> names;
+        for (const auto& effect : rig.chain.view().effects) {
+            if (effect.kind == kind) {
+                for (const std::size_t n : ChainModel::settings_shown(kind, effect.settings)) {
+                    names.push_back(effect.settings[n].name);
+                }
+            }
+        }
+        return names;
+    };
+    const auto set = [&](EffectKind kind, std::size_t setting, double value) {
+        for (const auto& effect : rig.chain.view().effects) {
+            if (effect.kind == kind) {
+                CHECK(rig.chain.set_effect_setting(midi, effect.id, setting, value).empty());
+            }
+        }
+    };
+    using Names = std::vector<std::string>;
+    for (const EffectKind kind : {EffectKind::note_length, EffectKind::velocity, EffectKind::random,
+                                  EffectKind::arpeggiator, EffectKind::chord}) {
+        REQUIRE(rig.chain.add_effect(midi, kind).empty());
+    }
+    CHECK(shown(EffectKind::note_length) == Names{"Length", "Note", "At Release"});
+    set(EffectKind::note_length, NoteLengthSetting::unit, NoteLengthSetting::by_share);
+    CHECK(shown(EffectKind::note_length) == Names{"Length", "Share", "At Release"});
+    CHECK(shown(EffectKind::velocity) == Names{"Mode", "Low", "High", "Curve"});
+    set(EffectKind::velocity, VelocitySetting::mode, 1.0);
+    CHECK(shown(EffectKind::velocity) == Names{"Mode", "Value"});
+    CHECK(shown(EffectKind::random).size() == NoteRandomSetting::scale);
+    set(EffectKind::random, NoteRandomSetting::in_scale, 1.0);
+    CHECK(shown(EffectKind::random).size() == NoteRandomSetting::scale + 2);
+    set(EffectKind::random, NoteRandomSetting::scale + EffectScaleSetting::name,
+        static_cast<double>(named_scales().size()));
+    CHECK(shown(EffectKind::random).size() == NoteRandomSetting::count);
+    // The pattern is in the picture.
+    CHECK(shown(EffectKind::arpeggiator)
+          == Names{"Order", "Octaves", "Rate In", "Rate", "Gate", "Swing", "Repeats", "Hold",
+                   "Start Again", "Pattern"});
+    set(EffectKind::arpeggiator, ArpeggiatorSetting::pattern, 1.0);
+    CHECK(shown(EffectKind::arpeggiator).back() == "Steps");
+    CHECK(shown(EffectKind::chord)
+          == Names{"In Scale", "Strum", "Strum Direction", "Note 1", "Note 1 Interval",
+                   "Note 1 Velocity", "Note 2", "Note 2 Interval", "Note 2 Velocity", "Note 3"});
+}

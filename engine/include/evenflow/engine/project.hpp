@@ -566,6 +566,8 @@ struct MidiInputSource {
     // track sends them (TRK-26). It hears them by its monitor, but *Auto* always does
     // *(proposed)*.
     std::optional<TrackId> track = {};
+    // Of those, what goes into that track's MIDI effects, in place of what they make (MFX-6).
+    bool before_effects = false;
 
     friend bool operator==(const MidiInputSource&, const MidiInputSource&) = default;
 };
@@ -1727,6 +1729,11 @@ public:
     // The same for a MIDI clip.
     const MidiClip& copy_midi_clip(TrackId from_track, std::size_t from_scene, TrackId to_track,
                                    std::size_t to_scene);
+    // Puts what the track's own MIDI effects make of the clip's notes (MFX-4) into a clip in the
+    // next empty Slot below it, or in a new Scene after the last without one; returns that
+    // Scene's position. Throws std::invalid_argument if the Slot holds no MIDI clip or the track
+    // has no such effect.
+    std::size_t notes_to_clip(TrackId track, std::size_t scene);
     // Copies the clip into the next empty Slot below it on its track; returns
     // that Scene's position, or nothing (and changes nothing) if there is none.
     std::optional<std::size_t> duplicate_clip(TrackId track, std::size_t scene);

@@ -50,6 +50,8 @@ private:
     std::vector<LayerId> layers_;
     // Those of them that a Layer Selector may keep from playing (STK-22).
     std::vector<LayerChoice> choices_;
+    // The MIDI effects of the innermost Layer that has some.
+    LayerNotes* behind_ = nullptr;
 };
 
 void GraphBuilder::TrackDevices::add(const PluginDevice& device)
@@ -81,6 +83,15 @@ void GraphBuilder::TrackDevices::add_sender(const EffectDevice& device)
 
 void GraphBuilder::TrackDevices::add(const EffectDevice& device)
 {
+    if (effect_type(device.effect).notes) {
+        // They stand first in their Layer: so those are its own.
+        if (layers_.empty() && node_.note_effects.empty()) {
+            node_.notes_before.prepare();
+        }
+        (layers_.empty() ? node_.note_effects : behind_->effects)
+            .add(device, of_.graph_.destinations_);
+        return;
+    }
     if (has_audio_) {
         into_->add(device, of_.from_.sample_rate, of_.graph_.destinations_,
                    of_.hardware_link(device, device));
@@ -114,6 +125,10 @@ void GraphBuilder::TrackDevices::add(const PitchGateDevice& device)
     if (node_.late_notes) {
         pitch_gate.late.push_back(node_.late_notes.get());
         selectors.add(node_.late_notes->needs);
+    }
+    if (behind_ != nullptr && !behind_->needs.empty()) {
+        pitch_gate.late.push_back(behind_);
+        selectors.add(behind_->needs);
     }
     for (const auto& heard : of_.graph_.heard_notes_) {
         const auto* const layer = std::get_if<LayerId>(&heard->input);
@@ -195,7 +210,12 @@ void GraphBuilder::TrackDevices::add(const StackDevice& device)
                 {.selector = stack.selector, .zone = device.layers[l].selector});
         }
         into_->choose_by(choices_);
+        LayerNotes* const outside = behind_;
+        if (instrument_place(device.layers[l].devices) > 0) {
+            behind_ = &of_.layer_notes(node_, through_, layers_, outside);
+        }
         add_all(device.layers[l].devices);
+        behind_ = outside;
         through_.pop_back();
         layers_.pop_back();
         if (limited) {

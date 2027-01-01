@@ -83,6 +83,17 @@ TEST_CASE("A card has its picture when it is tall enough", "[app][UI-81]")
     CHECK(tall.settings.front().y >= tall.picture.bottom());
 
     // One that is worked by its picture always has it.
+    // A low one keeps four rows under it, and is at their side where they have no room.
+    const CardContent pattern{
+        .settings = 11, .picture = 396, .picture_always = true, .picture_height = 92};
+    const CardPlan over = card_plan(pattern, 290);
+    CHECK(over.picture.height == 92);
+    CHECK(over.settings.front().y > over.picture.y + 92);
+    CHECK(over.width < 520);
+    check_plan(over, 290);
+    CHECK(card_plan(pattern, card_least_height).picture.width == 396);
+    check_plan(card_plan(pattern, card_least_height), card_least_height);
+
     const CardContent equaliser{.settings = 7, .picture = 400, .picture_always = true};
     CHECK(card_plan(equaliser, card_least_height).picture.width == 400);
     check_plan(card_plan(equaliser, card_least_height), card_least_height);

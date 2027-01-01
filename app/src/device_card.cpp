@@ -128,6 +128,16 @@ void DeviceCard::show_level(const MeterModel::View& level)
     }
 }
 
+void DeviceCard::show_notes(bool notes)
+{
+    if (notes_ != notes) {
+        notes_ = notes;
+        if (folded_) {
+            repaint();
+        }
+    }
+}
+
 juce::Rectangle<int> DeviceCard::content_area() const
 {
     return folded_ ? juce::Rectangle<int>() : getLocalBounds().withTrimmedTop(head_height);
@@ -194,6 +204,16 @@ void DeviceCard::paint(juce::Graphics& g)
                   parts::font(14.0F, parts::Weight::semi_bold), juce::Justification::centredLeft);
     const auto side = juce::Rectangle<float>(21.0F, 62.0F, 16.0F, area.getHeight() - 72.0F);
     const auto note_font = parts::font(look::smallest_text, parts::Weight::semi_bold);
+    if (!style.note && notes_) {
+        const auto light = area.withTop(62.0F).withHeight(10.0F).withSizeKeepingCentre(10.0F, 10.0F);
+        g.setColour(parts::to_juce(*notes_ ? look::meter : look::muted));
+        if (*notes_) {
+            g.fillEllipse(light);
+        } else {
+            g.drawEllipse(light.reduced(1.0F), 1.5F);
+        }
+        return;
+    }
     if (!style.note) {
         parts::paint_meter(g, side.reduced(2.0F, 0.0F), level_, true);
         return;

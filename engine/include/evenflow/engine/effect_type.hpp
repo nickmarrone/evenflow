@@ -34,7 +34,13 @@ enum class EffectKind : std::uint8_t {
     flanger,
     reverb,
     hardware_instrument,
-    hardware_effect
+    hardware_effect,
+    note_length,
+    arpeggiator,
+    chord,
+    scale,
+    random,
+    velocity
 };
 
 // One value of a list: how the document writes it, and how the panel shows it.
@@ -113,6 +119,9 @@ struct EffectType {
     bool hardware = false;
     // It takes the Instrument position, and is no effect in a list of those.
     bool instrument = false;
+    // A MIDI effect (MFX-1): it changes notes on their way to the Instrument, before which it
+    // stands, and has no sound.
+    bool notes = false;
 
     // Where the setting with this key is, if there is one.
     [[nodiscard]] std::optional<std::size_t> setting(std::string_view wanted) const noexcept;

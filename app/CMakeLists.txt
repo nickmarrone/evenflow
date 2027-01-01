@@ -202,6 +202,7 @@ if(EVENFLOW_WITH_JACK)
         src/device_card.cpp
         src/cv_jack.cpp
         src/cv_editors.cpp
+        src/midi_effect_pictures.cpp
         src/scope_window.cpp
         src/controller_map_view.cpp
         src/mapping_list.cpp

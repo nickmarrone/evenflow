@@ -28,22 +28,23 @@ public:
     // Whether what comes now has to wait, for its time or for what came before it.
     [[nodiscard]] bool holds() const noexcept EVENFLOW_REALTIME { return delay_ > 0 || size_ > 0; }
 
-    // `leave(message, frame)` is called for one that finds no room.
+    // `ticks`: how long a note that starts is. `leave(message, frame, ticks)` is called for one
+    // that finds no room.
     template <typename Leave>
-    void add(const MidiMessage& message, std::uint32_t frame, const Leave& leave) noexcept
+    void add(const MidiMessage& message, std::uint32_t frame, double ticks, const Leave& leave) noexcept
         EVENFLOW_REALTIME
     {
         if (size_ == capacity) {
-            leave(waiting_[first_].message, frame);
+            leave(waiting_[first_].message, frame, waiting_[first_].ticks);
             drop_first();
         }
         const std::int64_t due = std::max(now_ + frame + delay_, last_);
-        waiting_[(first_ + size_) % capacity] = {.due = due, .message = message};
+        waiting_[(first_ + size_) % capacity] = {.due = due, .message = message, .ticks = ticks};
         ++size_;
         last_ = due;
     }
 
-    // At the end of a block of `frames` frames: calls `leave(message, frame)` for all that is
+    // At the end of a block of `frames` frames: calls `leave(message, frame, ticks)` for all that is
     // due in it, in order.
     template <typename Leave>
     void leave_until(std::uint32_t frames, const Leave& leave) noexcept EVENFLOW_REALTIME
@@ -52,7 +53,7 @@ public:
         while (size_ > 0 && waiting_[first_].due < end) {
             const Waiting& next = waiting_[first_];
             leave(next.message,
-                  static_cast<std::uint32_t>(std::max<std::int64_t>(0, next.due - now_)));
+                  static_cast<std::uint32_t>(std::max<std::int64_t>(0, next.due - now_)), next.ticks);
             drop_first();
         }
         now_ = end;
@@ -64,6 +65,7 @@ private:
     struct Waiting {
         std::int64_t due = 0; // on its own count of frames
         MidiMessage message{};
+        double ticks = 0.0;
     };
 
     void drop_first() noexcept EVENFLOW_REALTIME

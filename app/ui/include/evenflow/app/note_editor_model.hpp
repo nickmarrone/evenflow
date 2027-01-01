@@ -452,6 +452,9 @@ public:
     // `times` / `parts` as long, from the first of the selected notes on; or the whole clip.
     Result stretch(const Target& target, int times, int parts);
     Result make_legato(const Target& target);
+    // What the MIDI effects of the clip's track make of it, as a clip of its own in the next
+    // empty Slot below it (MFX-4).
+    Result notes_to_clip(const Target& target);
     Result set_lengths(const Target& target, Tick length);
     Result change_velocities(const Target& target, int percent, int more);
     // Along a line from one value to another; without them from the first note's to the last's.

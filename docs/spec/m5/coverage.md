@@ -105,21 +105,21 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| MFX-1 | Not built yet: T23 |
-| MFX-2 | Not built yet: T23 |
-| MFX-3 | Not built yet: T23 |
-| MFX-4 | Not built yet: T23 |
-| MFX-5 | Not built yet: T23 |
-| MFX-6 | Not built yet: T23 |
-| ARP-1 | Not built yet: T24 |
-| ARP-2 | Not built yet: T24 |
-| ARP-3 | Not built yet: T24 |
-| ARP-4 | Not built yet: T24 |
-| CHD-1 | Not built yet: T25 |
-| SCA-1 | Not built yet: T25 |
-| LEN-1 | Not built yet: T23 |
-| NRN-1 | Not built yet: T25 |
-| NRN-2 | Not built yet: T25 |
+| MFX-1 | `engine/midi_effect_document_test.cpp`, `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
+| MFX-2 | `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp` |
+| MFX-3 | `engine/note_effects_test.cpp` |
+| MFX-4 | `engine/midi_effect_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/chain_view_test.cpp` |
+| MFX-5 | Not built yet: T35 |
+| MFX-6 | `engine/midi_effect_playback_test.cpp`, `engine/midi_effect_document_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
+| ARP-1 | `engine/arpeggiator_test.cpp` |
+| ARP-2 | `engine/arpeggiator_test.cpp` |
+| ARP-3 | `engine/arpeggiator_test.cpp` |
+| ARP-4 | `engine/arpeggiator_test.cpp` |
+| CHD-1 | `engine/note_changers_test.cpp` |
+| SCA-1 | `engine/note_changers_test.cpp` |
+| LEN-1 | `engine/note_effects_test.cpp`, `engine/midi_effect_playback_test.cpp` |
+| NRN-1 | `engine/note_changers_test.cpp` |
+| NRN-2 | `engine/note_changers_test.cpp` |
 
 ## Freeze and bounce
 
@@ -197,7 +197,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-159 | `ui/controller_map_test.cpp` |
 | UI-160 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-161 | `ui/note_editor_test.cpp`; *Groove* comes with T17 and T18, Pressure and Slide with T36 |
-| UI-162 | Not built yet: T26 |
+| UI-162 | `app/chain_model_test.cpp`, `engine/midi_effect_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | Not built yet: T29 |
 | UI-165 | Not built yet: T32 |

@@ -33,6 +33,7 @@ namespace evenflow::engine {
 
 class InstrumentNotes;
 class PitchGateVoices;
+class TakenNotes;
 
 // Where a MIDI Track sends its notes: an index into the device's MIDI output
 // ports (DeviceConnections::midi_outputs) and a channel from 0, as on the wire; or the
@@ -67,7 +68,9 @@ public:
     void begin_block() noexcept EVENFLOW_REALTIME { size_ = 0; }
     // `voice` is the note's among those of the track, if it has one.
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                 NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
+                 NoteVoices::Place voice = {}, double ticks = 0.0) noexcept EVENFLOW_REALTIME;
+    // Whether a note that starts finds room.
+    [[nodiscard]] bool has_room() const noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
@@ -97,8 +100,24 @@ private:
 struct TrackInstrument {
     TrackId track{};
     InstrumentNotes* notes = nullptr;
+    // Or, in place of an Instrument, the MIDI effects of a Layer, which play what is behind
+    // them (MFX-1).
+    TakenNotes* taken = nullptr;
+    // It stands behind some: from here it is only told of ends, those of notes that started
+    // before they were there.
+    bool behind_effects = false;
     std::vector<NoteZones> through{};
     std::vector<LayerId> layers{}; // those Layers, in the same order
+
+    // Whether it is given notes from here.
+    [[nodiscard]] bool plays() const noexcept EVENFLOW_REALTIME { return !behind_effects; }
+    [[nodiscard]] bool note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                               std::uint8_t velocity, std::uint32_t frame,
+                               std::optional<NoteVoices::Place> voice, double tune,
+                               double ticks) const noexcept EVENFLOW_REALTIME;
+    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                  std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
+    void control(const MidiMessage& message, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
 };
 
 // The voices of a pitch and gate device, and the zones of the Layers it is in. With
@@ -109,6 +128,8 @@ struct TrackVoices {
     std::vector<NoteZones> through{};
     NoteTape* waiting = nullptr;
     std::vector<LayerId> layers{}; // those Layers, in the same order
+    // As a TrackInstrument's: then it is told of nothing from here.
+    bool behind_effects = false;
 
     void begin_block() const noexcept EVENFLOW_REALTIME;
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
@@ -147,7 +168,8 @@ public:
     // `source` does not play does nothing.
     // `tune` is how far above the pitch it is, in semitones, for what can play that.
     void note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                 const NoteOutputs& out, double tune = 0.0) noexcept EVENFLOW_REALTIME;
+                 const NoteOutputs& out, double tune = 0.0,
+                 double ticks = 0.0) noexcept EVENFLOW_REALTIME;
     void note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
                   const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
@@ -169,7 +191,7 @@ private:
     // Notes of an Instrument that `out` no longer holds are let go of: it plays
     // no more. False if it has no room for the note.
     [[nodiscard]] bool send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                               std::optional<NoteVoices::Place> voice,
+                               std::optional<NoteVoices::Place> voice, double tune, double ticks,
                                const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
     void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const noexcept
         EVENFLOW_REALTIME;
@@ -256,8 +278,9 @@ public:
 
     // The clips' notes, in the order of their frames, which leave as late as `waiting` says.
     // While the clips rest they are dropped.
-    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME;
+    // `ticks`: how long it is.
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                 double ticks) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool clips_rest() const noexcept EVENFLOW_REALTIME { return clips_rest_; }
@@ -267,10 +290,11 @@ public:
 
 private:
     // What of the clips leaves now, on `frame`.
-    void leave(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
-    // Whether it waits instead.
-    [[nodiscard]] bool waits(const MidiMessage& message, std::uint32_t frame) noexcept
+    void leave(const MidiMessage& message, std::uint32_t frame, double ticks) noexcept
         EVENFLOW_REALTIME;
+    // Whether it waits instead.
+    [[nodiscard]] bool waits(const MidiMessage& message, std::uint32_t frame,
+                             double ticks = 0.0) noexcept EVENFLOW_REALTIME;
     // The other sources' events up to `frame`, that one included.
     void others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void made_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;

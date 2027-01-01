@@ -110,6 +110,14 @@ private:
     // The same for Layers and modules, and then where their notes go.
     void link_heard_notes();
     void link_layers(HeardNotes& notes);
+    // The MIDI effects of a Layer of the track, the last of `layers`, to be filled, inside those
+    // of `outside` if not null; and what is behind each.
+    LayerNotes& layer_notes(TrackNode& node, const std::vector<NoteZones>& through,
+                            const std::vector<LayerId>& layers, LayerNotes* outside);
+    void link_layer_notes();
+    // Whether a way through `layers`, from the one at `from` on, leads through MIDI effects.
+    [[nodiscard]] bool past_effects(const std::vector<LayerId>& layers, std::size_t from,
+                                    std::size_t to) const;
     // Finds the tracks that notes go to and come from (TRK-26), and in which order the
     // tracks play theirs.
     void route_notes();

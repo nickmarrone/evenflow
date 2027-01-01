@@ -1,49 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-#include <evenflow/engine/scales.hpp>
+#include "scale_table.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
-#include <initializer_list>
 
 namespace evenflow::engine {
 
 namespace {
-
-constexpr std::uint16_t of(std::initializer_list<int> semitones)
-{
-    unsigned steps = 0;
-    for (const int above : semitones) {
-        steps |= 1U << above;
-    }
-    return static_cast<std::uint16_t>(steps);
-}
-
-constexpr std::array scales{
-    NamedScale{"Major", of({0, 2, 4, 5, 7, 9, 11})},
-    NamedScale{"Minor", of({0, 2, 3, 5, 7, 8, 10})},
-    NamedScale{"Harmonic minor", of({0, 2, 3, 5, 7, 8, 11})},
-    NamedScale{"Melodic minor", of({0, 2, 3, 5, 7, 9, 11})},
-    NamedScale{"Dorian", of({0, 2, 3, 5, 7, 9, 10})},
-    NamedScale{"Phrygian", of({0, 1, 3, 5, 7, 8, 10})},
-    NamedScale{"Lydian", of({0, 2, 4, 6, 7, 9, 11})},
-    NamedScale{"Mixolydian", of({0, 2, 4, 5, 7, 9, 10})},
-    NamedScale{"Locrian", of({0, 1, 3, 5, 6, 8, 10})},
-    NamedScale{"Major pentatonic", of({0, 2, 4, 7, 9})},
-    NamedScale{"Minor pentatonic", of({0, 3, 5, 7, 10})},
-    NamedScale{"Blues", of({0, 3, 5, 6, 7, 10})},
-    NamedScale{"Whole tone", of({0, 2, 4, 6, 8, 10})},
-    NamedScale{"Diminished, half step first", of({0, 1, 3, 4, 6, 7, 9, 10})},
-    NamedScale{"Diminished, whole step first", of({0, 2, 3, 5, 6, 8, 9, 11})},
-    NamedScale{"Phrygian dominant", of({0, 1, 4, 5, 7, 8, 10})},
-    NamedScale{"Double harmonic", of({0, 1, 4, 5, 7, 8, 11})},
-    NamedScale{"Hungarian minor", of({0, 2, 3, 6, 7, 8, 11})},
-    NamedScale{"Chromatic", Scale::all_steps},
-};
-
-constexpr std::array<std::string_view, Scale::pitches> roots{
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
 constexpr int highest = MidiNote::max_pitch;
 
@@ -51,14 +15,14 @@ constexpr int highest = MidiNote::max_pitch;
 
 std::span<const NamedScale> named_scales() noexcept
 {
-    return scales;
+    return scale_table;
 }
 
 std::string scale_name(const Scale& scale)
 {
-    const std::string root(roots.at(scale.root));
-    const auto named = std::ranges::find(scales, scale.steps, &NamedScale::steps);
-    if (named != scales.end()) {
+    const std::string root(scale_roots.at(scale.root));
+    const auto named = std::ranges::find(scale_table, scale.steps, &NamedScale::steps);
+    if (named != scale_table.end()) {
         return root + " " + std::string(named->name);
     }
     const int others = std::popcount(scale.steps) - (scale.has(scale.root) ? 1 : 0);

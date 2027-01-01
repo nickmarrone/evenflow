@@ -317,11 +317,8 @@ TimelineModel::voltages(std::size_t track, const std::vector<engine::CvOutput>& 
         voltages.push_back({name, output != outputs.end() ? engine_.cv_volts(output->channel)
                                                           : std::nullopt});
     };
-    if (row.devices.empty()) {
-        return voltages;
-    }
-    // One that makes notes into CV stands first, and leaves the track silent.
-    if (const auto* const gate = std::get_if<engine::PitchGateDevice>(&row.devices.front())) {
+    // One that makes notes into CV leaves the track silent.
+    if (const auto* const gate = std::get_if<engine::PitchGateDevice>(engine::instrument_in(row.devices))) {
         add("pitch", gate->voices.front().pitch);
         add("gate", gate->voices.front().gate);
     }

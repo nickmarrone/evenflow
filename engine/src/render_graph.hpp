@@ -110,6 +110,8 @@
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
 #include "strip_gains.hpp"
+#include "note_effects.hpp"
+#include "taken_notes.hpp"
 #include "track_notes.hpp"
 #include "track_player.hpp"
 
@@ -224,6 +226,41 @@ struct HeardNotes final : SourceFeed {
     std::bitset<MidiNote::max_pitch + 1U> ended{};
     bool dealt = false; // in this device block
 
+    void feed() noexcept EVENFLOW_REALTIME override;
+};
+
+// The MIDI effects of a Layer (MFX-1). They take what gets past its zones, and play what is
+// behind them in the Layer. Like HeardNotes they do so once a device block: before the
+// modulation runs, or else once all that they need of it is known.
+struct LayerNotes final : SourceFeed {
+    LayerNotes(RenderGraph& in, TrackNode& of, LayerId at) : graph(in), track(of), layer(at)
+    {
+        taken.prepare();
+    }
+
+    RenderGraph& graph;
+    TrackNode& track;
+    LayerId layer;
+    // As those of a TrackInstrument, this Layer the last of them.
+    std::vector<NoteZones> through;
+    std::vector<LayerId> layers;
+    NoteEffects effects;
+    TakenNotes taken;
+    // What is behind them, with the zones from there in, and what sounds in it.
+    std::vector<TrackInstrument> instruments;
+    std::vector<TrackVoices> voices;
+    std::bitset<MidiNote::max_pitch + 1U> sounding{};
+    std::vector<SourceFeed*> late;
+    DestinationValues::Needs needs;
+    bool dealt = false;
+    // They came with an edit: the voices behind them have what was played before.
+    bool fresh = true;
+
+    // By which an Instrument tells their notes from others', those of a cable to the Layer too.
+    [[nodiscard]] TrackId player() const noexcept EVENFLOW_REALTIME
+    {
+        return TrackId{static_cast<std::uint64_t>(layer) | (std::uint64_t{1} << 63U)};
+    }
     void feed() noexcept EVENFLOW_REALTIME override;
 };
 
@@ -362,6 +399,10 @@ struct TrackPlaying {
     NotePreviews previews;
     WaitingNotes waiting; // its clips' notes, while it is played live (LAT-8)
     TrackNotes notes;
+    // With MIDI effects before its Instrument, `notes` are those they make, and these are what
+    // goes into them.
+    TrackNotes notes_in;
+    bool with_effects = false;
     // A voice for each of those notes (VOX-1), which per-voice Sources go by.
     NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
@@ -508,6 +549,17 @@ struct TrackNode {
     InputMonitor midi_monitor = InputMonitor::automatic;
     // The notes it sends in a block, if any track takes them.
     NoteTape notes_sent;
+    // Its own MIDI effects (MFX-1), and what goes into them. Whether what it takes from
+    // `notes_from` is that (MFX-6).
+    NoteEffects note_effects;
+    NoteTape notes_before;
+    bool takes_before = false;
+    [[nodiscard]] std::span<const LiveMidiEvent> taken_notes() const noexcept EVENFLOW_REALTIME
+    {
+        return takes_before && !notes_from->note_effects.empty()
+                   ? notes_from->notes_before.events()
+                   : notes_from->notes_sent.events();
+    }
     // Null where the notes are known as the block begins.
     std::unique_ptr<LateNotes> late_notes;
     // A MIDI Track's Instrument, or its Instrument Stack, then the effects (TRK-1). A
@@ -1229,6 +1281,8 @@ public:
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
     [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // What the effect with that id lets its panel read of its sound (PEQ-7), as
+    // Engine::midi_effect_notes(). UI thread.
+    [[nodiscard]] std::optional<MidiEffectNotes> midi_effect_notes(DeviceId device) noexcept;
     // Engine::effect_sound(). UI thread.
     [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
                                                           std::span<float> into) noexcept;
@@ -1371,6 +1425,7 @@ public:
 
     // For HeardNotes::feed().
     void deal_heard(HeardNotes& notes) noexcept EVENFLOW_REALTIME;
+    void deal_layer(LayerNotes& notes) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
@@ -1507,6 +1562,10 @@ private:
     void press_gate(const GateLink& link, std::size_t first, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     std::vector<std::unique_ptr<HeardNotes>> heard_notes_;
+    std::vector<std::unique_ptr<LayerNotes>> layer_notes_; // the outer ones first
+    [[nodiscard]] NoteTime note_time() const noexcept EVENFLOW_REALTIME;
+    void end_layer_notes(LayerNotes& notes, std::span<const TrackInstrument> instruments,
+                         std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void play_heard(HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
                     std::uint8_t pitch, std::uint8_t velocity, double tune) noexcept
         EVENFLOW_REALTIME;

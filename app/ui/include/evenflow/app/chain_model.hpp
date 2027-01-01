@@ -316,6 +316,12 @@ public:
     };
 
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
+    using MidiNotesView = engine::MidiEffectNotes;
+    // Which of a built-in effect's settings its card shows as controls, as those are set: not
+    // those that do nothing now, nor what its picture shows.
+    [[nodiscard]] static std::vector<std::size_t>
+    settings_shown(engine::EffectKind kind, const std::vector<EffectSettingView>& settings);
+
     struct EffectView {
         engine::DeviceId id{};
         InstrumentStatus status;
@@ -339,6 +345,8 @@ public:
         // In its state B, not A (DEV-1).
         bool in_b = false;
         std::optional<HardwareView> hardware = std::nullopt; // of a Hardware Effect
+        // Of a MIDI effect: the notes that go through it (UI-162).
+        std::optional<MidiNotesView> notes = std::nullopt;
     };
 
     // One Layer of the Stack shown, with its strip (STK-10).
@@ -448,7 +456,10 @@ public:
         // Audio effects follow the Instrument on a MIDI Track, so one with no
         // Instrument takes none (TRK-1); an Audio Track always does.
         bool takes_effects = false;
+        // The first `midi_effects` of them are MIDI effects, which stand before the Instrument
+        // (MFX-1) and are there where one can be.
         std::vector<EffectView> effects;
+        std::size_t midi_effects = 0;
         // Inside a Stack: the way back out, and the Stack whose Layer's chain is
         // shown in place of the track's (UI-32). The path is empty for the track's
         // own chain.
@@ -790,6 +801,8 @@ public:
     std::string set_midi_input_track(const Target& target, engine::TrackId from);
     [[nodiscard]] std::vector<TrackChoice> midi_input_tracks(const Target& target) const;
     // When it is heard: while the track is selected, always or never.
+    // Whether another track's notes are taken before its MIDI effects (MFX-6).
+    std::string set_midi_input_before_effects(const Target& target, bool before);
     std::string set_midi_monitor(const Target& target, engine::InputMonitor monitor);
     std::string set_placed_as_heard(const Target& target, bool as_heard);
 
@@ -877,6 +890,8 @@ private:
     // Why the target's chain takes no Instrument; empty if it does.
     [[nodiscard]] static std::string instrument_refused(const engine::Track& track,
                                                         engine::LayerId layer);
+    [[nodiscard]] static std::string midi_effects_refused(const engine::Track& track,
+                                                          engine::LayerId layer);
     // Those from one end of the selection to the other, if both are in the chain.
     [[nodiscard]] std::vector<engine::DeviceId>
     selected_in(const std::vector<engine::Device>& chain) const;

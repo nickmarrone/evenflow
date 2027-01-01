@@ -225,9 +225,28 @@ bool takes_instrument_position(const Device& device) noexcept
     return std::holds_alternative<PitchGateDevice>(device);
 }
 
+bool is_midi_effect(const Device& device) noexcept
+{
+    const auto* const effect = std::get_if<EffectDevice>(&device);
+    return effect != nullptr && effect_type(effect->effect).notes;
+}
+
+std::size_t instrument_place(const std::vector<Device>& devices) noexcept
+{
+    return static_cast<std::size_t>(std::ranges::find_if_not(devices, is_midi_effect)
+                                    - devices.begin());
+}
+
+const Device* instrument_in(const std::vector<Device>& devices) noexcept
+{
+    const std::size_t place = instrument_place(devices);
+    return place < devices.size() && takes_instrument_position(devices[place]) ? &devices[place]
+                                                                               : nullptr;
+}
+
 bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 {
-    return !devices.empty() && takes_instrument_position(devices.front());
+    return instrument_in(devices) != nullptr;
 }
 
 void check_settings(const Device& device)
@@ -293,9 +312,18 @@ void check_settings(const Device& device)
                 if (stack->role == StackRole::effect) {
                     throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
                 }
-                if (&inner != &layer.devices.front()) {
+                if (&inner != instrument_in(layer.devices)) {
                     throw std::invalid_argument(
-                        "Project: a Layer has one Instrument, first in its chain");
+                        "Project: a Layer has one Instrument, before its effects");
+                }
+            }
+            if (is_midi_effect(inner)) {
+                if (stack->role == StackRole::effect) {
+                    throw std::invalid_argument("Project: an Effect Stack holds no MIDI effects");
+                }
+                if (&inner >= layer.devices.data() + instrument_place(layer.devices)) {
+                    throw std::invalid_argument(
+                        "Project: MIDI effects stand first in the chain of a Layer");
                 }
             }
             check_settings(inner);

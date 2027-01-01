@@ -10,6 +10,7 @@
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/pitch_names.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>
@@ -2242,4 +2243,28 @@ TEST_CASE("A groove is taken from one clip and put on another, whose notes stay"
     CHECK_FALSE(editor.groove());
     const auto& written = *rig.session.project().tracks().at(rig.track_index).slots.at(1).clip.midi();
     CHECK(written.notes.at(0).start == step_ticks + 3000);
+}
+
+TEST_CASE("Notes to Clip puts what the MIDI effects make into the next Slot", "[app][MFX-4]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    CHECK_FALSE(rig.editor.notes_to_clip(rig.target()).message.empty()); // it has none
+    evenflow::engine::Project& project = rig.session.project();
+    const auto on = std::ranges::find_if(project.tracks(), [&](const auto& track) {
+        return std::ranges::any_of(track.slots, [&](const auto& slot) {
+            return slot.clip.midi() != nullptr && slot.clip.midi()->id == rig.clip().id;
+        });
+    });
+    REQUIRE(on != project.tracks().end());
+    using evenflow::engine::NoteLengthSetting;
+    auto device = evenflow::engine::EffectDevice::of(evenflow::engine::EffectKind::note_length);
+    device.values[NoteLengthSetting::unit] = NoteLengthSetting::by_share;
+    device.values[NoteLengthSetting::share] = 50.0;
+    project.add_device(on->id, device);
+    CHECK(rig.editor.notes_to_clip(rig.target()).message.empty());
+    const auto* const made = project.track(on->id).slots[1].clip.midi();
+    REQUIRE(made != nullptr);
+    CHECK(made->notes == std::vector<MidiNote>{note(60, 0, step_ticks / 2)});
+    CHECK(rig.session.history().undo_name() == "Notes to Clip");
 }

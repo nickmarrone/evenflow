@@ -736,7 +736,7 @@ void Recorder::tell_notes(RenderGraph& graph, std::span<const LiveMidiEvent> pla
             continue;
         }
         if (track.notes_from != nullptr) {
-            for (const LiveMidiEvent& event : track.notes_from->notes_sent.events()) {
+            for (const LiveMidiEvent& event : track.taken_notes()) {
                 tell({.kind = Kind::midi,
                       .track = track.id,
                       .frame = here + event.frame,
