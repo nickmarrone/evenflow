@@ -11,6 +11,7 @@
 #include "part_keys.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/browser_model.hpp>
 #include <evenflow/app/freeze_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
@@ -125,6 +126,8 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
+    // The row and the time there on the screen, also over the heads (BRW-6); none for elsewhere.
+    [[nodiscard]] std::optional<BrowserModel::Place> place_at(juce::Point<int> screen) const;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
     // Whether the keys are on the clips, rather than on the heads or anything else.
     [[nodiscard]] bool on_clips() const;

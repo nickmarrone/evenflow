@@ -16,6 +16,8 @@ inline constexpr int frame_least_height = 720;
 inline constexpr int frame_transport_height = 52;
 inline constexpr int frame_status_height = 30;
 inline constexpr int frame_left_open = 244;
+inline constexpr int frame_left_least = 236; // of the browser, which can be made wider (UI-165)
+inline constexpr int frame_left_most = 480;
 inline constexpr int frame_left_folded = 40;
 inline constexpr int frame_left_folded_with_jacks = 64; // in Patch view (UI-94)
 inline constexpr int frame_left_folds_below = 1600; // the window's width
@@ -43,6 +45,9 @@ struct FrameChoices {
     WindowLayout layout = WindowLayout::build;
     bool timeline = false; // shown in place of the Grid (UI-120)
     std::optional<bool> left_open = std::nullopt;   // none: by the window's width
+    bool browser = false; // in the left panel, in place of CV (BRW-1)
+    bool browser_in_perform = false; // where it is closed unless it is opened there (UI-165)
+    std::optional<int> browser_width = std::nullopt; // none: as wide as CV
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
     std::optional<int> lower_height_in_perform = std::nullopt; // which has its own
     bool lower_fills = false;
@@ -80,6 +85,9 @@ struct Frame {
     FrameArea status;
     bool left_open = false;
 };
+
+// The widest that the browser can be: the Grid keeps four tracks beside it (UI-165).
+[[nodiscard]] int browser_most(int width);
 
 [[nodiscard]] Frame frame_of(int width, int height, const FrameChoices& choices,
                              const FrameNeeds& needs);

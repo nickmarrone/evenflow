@@ -76,6 +76,7 @@ constexpr std::array commands{
     Command{new_command, "new"},
     Command{report_command, "report"},
     Command{find_command, "find"},
+    Command{browser_command, "browser", true},
     Command{timeline_command, "timeline", true},
     Command{show_all_command, "show_all"},
     Command{zoom_in_command, "zoom_in"},

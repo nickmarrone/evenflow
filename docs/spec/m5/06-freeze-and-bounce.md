@@ -15,7 +15,7 @@
 - **BNC-1** *Bounce* makes audio clips of clips: *To a new track* leaves the track as it is, and *In place* puts them where the clips were, with the Devices gone, as one undo step.
   - *Detail (proposed).* The new track is an Audio Track right after the old one, called after it and *bounced*, with its volume, pan and Sends unless the clips are taken after the strip. *In place* turns a MIDI Track into an Audio Track. As its Devices go, all clips of the track have to be bounced then; an Audio Track bounced *before effects* keeps its Devices, so that single clips will do. What is taken after the strip goes only to a new track.
 - **BNC-2** It takes the selected clips or the time selection, each clip by itself or all as one, *before effects*, *after effects* (default) or *after the strip* ([TRK-24](../m2/02-routing.md)), with the tail or cut at the end.
-  - *Detail (proposed).* A clip in a Slot is always bounced by itself. *In place*, a tail on the Timeline goes as far as the next clip.
+  - *Detail (proposed).* A clip in a Slot is always bounced by itself. *In place*, a tail on the Timeline goes as far as the next clip. The new track of a bounce *after the strip* has its fader 3 dB up, which makes up for its pan at the centre (MIX-2), so that it is as loud as the track was.
 - **BNC-3** The new clip has Anchors so that it plays its file directly at the tempo it was made at ([TED-9](../m3/03-editing.md)). A bounce sounds as the export of the same track does, bit for bit before dither.
 - **BNC-4** Bouncing a clip in a Slot keeps its loop: what comes after the first pass is what is rendered, unless the user asks for the first.
   - *Detail (proposed).* The file has both passes, and the clip plays the one asked for.

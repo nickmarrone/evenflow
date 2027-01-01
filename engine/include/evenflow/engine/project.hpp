@@ -1633,7 +1633,8 @@ public:
     void freeze(TrackId track, const std::vector<RenderedPart>& parts);
     void unfreeze(TrackId track);
     // For Bounce (BNC-1). An Audio Track without clips or Devices right after this one, in the
-    // same Group, whose strip and Sends are set as its are if `as_loud`.
+    // same Group, whose strip and Sends are set as its are if `as_loud`, and else so that the
+    // strip leaves a sound in the middle as loud as it is.
     TrackId add_track_for_bounce(TrackId of, std::string name, bool as_loud);
     // The track without the Devices that its bounced clips went through: all of them, or if they
     // were taken before the effects, all but those. A MIDI Track loses its clips and becomes an

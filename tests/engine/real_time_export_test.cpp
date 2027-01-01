@@ -157,6 +157,7 @@ TEST_CASE("A track with gear is frozen in real time, its Timeline and its Slots"
         for (FreezeJob& job : plan.jobs) {
             job.settings.on_device = live ? &song.engine : nullptr;
             (void)song.engine.transport().locate(job.settings.from);
+            std::filesystem::create_directories(job.part.file.parent_path());
             TimelineExport made(job.project, job.settings);
             song.play(made);
             INFO(made.failure());

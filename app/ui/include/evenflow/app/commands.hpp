@@ -76,6 +76,7 @@ enum CommandId : int {
     new_command,
     report_command,
     find_command,
+    browser_command,
     timeline_command,
     show_all_command,
     zoom_in_command,

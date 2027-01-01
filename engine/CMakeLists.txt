@@ -12,6 +12,7 @@ add_library(evenflow_engine
     src/background_worker.cpp
     src/aiff_reader.cpp
     src/audio_file.cpp
+    src/audio_file_info.cpp
     src/audio_player.cpp
     src/block_renderer.cpp
     src/built_in_effect.cpp
@@ -153,6 +154,7 @@ add_library(evenflow_engine
     src/offline_renderer.cpp
     src/parametric_eq_effect.cpp
     src/performance_monitor.cpp
+    src/plugin_presets.cpp
     src/plugin_scan.cpp
     src/process.cpp
     src/reverb_effect.cpp

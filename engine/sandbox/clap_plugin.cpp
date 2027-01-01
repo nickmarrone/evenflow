@@ -3,6 +3,7 @@
 #include "clap_plugin.hpp"
 
 #include <evenflow/engine/path_text.hpp>
+#include <evenflow/engine/plugin_presets.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/version.hpp>
@@ -350,6 +351,18 @@ public:
                     static_cast<ClapPlugin*>(host->host_data)
                         ->flush_requested_.store(true, std::memory_order_release);
                 }};
+            // Whether a preset was loaded is what from_location() returns.
+            static constexpr clap_host_preset_load_t presets{
+                [](const clap_host_t*, std::uint32_t, const char*, const char*, std::int32_t,
+                   const char*) {},
+                [](const clap_host_t* host, std::uint32_t, const char*, const char*) {
+                    static_cast<ClapPlugin*>(host->host_data)
+                        ->values_changed_.store(true, std::memory_order_release);
+                }};
+            if (std::strcmp(id, CLAP_EXT_PRESET_LOAD) == 0
+                || std::strcmp(id, CLAP_EXT_PRESET_LOAD_COMPAT) == 0) {
+                return &presets;
+            }
             if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) {
                 return &latency;
             }
@@ -526,6 +539,10 @@ public:
 
     void load_state(const std::vector<char>& bytes) override
     {
+        if (const auto preset = engine::clap_preset_place({bytes.data(), bytes.size()})) {
+            load_preset(*preset);
+            return;
+        }
         const auto* ext = static_cast<const clap_plugin_state_t*>(
             plugin_->get_extension(plugin_, CLAP_EXT_STATE));
         if (ext == nullptr || ext->load == nullptr) {
@@ -548,6 +565,24 @@ public:
             }};
         if (!ext->load(plugin_, &stream)) {
             throw std::runtime_error("the plugin refused its state");
+        }
+    }
+
+    // Has the plugin read one of its presets itself (BRW-9).
+    void load_preset(const engine::ClapPresetPlace& preset)
+    {
+        const void* found = plugin_->get_extension(plugin_, CLAP_EXT_PRESET_LOAD);
+        if (found == nullptr) {
+            found = plugin_->get_extension(plugin_, CLAP_EXT_PRESET_LOAD_COMPAT);
+        }
+        const auto* ext = static_cast<const clap_plugin_preset_load_t*>(found);
+        if (ext == nullptr || ext->from_location == nullptr
+            || !ext->from_location(plugin_,
+                                   preset.in_plugin ? CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN
+                                                    : CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+                                   preset.in_plugin ? nullptr : preset.file.c_str(),
+                                   preset.key.empty() ? nullptr : preset.key.c_str())) {
+            throw std::runtime_error("the plugin could not load its preset");
         }
     }
 

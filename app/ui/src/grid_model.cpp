@@ -535,7 +535,7 @@ void GridModel::all_back_to_timeline()
 }
 
 std::string GridModel::import_file(std::size_t track, std::size_t scene,
-                                   const std::filesystem::path& file)
+                                   const std::filesystem::path& file, Gesture gesture)
 {
     if (is_group(track)) {
         return "A Group holds no clips: put the file on a track.";
@@ -560,7 +560,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
                 project_.set_clip_stretch_mode(project_.clip_at(column.id, scene),
                     default_stretch_mode_);
             }
-        });
+        }, gesture);
     } catch (const engine::MidiFileError& error) {
         return error.what();
     } catch (const engine::AudioFileError& error) {

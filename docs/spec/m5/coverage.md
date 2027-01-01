@@ -143,17 +143,17 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| BRW-1 | Not built yet: T32 |
-| BRW-2 | Not built yet: T30 |
-| BRW-3 | Not built yet: T30 |
-| BRW-4 | Not built yet: T30 |
-| BRW-5 | Not built yet: T30 |
-| BRW-6 | Not built yet: T32 |
-| BRW-7 | Not built yet: T32 |
+| BRW-1 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`; *Tunings* comes with T34 |
+| BRW-2 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp` |
+| BRW-3 | `app/sound_index_test.cpp`, `app/browser_model_test.cpp` |
+| BRW-4 | `app/sound_index_test.cpp` |
+| BRW-5 | `app/sound_index_test.cpp`, `engine/audio_file_info_test.cpp`, `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
+| BRW-6 | `app/browser_model_test.cpp`, `ui/browser_test.cpp`; tunings come with T34 |
+| BRW-7 | `app/browser_model_test.cpp`, `ui/browser_test.cpp` |
 | BRW-8 | Not built yet: T33 |
-| BRW-9 | Not built yet: T31 |
-| BRW-10 | Not built yet: T32 |
-| BRW-11 | Not built yet: T30 |
+| BRW-9 | `app/presets_model_test.cpp` |
+| BRW-10 | `app/browser_model_test.cpp` |
+| BRW-11 | `app/sound_index_test.cpp` |
 
 ## Tempo sync, places and recorded voltages
 
@@ -200,7 +200,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-162 | `app/chain_model_test.cpp`, `engine/midi_effect_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | `ui/freeze_test.cpp` |
-| UI-165 | Not built yet: T32 |
+| UI-165 | `app/window_frame_test.cpp`, `ui/browser_test.cpp` |
 | UI-166 | Not built yet: T39 |
 | UI-167 | Not built yet: T37 |
 | UI-168 | Not built yet: T39 |

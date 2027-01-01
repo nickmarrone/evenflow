@@ -44,6 +44,7 @@ struct Frozen : Sound {
         const FreezePlan plan = freeze_plan(project, track, {.sample_rate = 48'000});
         std::vector<RenderedPart> parts;
         for (const FreezeJob& job : plan.jobs) {
+            std::filesystem::create_directories(job.part.file.parent_path());
             TimelineExport render(job.project, job.settings);
             wait_for(render);
             REQUIRE(render.state() == TimelineExport::State::done);

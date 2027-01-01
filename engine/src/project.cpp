@@ -978,6 +978,9 @@ TrackId Project::add_track_for_bounce(TrackId of, std::string name, bool as_loud
         made.mixer.volume_db = from.mixer.volume_db;
         made.mixer.pan = from.mixer.pan;
         made.sends = from.sends;
+    } else {
+        // What is taken after the strip has gone through a pan, and goes through one again.
+        made.mixer.volume_db = gain_to_db(1.0 / pan_gains(made.mixer.pan).left);
     }
     tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(track_end(place)), std::move(made));
     make_whole();

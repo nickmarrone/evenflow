@@ -2888,4 +2888,24 @@ void GridView::filesDropped(const juce::StringArray& files, int x, int y)
     }
 }
 
+std::optional<BrowserModel::Place> GridView::place_at(juce::Point<int> screen) const
+{
+    using At = BrowserModel::Place::Kind;
+    const auto at = getLocalPoint(nullptr, screen);
+    if (timeline_ || !getLocalBounds().contains(at)) {
+        return std::nullopt;
+    }
+    const bool in_body = body_clip_.getBounds().contains(at);
+    if (in_body) {
+        if (const auto cell = cell_at(body_point(at))) {
+            return BrowserModel::Place{.kind = At::slot, .track = cell->track, .scene = cell->scene};
+        }
+        return BrowserModel::Place{.kind = At::free, .scene = scene_at(body_point(at).y).value_or(0)};
+    }
+    if (const auto track = track_point(at); track && at.y < body_clip_.getY()) {
+        return BrowserModel::Place{.kind = At::track, .track = track->column};
+    }
+    return std::nullopt;
+}
+
 } // namespace evenflow::app

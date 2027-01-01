@@ -3498,7 +3498,9 @@ private:
                               .begin = tick(frozen, "begin"),
                               .end = tick(frozen, "end"),
                               .tail = tick(frozen, "tail"),
-                              .loop_begin = optional_tick(frozen, "loop_begin")};
+                              .loop_begin = frozen.find("loop_begin") != nullptr
+                                                ? optional_tick(frozen, "loop_begin")
+                                                : std::nullopt};
             if (sound.anchors.empty() || sound.end <= sound.begin
                 || (sound.loop_begin
                     && (*sound.loop_begin < sound.begin || *sound.loop_begin >= sound.end))) {

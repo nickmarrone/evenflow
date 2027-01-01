@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -609,6 +610,24 @@ private:
         return true;
     }
 
+    // ---- presets -----------------------------------------------------------
+
+    // One in the plugin has its gain as its key; a file has it as its text.
+    bool load_preset(std::uint32_t kind, const char* location, const char* key)
+    {
+        std::string text = key != nullptr ? key : "";
+        if (kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE) {
+            std::ifstream in{std::filesystem::path(reinterpret_cast<const char8_t*>(location))};
+            if (!(in >> text)) {
+                return false;
+            }
+        }
+        std::array<double, param_slots> values = core_.values();
+        values[param_gain] = std::strtod(text.c_str(), nullptr);
+        core_.set_values(values);
+        return true;
+    }
+
     // ---- the editor --------------------------------------------------------
 
     template <typename T>
@@ -790,6 +809,12 @@ private:
         if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0) {
             return &note_ports;
         }
+        static const clap_plugin_preset_load_t preset_load = {
+            [](const clap_plugin_t* plugin, std::uint32_t kind, const char* location,
+               const char* key) { return self(plugin)->load_preset(kind, location, key); }};
+        if (std::strcmp(id, CLAP_EXT_PRESET_LOAD) == 0 && !environment(presets_env).empty()) {
+            return &preset_load;
+        }
         if (std::strcmp(id, CLAP_EXT_STATE) == 0 && environment(no_state_env).empty()) {
             return &state;
         }
@@ -886,6 +911,69 @@ void misbehave_when_scanned()
     }
 }
 
+// ---- presets (BRW-9) --------------------------------------------------------
+
+// With the environment variable EVENFLOW_TEST_PLUGIN_PRESETS the plugin offers one preset within
+// itself, "Inside", and those that end in .testpreset in the folder that it names. The crash
+// plugin crashes as it is asked for them.
+using Receiver = clap_preset_discovery_metadata_receiver_t;
+
+bool preset_metadata(const clap_preset_discovery_provider_t*, [[maybe_unused]] std::uint32_t kind,
+                     const char*, [[maybe_unused]] const Receiver* receiver)
+{
+    if constexpr (plugin_kind == Kind::crash) {
+        std::abort();
+    } else {
+        const bool inside = kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN;
+        if (receiver->begin_preset(receiver, inside ? "Inside" : "", inside ? "-6.5" : nullptr)
+            && inside) {
+            const clap_universal_plugin_id_t id{"clap", descriptor.id};
+            receiver->add_plugin_id(receiver, &id);
+            receiver->add_creator(receiver, "Somebody");
+            receiver->add_feature(receiver, "warm");
+        }
+        return true;
+    }
+}
+
+const clap_preset_discovery_provider_descriptor_t provider_descriptor = {
+    CLAP_VERSION, "org.evenflow.test.presets", "Test presets", "Evenflow"};
+
+const clap_preset_discovery_provider_t* create_provider(
+    const clap_preset_discovery_factory_t*, const clap_preset_discovery_indexer_t* indexer,
+    const char*)
+{
+    static clap_preset_discovery_provider_t provider;
+    provider = {&provider_descriptor,
+                const_cast<clap_preset_discovery_indexer_t*>(indexer),
+                [](const clap_preset_discovery_provider_t* self) {
+                    const auto* const with =
+                        static_cast<const clap_preset_discovery_indexer_t*>(self->provider_data);
+                    const std::string folder = environment(presets_env);
+                    const clap_preset_discovery_filetype_t type{"Test", nullptr, "testpreset"};
+                    const clap_preset_discovery_location_t inside{
+                        CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Inside",
+                        CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr};
+                    const clap_preset_discovery_location_t files{
+                        CLAP_PRESET_DISCOVERY_IS_USER_CONTENT, "Files",
+                        CLAP_PRESET_DISCOVERY_LOCATION_FILE, folder.c_str()};
+                    return with->declare_filetype(with, &type)
+                           && with->declare_location(with, &inside)
+                           && with->declare_location(with, &files);
+                },
+                [](const clap_preset_discovery_provider_t*) {},
+                preset_metadata,
+                [](const clap_preset_discovery_provider_t*, const char*) -> const void* {
+                    return nullptr;
+                }};
+    return &provider;
+}
+
+const clap_preset_discovery_factory_t preset_factory = {
+    [](const clap_preset_discovery_factory_t*) { return std::uint32_t{1}; },
+    [](const clap_preset_discovery_factory_t*, std::uint32_t) { return &provider_descriptor; },
+    create_provider};
+
 bool entry_init(const char*)
 {
     misbehave_when_scanned();
@@ -894,6 +982,10 @@ bool entry_init(const char*)
 void entry_deinit() {}
 const void* entry_get_factory(const char* factory_id)
 {
+    if (std::strcmp(factory_id, CLAP_PRESET_DISCOVERY_FACTORY_ID) == 0
+        && !environment(presets_env).empty()) {
+        return &preset_factory;
+    }
     return std::strcmp(factory_id, CLAP_PLUGIN_FACTORY_ID) == 0 ? &factory : nullptr;
 }
 

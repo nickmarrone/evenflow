@@ -2671,6 +2671,23 @@ void TimelineView::filesDropped(const juce::StringArray& files, int x, int y)
     clips_->repaint();
 }
 
+std::optional<BrowserModel::Place> TimelineView::place_at(juce::Point<int> screen) const
+{
+    if (!getLocalBounds().contains(getLocalPoint(nullptr, screen))) {
+        return std::nullopt;
+    }
+    auto at = clips_->getLocalPoint(nullptr, screen);
+    at.x = std::max(at.x, 0);
+    const auto drop = clips_->drop_at(at, false);
+    const auto track = drop ? grid_.track_position(drop->track) : std::nullopt;
+    if (!track) {
+        return BrowserModel::Place{};
+    }
+    return BrowserModel::Place{.kind = BrowserModel::Place::Kind::timeline,
+                               .track = *track,
+                               .at = drop->at};
+}
+
 // ---- What is selected, and names ---------------------------------------------------------
 
 void TimelineView::select(engine::TrackId id, juce::ModifierKeys with)

@@ -55,6 +55,20 @@ struct PluginInfo
     friend bool operator==(const PluginInfo&, const PluginInfo&) = default;
 };
 
+// A preset that a plugin keeps itself, in a place its format defines (BRW-9).
+struct PluginPreset
+{
+    PluginFormat format = PluginFormat::clap;
+    std::string plugin{};               // the PluginInfo::id it is for
+    std::string name;
+    std::string maker{};                // empty where it is not told
+    std::vector<std::string> features{};// what it is like, in the plugin's words
+    std::filesystem::path file{};       // empty if it is within the plugin
+    std::string key{};                  // which one of the file's or the plugin's (CLAP)
+
+    friend bool operator==(const PluginPreset&, const PluginPreset&) = default;
+};
+
 // Whether `plugin` is an instrument: the format's feature tags say so (for
 // CLAP, "instrument"; for VST3, the subcategory "Instrument"). It goes only
 // in a MIDI Track's Instrument position (PLG-4).
@@ -284,11 +298,15 @@ struct ScannerOutput
 {
     std::vector<PluginInfo> plugins;
     std::optional<std::string> error;  // set when the file could not be loaded
+    std::vector<PluginPreset> presets{};  // when it was asked for them
 };
 
 std::string encode_scanner_output(const ScannerOutput& output);
 // Nothing for text that is not complete, such as output cut off by a crash.
 std::optional<ScannerOutput> decode_scanner_output(std::string_view text);
+
+// What the scanner's fourth argument is when it is to tell the presets, not the plugins.
+inline constexpr std::string_view scanner_presets_word = "presets";
 
 // Exit codes of the scanner executable. Any other nonzero code, or death by a
 // signal, counts as a crash.

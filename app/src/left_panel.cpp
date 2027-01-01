@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <initializer_list>
 #include <utility>
 
 namespace evenflow::app {
@@ -407,13 +408,80 @@ private:
     bool large_ = false;
 };
 
+// ---- The browser's --------------------------------------------------------------------------
+
+// Opens the browser from the folded panel.
+class LeftPanel::Glass final : public juce::Button {
+public:
+    Glass() : juce::Button({})
+    {
+        setTitle("Open the browser");
+        setTooltip("Sounds, Devices, plugins, presets and grooves (Ctrl+Alt+B)");
+        keep_focus_away(*this);
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        parts::paint_shape(g, getLocalBounds().toFloat(), look::button(false));
+        const auto centre = getLocalBounds().toFloat().getCentre();
+        juce::Path glass;
+        glass.addEllipse(juce::Rectangle<float>(9.0F, 9.0F).withCentre(centre.translated(-1.5F, -1.5F)));
+        glass.startNewSubPath(centre.translated(2.0F, 2.0F));
+        glass.lineTo(centre.translated(6.0F, 6.0F));
+        g.setColour(parts::to_juce(over || down ? look::live : look::ink));
+        g.strokePath(glass, juce::PathStrokeType(1.8F));
+    }
+};
+
+// The right edge of the open browser, which makes it wider and narrower.
+class LeftPanel::Edge final : public juce::Component {
+public:
+    Edge()
+    {
+        setTitle("Width of the browser");
+        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    }
+    std::function<void(int x)> on_dragged; // to there in the panel
+
+private:
+    void paint(juce::Graphics& g) override
+    {
+        g.setColour(parts::to_juce(look::edge));
+        g.fillRoundedRectangle(getLocalBounds().toFloat().withSizeKeepingCentre(2.0F, 28.0F), 1.0F);
+    }
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (on_dragged) {
+            on_dragged(getX() + event.x);
+        }
+    }
+};
+
 // ---- The panel --------------------------------------------------------------------------
 
 LeftPanel::LeftPanel(ModulationModel& model, const engine::Engine& engine,
                      std::function<std::vector<engine::CvOutput>()> cv_outputs)
     : model_(model), engine_(engine), cv_outputs_(std::move(cv_outputs)),
+      glass_(std::make_unique<Glass>()), edge_(std::make_unique<Edge>()),
       cv_(std::make_unique<CvList>())
 {
+    for (juce::Button* const tab : std::initializer_list<juce::Button*>{&cv_tab_, &browser_tab_}) {
+        tab->onClick = [this, browser = tab == &browser_tab_] {
+            if (on_browser) {
+                on_browser(browser);
+            }
+        };
+        addChildComponent(tab);
+    }
+    glass_->onClick = browser_tab_.onClick;
+    edge_->on_dragged = [this](int x) {
+        if (on_width_dragged) {
+            on_width_dragged(x);
+        }
+    };
+    addChildComponent(*glass_);
+    addChildComponent(*edge_);
     fold_.setMouseClickGrabsKeyboardFocus(false);
     fold_.onClick = [this] {
         if (on_fold) {
@@ -449,6 +517,23 @@ void LeftPanel::show_open(bool open)
     repaint();
 }
 
+void LeftPanel::add_browser(juce::Component& browser)
+{
+    browser_ = &browser;
+    addChildComponent(browser);
+    edge_->toFront(false);
+    resized();
+}
+
+void LeftPanel::show_browser(bool shown)
+{
+    browser_shown_ = shown && browser_ != nullptr;
+    cv_tab_.setToggleState(!browser_shown_, juce::dontSendNotification);
+    browser_tab_.setToggleState(browser_shown_, juce::dontSendNotification);
+    resized();
+    repaint();
+}
+
 void LeftPanel::show_large(bool large)
 {
     if (std::exchange(large_, large) != large) {
@@ -480,7 +565,7 @@ std::vector<LeftPanel::SourceJack> LeftPanel::jacks() const
                            .tag = item.tag,
                            .kind = item.kind,
                            .at = {at.x, std::clamp(at.y, area.getY(), area.getBottom())},
-                           .in_sight = row.isVisible() && area.contains(at)});
+                           .in_sight = row.isVisible() && viewport_.isVisible() && area.contains(at)});
         }
     }
     return all;
@@ -611,11 +696,6 @@ void LeftPanel::paint(juce::Graphics& g)
     g.setColour(parts::to_juce(look::line));
     g.fillRect(getLocalBounds().removeFromRight(1));
     g.setFont(parts::font(open_ ? 14.0F : look::smallest_text, parts::Weight::semi_bold));
-    if (open_) {
-        g.setColour(parts::to_juce(look::ink));
-        g.drawText("CV", getLocalBounds().reduced(10, 0).removeFromTop(header_height),
-                   juce::Justification::centredLeft);
-    }
     if (cv_viewport_.isVisible()) {
         const auto title = juce::Rectangle<int>(0, cv_viewport_.getY() - cv_title_height,
                                                 getWidth() - 1, cv_title_height);
@@ -632,6 +712,28 @@ void LeftPanel::resized()
     auto area = getLocalBounds().withTrimmedRight(1);
     auto header = area.removeFromTop(header_height).reduced(6, 6);
     fold_.setBounds(header.removeFromRight(fold_size).withHeight(fold_size));
+    for (juce::Button* const tab : std::initializer_list<juce::Button*>{&cv_tab_, &browser_tab_}) {
+        tab->setVisible(open_ && browser_ != nullptr);
+        tab->setBounds(header.removeFromLeft(tab == &cv_tab_ ? 44 : 78));
+        header.removeFromLeft(3);
+    }
+    const bool browses = open_ && browser_shown_;
+    glass_->setVisible(!open_ && browser_ != nullptr);
+    if (glass_->isVisible()) {
+        glass_->setBounds(area.removeFromTop(fold_size + 6)
+                              .withSizeKeepingCentre(fold_size, fold_size));
+    }
+    edge_->setVisible(browses);
+    edge_->setBounds(getLocalBounds().removeFromRight(6));
+    viewport_.setVisible(!browses);
+    if (browser_ != nullptr) {
+        browser_->setVisible(browses);
+        browser_->setBounds(area);
+    }
+    if (browses) {
+        cv_viewport_.setVisible(false);
+        return;
+    }
     area = open_ ? area.withTrimmedLeft(8).withTrimmedRight(4) : area.reduced(4, 0);
     // The CV outputs have the room they want, up to half of it.
     const int wanted = cv_->wanted_height();

@@ -108,6 +108,7 @@ TEST_CASE("Clips are bounced to a new track and in place", "[ui][UI-164][BNC-1][
     app.pick({"Bounce..."});
     app.wait_for({"window:Bounce"});
     CHECK(app.value(in_window("choice:What")) == "1 clip");
+    app.choose(in_window("choice:Taken"), "Before effects");
     app.choose(in_window("choice:Taken"), "After the strip");
     app.choose(in_window("choice:Goes"), "In place");
     app.wait_until(in_window("label:About the bounce"), "says why not", says_something);

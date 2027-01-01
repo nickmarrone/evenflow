@@ -14,6 +14,7 @@
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/freeze_model.hpp>
+#include <evenflow/app/browser_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/window_frame.hpp>
 
@@ -125,6 +126,9 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // What is there on the screen, for what is dragged from the browser (BRW-6); none for
+    // elsewhere.
+    [[nodiscard]] std::optional<BrowserModel::Place> place_at(juce::Point<int> screen) const;
 
     // The actions for what is selected, for the Edit menu and the right-click
     // menus, plus Add.

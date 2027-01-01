@@ -42,6 +42,8 @@ add_executable(evenflow_tests
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/export_model_test.cpp
+    app/browser_model_test.cpp
+    app/sound_index_test.cpp
     app/consolidator_test.cpp
     app/freezer_test.cpp
     app/history_model_test.cpp
@@ -134,6 +136,7 @@ add_executable(evenflow_tests
     engine/audio_file_test.cpp
     engine/audio_file_writer_test.cpp
     engine/autosave_test.cpp
+    engine/audio_file_info_test.cpp
     engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
@@ -484,6 +487,7 @@ if(EVENFLOW_WITH_JACK)
         ui/desktop.cpp
         ui/explore.cpp
         ui/export_window_test.cpp
+        ui/browser_test.cpp
         ui/freeze_test.cpp
         ui/find_test.cpp
         ui/controller_map_test.cpp

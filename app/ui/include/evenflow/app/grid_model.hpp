@@ -224,8 +224,9 @@ public:
     // Audio Track, a Standard MIDI File on a MIDI Track (MID-2), where a file
     // with several tracks fills the Slots below as well. Returns an empty
     // string, or a message for the user saying why the file was not imported.
+    // With a gesture, one file after the other is one undo step (BRW-7).
     std::string import_file(std::size_t track, std::size_t scene,
-                            const std::filesystem::path& file);
+                            const std::filesystem::path& file, Gesture gesture = {});
     // Reads such a file into clips for the Timeline (TED-18), which kind by its name's ending:
     // a clip for each track of a MIDI file that has notes. Call it inside of an edit, for
     // audio is copied into the Project. Else it says why not.

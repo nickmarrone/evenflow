@@ -135,7 +135,8 @@ std::string PresetsModel::save(const Subject& subject, const std::string& name)
                         : write(subject, presets_ / kind / engine::path_from_utf8(name));
 }
 
-std::string PresetsModel::load(const Subject& subject, const std::string& name)
+std::string PresetsModel::load(const Subject& subject, const std::string& name,
+                               Gesture gesture)
 {
     const std::string kind = kind_of(subject);
     if (kind.empty()) {
@@ -158,7 +159,7 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
             session_.editor().edit(played("Load Preset"), [&] {
                 project.replace_settings(*id, preset.content,
                                          std::get<engine::ModulatorId>(preset.what));
-            });
+            }, gesture);
             return {};
         }
         const auto id = std::get<engine::DeviceId>(subject.id);
@@ -169,7 +170,7 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
                 return "That preset has no settings for the plugin.";
             }
             // What its panel shows is in the document, the rest is not: one step for both.
-            const Gesture both = Gesture::start();
+            const Gesture both = gesture ? gesture : Gesture::start();
             session_.editor().edit(
                 played("Load Preset"),
                 [&] {
@@ -184,7 +185,7 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
         const bool stack = std::holds_alternative<engine::StackDevice>(*device(subject));
         return session_.editor().edit(
             stack ? EditName("Load Preset") : played("Load Preset"),
-            [&] { replace_with(project, engine_.plugins(), id, preset); });
+            [&] { replace_with(project, engine_.plugins(), id, preset); }, gesture);
     } catch (const std::exception& problem) {
         return "The preset \"" + name + "\" could not be loaded: " + problem.what();
     }
@@ -198,7 +199,8 @@ std::vector<std::string> PresetsModel::built_in_for(const Subject& subject) cons
     return effect != nullptr ? built_in_names(effect->effect) : std::vector<std::string>{};
 }
 
-std::string PresetsModel::load_built_in(const Subject& subject, const std::string& name)
+std::string PresetsModel::load_built_in(const Subject& subject, const std::string& name,
+                                        Gesture gesture)
 {
     const engine::Device* const found = device(subject);
     const auto* const effect =
@@ -220,7 +222,7 @@ std::string PresetsModel::load_built_in(const Subject& subject, const std::strin
                 }
                 changed.values = engine::settings_of(changed.effect, *preset, changed.values);
             });
-    });
+    }, gesture);
     return {};
 }
 
@@ -347,6 +349,54 @@ std::string PresetsModel::add(const ChainModel::Target& target, const std::strin
                                           : "That is not a preset of a device.";
     } catch (const std::exception& problem) {
         return "The preset \"" + name + "\" could not be loaded: " + problem.what();
+    }
+}
+
+std::string PresetsModel::load(const Subject& subject, const engine::PluginPreset& preset,
+                               Gesture gesture)
+{
+    const engine::Device* const found = device(subject);
+    const auto* const plugin =
+        found != nullptr ? std::get_if<engine::PluginDevice>(found) : nullptr;
+    if (plugin == nullptr) {
+        return found == nullptr ? gone : "That is a preset for something else.";
+    }
+    if (plugin->format != preset.format || plugin->plugin_id != preset.plugin) {
+        return "That is a preset for something else.";
+    }
+    try {
+        session_.editor().load_plugin_state(plugin->id, engine::state_for(preset), "Load Preset",
+                                            gesture ? gesture : Gesture::start());
+        return {};
+    } catch (const std::exception& problem) {
+        return problem.what();
+    }
+}
+
+std::string PresetsModel::add(const ChainModel::Target& target, const engine::PluginInfo& plugin,
+                              const engine::PluginPreset& preset)
+{
+    if (plugin.format != preset.format || plugin.id != preset.plugin) {
+        return "That is a preset for something else.";
+    }
+    try {
+        const std::string state = engine::state_for(preset);
+        const bool instrument = engine::is_instrument(plugin);
+        engine::Project project({}, 1);
+        const engine::TrackId track =
+            instrument ? project.add_midi_track("Preset") : project.add_audio_track("Preset");
+        const engine::DeviceId id = project.add_device(
+            track, engine::PluginDevice{.role = instrument ? engine::PluginRole::instrument
+                                                           : engine::PluginRole::effect,
+                                        .format = plugin.format,
+                                        .plugin_id = plugin.id,
+                                        .name = plugin.name});
+        return chain_.add_preset(target,
+                                 engine::make_preset(project, id, [&state](engine::DeviceId) {
+                                     return engine::PluginStates{.present = state};
+                                 }));
+    } catch (const std::exception& problem) {
+        return problem.what();
     }
 }
 

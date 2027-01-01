@@ -138,7 +138,8 @@ TEST_CASE("A bounce to a new track is the export of the track, and sounds like i
     CHECK(track.devices.empty());
     CHECK(song.project.track(song.track).devices.size() == 1);
     CHECK(song.project.track(song.track).timeline.size() == 2);
-    CHECK(difference(before, song.played(5 * 96'000, track.id)) < below_90_db);
+    const RenderedChannels after = song.played(5 * 96'000, track.id);
+    CHECK(difference(before, after) < below_90_db);
 }
 
 TEST_CASE("A bounce in place takes the Devices away, and the tails go as far as the next clip",

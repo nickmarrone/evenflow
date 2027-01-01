@@ -22,6 +22,7 @@ says "None:" and why.
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
+| `Browser` in the menu *View*, `Ctrl+Alt+B` | A loop is found in the browser and put into a Slot without the mouse |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
 | `Arm` in the menu *Edit* > *Timeline*, `Ctrl+J` | A Slot is recorded and looped, and a take chosen, without the mouse |
@@ -80,6 +81,21 @@ says "None:" and why.
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted; The strip that was clicked is copied, duplicated and deleted, whatever its kind |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
+
+## The browser (`browser_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Browser` in the menu View, `Ctrl+Alt+B`, `Search the browser`, `+ Folder` (`Add a folder with sounds to the browser`), `How many are found`, `Where the browser looks`, `Found in the browser`, `Chosen in the browser` | A loop is found in the browser and put into a Slot without the mouse |
+| `Sounds`, `Devices`, `Plugins`, `Presets`, `Grooves`, `This Project` | Devices are dragged from the browser, which can be made wider |
+| `Put it in`, `Load`, `Apply`, `Go to it` | Sounds are swapped with the arrows, and have a star and tags; Devices are dragged from the browser, which can be made wider |
+| `About it`, `Swap with the arrows`, `Tags...`, `Tags`, `Favourite`, `Clear the search`, `Folders of the browser` (`...`, `Take it out of the browser`, `No folder yet`) | Sounds are swapped with the arrows, and have a star and tags |
+
+## What is dragged from the browser (`drag_sign`)
+
+| Control | Test |
+| --- | --- |
+| `Dragged from the browser` | Devices are dragged from the browser, which can be made wider |
 
 ## Finding something (`find_panel`)
 
@@ -412,6 +428,7 @@ says "None:" and why.
 | `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
 | `<module>`, `This track`, `Notes and voices`, `Project`, `Add to this track` (`+ Add`), `Add to the Project` | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
 | `Map` and `Remove` in a module's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `CV`, `Browser`, `Open the browser`, `Width of the browser` | Devices are dragged from the browser, which can be made wider |
 | `Hardware CV outs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
 
 ## Patch view (`patch_view`)
@@ -703,7 +720,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `What`, `Taken`, `Goes`, `Tail: let it ring out`, `About the bounce`, `Bounce`, `Cancel` | Clips are bounced to a new track and in place |
+| `What`, `Taken` (`Before effects`, `After effects`, `After the strip`), `Goes` (`To a new track`, `In place`), `Tail: let it ring out`, `About the bounce`, `Bounce`, `Cancel` | Clips are bounced to a new track and in place |
 | `Loop` (`With the tail of the time before`, `The first time round`) | None: it only sets what the test "The loop of a bounced Slot has no seam" goes through |
 
 ## Remove unused files (`unused_files_window`)

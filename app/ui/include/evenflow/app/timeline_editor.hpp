@@ -174,6 +174,9 @@ public:
     // there are none of the kind. What cannot be read is left out, and said.
     std::string import(const std::vector<std::filesystem::path>& files, engine::TrackId from,
                        Tick at);
+    // The sound or the notes of a file in place of the clip, for as long as that is, and
+    // selected (BRW-7).
+    std::string replace(engine::ClipId clip, const std::filesystem::path& file, Gesture gesture);
     // An empty clip on a MIDI Track where there is none: as long as `span`, or else a bar from
     // the line before `at`, up to the next clip. Selects it.
     std::string add_clip(engine::TrackId track, Tick at, const std::optional<TimeSelection>& span,

@@ -28,6 +28,11 @@ add_library(evenflow_app_ui
     ui/src/history_model.cpp
     ui/src/export_model.cpp
     ui/src/consolidator.cpp
+    ui/src/browser_library.cpp
+    ui/src/browser_marks.cpp
+    ui/src/browser_model.cpp
+    ui/src/browser_search.cpp
+    ui/src/sound_index.cpp
     ui/src/bouncer.cpp
     ui/src/freeze_model.cpp
     ui/src/freezer.cpp
@@ -54,6 +59,7 @@ add_library(evenflow_app_ui
     ui/src/plugin_editors_model.cpp
     ui/src/plugin_locations.cpp
     ui/src/plugin_manager.cpp
+    ui/src/plugin_preset_service.cpp
     ui/src/plugin_scan_service.cpp
     ui/src/plugin_settings.cpp
     ui/src/plugin_settings_model.cpp
@@ -242,6 +248,7 @@ if(EVENFLOW_WITH_JACK)
         src/slot_painter.cpp
         src/history_window.cpp
         src/export_window.cpp
+        src/browser_panel.cpp
         src/find_panel.cpp
         src/focus_keeper.cpp
         src/look_and_feel.cpp

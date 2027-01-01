@@ -18,6 +18,7 @@
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <public.sdk/source/vst/hosting/module.h>
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -25,8 +26,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -61,8 +66,187 @@ void write_result(const fs::path& result_file, const ScannerOutput& output)
     out << encode_scanner_output(output);
 }
 
+// ---- The presets of a CLAP file (BRW-9) -----------------------------------------------------
+
+// Enough for any library, and an end for a plugin that never stops telling.
+constexpr std::size_t most_presets = 200'000;
+
+// Takes in what a provider declares and then what it tells of each place.
+struct PresetReader {
+    struct Place {
+        std::uint32_t kind = CLAP_PRESET_DISCOVERY_LOCATION_FILE;
+        std::string location;
+    };
+    std::vector<Place> places;
+    std::vector<std::string> endings; // without the dot; one that is empty stands for any file
+    std::string only_plugin;          // of a file that has a single one
+    std::vector<PluginPreset> found;
+
+    // While a place is read:
+    fs::path file;
+    std::optional<PluginPreset> open;
+    bool other_format = false; // the open one is for plugins of another format only
+
+    void close()
+    {
+        if (open) {
+            if (open->plugin.empty() && !other_format) {
+                open->plugin = only_plugin;
+            }
+            if (!open->plugin.empty() && found.size() < most_presets) {
+                found.push_back(std::move(*open));
+            }
+            open.reset();
+        }
+        other_format = false;
+    }
+    [[nodiscard]] bool wants(const fs::path& path) const
+    {
+        const std::string ending = utf8(path.extension());
+        return std::any_of(endings.begin(), endings.end(), [&ending](const std::string& each) {
+            return each.empty() || (!ending.empty() && ending.compare(1, std::string::npos, each) == 0);
+        });
+    }
+    void read(const clap_preset_discovery_provider_t& provider, const Place& place)
+    {
+        const clap_preset_discovery_metadata_receiver_t receiver = {
+            this,
+            [](const clap_preset_discovery_metadata_receiver_t*, std::int32_t, const char*) {},
+            [](const clap_preset_discovery_metadata_receiver_t* self, const char* name,
+               const char* key) {
+                auto& reader = *static_cast<PresetReader*>(self->receiver_data);
+                reader.close();
+                reader.open = PluginPreset{.format = PluginFormat::clap,
+                                           .name = text_of(name),
+                                           .file = reader.file,
+                                           .key = text_of(key)};
+                if (reader.open->name.empty()) {
+                    reader.open->name = utf8(reader.file.stem());
+                }
+                return reader.found.size() < most_presets;
+            },
+            [](const clap_preset_discovery_metadata_receiver_t* self,
+               const clap_universal_plugin_id_t* id) {
+                auto& reader = *static_cast<PresetReader*>(self->receiver_data);
+                if (!reader.open || id == nullptr) {
+                    return;
+                }
+                if (text_of(id->abi) == "clap" && reader.open->plugin.empty()) {
+                    reader.open->plugin = text_of(id->id);
+                } else {
+                    reader.other_format = true;
+                }
+            },
+            [](const clap_preset_discovery_metadata_receiver_t*, const char*) {},
+            [](const clap_preset_discovery_metadata_receiver_t*, std::uint32_t) {},
+            [](const clap_preset_discovery_metadata_receiver_t* self, const char* creator) {
+                auto& reader = *static_cast<PresetReader*>(self->receiver_data);
+                if (reader.open && reader.open->maker.empty()) {
+                    reader.open->maker = text_of(creator);
+                }
+            },
+            [](const clap_preset_discovery_metadata_receiver_t*, const char*) {},
+            [](const clap_preset_discovery_metadata_receiver_t*, clap_timestamp, clap_timestamp) {},
+            [](const clap_preset_discovery_metadata_receiver_t* self, const char* feature) {
+                auto& reader = *static_cast<PresetReader*>(self->receiver_data);
+                if (reader.open && feature != nullptr) {
+                    reader.open->features.emplace_back(feature);
+                }
+            },
+            [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char*) {}};
+        if (place.kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN) {
+            file.clear();
+            (void)provider.get_metadata(&provider, place.kind, nullptr, &receiver);
+            close();
+            return;
+        }
+        const auto read_file = [&](const fs::path& path) {
+            file = path;
+            (void)provider.get_metadata(&provider, place.kind, utf8(path).c_str(), &receiver);
+            close();
+        };
+        const fs::path at = path_from_utf8(place.location);
+        std::error_code error;
+        if (fs::is_regular_file(at, error)) {
+            read_file(at);
+            return;
+        }
+        std::vector<fs::path> files;
+        for (fs::recursive_directory_iterator
+                 entry(at, fs::directory_options::skip_permission_denied, error);
+             !error && entry != fs::recursive_directory_iterator() && files.size() < most_presets;
+             entry.increment(error)) {
+            std::error_code none;
+            if (entry->is_regular_file(none) && wants(entry->path())) {
+                files.push_back(entry->path());
+            }
+        }
+        std::sort(files.begin(), files.end());
+        for (const fs::path& each : files) {
+            read_file(each);
+        }
+    }
+};
+
+std::vector<PluginPreset> presets_of(const clap_plugin_entry_t& entry, std::string only_plugin)
+{
+    const void* found = entry.get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID);
+    if (found == nullptr) {
+        found = entry.get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT);
+    }
+    std::vector<PluginPreset> presets;
+    if (found == nullptr) {
+        return presets;
+    }
+    const auto* factory = static_cast<const clap_preset_discovery_factory_t*>(found);
+    const std::uint32_t count = factory->count(factory);
+    for (std::uint32_t n = 0; n < count; ++n) {
+        const auto* descriptor = factory->get_descriptor(factory, n);
+        if (descriptor == nullptr || descriptor->id == nullptr) {
+            continue;
+        }
+        PresetReader reader;
+        reader.only_plugin = only_plugin;
+        const clap_preset_discovery_indexer_t indexer = {
+            CLAP_VERSION,
+            "Evenflow",
+            "Evenflow",
+            "https://github.com/nickmarrone/evenflow",
+            "1",
+            &reader,
+            [](const clap_preset_discovery_indexer_t* self,
+               const clap_preset_discovery_filetype_t* type) {
+                static_cast<PresetReader*>(self->indexer_data)
+                    ->endings.push_back(text_of(type->file_extension));
+                return true;
+            },
+            [](const clap_preset_discovery_indexer_t* self,
+               const clap_preset_discovery_location_t* place) {
+                static_cast<PresetReader*>(self->indexer_data)
+                    ->places.push_back({place->kind, text_of(place->location)});
+                return true;
+            },
+            [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_soundpack_t*) {
+                return true;
+            },
+            [](const clap_preset_discovery_indexer_t*, const char*) -> const void* {
+                return nullptr;
+            }};
+        const auto* provider = factory->create(factory, &indexer, descriptor->id);
+        if (provider == nullptr || !provider->init(provider)) {
+            continue;
+        }
+        for (std::size_t each = 0; each < reader.places.size(); ++each) {
+            reader.read(*provider, PresetReader::Place(reader.places[each]));
+        }
+        presets.insert(presets.end(), std::make_move_iterator(reader.found.begin()),
+                       std::make_move_iterator(reader.found.end()));
+    }
+    return presets;
+}
+
 // Loads a CLAP file and lists what it offers. On failure `output.error` says why.
-ScannerOutput scan_clap(const fs::path& file)
+ScannerOutput scan_clap(const fs::path& file, bool presets)
 {
     ScannerOutput output;
     const auto fail = [&](std::string message) {
@@ -128,6 +312,11 @@ ScannerOutput scan_clap(const fs::path& file)
         }
         output.plugins.push_back(std::move(plugin));
     }
+    if (presets) {
+        output.presets = presets_of(
+            *entry, output.plugins.size() == 1 ? output.plugins.front().id : std::string{});
+        output.plugins.clear();
+    }
     return output;
 }
 
@@ -162,9 +351,13 @@ ScannerOutput scan_vst3(const fs::path& file)
     return output;
 }
 
-ScannerOutput scan(const fs::path& file)
+ScannerOutput scan(const fs::path& file, bool presets)
 {
-    return plugin_format_of(file) == PluginFormat::vst3 ? scan_vst3(file) : scan_clap(file);
+    if (plugin_format_of(file) == PluginFormat::clap) {
+        return scan_clap(file, presets);
+    }
+    // Those of VST3 are files that are read without the plugin.
+    return presets ? ScannerOutput{} : scan_vst3(file);
 }
 
 // The process id in `text`, or 0 if it is none.
@@ -176,7 +369,7 @@ std::int64_t process_id_of(const std::string& text)
     return error == std::errc{} && rest == end && id > 0 ? id : 0;
 }
 
-int run(const fs::path& file, const fs::path& result_file, std::int64_t parent)
+int run(const fs::path& file, const fs::path& result_file, std::int64_t parent, bool presets)
 {
 #ifdef _WIN32
     // Crashing is a plugin's business here, so never stop on a dialog.
@@ -195,7 +388,7 @@ int run(const fs::path& file, const fs::path& result_file, std::int64_t parent)
 
     ipc::end_with_parent(parent, std::chrono::milliseconds(0));
 
-    const ScannerOutput output = scan(file);
+    const ScannerOutput output = scan(file, presets);
     write_result(result_file, output);
     // Skip the plugin library's static destructors and leak checks: the answer
     // is written, and a plugin's tidy-up is not part of it.
@@ -210,11 +403,12 @@ int wmain(int argc, wchar_t** argv)
 int main(int argc, char** argv)
 #endif
 {
-    const std::int64_t parent = argc == 4 ? process_id_of(fs::path{argv[3]}.string()) : 0;
+    const bool presets = argc == 5 && fs::path{argv[4]} == fs::path{scanner_presets_word};
+    const std::int64_t parent = argc == 4 || presets ? process_id_of(fs::path{argv[3]}.string()) : 0;
     if (parent == 0) {
-        std::fputs("usage: evenflow-plugin-scanner <plugin file> <result file> <parent process id>\n",
+        std::fputs("usage: evenflow-plugin-scanner <plugin file> <result file> <parent process id> [presets]\n",
                    stderr);
         return scanner_exit_usage;
     }
-    return run(fs::path{argv[1]}, fs::path{argv[2]}, parent);
+    return run(fs::path{argv[1]}, fs::path{argv[2]}, parent, presets);
 }
