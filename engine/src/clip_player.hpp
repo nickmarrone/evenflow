@@ -210,10 +210,11 @@ public:
     void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME;
     // Adds the next `frames` frames of an Audio Track's clips to `left` and
-    // `right` (see AudioPlayer::render()).
+    // `right` (see AudioPlayer::render()). The next call can be for up to `next_frames`, if that
+    // is more: these may be the last few of a block that was cut.
     void render_audio(const TrackClips& clips, double* left, double* right,
-                      std::size_t frames, std::size_t fade_frames,
-                      const Pace& pace) noexcept EVENFLOW_REALTIME;
+                      std::size_t frames, std::size_t fade_frames, const Pace& pace,
+                      std::size_t next_frames = 0) noexcept EVENFLOW_REALTIME;
     // What that left to do before the next call (see AudioPlayer::steps_left()).
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
     {

@@ -155,8 +155,8 @@ void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clip
 }
 
 void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* right,
-                               std::size_t frames, std::size_t fade_frames,
-                               const Pace& pace) noexcept EVENFLOW_REALTIME
+                               std::size_t frames, std::size_t fade_frames, const Pace& pace,
+                               std::size_t next_frames) noexcept EVENFLOW_REALTIME
 {
     const auto audio_of = [&](ClipId id) noexcept EVENFLOW_REALTIME {
         const ClipNode* const clip = find_clip(clips, id);
@@ -192,7 +192,7 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
     audio_.render(left + done, right + done, frames - done, fade_frames,
                   pace.further(done));
     rendered_ += frames;
-    audio_.feed_ahead(frames, pace.later(frames));
+    audio_.feed_ahead(std::max(frames, next_frames), pace.later(frames));
     for (std::size_t place = 0; place < ahead_.size(); ++place) {
         if (!ahead_[place]) {
             continue;

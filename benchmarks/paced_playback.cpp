@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -21,6 +22,31 @@
 namespace evenflow::benchmark {
 
 namespace {
+
+// Where the song was when blocks were late, for finding out why.
+class LatePlaces {
+public:
+    void look(engine::Engine& engine)
+    {
+        const std::uint64_t now = engine.performance().dropouts();
+        if (now == seen_) {
+            return;
+        }
+        const double beats = static_cast<double>(engine.transport().state().tick)
+                             / static_cast<double>(engine::ticks_per_quarter_note);
+        said_ << (seen_ == 0 ? "; late at beat " : ", ") << std::fixed << std::setprecision(2)
+              << beats + 1.0;
+        if (now - seen_ > 1) {
+            said_ << " (" << now - seen_ << " blocks)";
+        }
+        seen_ = now;
+    }
+    [[nodiscard]] std::string told() const { return said_.str(); }
+
+private:
+    std::uint64_t seen_ = 0;
+    std::ostringstream said_;
+};
 
 Result play(const engine::Project& project, bool launches, const std::string& what,
             const Options& options, JobProgress& progress, double prepared,
@@ -55,16 +81,16 @@ Result play(const engine::Project& project, bool launches, const std::string& wh
     double played = 0.0;
     double load = 0.0;
     double highest_load = 0.0;
+    LatePlaces late;
     const auto start = Clock::now();
     for (double at = 0.0; at < most && !(pace.done && pace.done(at));
          at = std::chrono::duration<double>(Clock::now() - start).count()) {
-        if (meanwhile) {
-            for (int n = 0; n < 10; ++n) {
+        for (int n = 0; n < 10; ++n) {
+            if (meanwhile) {
                 meanwhile(engine, std::chrono::duration<double>(Clock::now() - start).count());
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
-        } else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            late.look(engine);
         }
         load = engine.performance().cpu_load();
         highest_load = std::max(highest_load, load);
@@ -99,7 +125,7 @@ Result play(const engine::Project& project, bool launches, const std::string& wh
         separator = ", ";
     }
     measured << ")";
-    measured << device.told();
+    measured << device.told() << late.told();
     if (slow_disk > 0) {
         measured << "; the disk was too slow " << slow_disk << " times";
     }

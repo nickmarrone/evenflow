@@ -123,9 +123,9 @@ void SoundTakes::take_voltages(const RenderGraph& graph, std::size_t from,
 {
     for (SoundTake* const take : active_) {
         if (take->voltage && from + frames <= take->brought[0].size()) {
-            graph.read_tape(*take->voltage,
-                            std::span(take->brought[0]).subspan(from, frames));
-            std::copy_n(take->brought[0].data() + from, frames, take->brought[1].data() + from);
+            const std::span<float> left = std::span(take->brought[0]).subspan(from, frames);
+            graph.read_tape(*take->voltage, left);
+            std::ranges::copy(left, take->brought[1].begin() + static_cast<std::ptrdiff_t>(from));
         }
     }
 }
