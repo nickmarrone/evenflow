@@ -134,12 +134,21 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
         };
         graph_.controllers_.push_back(
             {.mapping = mapping,
+             .place = graph_.destinations_.place_of(mapping.destination),
              .port = static_cast<std::size_t>(port - device_.midi_inputs.begin()),
              .range = *range,
              .from = travel(mapping.minimum),
              .to = travel(mapping.maximum)});
     }
     graph_.controller_places_ = std::vector<ControllerPlace>(graph_.controllers_.size());
+    for (std::size_t n = 0; n < graph_.controllers_.size(); ++n) {
+        const ControlMessages& control = graph_.controllers_[n].mapping.control;
+        for (std::size_t number = 0; number < graph_.controllers_by_number_.size(); ++number) {
+            if (control.can_start_with(number)) {
+                graph_.controllers_by_number_[number].push_back(n);
+            }
+        }
+    }
 }
 
 // Only the Macros that are mapped: the others move nothing and are moved by nothing.

@@ -2653,11 +2653,18 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             }
         }
     }
-    for (ControllerNode& node : controllers_) {
-        for (const ControllerNode& old : previous.controllers_) {
-            if (old.mapping.id == node.mapping.id
-                && old.mapping.destination == node.mapping.destination) {
-                node.take_over_from(old);
+    // Mostly the same ones in the same order, so each search starts after the one found last.
+    for (std::size_t next = 0; ControllerNode& node : controllers_) {
+        const std::size_t count = previous.controllers_.size();
+        for (std::size_t n = 0; n < count; ++n) {
+            const std::size_t place = (next + n) % count;
+            const ControllerNode& old = previous.controllers_[place];
+            if (old.mapping.id == node.mapping.id) {
+                if (old.mapping.destination == node.mapping.destination) {
+                    node.take_over_from(old);
+                }
+                next = place + 1;
+                break;
             }
         }
     }

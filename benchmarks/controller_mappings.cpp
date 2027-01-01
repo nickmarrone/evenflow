@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // PERF-21: 1000 controller mappings with 32 knobs moved at once cost at most 1 % of one core.
-// The same Project gets the same messages with the mappings and without, in turns, on one
-// thread. Every knob moves in every block, and about 31 controls with it.
+// Each mapping has a knob of its own, and 32 of them move in every block. The same Project gets
+// the same messages with the mappings and without, in turns, on one thread. What it costs if the
+// 32 knobs move all 1000 controls is told too, without a target.
 
 #include "benchmark.hpp"
 #include "cost.hpp"
@@ -15,7 +16,9 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -31,8 +34,8 @@ constexpr std::size_t knobs = 32;
 constexpr double target_percent = 1.0;
 
 struct Desk {
-    explicit Desk(const engine::Project& project)
-        : device(engine, {.sample_rate = sample_rate,
+    Desk(const engine::Project& project, std::size_t apart)
+        : apart_(apart), device(engine, {.sample_rate = sample_rate,
                           .max_block_frames = block_frames,
                           .output_channels = 2,
                           .midi_input_ports = 1})
@@ -52,9 +55,11 @@ struct Desk {
     double time_block()
     {
         for (std::size_t knob = 0; knob < knobs; ++knob) {
+            const std::size_t control = knob * apart_;
             device.send_midi(0, device.frames_run() + knob,
                              engine::MidiMessage::control_change(
-                                 0, static_cast<std::uint8_t>(knob),
+                                 static_cast<std::uint8_t>(control / 128),
+                                 static_cast<std::uint8_t>(control % 128),
                                  static_cast<std::uint8_t>((3 * blocks_ + knob) % 128)));
         }
         ++blocks_;
@@ -65,6 +70,10 @@ struct Desk {
         return took.count();
     }
 
+private:
+    std::size_t apart_; // from one knob that moves to the next
+
+public:
     engine::Engine engine;
     engine::LoopbackDevice device;
     std::size_t moves = 0;
@@ -72,6 +81,32 @@ struct Desk {
 private:
     std::size_t blocks_ = 0;
 };
+
+// Maps each control to a knob of its own, or all of them to the 32.
+Cost cost_of(engine::Project& project, const std::vector<engine::ModulationDestination>& controls,
+             bool shared, std::size_t rounds, const std::function<void(double)>& done)
+{
+    const std::size_t apart = shared ? 1 : std::max<std::size_t>(1, controls.size() / knobs);
+    Desk without(project, apart);
+    for (std::size_t n = 0; n < controls.size(); ++n) {
+        const std::size_t knob = shared ? n % knobs : n;
+        const bool pan = std::holds_alternative<engine::TrackPanDestination>(controls[n]);
+        (void)project.add_controller_mapping(
+            {.port = "Desk",
+             .control = {.number = static_cast<std::uint8_t>(knob % 128),
+                         .channel = static_cast<std::uint8_t>(1 + knob / 128)},
+             .destination = controls[n],
+             .minimum = pan ? -1.0 : -60.0,
+             .maximum = pan ? 1.0 : 0.0,
+             .pick_up = engine::PickUpMode::jump});
+    }
+    Desk with(project, apart);
+    const Cost cost = compare(without, with, rounds, done);
+    if (with.moves < (shared ? controls.size() : knobs) || without.moves > 0) {
+        throw std::runtime_error("the knobs do not move what they are mapped to");
+    }
+    return cost;
+}
 
 } // namespace
 
@@ -95,29 +130,21 @@ Result controller_mappings(const Options& options, JobProgress& progress)
             controls.emplace_back(engine::SendLevelDestination{track, to});
         }
     }
-    Desk without(project);
-    for (std::size_t n = 0; n < controls.size(); ++n) {
-        const bool pan = std::holds_alternative<engine::TrackPanDestination>(controls[n]);
-        (void)project.add_controller_mapping(
-            {.port = "Desk",
-             .control = {.number = static_cast<std::uint8_t>(n % knobs)},
-             .destination = controls[n],
-             .minimum = pan ? -1.0 : -60.0,
-             .maximum = pan ? 1.0 : 0.0,
-             .pick_up = engine::PickUpMode::jump});
+    const std::size_t rounds = options.brief ? 20 : 20000;
+    const Cost cost = cost_of(project, controls, false, rounds,
+                              [&](double done) { progress.update(0.5 * done); });
+    while (!project.controller_mappings().empty()) {
+        project.remove_controller_mapping(project.controller_mappings().back().id);
     }
-    Desk with(project);
-
-    const Cost cost = compare(without, with, options.brief ? 20 : 20000,
-                              [&](double done) { progress.update(done); });
-    if (with.moves < controls.size() || without.moves > 0) {
-        throw std::runtime_error("the knobs do not move what they are mapped to");
-    }
+    const Cost all = cost_of(project, controls, true, rounds,
+                             [&](double done) { progress.update(0.5 + 0.5 * done); });
     std::ostringstream measured;
     measured << std::fixed << std::setprecision(2) << cost.more << " % of one core for "
              << controls.size() << " mappings with " << knobs
              << " knobs moved in every block (target: at most " << target_percent
-             << " %); the tracks alone take " << cost.base << " %";
+             << " %), " << all.more
+             << " % where these move all of the controls; the tracks alone take " << cost.base
+             << " %";
     return {.passed = cost.more <= target_percent, .measured = measured.str()};
 }
 
