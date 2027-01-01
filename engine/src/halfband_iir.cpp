@@ -3,7 +3,6 @@
 #include "halfband_iir.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 
 namespace evenflow::engine {
@@ -27,12 +26,12 @@ constexpr std::array<double, 5> halfband_a1{
     0.075508246966811826, 0.264386972903696, 0.49008472468691094,
     0.69711903593268365,  0.87376239989248472};
 
-template <std::size_t Count>
-double allpass_chain(double value, std::array<double, Count>& states,
+template <typename Sample, std::size_t Count>
+Sample allpass_chain(Sample value, std::array<Sample, Count>& states,
                      const std::array<double, Count>& coefficients) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < Count; ++n) {
-        const double output = coefficients[n] * value + states[n];
+        const Sample output = coefficients[n] * value + states[n];
         states[n] = value - coefficients[n] * output;
         value = output;
     }
@@ -41,29 +40,35 @@ double allpass_chain(double value, std::array<double, Count>& states,
 
 } // namespace
 
-std::array<double, 2> HalfbandIir::up(double in) noexcept EVENFLOW_REALTIME
+template <typename Sample>
+std::array<Sample, 2> HalfbandIirOf<Sample>::up(Sample in) noexcept EVENFLOW_REALTIME
 {
-    const double first = allpass_chain(in, up_a0_, halfband_a0);
+    const Sample first = allpass_chain(in, up_a0_, halfband_a0);
     return {first, allpass_chain(in, up_a1_, halfband_a1)};
 }
 
-double HalfbandIir::down(double first, double second) noexcept EVENFLOW_REALTIME
+template <typename Sample>
+Sample HalfbandIirOf<Sample>::down(Sample first, Sample second) noexcept EVENFLOW_REALTIME
 {
-    const double even = allpass_chain(first, down_a0_, halfband_a0);
-    const double out = 0.5 * (even + down_a1_previous_);
+    const Sample even = allpass_chain(first, down_a0_, halfband_a0);
+    const Sample out = 0.5 * (even + down_a1_previous_);
     down_a1_previous_ = allpass_chain(second, down_a1_, halfband_a1);
     return out;
 }
 
-bool HalfbandIir::rings(double threshold) const noexcept EVENFLOW_REALTIME
+template <typename Sample>
+bool HalfbandIirOf<Sample>::rings(double threshold) const noexcept EVENFLOW_REALTIME
 {
     const auto any = [threshold](const auto& states) noexcept EVENFLOW_REALTIME {
-        return std::ranges::any_of(states, [threshold](double state) noexcept EVENFLOW_REALTIME {
-            return std::abs(state) > threshold;
+        return std::ranges::any_of(states, [threshold](Sample state) noexcept EVENFLOW_REALTIME {
+            return loudest(state) > threshold;
         });
     };
     return any(up_a0_) || any(up_a1_) || any(down_a0_) || any(down_a1_)
-           || std::abs(down_a1_previous_) > threshold;
+           || loudest(down_a1_previous_) > threshold;
 }
+
+template class HalfbandIirOf<double>;
+template class HalfbandIirOf<Both>;
 
 } // namespace evenflow::engine

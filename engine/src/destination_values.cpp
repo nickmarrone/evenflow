@@ -1809,6 +1809,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     for (Index n = 0; n < destinations_.size(); ++n) {
         const Destination& destination = destinations_[n];
         controls_[n].still_at = controls_[n].sent = nothing;
+        controls_[n].rests = false;
         if (!destination.active()) {
             continue;
         }
@@ -1957,10 +1958,29 @@ void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVE
     }
 }
 
+void DestinationValues::wake(Index first) noexcept EVENFLOW_REALTIME
+{
+    for (Index n = first; n != none; n = next_reading_[n]) {
+        if (std::exchange(controls_[n].rests, false)) {
+            graph_->sleep(destinations_[n].node, false);
+        }
+    }
+}
+
+bool DestinationValues::may_rest(const Destination& destination) const noexcept EVENFLOW_REALTIME
+{
+    return destination.only_by_hand() && !destination.was_driven && destination.block.steady
+           && !destination.block.modulated && !destination.control->held()
+           && destination.control->wakes_at() == CvModule::never
+           && graph_->steady(destination.node, CvControl::base_value);
+}
+
 void DestinationValues::take_over(const ModulationDestination& id, double setting) noexcept
     EVENFLOW_REALTIME
 {
-    for_each_reading(place_of(id), [setting](Destination& each) noexcept EVENFLOW_REALTIME {
+    const Index first = place_of(id);
+    wake(first);
+    for_each_reading(first, [setting](Destination& each) noexcept EVENFLOW_REALTIME {
         if (each.driven()) {
             const double travel = std::clamp(each.range.travel_of_setting(setting), 0.0, 1.0);
             each.each_control([travel](CvControl& control) noexcept EVENFLOW_REALTIME {
@@ -1973,6 +1993,7 @@ void DestinationValues::take_over(const ModulationDestination& id, double settin
 void DestinationValues::take_over_at(Index destination, double travel, std::size_t after) noexcept
     EVENFLOW_REALTIME
 {
+    wake(destination);
     for_each_reading(destination, [&](Destination& each) noexcept EVENFLOW_REALTIME {
         if (each.driven()) {
             each.each_control([&](CvControl& control) noexcept EVENFLOW_REALTIME {
@@ -2029,7 +2050,9 @@ DestinationValues::values_of(const ModulationDestination& id) const noexcept
 void DestinationValues::release(const ModulationDestination& id,
                                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
 {
-    for_each_reading(place_of(id), [glide_frames](Destination& each) noexcept EVENFLOW_REALTIME {
+    const Index first = place_of(id);
+    wake(first);
+    for_each_reading(first, [glide_frames](Destination& each) noexcept EVENFLOW_REALTIME {
         if (each.control != nullptr) {
             each.each_control([glide_frames](CvControl& control) noexcept EVENFLOW_REALTIME {
                 control.release(static_cast<std::int64_t>(glide_frames));
@@ -2187,6 +2210,9 @@ void DestinationValues::send_bases() noexcept EVENFLOW_REALTIME
             continue;
         }
         controls_[n].sent = base;
+        if (std::exchange(controls_[n].rests, false)) {
+            graph_->sleep(destination.node, false);
+        }
         const double travel = destination.range.travel_of(base);
         graph_->set(destination.node, CvControl::base, travel);
         for (const Voiced& voiced : destination.voiced) {
@@ -2262,7 +2288,16 @@ void DestinationValues::reach_stage(std::size_t stage) noexcept EVENFLOW_REALTIM
     graph_->reach(stage);
     for (; next_read_ < reads_.size() && reads_[next_read_].first <= stage; ++next_read_) {
         const Index n = reads_[next_read_].second;
-        read(destinations_[n], controls_[controls_[n].of].base);
+        Control& control = controls_[n];
+        if (control.rests) {
+            continue;
+        }
+        Destination& destination = destinations_[n];
+        read(destination, controls_[control.of].base);
+        if (may_rest(destination)) {
+            control.rests = true;
+            graph_->sleep(destination.node, true);
+        }
     }
 }
 
@@ -2462,6 +2497,9 @@ void DestinationValues::take_over_from(const DestinationValues& previous) noexce
     }
     send_bases(); // so that one that is on its way goes on there
     graph_->take_over_from(*previous.graph_);
+    for (const auto& [stage, n] : reads_) {
+        graph_->sleep(destinations_[n].node, false); // it may have rested there
+    }
     for (Notes& notes : notes_) {
         const auto old = std::ranges::find_if(
             previous.notes_, [&notes](const Notes& each) noexcept EVENFLOW_REALTIME {

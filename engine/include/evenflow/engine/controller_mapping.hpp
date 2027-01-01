@@ -67,6 +67,7 @@ public:
     // upper one.
     [[nodiscard]] std::optional<double> wait(double seconds) noexcept EVENFLOW_REALTIME;
     static constexpr double longest_wait = 0.005;
+    [[nodiscard]] bool waits() const noexcept EVENFLOW_REALTIME { return waits_; }
 
 private:
     std::optional<std::uint8_t> upper_;

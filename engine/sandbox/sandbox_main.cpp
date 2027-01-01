@@ -31,6 +31,7 @@
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/sandbox.hpp>
+#include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <array>
@@ -38,6 +39,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,6 +67,13 @@
 #endif
 #ifdef __linux__
 #include <sys/prctl.h>
+#endif
+
+#if defined(__has_feature)
+#if __has_feature(realtime_sanitizer)
+#include <sanitizer/rtsan_interface.h>
+#define EVENFLOW_SANDBOX_RTSAN 1
+#endif
 #endif
 
 namespace fs = std::filesystem;
@@ -586,6 +595,9 @@ private:
 
 // ---- The process ----------------------------------------------------------------
 
+// The slot whose plugin runs in a block on this thread now.
+thread_local constinit std::uint32_t slot_on_thread = protocol::crashed_elsewhere;
+
 class SandboxProcess {
 public:
     SandboxProcess(Sandbox::Shared& shared, const std::string& name, const ipc::ParentWatch& parent)
@@ -801,6 +813,10 @@ private:
             shared_.takes_sidechain = instance.takes_sidechain() ? 1u : 0u;
             shared_.tunes_notes = instance.tunes_notes() ? 1u : 0u;
             shared_.expression_way = static_cast<std::uint32_t>(instance.expression_way());
+            if (std::ranges::count_if(instances_, [](const auto& each) { return each->loaded(); })
+                > 1) {
+                start_helpers();
+            }
             return;
         }
         case protocol::Command::activate:
@@ -893,12 +909,41 @@ private:
         }
     }
 
+    // Chains go by nothing but what the engine wrote before the block, so they may run side by
+    // side; the plugins of a chain run one after the other.
     void run_block() noexcept
     {
-        const std::uint32_t frames = std::min(shared_.frames, Sandbox::max_block_frames);
         const std::uint32_t count = std::min(shared_.entry_count, Sandbox::slot_capacity);
-        float* previous[2] = {nullptr, nullptr};
+        std::size_t chains = 0;
         for (std::uint32_t n = 0; n < count; ++n) {
+            if (chains == 0 || shared_.entries[n].chained == 0) {
+                chain_starts_[chains++] = n;
+            }
+        }
+        chain_starts_[chains] = count;
+        auto chain = [this](std::size_t n) noexcept {
+            run_chain(chain_starts_[n], chain_starts_[n + 1]);
+        };
+        WorkerPool* const pool = helpers_ready_.load(std::memory_order_acquire);
+        if (pool != nullptr && chains > 1) {
+            pool->run(chains, chain);
+            return;
+        }
+        for (std::size_t n = 0; n < chains; ++n) {
+            chain(n);
+        }
+    }
+
+    void run_chain(std::uint32_t begin, std::uint32_t end) noexcept
+    {
+        // The pool holds its tasks to the rules of the audio thread (RT-1). Plugins are not ours
+        // to hold to them, which is why they run in here.
+#ifdef EVENFLOW_SANDBOX_RTSAN
+        const __rtsan::ScopedDisabler plugins_do_as_they_like;
+#endif
+        const std::uint32_t frames = std::min(shared_.frames, Sandbox::max_block_frames);
+        float* previous[2] = {nullptr, nullptr};
+        for (std::uint32_t n = begin; n < end; ++n) {
             const protocol::Entry& entry = shared_.entries[n];
             if (entry.slot >= Sandbox::slot_capacity) {
                 continue;
@@ -910,7 +955,8 @@ private:
             float* const out[2] = {slot.output[0], slot.output[1]};
             const float* const sidechain[2] = {slot.sidechain[0], slot.sidechain[1]};
             const std::uint32_t events = std::min(slot.event_count, Sandbox::event_capacity);
-            shared_.running.store(entry.slot, std::memory_order_release);
+            shared_.running[entry.slot].store(1, std::memory_order_release);
+            slot_on_thread = entry.slot;
             // Never outside the memory, whatever the engine says.
             const auto further = static_cast<std::uint32_t>(std::popcount(entry.outputs));
             const bool fits = further <= Sandbox::further_in_block
@@ -932,8 +978,24 @@ private:
             std::copy_n(ended.begin(), slot.ended_count, slot.ended);
             previous[0] = out[0];
             previous[1] = out[1];
+            slot_on_thread = protocol::crashed_elsewhere;
+            shared_.running[entry.slot].store(0, std::memory_order_release);
         }
-        shared_.running.store(Sandbox::slot_capacity, std::memory_order_release);
+    }
+
+    // Main thread: threads to run chains on, once there is more than one plugin.
+    void start_helpers()
+    {
+        if (helpers_ != nullptr) {
+            return;
+        }
+        try {
+            helpers_ = std::make_unique<WorkerPool>(
+                std::min(most_threads, default_render_threads()));
+            helpers_ready_.store(helpers_.get(), std::memory_order_release);
+        } catch (const std::exception&) {
+            // Without them the plugins run one after the other.
+        }
     }
 
     Sandbox::Shared& shared_;
@@ -955,7 +1017,57 @@ private:
     std::array<std::unique_ptr<Instance>, Sandbox::slot_capacity> instances_;
     EditSender edits_{shared_};
     std::atomic<bool> stop_{false};
+    // Few, as the engine has threads of its own, and each has to be woken in every block.
+    static constexpr std::size_t most_threads = 4;
+    std::unique_ptr<WorkerPool> helpers_;
+    std::atomic<WorkerPool*> helpers_ready_{nullptr};
+    std::array<std::uint32_t, Sandbox::slot_capacity + 1> chain_starts_{}; // and the end
 };
+
+// Says which plugin it was. On the thread that crashed: nothing but stores.
+Sandbox::Shared* told_of_crash = nullptr;
+
+void tell_crash() noexcept
+{
+    std::uint32_t none = protocol::crashed_none; // the first counts
+    told_of_crash->crashed.compare_exchange_strong(none, slot_on_thread,
+                                                   std::memory_order_acq_rel);
+}
+
+#ifdef _WIN32
+LONG WINAPI tell_exception(EXCEPTION_POINTERS*)
+{
+    tell_crash();
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+void tell_signal(int)
+{
+    tell_crash();
+}
+#else
+extern "C" void tell_signal(int signal)
+{
+    tell_crash();
+    (void)std::raise(signal); // which nothing handles any more, so it ends the process
+}
+#endif
+
+void tell_crashes_to(Sandbox::Shared& shared)
+{
+    told_of_crash = &shared;
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(&tell_exception);
+    (void)std::signal(SIGABRT, &tell_signal);
+#else
+    struct sigaction action{};
+    action.sa_handler = &tell_signal;
+    action.sa_flags = static_cast<int>(SA_RESETHAND | SA_NODEFER);
+    sigemptyset(&action.sa_mask);
+    for (const int signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
+        sigaction(signal, &action, nullptr);
+    }
+#endif
+}
 
 void quiet_crashes()
 {
@@ -994,6 +1106,7 @@ int run(const std::string& name, std::int64_t parent_id)
         std::fputs("evenflow-sandbox: the engine speaks another protocol version\n", stderr);
         return exit_bad_memory;
     }
+    tell_crashes_to(*shared);
     SandboxProcess process(*shared, name, parent);
     process.run();
     return exit_ok;

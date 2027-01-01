@@ -3,10 +3,14 @@
 // The render graph on the worker pool (RT-3): tracks render in parallel, and
 // the mix is the same sample for sample with one thread and with many.
 
+#include "../support/device.hpp"
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -19,20 +23,31 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
 using evenflow::engine::default_render_threads;
+using evenflow::engine::DeviceId;
+using evenflow::engine::EffectDevice;
+using evenflow::engine::EffectKind;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
+using evenflow::engine::LoopbackDevice;
+using evenflow::engine::MidiInputSource;
+using evenflow::engine::MidiMessage;
+using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::RenderedChannels;
 using evenflow::engine::StretchMode;
 using evenflow::engine::Tempo;
+using evenflow::engine::Tick;
+using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::float_wav_file;
+using evenflow::test::set_midi_outputs;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -144,6 +159,61 @@ RenderedChannels render_session(std::size_t threads)
     return played;
 }
 
+// What six tracks with MIDI effects send, each on its own channel.
+std::vector<std::pair<std::uint64_t, MidiMessage>> play_effects(std::size_t threads)
+{
+    constexpr Tick quarter = ticks_per_quarter_note;
+    const TempFolder folder;
+    Project project{folder.path()};
+    Engine engine;
+    engine.set_render_threads(threads);
+    LoopbackDevice device(engine, {.sample_rate = 48'000.0,
+                                   .max_block_frames = 128,
+                                   .input_channels = 0,
+                                   .output_channels = 2,
+                                   .midi_output_ports = 1});
+    set_midi_outputs(engine, {{"Synth"}});
+    std::vector<TrackId> tracks;
+    std::vector<DeviceId> chords;
+    for (int t = 0; t < 6; ++t) {
+        const TrackId track = tracks.emplace_back(project.add_midi_track("Notes"));
+        project.set_track_midi_output(
+            track, MidiOutputTarget{.port = "Synth", .channel = static_cast<std::uint8_t>(t + 1)});
+        chords.push_back(project.add_device(track, EffectDevice::of(EffectKind::chord)));
+        if (t % 2 == 0) {
+            (void)project.add_device(track, EffectDevice::of(EffectKind::arpeggiator));
+        }
+        (void)project.add_device(track, EffectDevice::of(EffectKind::velocity));
+        const ClipId clip = project.create_midi_clip(track, 0).id;
+        project.set_midi_clip_length(clip, 4 * quarter);
+        for (int n = 0; n < 8; ++n) {
+            project.add_midi_note(clip, {.pitch = static_cast<std::uint8_t>(40 + 5 * n + t),
+                                         .start = n * quarter / 2,
+                                         .length = quarter,
+                                         .velocity = static_cast<std::uint8_t>(60 + 7 * n)});
+        }
+        project.place_clip(track, project.as_on_timeline(clip), 0);
+    }
+    // One hears another, which is then dealt with in its turn.
+    project.set_track_midi_input(tracks[5], MidiInputSource{.track = tracks[1]});
+    engine.update(project);
+    device.start();
+    REQUIRE(engine.transport().play());
+    device.step(48'000);
+    // Notes sound on across an edit of the effects.
+    project.remove_device(tracks[2], chords[2]);
+    engine.update(project);
+    device.step(24'000);
+    (void)engine.transport().stop();
+    device.step(4'800);
+    std::vector<std::pair<std::uint64_t, MidiMessage>> heard;
+    for (const LoopbackDevice::MidiRecord& each : device.midi_events(0)) {
+        heard.emplace_back(each.frame, each.message);
+    }
+    device.stop();
+    return heard;
+}
+
 } // namespace
 
 TEST_CASE("An offline render is the same with 1 render thread and with 15", "[engine][RT-3][SIG-4]")
@@ -181,4 +251,13 @@ TEST_CASE("The render threads default to one per core less one and can be lowere
     CHECK(engine.render_threads() == default_render_threads());
     OfflineRenderer renderer(engine, stereo);
     CHECK(engine.render_threads() == default_render_threads() + 2);
+}
+
+TEST_CASE("What MIDI effects make of the notes is the same on one thread and on several",
+          "[engine][RT-3][MFX-1][PERF-23]")
+{
+    const auto one = play_effects(1);
+    const auto several = play_effects(4);
+    REQUIRE(one.size() > 100);
+    CHECK(one == several);
 }

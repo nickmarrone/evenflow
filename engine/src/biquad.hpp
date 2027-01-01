@@ -61,17 +61,20 @@ private:
     }
 };
 
-struct Biquad {
-    double first = 0.0;
-    double second = 0.0;
+// Of one side, or of both at once (Both).
+template <typename Sample>
+struct BiquadOf {
+    Sample first{};
+    Sample second{};
 
-    [[nodiscard]] double next(double in, const BiquadShape& shape) noexcept EVENFLOW_REALTIME
+    [[nodiscard]] Sample next(Sample in, const BiquadShape& shape) noexcept EVENFLOW_REALTIME
     {
-        const double out = shape.b0 * in + first;
+        const Sample out = shape.b0 * in + first;
         first = shape.b1 * in - shape.a1 * out + second;
         second = shape.b2 * in - shape.a2 * out;
         return out;
     }
 };
+using Biquad = BiquadOf<double>;
 
 } // namespace evenflow::engine

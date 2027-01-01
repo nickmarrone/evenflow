@@ -8,8 +8,8 @@
 //   static constexpr EffectKind kind; and the places of its settings `quality` and `mix`
 //   Shape(double sample_rate, std::size_t times)
 //   void begin(Settings, std::size_t n): a frame of the device's, its settings
-//   double next(std::size_t side, double x): one of `times` samples of it
-//   double after(std::size_t side, double x): the frame that comes of them
+//   Both next(Both x): one of `times` samples of it
+//   Both after(Both x): the frame that comes of them
 //   void rest(): everything in it is silent
 // It is made by the UI thread, once for each quality.
 
@@ -17,6 +17,7 @@
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/mixer.hpp>
 
+#include "both_sides.hpp"
 #include "oversampler.hpp"
 
 #include <algorithm>
@@ -167,51 +168,43 @@ private:
     struct Path {
         Path(double sample_rate, std::size_t quality)
             : live(quality == EffectQuality::live),
-              wet{Oversampler(EffectQuality::doublings[quality], live),
-                  Oversampler(EffectQuality::doublings[quality], live)},
-              dry{Oversampler(EffectQuality::doublings[quality], live),
-                  Oversampler(EffectQuality::doublings[quality], live)},
-              shape(sample_rate, wet[0].times())
+              wet(EffectQuality::doublings[quality], live),
+              dry(EffectQuality::doublings[quality], live), shape(sample_rate, wet.times())
         {
         }
 
-        [[nodiscard]] std::size_t latency() const noexcept { return wet[0].latency(); }
+        [[nodiscard]] std::size_t latency() const noexcept { return wet.latency(); }
 
         [[nodiscard]] Frame next(Settings settings, std::size_t n, const Frame& in, double mix,
-                                 Frame late) noexcept EVENFLOW_REALTIME
+                                 const Frame& late) noexcept EVENFLOW_REALTIME
         {
             rested = false;
             shape.begin(settings, n);
-            const std::size_t times = wet[0].times();
-            Frame out{};
-            for (std::size_t side = 0; side < 2; ++side) {
-                std::array<double, Oversampler::most> samples{};
-                wet[side].up(in[side], samples);
-                if (live) { // its highs are late too, and so are to be those mixed with it
-                    late[side] = dry[side].down(samples);
-                }
-                for (std::size_t each = 0; each < times; ++each) {
-                    samples[each] = shape.next(side, samples[each]);
-                }
-                const double shaped = shape.after(side, wet[side].down(samples));
-                out[side] = mix == 1.0 ? shaped : late[side] + mix * (shaped - late[side]);
+            std::array<Both, Oversampler::most> samples{};
+            wet.up({in[0], in[1]}, samples);
+            Both straight{late[0], late[1]};
+            if (live) { // its highs are late too, and so are to be those mixed with it
+                straight = dry.down(samples);
             }
-            return out;
+            for (std::size_t each = 0; each < wet.times(); ++each) {
+                samples[each] = shape.next(samples[each]);
+            }
+            const Both shaped = shape.after(wet.down(samples));
+            const Both out = mix == 1.0 ? shaped : straight + mix * (shaped - straight);
+            return {out[0], out[1]};
         }
 
         void rest() noexcept EVENFLOW_REALTIME
         {
-            for (std::size_t side = 0; side < 2; ++side) {
-                wet[side].reset();
-                dry[side].reset();
-            }
+            wet.reset();
+            dry.reset();
             shape.rest();
             rested = true;
         }
 
         bool live;
-        std::array<Oversampler, 2> wet;
-        std::array<Oversampler, 2> dry;
+        Oversampler wet;
+        Oversampler dry;
         Shape shape;
         bool rested = false;
     };

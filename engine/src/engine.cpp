@@ -866,7 +866,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     }
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
-                          instruments);
+                          instruments, block_renderer_->pool());
     });
     if (current != nullptr) {
         // Before tell_notes(): what is played goes by that.
@@ -2360,7 +2360,9 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
     }
     const std::span<ControllerNode> nodes = current->controllers();
     const std::span<const TriggerNode> triggers = current->triggers();
-    for (ControllerNode& node : nodes) {
+    std::vector<std::size_t>& busy = current->busy_controllers();
+    for (const std::size_t n : busy) {
+        ControllerNode& node = nodes[n];
         if (const auto late = node.reader.wait(frames * seconds_per_frame_)) {
             turn(*current, node, *late, 0, 0, block);
         }
@@ -2386,6 +2388,9 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
                 node.reader.hear(node.mapping.control, event.message);
             if (heard.mine) {
                 node.quiet = 0.0;
+                if (!std::exchange(node.busy, true)) {
+                    busy.push_back(n); // there is room
+                }
                 node.heard = node.mapping.steps ? std::nullopt : heard.position;
             }
             mapped = mapped || heard.mine;
@@ -2398,7 +2403,8 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
         }
         return mapped && !passes_on;
     });
-    for (ControllerNode& node : nodes) {
+    for (const std::size_t n : busy) {
+        ControllerNode& node = nodes[n];
         if (!node.told || !node.wait_told) { // what finds no room is told in the next block
             const bool told = controller_moves_.try_push(
                 {.move = {.destination = node.mapping.destination, .value = node.value},
@@ -2411,7 +2417,7 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
         }
     }
     const std::span<ControllerPlace> places = current->controller_places();
-    for (std::size_t n = 0; n < nodes.size(); ++n) {
+    const auto show = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
         ControllerNode& node = nodes[n];
         const std::optional<double> stands = current->stands_at(node.place);
         const double way = node.to - node.from;
@@ -2421,7 +2427,26 @@ void Engine::apply_controllers(const TransportBlock& block, std::uint32_t frames
                                std::memory_order_relaxed);
         places[n].heard.store(node.heard.value_or(-1.0), std::memory_order_relaxed);
         places[n].moves.store(node.quiet < quiet_seconds, std::memory_order_relaxed);
+    };
+    for (const std::size_t n : busy) {
+        show(n);
+        ControllerNode& node = nodes[n];
         node.quiet += frames * seconds_per_frame_;
+        // Until it has been shown not to move.
+        node.busy = node.quiet - frames * seconds_per_frame_ < quiet_seconds || !node.told
+                    || !node.wait_told || node.reader.waits();
+    }
+    std::erase_if(busy, [&](std::size_t n) noexcept EVENFLOW_REALTIME { return !nodes[n].busy; });
+    // What the calm ones move may be moved by something else: a part of them in each block.
+    constexpr std::size_t blocks_for_all = 8;
+    constexpr std::size_t at_least = 16;
+    std::size_t& next = current->next_calm_controller();
+    for (std::size_t n = std::min(nodes.size(), at_least + nodes.size() / blocks_for_all); n > 0;
+         --n) {
+        next = next + 1 < nodes.size() ? next + 1 : 0;
+        if (!nodes[next].busy) {
+            show(next);
+        }
     }
 }
 

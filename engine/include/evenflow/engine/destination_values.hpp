@@ -372,6 +372,11 @@ public:
     [[nodiscard]] bool unmodulated(Index destination) const noexcept EVENFLOW_REALTIME;
     // The value over the frames last run; good until the next run().
     [[nodiscard]] DestinationBlock at(Index destination) const noexcept EVENFLOW_REALTIME;
+    // Whether only a hand moves it and none does, so that it costs next to nothing.
+    [[nodiscard]] bool rests(Index destination) const noexcept EVENFLOW_REALTIME
+    {
+        return controls_[destination].rests;
+    }
     // The value at the last frame run.
     [[nodiscard]] double last(Index destination) const noexcept EVENFLOW_REALTIME;
     // Whether voices can differ there: a per-voice Source moves it, or the strength of an
@@ -534,6 +539,12 @@ private:
         {
             return driven() || macro || !connections.empty();
         }
+        // Whether nothing but a hand ever moves it.
+        [[nodiscard]] bool only_by_hand() const noexcept EVENFLOW_REALTIME
+        {
+            return by_hand && !mapped && !lane && !clips && !macro && connections.empty()
+                   && voiced.empty();
+        }
 
         // In the patch, if it is active.
         std::size_t node = none;
@@ -581,6 +592,9 @@ private:
         double still_at = std::numeric_limits<double>::quiet_NaN();
         double sent = std::numeric_limits<double>::quiet_NaN(); // to the patch
         Index of = 0; // which has the control: itself, or the one it is a reading of
+        // Only a hand moves it and none does, so its module sleeps until one does or the
+        // control is turned.
+        bool rests = false;
     };
 
     // The voices of a track that anything here hears, and their notes in the patch.
@@ -691,6 +705,8 @@ private:
             function(destinations_[n]);
         }
     }
+    void wake(Index first) noexcept EVENFLOW_REALTIME; // it and its further readings
+    [[nodiscard]] bool may_rest(const Destination& destination) const noexcept EVENFLOW_REALTIME;
 
     std::vector<Destination> destinations_;
     // The first with each id, by a hash of that, and from each to the next with the same.
