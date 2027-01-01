@@ -24,8 +24,8 @@ TEST_CASE("A set of pitches goes through those in it from the lowest up", "[engi
     PitchSet set;
     CHECK(set.empty());
     CHECK(all_of(set).empty());
-    for (const std::uint8_t pitch : {127, 64, 0, 63, 60, 64}) {
-        set.add(pitch);
+    for (const int pitch : {127, 64, 0, 63, 60, 64}) {
+        set.add(static_cast<std::uint8_t>(pitch));
     }
     CHECK(all_of(set) == std::vector{0, 60, 63, 64, 127});
     CHECK(set.has(63));
