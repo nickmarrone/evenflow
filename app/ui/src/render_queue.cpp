@@ -18,8 +18,9 @@ namespace {
 // In real time a tail is as long as it says (EXP-19), and is waited for.
 constexpr double live_tail_seconds = 5.0;
 
-// Each has the sounds and plugins of its track for itself.
-constexpr std::size_t most_at_once = 8;
+// Each has the sounds and plugins of its track for itself, which takes memory.
+constexpr std::size_t most_at_once = 16;
+constexpr std::size_t most_beside = 8; // a song that plays
 // While a song plays, this part of what it leaves free is used: two threads of one core take
 // from each other, and so do all from the memory.
 constexpr double share_beside = 0.25;
@@ -105,9 +106,11 @@ bool RenderQueue::has_room() const
     }
     // What is rendered here slows down what plays, and so counts in its load too.
     const double load = load_now();
+    const bool alone = load < rests_below;
     const double free = static_cast<double>(engine::default_render_threads())
-                        * std::max(0.0, 1.0 - load) * (load < rests_below ? 1.0 : share_beside);
-    return renders_.size() < std::min(most_at_once, static_cast<std::size_t>(free));
+                        * std::max(0.0, 1.0 - load) * (alone ? 1.0 : share_beside);
+    return renders_.size()
+           < std::min(alone ? most_at_once : most_beside, static_cast<std::size_t>(free));
 }
 
 void RenderQueue::render_next()

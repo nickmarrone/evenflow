@@ -125,9 +125,9 @@ std::optional<TrackId> owner_of(const Project& project, const ModulationSource& 
     return std::visit(Owner{project}, source);
 }
 
-// The Project without the clips on the Timeline that nothing of this track can hear: each track
-// is rendered by itself, and 64 of them would otherwise play 64 tracks each. Where that is not
-// certain they all stay.
+// The Project with nothing but this track and those that it can hear: each track is rendered by
+// itself, and 64 of them would otherwise play the Devices of 64 tracks each, with the Groups and
+// Returns they go to. Where what it hears is not certain they all stay.
 Project with_what_it_hears(const Project& project, TrackId id)
 {
     bool certain = project.notes_cables().empty();
@@ -163,11 +163,21 @@ Project with_what_it_hears(const Project& project, TrackId id)
                 add(sidechain->source, track.id);
             }
         });
+        for_each_modulators(track, [&](const std::vector<Modulator>& modulators, const auto&) {
+            for (const Modulator& modulator : modulators) {
+                if (const Follower* const follower = modulator.follower()) {
+                    add(follower->source, track.id);
+                }
+            }
+        });
         for (const TimelineClip& clip : track.timeline) {
             for (const ClipAutomation& automation : clip.clip->automation) {
                 add(track.id, project.track_of(automation.curve.destination));
             }
         }
+    }
+    for (const Modulator& modulator : project.modulators()) {
+        certain = certain && modulator.follower() == nullptr; // what it hears may move any
     }
     for (const ModulationAmount& amount : project.amounts()) {
         add(owner_of(project, amount.source), project.track_of(amount.destination));
@@ -184,10 +194,22 @@ Project with_what_it_hears(const Project& project, TrackId id)
             }
         }
     }
+    std::vector<TrackId> others;
     for (const Track& track : project.tracks()) {
-        if (!track.timeline.empty() && std::ranges::count(heard, track.id) == 0) {
-            alone.clear_timeline(track.id, 0, far_away);
+        if (std::ranges::count(heard, track.id) != 0) {
+            continue;
         }
+        if (track.kind == TrackKind::group) {
+            alone.ungroup(track.id); // and what it holds may be heard
+        } else {
+            others.push_back(track.id);
+        }
+    }
+    for (const TrackId other : others) {
+        alone.remove_track(other);
+    }
+    while (!alone.main().devices.empty()) {
+        alone.remove_device(main_track, id_of(alone.main().devices.back()));
     }
     return alone;
 }
@@ -408,7 +430,7 @@ FreezePlan freeze_plan(const Project& project, TrackId id, const FreezeSettings&
             continue;
         }
         if (!grid) {
-            grid = grid_alone(project);
+            grid = with_what_it_hears(grid_alone(project), id);
         }
         const SlotLength lasts = slot_length(project, slot.clip->id);
         add(*grid,
