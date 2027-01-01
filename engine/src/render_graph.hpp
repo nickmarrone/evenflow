@@ -1262,6 +1262,19 @@ public:
         return triggers_;
     }
     // One for each of controllers(), in their order.
+    // The number of the last move of any control to the Destination at `place`, which one of
+    // them moves.
+    void keep_move(DestinationValues::Index place, std::uint64_t number) noexcept
+        EVENFLOW_REALTIME
+    {
+        last_moves_[place] = std::max(last_moves_[place], number);
+    }
+    [[nodiscard]] std::uint64_t last_move(const ModulationDestination& destination) const noexcept
+        EVENFLOW_REALTIME
+    {
+        const DestinationValues::Index place = destinations_.place_of(destination);
+        return place < last_moves_.size() ? last_moves_[place] : 0;
+    }
     // Those of them that said something lately or have something to tell, by their places. Of a
     // thousand controls few are, and a block looks at no more than these. They are all busy at
     // first. There is room for each once.
@@ -1588,6 +1601,7 @@ private:
     std::vector<ControllerNode> controllers_;
     std::vector<ControllerPlace> controller_places_;
     std::vector<std::size_t> busy_controllers_;
+    std::vector<std::uint64_t> last_moves_; // by the places of their Destinations
     std::size_t next_calm_controller_ = 0;
     // For each first byte of a message.
     std::array<std::vector<std::size_t>, 128> controllers_by_number_;

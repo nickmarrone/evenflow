@@ -2326,13 +2326,7 @@ void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
         if (move->unless_after != 0) {
             RenderGraph* const current = graphs_.playing();
             const bool moved_on =
-                current != nullptr
-                && std::ranges::any_of(
-                    current->controllers(),
-                    [&](const ControllerNode& node) noexcept EVENFLOW_REALTIME {
-                        return node.number > move->unless_after
-                               && node.mapping.destination == control.destination;
-                    });
+                current != nullptr && current->last_move(control.destination) > move->unless_after;
             if (moved_on) {
                 continue;
             }
@@ -2533,6 +2527,7 @@ void Engine::turn(RenderGraph& current, ControllerNode& node, double position, i
     }
     node.value = setting(travel);
     node.number = ++controller_number_;
+    current.keep_move(node.place, node.number);
     node.layered = current.layered(node.place);
     node.told = false;
     recorder_.tell_hand({.destination = mapping.destination, .value = node.value}, true, block);

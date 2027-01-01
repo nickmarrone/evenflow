@@ -2698,6 +2698,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
             if (old.mapping.id == node.mapping.id) {
                 if (old.mapping.destination == node.mapping.destination) {
                     node.take_over_from(old);
+                    keep_move(node.place, node.number);
                 }
                 next = place + 1;
                 break;

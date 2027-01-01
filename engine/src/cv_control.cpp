@@ -190,14 +190,16 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     }
     const auto there = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME { return ramp.left == 0; };
     const bool settled =
-        moves_count_ == 0 && there(presence_) && there(hand_) && there(hand_at_)
+        moves_count_ == 0 && there(presence_) && there(hand_)
         && std::ranges::all_of(layers_, [&](const Layer& layer) noexcept EVENFLOW_REALTIME {
                return there(layer.share) && layer.at.settled()
                       && layer.off == (layer.share.target == 0.0);
            });
-    // It is then a sum of its inputs, but for the ends of a Range that move.
+    // It is then a sum of its inputs, but for the ends of a Range that move, and of where the
+    // hand is, which goes there in one straight line.
     if (settled && !edited && stretch.stands(minimum) && stretch.stands(maximum)) {
         stretch.lengthen();
+        hand_at_.cut(stretch);
     }
     const std::int64_t length = stretch.length();
     const CvReading own = stretch.in(base);
