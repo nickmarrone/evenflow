@@ -16,6 +16,9 @@
 //
 //   app.click({"Mixer", "Audio 1", "button:Mute"});
 //
+// Each step ends when the app has dealt with it, and the next look at the window waits until
+// its views show what came of it. So only what other threads do, or time does, needs a wait.
+//
 // A name can start with its role ("button:", "slot:", "menu item:"), and a role
 // alone fits any name. A path must fit one thing only. Every step waits for what
 // it needs, and fails the test if that does not come; what there was is then kept
@@ -86,6 +89,9 @@ private:
 
 class AppWindow {
 public:
+    // Long, for a busy machine and the sanitizers; only a failing test waits for all of it.
+    static const std::chrono::seconds usual_patience;
+
     struct Options {
         bool sound = false; // a JACK server to play through, else there is none
         int scale = 1; // the display's: pixels to a point
@@ -100,6 +106,8 @@ public:
         // A program with the Link library alone runs beside the app, at 97 BPM, and the two
         // have a network of their own (TEST-29).
         bool beside_peer = false;
+        // How long it waits for anything the app should do.
+        std::chrono::seconds patience = usual_patience;
         // What runs, if not the app.
         std::filesystem::path program{};
         // Puts files in place before the app starts.
@@ -117,8 +125,9 @@ public:
 
     // ---- Looking ----------------------------------------------------------------
 
+    // Once each view has shown what the last step did.
     [[nodiscard]] Look look() const;
-    // The part, once it is there and stands still.
+    // The part, once it is there and its views show what the last step did.
     [[nodiscard]] Part part(const Path& path) const;
     [[nodiscard]] std::string value(const Path& path) const { return part(path).value; }
     // Whether it is there now.
@@ -212,6 +221,8 @@ public:
     void crash_and_restart();
     // Nothing of the app runs for so long, its sound included.
     void hold_up(std::chrono::milliseconds time);
+    // Nothing it is asked for after this gets done.
+    void stop_for_good();
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
@@ -228,6 +239,11 @@ private:
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
     void wait_for_keyboard();
+    [[nodiscard]] Look look_now() const;
+    // Ends a step: fails the test if the app does not get done with it.
+    void handled();
+    void wait_to_be(const char* state) const;
+    mutable bool views_due_ = false; // to show what the last step did
     void hold_point(Point at, const std::function<void()>& meanwhile);
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);

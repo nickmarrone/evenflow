@@ -4,6 +4,7 @@
 
 #include <evenflow/app/app_preferences.hpp>
 #include "meter_bar.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 #include <evenflow/app/look.hpp>
@@ -1045,6 +1046,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     show_devices();
     setSize(720, 658 + 3 * (row_height + gap));
     startTimerHz(4);
+    set_refresh_ms(*this, 250);
 }
 
 AudioSettingsPage::~AudioSettingsPage()

@@ -281,7 +281,7 @@ void Desktop::resize_window(std::uint64_t window, Point size)
     XSync(impl_->display, False);
 }
 
-void Desktop::activate_window_at(Point at)
+bool Desktop::activate_window_at(Point at)
 {
     const auto all = windows();
     impl_->seen = all;
@@ -307,9 +307,11 @@ void Desktop::activate_window_at(Point at)
             }
             XSetInputFocus(impl_->display, window->id, RevertToPointerRoot, CurrentTime);
             XSync(impl_->display, False);
+            return true;
         }
-        return;
+        return false;
     }
+    return false;
 }
 
 void Desktop::give_keyboard_to_the_top()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "history_window.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -34,6 +35,7 @@ HistoryList::HistoryList(HistoryModel& model, std::function<void()> jumped)
     setSize(preferred_width, preferred_height);
     refresh();
     startTimer(refresh_milliseconds);
+    set_refresh_ms(*this, refresh_milliseconds);
 }
 
 HistoryList::~HistoryList() = default;

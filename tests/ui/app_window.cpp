@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -37,11 +38,6 @@ using support::HarnessError;
 using support::Unavailable;
 
 namespace {
-
-// How long a test waits for anything the app should do. Long, for a busy machine
-// and the sanitizers; only a failing test waits for all of it.
-// Under a sanitizer, beside other tests, the app may need a minute to render a file.
-constexpr auto patience = EVENFLOW_SANITIZED != 0 ? 90s : 30s;
 
 // Something the tests need is missing, which is no failure.
 bool skipped = false;
@@ -108,8 +104,10 @@ std::string at(Point point)
     return " " + std::to_string(point.x) + "," + std::to_string(point.y);
 }
 
-// What the probe at `socket` tells; none if the app does not answer.
-std::optional<std::string> ask(const fs::path& socket, std::chrono::seconds most = patience)
+// What the probe at `socket` answers (app/src/window_probe.hpp): nothing if it has gone, and
+// none if the app does not answer in time.
+std::optional<std::string> ask(const fs::path& socket, std::string_view question,
+                               std::chrono::seconds most)
 {
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -121,8 +119,10 @@ std::optional<std::string> ask(const fs::path& socket, std::chrono::seconds most
     const int connection = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     const timeval limit{.tv_sec = most.count(), .tv_usec = 0};
     (void)::setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
-    std::optional<std::string> told;
+    std::optional<std::string> told = std::string();
     if (::connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) {
+        const std::string line = std::string(question) + '\n';
+        (void)::send(connection, line.data(), line.size(), MSG_NOSIGNAL);
         std::string text;
         char buffer[16'384];
         ssize_t got = 0;
@@ -131,6 +131,8 @@ std::optional<std::string> ask(const fs::path& socket, std::chrono::seconds most
         }
         if (got == 0) {
             told = std::move(text);
+        } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            told.reset();
         }
     }
     ::close(connection);
@@ -175,6 +177,9 @@ std::vector<std::string> split_keys(const std::string& keys)
 }
 
 } // namespace
+
+// Under a sanitizer, beside other tests, the app may need a minute to render a file.
+const std::chrono::seconds AppWindow::usual_patience = EVENFLOW_SANITIZED != 0 ? 90s : 30s;
 
 // ---- Look ------------------------------------------------------------------------
 
@@ -406,6 +411,7 @@ void AppWindow::start()
         environment.push_back("XDG_RUNTIME_DIR=" + folder_.path().string());
     }
     const auto step = Evidence::of_this_test().step("start the app");
+    views_due_ = false;
     std::error_code ignored;
     fs::remove(probe_, ignored); // one that crashed leaves it
     log_ = folder_.path()
@@ -434,9 +440,9 @@ void AppWindow::start()
         .hold_stdin = false});
     const bool shown = support::wait_until(
         [this] {
-            return !app_->running() || (fs::exists(probe_) && !look().find({"Transport"}).empty());
+            return !app_->running() || (fs::exists(probe_) && !look_now().find({"Transport"}).empty());
         },
-        patience);
+        usual_patience);
     if (!shown || !app_->running()) {
         // Room for a sanitizer's whole report.
         FAIL("the app did not show its window: " << last_words(40'000));
@@ -465,6 +471,11 @@ void AppWindow::hold_up(std::chrono::milliseconds time)
     REQUIRE(::kill(app_->pid(), SIGCONT) == 0);
 }
 
+void AppWindow::stop_for_good()
+{
+    REQUIRE(::kill(app_->pid(), SIGSTOP) == 0);
+}
+
 void AppWindow::crash_and_restart()
 {
     const auto step = Evidence::of_this_test().step("crash the app");
@@ -475,7 +486,7 @@ void AppWindow::crash_and_restart()
 void AppWindow::restart_after_quit()
 {
     const auto step = Evidence::of_this_test().step("wait for the app to quit");
-    if (!app_->wait_for_exit(patience)) {
+    if (!app_->wait_for_exit(options_.patience)) {
         FAIL("the app did not quit");
     }
     REQUIRE(app_->exit_code() == 0);
@@ -515,9 +526,13 @@ std::vector<Evidence::Writer> AppWindow::evidence() const
     // Last, as an app that hangs does not answer.
     if (app_) {
         writers.emplace_back([this](const fs::path& folder) {
-            const auto told = ask(probe_, 10s);
+            const auto told = ask(probe_, "look", 10s);
             support::write_file(folder / "parts.txt",
                                 told ? Look(*told).text() : "the app does not answer\n");
+            if (told) {
+                support::write_file(folder / "pending.txt",
+                                    ask(probe_, "pending", 10s).value_or(std::string{}) + '\n');
+            }
         });
     }
     return writers;
@@ -541,7 +556,34 @@ AppWindow::Watched::~Watched()
 
 Look AppWindow::look() const
 {
-    if (const auto told = ask(probe_)) {
+    if (views_due_) {
+        views_due_ = false;
+        wait_to_be("shown");
+    }
+    return look_now();
+}
+
+void AppWindow::handled()
+{
+    views_due_ = false; // whatever was due is so anew
+    wait_to_be("handled");
+    views_due_ = true;
+}
+
+void AppWindow::wait_to_be(const char* state) const
+{
+    if (ask(probe_, state, options_.patience)) {
+        return; // it is, or the app has gone, which whatever comes next notices
+    }
+    const auto pending = ask(probe_, "pending", 2s);
+    FAIL("the app is stuck: the last step is not " << state << ", and "
+                                                   << (pending ? "waits for " + *pending
+                                                               : "it does not answer"));
+}
+
+Look AppWindow::look_now() const
+{
+    if (const auto told = ask(probe_, "look", options_.patience)) {
         Look seen(*told);
         note_gaps(seen);
         return seen;
@@ -570,7 +612,7 @@ void AppWindow::note_gaps(const Look& seen) const
 void AppWindow::note_lost_keys() const
 {
     const auto nowhere = [this] {
-        const Look seen = look();
+        const Look seen = look_now();
         had_keys_ = had_keys_ || std::ranges::any_of(seen.parts(), &Part::focused);
         return std::ranges::any_of(seen.parts(), &Part::keys_nowhere);
     };
@@ -595,19 +637,17 @@ Part AppWindow::part(const Path& path) const
     note_lost_keys();
     last_step_ = words(path);
     std::vector<Part> found;
-    std::vector<Part> before;
     const auto step = Evidence::of_this_test().step("find " + words(path));
-    const bool still = support::wait_until(
+    // The views have shown what the last step did, and are laid out whenever the app answers:
+    // where it is now it stays.
+    const bool there = support::wait_until(
         [&] {
-            before = std::exchange(found, look().find(path));
-            std::this_thread::sleep_for(15ms);
-            return found.size() == 1 && before.size() == 1 && found[0].x == before[0].x
-                   && found[0].y == before[0].y && found[0].width == before[0].width
-                   && found[0].height == before[0].height;
+            found = look().find(path);
+            return found.size() == 1;
         },
-        patience);
-    if (!still) {
-        FAIL((found.empty() ? "nothing is " : "more than one thing, or a moving one, is ")
+        options_.patience);
+    if (!there) {
+        FAIL((found.empty() ? "nothing is " : "more than one thing is ")
              << words(path) << (app_->running() ? "" : " (the app has gone)"));
     }
     return found.front();
@@ -616,7 +656,7 @@ Part AppWindow::part(const Path& path) const
 void AppWindow::wait_until(const std::string& what, const std::function<bool()>& condition) const
 {
     const auto step = Evidence::of_this_test().step("wait: " + what);
-    if (!support::wait_until(condition, patience)) {
+    if (!support::wait_until(condition, options_.patience)) {
         FAIL("waited in vain: " << what << "\nThe app's log ends:\n" << last_words());
     }
 }
@@ -625,7 +665,7 @@ void AppWindow::wait_until(const Path& path, const std::string& what,
                            const std::function<bool(const Part&)>& condition) const
 {
     wait_until(words(path) + " " + what, [&] {
-        const auto found = look().find(path);
+        const auto found = look_now().find(path);
         Evidence::of_this_test().saw(
             found.size() != 1 ? std::to_string(found.size()) + " of them"
                               : '"' + found.front().value + '"' + (found.front().on ? " on" : "")
@@ -645,7 +685,7 @@ void AppWindow::keep_picture(const std::string& name) const
 
 void AppWindow::wait_for(const Path& path) const
 {
-    wait_until(words(path) + " shows", [&] { return shows(path); });
+    wait_until(words(path) + " shows", [&] { return !look_now().find(path).empty(); });
 }
 
 void AppWindow::wait_gone(const Path& path) const
@@ -660,14 +700,14 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
         Evidence::of_this_test().step("wait: " + words(path) + " shows \"" + value + '"');
     const bool reached = support::wait_until(
         [&] {
-            const auto found = look().find(path);
+            const auto found = look_now().find(path);
             last = found.size() == 1 ? found.front().value
                    : found.empty()    ? std::string("(not there)")
                                       : "(" + std::to_string(found.size()) + " of them)";
             Evidence::of_this_test().saw(last);
             return last == value;
         },
-        patience);
+        options_.patience);
     if (!reached) {
         FAIL(words(path) << " shows \"" << last << "\", not \"" << value << '"'
                          << "\nThe app's log ends:\n"
@@ -680,15 +720,16 @@ void AppWindow::wait_value(const Path& path, const std::string& value) const
 Part AppWindow::ready(const Path& path) const
 {
     Part found = part(path);
-    if (!found.covered && !found.blocked) {
-        desktop_->activate_window_at(found.centre());
+    if (!found.covered && !found.blocked && !desktop_->activate_window_at(found.centre())
+        && found.enabled) {
+        return found;
     }
     const bool workable = support::wait_until(
         [&] {
             found = part(path);
             return !found.covered && !found.blocked && found.enabled;
         },
-        patience);
+        options_.patience);
     if (!workable) {
         FAIL(words(path) << " cannot be clicked: it is "
                          << (!found.enabled  ? "disabled"
@@ -714,18 +755,21 @@ void AppWindow::click_point(Point at, Button button, int times, const std::strin
         std::this_thread::sleep_until(last_click_time_ + 600ms);
     }
     desktop_->move_to(at);
-    std::this_thread::sleep_for(30ms);
     hold(held, true);
+    handled();
     for (int n = 0; n < times; ++n) {
         desktop_->press(button);
-        std::this_thread::sleep_for(20ms);
+        if (times == 1) { // the clicks of a double-click come together, however slow the app
+            handled();
+        }
         desktop_->release(button);
-        std::this_thread::sleep_for(20ms);
     }
+    handled(); // before the keys go: the app may ask what is held now
     hold(held, false);
     last_click_ = at;
     last_button_ = button;
     last_click_time_ = std::chrono::steady_clock::now();
+    handled();
 }
 
 void AppWindow::click(const Path& path, const std::string& held)
@@ -774,30 +818,27 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held,
         std::this_thread::sleep_until(last_click_time_ + 600ms);
     }
     desktop_->move_to(from);
-    std::this_thread::sleep_for(30ms);
     hold(held, true);
     desktop_->press(Button::left);
-    std::this_thread::sleep_for(30ms);
+    handled();
     constexpr int steps = 12;
     for (int n = 1; n <= steps; ++n) {
         desktop_->move_to(
             {from.x + (to.x - from.x) * n / steps, from.y + (to.y - from.y) * n / steps});
-        std::this_thread::sleep_for(12ms);
+        handled();
     }
-    std::this_thread::sleep_for(60ms);
     if (meanwhile) {
         meanwhile();
     }
     // JUCE can ask X whether the button is still down as it takes a move: were it up already,
-    // the drag of a slow app would end before the moves that still wait. An app that has
-    // answered has taken them.
-    (void)look();
-    (void)look();
+    // the drag of a slow app would end before the moves that still wait.
+    handled();
     desktop_->release(Button::left);
-    std::this_thread::sleep_for(20ms);
+    handled();
     hold(held, false);
     last_click_ = to;
     last_click_time_ = std::chrono::steady_clock::now();
+    handled();
 }
 
 void AppWindow::press_and_hold(const Path& path, const std::function<void()>& meanwhile)
@@ -819,6 +860,7 @@ void AppWindow::hold_key(const std::string& keys, const std::function<void()>& m
     const auto step = Evidence::of_this_test().step("hold " + keys);
     wait_for_keyboard();
     hold(keys, true);
+    handled();
     try {
         meanwhile();
     } catch (...) {
@@ -826,6 +868,7 @@ void AppWindow::hold_key(const std::string& keys, const std::function<void()>& m
         throw;
     }
     hold(keys, false);
+    handled();
 }
 
 void AppWindow::hold_point(Point at, const std::function<void()>& meanwhile)
@@ -834,8 +877,8 @@ void AppWindow::hold_point(Point at, const std::function<void()>& meanwhile)
         std::this_thread::sleep_until(last_click_time_ + 600ms);
     }
     desktop_->move_to(at);
-    std::this_thread::sleep_for(30ms);
     desktop_->press(Button::left);
+    handled();
     try {
         meanwhile();
     } catch (...) {
@@ -845,6 +888,7 @@ void AppWindow::hold_point(Point at, const std::function<void()>& meanwhile)
     desktop_->release(Button::left);
     last_click_ = at;
     last_click_time_ = std::chrono::steady_clock::now();
+    handled();
 }
 
 void AppWindow::drag(const Path& path, int dx, int dy, const std::string& held)
@@ -882,9 +926,8 @@ void AppWindow::drag_through(const Path& from, const Path& over, const Path& to,
         for (int n = 1; n <= steps; ++n) {
             desktop_->move_to({start.x + (end.x - start.x) * n / steps,
                                start.y + (end.y - start.y) * n / steps});
-            std::this_thread::sleep_for(12ms);
+            handled();
         }
-        std::this_thread::sleep_for(60ms);
         if (meanwhile) {
             meanwhile();
         }
@@ -904,19 +947,20 @@ void AppWindow::scroll_at(const Path& path, Point offset, int notches_up,
         "turn the wheel over " + words(path) + " by " + std::to_string(notches_up) + with(held));
     const Part target = ready(path);
     desktop_->move_to({target.x + offset.x, target.y + offset.y});
-    std::this_thread::sleep_for(30ms);
     hold(held, true);
     for (int n = 0; n < std::abs(notches_up); ++n) {
         desktop_->turn_wheel(notches_up > 0);
-        std::this_thread::sleep_for(20ms);
+        handled();
     }
     hold(held, false);
+    handled();
 }
 
 void AppWindow::hover(const Path& path)
 {
     const auto step = Evidence::of_this_test().step("point at " + words(path));
     desktop_->move_to(part(path).centre());
+    handled();
 }
 
 void AppWindow::wait_for_keyboard()
@@ -927,7 +971,7 @@ void AppWindow::wait_for_keyboard()
     (void)support::wait_until(
         [this] {
             desktop_->give_keyboard_to_the_top();
-            const Look now = look();
+            const Look now = look_now();
             return std::ranges::any_of(now.parts(), &Part::focused);
         },
         500ms);
@@ -940,12 +984,11 @@ void AppWindow::press(const std::string& keys)
     const std::vector<std::string> names = split_keys(keys);
     for (const std::string& key : names) {
         desktop_->key_down(key);
-        std::this_thread::sleep_for(10ms);
     }
     for (auto key = names.rbegin(); key != names.rend(); ++key) {
         desktop_->key_up(*key);
     }
-    std::this_thread::sleep_for(20ms);
+    handled();
 }
 
 bool AppWindow::keys_in(const std::string& area)
@@ -973,7 +1016,7 @@ void AppWindow::tab_to(const Path& path)
     const auto step = Evidence::of_this_test().step("press Tab until " + words(path) + " has the keys");
     // More than there are controls in an area.
     for (int n = 0; n < 200; ++n) {
-        const auto found = look().find(path);
+        const auto found = look_now().find(path);
         if (std::ranges::any_of(found, &Part::focused)) {
             return;
         }
@@ -988,7 +1031,7 @@ void AppWindow::type(const std::string& text)
     wait_for_keyboard();
     for (const char character : text) {
         desktop_->type(character);
-        std::this_thread::sleep_for(5ms);
+        handled();
     }
 }
 
@@ -996,7 +1039,6 @@ void AppWindow::enter(const Path& field, const std::string& text)
 {
     const auto step = Evidence::of_this_test().step("enter \"" + text + "\" into " + words(field));
     click(field);
-    std::this_thread::sleep_for(50ms);
     press("ctrl+a");
     if (text.empty()) {
         press("delete");
@@ -1043,7 +1085,7 @@ void AppWindow::pick(const std::vector<std::string>& items)
     // The item, where it is offered: an item of a submenu can have the name of one in the
     // menu it opened from, which is not the one meant.
     const auto offered = [&](std::size_t n) {
-        const Look now = look();
+        const Look now = look_now();
         std::vector<Part> found = now.find({"menu item:" + items[n]});
         if (n != 0) {
             const std::vector<Part> parents = now.find({"menu item:" + items[n - 1]});
@@ -1066,8 +1108,8 @@ void AppWindow::pick(const std::vector<std::string>& items)
             }
         }
         wait_until(words(path) + " shows", [&] { return !offered(n).empty(); });
-        // A menu takes no notice of a click in its first moments.
-        std::this_thread::sleep_for(300ms);
+        // JUCE's menus take no notice of a click in their first 250 ms.
+        std::this_thread::sleep_for(260ms);
         // A menu acts on the item it has lit, which it lights once it has seen the pointer
         // arrive: in a busy app a click straight away can come first, and do nothing. So
         // point at the item and wait for it to light, moving the pointer again now and then.
@@ -1083,11 +1125,14 @@ void AppWindow::pick(const std::vector<std::string>& items)
                 }
                 at = found.front().centre();
                 desktop_->move_to({at->x + (nudge++ % 2), at->y});
-                std::this_thread::sleep_for(100ms);
+                wait_to_be("handled");
+                if (nudge > 1) {
+                    std::this_thread::sleep_for(50ms); // it may look at the pointer only now and then
+                }
                 const auto now = offered(n);
                 return now.size() == 1 && now.front().selected;
             },
-            patience);
+            options_.patience);
         if (!lit || !at || offered(n).empty()) {
             open_again(path);
             n = 0;
@@ -1149,7 +1194,6 @@ void AppWindow::answer_chooser(const std::string& title, const fs::path& file)
     click({window, "editor:File name"});
     press("ctrl+a");
     type(file.string());
-    std::this_thread::sleep_for(100ms);
     for (const char* button : {"button:Open", "button:Save"}) {
         if (shows({window, button})) {
             click({window, button});
@@ -1164,6 +1208,7 @@ void AppWindow::drop_file(const fs::path& file, const Path& path)
 {
     const auto step = Evidence::of_this_test().step("drop " + file.string() + " on " + words(path));
     desktop_->drop_file(file, part(path).centre());
+    handled();
 }
 
 Desktop::Window AppWindow::find_window(const std::string& title) const
@@ -1185,16 +1230,19 @@ void AppWindow::close_window(const std::string& title)
 {
     const auto step = Evidence::of_this_test().step("close \"" + title + '"');
     desktop_->ask_to_close(find_window(title).id);
+    handled();
 }
 
 void AppWindow::move_window(const std::string& title, Point to)
 {
     desktop_->move_window(find_window(title).id, to);
+    handled();
 }
 
 void AppWindow::resize_window(const std::string& title, Point size)
 {
     desktop_->resize_window(find_window(title).id, size);
+    handled();
 }
 
 std::string AppWindow::opened_outside() const

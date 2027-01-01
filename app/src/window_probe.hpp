@@ -9,10 +9,18 @@ namespace evenflow::app {
 // real window (docs/testing-the-window.md). It only tells: what a test does, it
 // does with the mouse and the keyboard.
 //
-// With EVENFLOW_WINDOW_PROBE in the environment it listens at the Unix socket
-// of that path, and gives each connection a description of every visible
-// component and painted part, then closes it. Without the variable it does
-// nothing. Built only with the tests.
+// With EVENFLOW_WINDOW_PROBE in the environment it listens at the Unix socket of that path.
+// Without the variable it does nothing. Built only with the tests. Each connection asks one
+// thing, a word and a line break, and is closed once it is answered:
+//
+//   look      what is there now: every visible component and painted part, as below
+//   handled   answered once the app has dealt with all input it was sent before, with the
+//             messages that set off, and with what it does by itself after that (OneOff)
+//   shown     answered once, besides, each view in sight has looked anew since a step was
+//             last handled. Work on other threads is not waited for.
+//   pending   what the two above would wait for now, in words; nothing if for nothing
+//
+// The answer to look:
 //
 // A line for each, parents before their children, its fields separated by tabs
 // (a tab, line break or backslash in a text is written \t, \n or \\):

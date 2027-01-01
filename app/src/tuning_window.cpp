@@ -4,6 +4,7 @@
 
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -207,6 +208,7 @@ void TuningPage::say(const std::string& what)
 void TuningPage::visibilityChanged()
 {
     startTimerHz(4); // the tracks and their Instruments change outside of this window
+    set_refresh_ms(*this, 250);
 }
 
 void TuningPage::timerCallback()

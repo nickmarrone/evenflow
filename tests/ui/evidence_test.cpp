@@ -109,6 +109,13 @@ TEST_CASE("It does not show what is waited for", "[.fails][ui]")
     FAIL("as it should");
 }
 
+TEST_CASE("The app gets stuck", "[.fails][ui]")
+{
+    AppWindow app({.patience = std::chrono::seconds(2)});
+    app.stop_for_good();
+    app.press("escape");
+}
+
 TEST_CASE("A test that fails leaves what there was, also when the app is lost at its start",
           "[ui]")
 {
@@ -147,4 +154,11 @@ TEST_CASE("A test that fails leaves what there was, also when the app is lost at
     CHECK(read_text(failed[0] / "parts.txt").find("Transport") != std::string::npos);
     CHECK(read_text(failed[0] / "steps.txt").find("click \"Transport\" > \"button:Play\"")
           != std::string::npos);
+
+    // It fails at the step that does not get done, not at the one after.
+    CHECK(run("The app gets stuck") != 0);
+    const std::string told = read_text(root.path() / "run.log");
+    CAPTURE(told);
+    CHECK(told.find("the last step is not handled, and it does not answer") != std::string::npos);
+    CHECK(told.find("press escape") != std::string::npos);
 }

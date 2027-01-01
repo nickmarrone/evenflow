@@ -4,6 +4,7 @@
 #include "monitor_names.hpp"
 #include "mapping_list.hpp"
 #include "midi_effect_pictures.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -4088,6 +4089,7 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     }
     refresh();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 void ChainView::go_to(engine::DeviceId device)

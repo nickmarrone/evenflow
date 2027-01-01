@@ -2,6 +2,7 @@
 
 #include "tempo_sync_window.hpp"
 
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -58,6 +59,7 @@ TempoSyncPage::TempoSyncPage(TempoSyncModel& model) : model_(model)
     setSize(620, 3 * row_height + 2 * row_height + row_height + 3 * margin);
     look();
     startTimerHz(5);
+    set_refresh_ms(*this, 200);
 }
 
 void TempoSyncPage::look()

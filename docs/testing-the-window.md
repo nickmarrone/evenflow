@@ -53,7 +53,10 @@ TEST_CASE("Mute works from the strip", "[ui][MIX-3]")
 ```
 
 - A path names a part from the outside in, and must fit one part only. A name can start with a role (`button:Play`), and a role alone (`slot:`) fits any name.
-- Every step waits until its part is there and stands still. After a step, wait for what it should lead to (`wait_value`, `wait_until`); never sleep.
+- Every step waits until its part is there, and ends when the app has dealt with it: with the input, the messages it set off and what the window does by itself after that. The next look waits until each view has looked anew. So what a step changes in the window shows at once: `app.click(mute); CHECK(app.part(mute).on);`.
+- What other threads do (the sound, a file that loads, a plugin) is not waited for: wait for what it should lead to (`wait_value`, `wait_until`). Never sleep.
+- A step that the app does not get done with fails there, and says what the app still waited for.
+- If you write a view that looks anew less than 30 times a second, say so with `set_refresh_ms`, and if it does something once a little later, with a `OneOff` (`app/src/one_off.hpp`).
 - `AppWindow app({.sound = true, .test_plugins = true})` starts the app with a sound server and the test plugins. `steps.hpp` and `material.hpp` have steps and files that tests share.
 - `tab_to(path)` presses Tab until a control has the keys, and fails if it never gets there. `press("f6")` goes from area to area.
 - Every test also fails if the window showed a control that Tab does not reach, or one without a name for screen readers.

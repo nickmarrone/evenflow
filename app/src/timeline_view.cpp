@@ -2325,6 +2325,7 @@ void TimelineView::reveal_lane(const engine::ModulationDestination& destination)
 
 void TimelineView::switch_lanes()
 {
+    sync_rows(); // the selection may have changed just now
     for (const Row& row : rows_) {
         if (row.selected) {
             lanes_model_.switch_track(row.track);
@@ -2339,6 +2340,7 @@ void TimelineView::switch_takes()
         say("Take rows are closed in Perform.");
         return;
     }
+    sync_rows(); // the selection may have changed just now
     std::vector<engine::TrackId> tracks;
     for (const Row& row : rows_) {
         if (row.selected) {

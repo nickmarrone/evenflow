@@ -5,6 +5,7 @@
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 #include "look_and_feel.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -142,6 +143,7 @@ void BrowserPanel::open()
         show_found(false);
     }
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
     if (field_.isShowing()) {
         field_.grabKeyboardFocus();
     }

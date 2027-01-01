@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "one_off.hpp"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace evenflow::app {
@@ -25,6 +27,7 @@ private:
 
     juce::Component::SafePointer<juce::Component> window_; // where the keys were last
     juce::Rectangle<int> at_;                              // and where in it
+    OneOff returns_{"the keys go back to a control"};
 };
 
 } // namespace evenflow::app

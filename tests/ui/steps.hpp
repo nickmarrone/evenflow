@@ -136,11 +136,6 @@ inline void open_problems(AppWindow& app)
     if (app.shows(problem_list) || !app.part(button).enabled) {
         return;
     }
-    // The last problem may have gone just now, which the bar shows a moment later.
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    if (!app.part(button).enabled) {
-        return;
-    }
     app.click(button);
     app.wait_until("the list of problems is open",
                    [&] { return app.shows(problem_list) || !app.part(button).enabled; });

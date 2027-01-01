@@ -3,6 +3,7 @@
 #include "modulation_view.hpp"
 
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "preset_menu.hpp"
 #include "track_text.hpp"
@@ -283,6 +284,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
     keep_focus_away(add_);
     refresh();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 ModulationView::~ModulationView()

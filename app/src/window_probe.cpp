@@ -2,10 +2,14 @@
 
 #include "window_probe.hpp"
 
+#include "one_off.hpp"
 #include "painted_parts.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <juce_events/native/juce_EventLoopInternal_linux.h>
+
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -15,7 +19,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -271,32 +277,162 @@ struct WindowProbe::Impl {
             return;
         }
         // On the message thread, where the components may be looked at.
-        juce::LinuxEventLoop::registerFdCallback(listener, [](int fd) {
+        juce::LinuxEventLoop::registerFdCallback(listener, [this](int fd) {
             const int connection = ::accept4(fd, nullptr, nullptr, SOCK_CLOEXEC);
             if (connection < 0) {
                 return;
             }
-            // A test that stops reading does not hold the app up for long.
-            const timeval patience{.tv_sec = 2, .tv_usec = 0};
-            (void)::setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof(patience));
-            juce::MemoryOutputStream description;
-            auto& desktop = juce::Desktop::getInstance();
-            for (int n = 0; n < desktop.getNumComponents(); ++n) {
-                juce::Component& window = *desktop.getComponent(n);
-                // Typing goes to this window, and to nothing in it. An open menu takes the keys
-                // without having the focus.
-                const auto* const peer = window.getPeer();
-                const bool keys_nowhere =
-                    peer != nullptr && peer->isFocused()
-                    && juce::Component::getCurrentlyFocusedComponent() == nullptr
-                    && juce::Component::getNumCurrentlyModalComponents() == 0;
-                describe_tree(window, 0, juce::KeyboardFocusTraverser().getAllComponents(&window),
-                              description, keys_nowhere);
-            }
-            send_all(connection, description.getData(), description.getDataSize());
-            ::close(connection);
+            // A test that stops reading, or asks nothing, does not hold the app up for long.
+            const timeval most{.tv_sec = 2, .tv_usec = 0};
+            (void)::setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof(most));
+            (void)::setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof(most));
+            answer(connection, question_of(connection));
         });
     }
+
+    // What is asked, up to the end of its line.
+    static std::string question_of(int connection)
+    {
+        std::string question;
+        char letter = 0;
+        while (question.size() < 16 && ::read(connection, &letter, 1) == 1 && letter != '\n') {
+            question += letter;
+        }
+        return question;
+    }
+
+    static void tell(int connection, const juce::String& text)
+    {
+        send_all(connection, text.toRawUTF8(), text.getNumBytesAsUTF8());
+        ::close(connection);
+    }
+
+    void answer(int connection, const std::string& question)
+    {
+        if (question == "handled") {
+            handled.add(connection);
+        } else if (question == "shown") {
+            shown.add(connection);
+        } else if (question == "pending") {
+            tell(connection, pending());
+        } else {
+            tell(connection, everything());
+        }
+    }
+
+    static juce::String everything()
+    {
+        juce::MemoryOutputStream description;
+        auto& desktop = juce::Desktop::getInstance();
+        for (int n = 0; n < desktop.getNumComponents(); ++n) {
+            juce::Component& window = *desktop.getComponent(n);
+            // Typing goes to this window, and to nothing in it. An open menu takes the keys
+            // without having the focus.
+            const auto* const peer = window.getPeer();
+            const bool keys_nowhere = peer != nullptr && peer->isFocused()
+                                      && juce::Component::getCurrentlyFocusedComponent() == nullptr
+                                      && juce::Component::getNumCurrentlyModalComponents() == 0;
+            describe_tree(window, 0, juce::KeyboardFocusTraverser().getAllComponents(&window),
+                          description, keys_nowhere);
+        }
+        return description.toUTF8();
+    }
+
+    // Whether input, messages or timers wait for the message thread: all come to it through
+    // files that it polls.
+    static bool something_waits()
+    {
+        std::vector<pollfd> files;
+        for (const int file : juce::LinuxEventLoopInternal::getRegisteredFds()) {
+            files.push_back({.fd = file, .events = POLLIN, .revents = 0});
+        }
+        return ::poll(files.data(), files.size(), 0) > 0;
+    }
+
+    static int longest_refresh(const juce::Component& component)
+    {
+        if (!component.isVisible()) {
+            return 0;
+        }
+        int longest = component.getProperties().getWithDefault(refresh_ms_property,
+                                                               usual_refresh_ms);
+        for (const auto* const child : component.getChildren()) {
+            longest = std::max(longest, longest_refresh(*child));
+        }
+        return longest;
+    }
+
+    // JUCE lets its timers run in the order in which they are due: once this one has, so has
+    // every one that looks anew within that time.
+    void begin_refresh()
+    {
+        int longest = usual_refresh_ms;
+        auto& desktop = juce::Desktop::getInstance();
+        for (int n = 0; n < desktop.getNumComponents(); ++n) {
+            longest = std::max(longest, longest_refresh(*desktop.getComponent(n)));
+        }
+        refreshed = false;
+        refresh.startTimer(longest);
+    }
+
+    [[nodiscard]] juce::String pending() const
+    {
+        juce::StringArray names;
+        if (something_waits()) {
+            names.add("input or messages that wait");
+        }
+        for (const std::string& each : OneOff::coming()) {
+            names.add(juce::String(each));
+        }
+        if (!refreshed) {
+            names.add("the views look anew");
+        }
+        return names.joinIntoString(", ");
+    }
+
+    struct OnTimer final : juce::Timer {
+        explicit OnTimer(std::function<void()> callback) : act(std::move(callback)) {}
+        void timerCallback() override { act(); }
+        std::function<void()> act;
+    };
+
+    // Those who wait for a moment at which a condition holds, looked for again and again.
+    struct Waiting {
+        Waiting(std::function<bool()> condition, std::function<juce::String()> answer)
+            : holds(std::move(condition)), says(std::move(answer)), again([this] { look(); })
+        {
+        }
+        ~Waiting()
+        {
+            for (const int connection : connections) {
+                ::close(connection);
+            }
+        }
+        Waiting(const Waiting&) = delete;
+        Waiting& operator=(const Waiting&) = delete;
+        Waiting(Waiting&&) = delete;
+        Waiting& operator=(Waiting&&) = delete;
+        void add(int connection)
+        {
+            connections.push_back(connection);
+            again.startTimer(1);
+        }
+        void look()
+        {
+            if (!holds()) {
+                return;
+            }
+            again.stopTimer();
+            const juce::String text = says();
+            for (const int connection : std::exchange(connections, {})) {
+                tell(connection, text);
+            }
+        }
+        std::function<bool()> holds;
+        std::function<juce::String()> says;
+        std::vector<int> connections;
+        OnTimer again;
+    };
 
     ~Impl()
     {
@@ -312,6 +448,20 @@ struct WindowProbe::Impl {
 
     std::string path;
     int listener = -1;
+    bool refreshed = true; // each view that is in sight, since a step was last handled
+    OnTimer refresh{[this] {
+        refresh.stopTimer();
+        refreshed = true;
+    }};
+    Waiting handled{[] { return !something_waits() && OneOff::coming().empty(); },
+                    [this] {
+                        begin_refresh();
+                        return juce::String("handled\n");
+                    }};
+    Waiting shown{[this] {
+                      return refreshed && !something_waits() && OneOff::coming().empty();
+                  },
+                  [] { return juce::String("shown\n"); }};
 };
 
 WindowProbe::WindowProbe()
