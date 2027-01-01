@@ -14,6 +14,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <span>
 #include <string>
@@ -267,6 +269,147 @@ TEST_CASE("A change of tempo reaches a stretched clip a block later at most",
         INFO("changed after " << 200 + moment << " blocks");
         CHECK(blocks <= 3);
     }
+}
+
+// How sharply the sound bends where it does so most: a tone bends no faster than at its top.
+double sharpest_bend(const std::vector<float>& heard, std::size_t from)
+{
+    double most = 0.0;
+    for (std::size_t n = from; n + 1 < heard.size(); ++n) {
+        const auto at = [&](std::size_t frame) { return static_cast<double>(heard[frame]); };
+        most = std::max(most, std::abs(at(n + 1) - 2.0 * at(n) + at(n - 1)));
+    }
+    return most;
+}
+const double turn = 2.0 * std::numbers::pi * 220.0 / rate; // of the rig's first tone in a frame
+
+TEST_CASE("A clip that came back to its own tempo goes round its loop without a gap",
+          "[engine][AUD-32][AUD-33]")
+{
+    // Where it then reads its source is off by part of a frame, which depends on when.
+    const bool tape = GENERATE(false, true);
+    CAPTURE(tape);
+    for (std::size_t moment = 0; moment < 6; ++moment) {
+        Rig rig;
+        if (tape) {
+            auto& audio = std::get<AudioClipNode>(rig.clips[0].content);
+            StretchPlan plan = *audio.plan;
+            plan.stretchers = nullptr;
+            audio.plan = std::make_shared<const StretchPlan>(plan);
+            audio.settings.stretch = audio.plan.get();
+        }
+        launch_at_once(rig);
+        rig.play(300 + 7 * moment);
+        rig.transport.set_tempo(Tempo::from_bpm(120.0));
+        rig.play(20);
+        const std::size_t from = rig.heard.size();
+        rig.play(2 * bar_frames / block_frames);
+        CAPTURE(moment);
+        CHECK(sharpest_bend(rig.heard, from) < turn * turn);
+    }
+}
+
+// The pitch of the rig's tone over the last `frames` frames, from where it crosses zero.
+double pitch_at_end(const std::vector<float>& heard, std::size_t frames)
+{
+    std::vector<double> crossed;
+    for (std::size_t n = heard.size() - frames; n < heard.size(); ++n) {
+        if (heard[n - 1] < 0.0F && heard[n] >= 0.0F) {
+            crossed.push_back(static_cast<double>(n)
+                              - static_cast<double>(heard[n] / (heard[n] - heard[n - 1])));
+        }
+    }
+    REQUIRE(crossed.size() > 2);
+    return rate * static_cast<double>(crossed.size() - 1) / (crossed.back() - crossed.front());
+}
+
+TEST_CASE("The stretcher of a frozen clip rests at its own tempo, and wakes when that changes",
+          "[engine][FRZ-5][PERF-24][AUD-32][AUD-33]")
+{
+    Rig rig;
+    ClipNode& clip = rig.clips[0];
+    auto& audio = std::get<AudioClipNode>(clip.content);
+    StretchPlan plan = *audio.plan;
+    plan.rests = true;
+    audio.plan = std::make_shared<const StretchPlan>(plan);
+    audio.settings.stretch = audio.plan.get();
+    rig.transport.set_tempo(Tempo::from_bpm(120.0));
+
+    SECTION("launched at its own tempo")
+    {
+        launch_at_once(rig);
+    }
+    SECTION("launched on a bar, with time to get ready")
+    {
+        rig.play(1, [&](Tick now) { rig.launch(0, now); });
+        rig.play(bar_frames / block_frames);
+    }
+    // More than twice round, so through the loop's end too.
+    const std::size_t begins = rig.heard.size();
+    rig.play(2 * bar_frames / block_frames + 100);
+    CHECK(pushes == 0);
+    CHECK(std::ranges::all_of(rig.left_over, [](int left) { return left == 0; }));
+    CHECK(pitch_at_end(rig.heard, rig.heard.size() - begins - 200) == Catch::Approx(220.0).epsilon(1e-4));
+
+    // At once in time, and off its pitch until the stretcher is ready.
+    rig.after_block = do_steps;
+    rig.transport.set_tempo(Tempo::from_bpm(100.0));
+    const std::size_t changed = rig.heard.size();
+    const std::size_t block = rig.stepped.size();
+    rig.play(7'200 / block_frames - 2);
+    CHECK(pitch_at_end(rig.heard, 6'000) == Catch::Approx(220.0 / 1.2).epsilon(1e-3));
+    rig.play(20);
+    for (std::size_t n = 0; n < 200; ++n) {
+        rig.play(1);
+        // It was got ready for where it took over: nothing is to be made up.
+        CHECK(last_ratio == Catch::Approx(1.2).epsilon(0.01));
+    }
+    CHECK(pitch_at_end(rig.heard, 20'000) == Catch::Approx(220.0).epsilon(2e-3));
+    CHECK(rig.most_pushed(block + 1) <= 4);
+    CHECK(*std::max_element(rig.stepped.begin() + static_cast<std::ptrdiff_t>(block),
+                            rig.stepped.end())
+          <= 1);
+
+    // And rests again a second after the tempo is back.
+    rig.transport.set_tempo(Tempo::from_bpm(120.0));
+    rig.play(390);
+    const int before = pushes;
+    rig.play(200);
+    CHECK(pushes == before);
+
+    // Nowhere a click: no more than the corner where the tone goes on a sixth slower, as in Tape.
+    CHECK(sharpest_bend(rig.heard, changed - 1'000) < 0.5 * turn / 6.0 + 0.5 * turn * turn);
+
+    // It is woken and stopped in the middle of that.
+    rig.transport.set_tempo(Tempo::from_bpm(90.0));
+    rig.play(20);
+    rig.play(10, [&](Tick now) { rig.player.stop(now, LaunchQuantization::none()); });
+    CHECK(rig.player.idle());
+    CHECK(rig.left_over.back() == 0);
+}
+
+TEST_CASE("A frozen clip sounds the same whoever gets its stretcher ready", "[engine][FRZ-5][RT-3]")
+{
+    const auto play = [](bool ahead) {
+        Rig rig;
+        auto& audio = std::get<AudioClipNode>(rig.clips[0].content);
+        StretchPlan plan = *audio.plan;
+        plan.rests = true;
+        audio.plan = std::make_shared<const StretchPlan>(plan);
+        audio.settings.stretch = audio.plan.get();
+        if (ahead) {
+            rig.after_block = do_steps;
+        }
+        rig.transport.set_tempo(Tempo::from_bpm(120.0));
+        launch_at_once(rig);
+        rig.play(700); // so that it goes round while it wakes
+        rig.transport.set_tempo(Tempo::from_bpm(131.0));
+        rig.play(30);
+        rig.transport.set_tempo(Tempo::from_bpm(97.0));
+        rig.play(300);
+        return rig.heard;
+    };
+    CHECK(play(true) == play(false));
 }
 
 TEST_CASE("The Engine has its render threads work ahead between blocks",

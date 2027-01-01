@@ -70,6 +70,7 @@ AudioClip rendered_clip(const AnyClip& clip, const ClipPath& path)
     made.declick = false; // its ends are as they were rendered
     made.stretch = true;
     made.stretch_mode = StretchMode::high_quality;
+    made.stretcher_rests = true;
     made.anchors = sound.anchors;
     made.source_tempo = sound.tempo;
     made.start_tick = sound.begin;
