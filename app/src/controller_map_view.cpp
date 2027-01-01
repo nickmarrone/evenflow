@@ -4,6 +4,7 @@
 
 #include "choice_box.hpp"
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "remove_button.hpp"
 #include "track_text.hpp"
@@ -284,6 +285,7 @@ ControllerMapView::ControllerMapView(ControllerMapModel& model)
     scroll_.setScrollBarsShown(true, true);
     addAndMakeVisible(scroll_);
     startTimerHz(15);
+    set_refresh_ms(*this, 1000 / 15);
 }
 
 ControllerMapView::~ControllerMapView()

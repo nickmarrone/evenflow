@@ -40,13 +40,6 @@ void send(AppWindow& app, std::vector<std::string> messages)
     app.start_beside(EVENFLOW_TEST_CONTROLLER, std::move(all));
 }
 
-std::filesystem::path pictures()
-{
-    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
-    std::filesystem::create_directories(folder);
-    return folder;
-}
-
 } // namespace
 
 TEST_CASE("A knob and a pad are mapped, a range is changed and a mapping removed",
@@ -82,7 +75,7 @@ TEST_CASE("A knob and a pad are mapped, a range is changed and a mapping removed
     send(app, {"144,36,100", "128,36,0"});
     app.wait_for({"Grid", "marker:Pad of Keys, 2  Verse"});
     CHECK(app.shows({"Mappings", "Done"})); // the clip does not take its place
-    app.save_picture(pictures() / "map-controllers.png");
+    app.keep_picture("map-controllers");
 
     app.enter({"Mappings", knob + " to"}, "-6");
     app.wait_value({"Mappings", knob + " to"}, "-6.0 dB");

@@ -18,7 +18,7 @@ void NoteLengthEffect::play(std::uint8_t pitch, std::uint32_t frame, NoteWriter&
 {
     Note& note = notes_[pitch];
     stop(pitch, frame, out);
-    note.sounds = out.start(pitch, note.velocity, frame, note.tune,
+    note.sounds = out.start(pitch, note.velocity, frame, pitch, note.tune,
                             note.ends && note.in_ticks ? note.left : 0.0);
 }
 
@@ -88,7 +88,7 @@ void NoteLengthEffect::process(std::span<const LiveMidiEvent> in, const NoteTime
             halt_once();
         }
         end_up_to(event.frame, time, out);
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             out.control(event.message, event.frame);
             continue;
         }
@@ -96,6 +96,7 @@ void NoteLengthEffect::process(std::span<const LiveMidiEvent> in, const NoteTime
         Note& note = notes_[pitch];
         const double now = event.frame * time.ticks_per_frame;
         if (starts_note(event)) {
+            out.press(pitch);
             note.held = true;
             note.velocity = event.message.data2;
             note.tune = event.tune;

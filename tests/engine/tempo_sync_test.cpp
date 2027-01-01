@@ -29,7 +29,8 @@ TEST_CASE("Tempo sync is off until it is switched on", "[engine][SYNC-19]")
 
 #ifdef EVENFLOW_TEMPO_SYNC_PEERS
 TEST_CASE("Two Evenflows and another program keep time over the network",
-          "[engine][serial][TEST-29][SYNC-19][SYNC-20][SYNC-21][SYNC-22][SYNC-23]")
+          "[engine][serial][TEST-29][SYNC-19][SYNC-20][SYNC-21][SYNC-22][SYNC-23]"
+          "[acceptance][scenario-76]")
 {
     // A namespace of its own has no network but the loopback.
     const std::string alone = "bwrap --dev-bind / / --unshare-net ";

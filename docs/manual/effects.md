@@ -1,8 +1,8 @@
 # Effects
 
-Evenflow has eight effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
+Evenflow has fifteen effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
 
-Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead* and the *Time* of hardware. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
+Every control can be [modulated](modulation.md), but for the few that change how long an effect takes: *Look Ahead*, *Quality*, the flanger's *Through Zero* and the *Time* of hardware. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
 
 **Mix** blends the effect with the sound as it came in. A delay or reverb on a Return starts at 100 %, since the track itself is heard beside it, and at 30 % anywhere else. When you switch off a delay or a reverb, it rings out. A delay whose **Feedback** is very high dies away within a few seconds once it is off, and has its **Feedback** back when you switch it on again.
 
@@ -82,3 +82,40 @@ It can move by itself. **Envelope** opens or, below 0, closes it by how loud the
 **Decay** is how long it takes to die away, and **Size** how large the space is. **Pre-delay** puts a gap before it, which keeps a voice clear. **Early** is the level of the first reflections, and **Density** how close together they are.
 
 **Damping High** and **Damping Low** let the highs and lows die away faster than the rest: twice as fast in the highs is how a new one starts. **Low Cut** and **High Cut** thin out what goes in. **Freeze** holds the sound for as long as it is on.
+
+## Limiter
+
+![The limiter](pictures/effect-limiter.png)
+
+Keeps the sound below **Ceiling**, whatever comes. Turn **Gain** up to make a mix louder, and watch in the graph how much is taken off. Put it last on **Main**.
+
+**Auto Release** finds its own speed. **Between Samples** also catches peaks that only appear once the sound is analogue. **Link** turns both sides down together, so that the picture does not move.
+
+## Gate
+
+Lets sound through only while it is louder than **Threshold**, for example to keep the hi-hat out of a snare's microphone.
+
+- **Hysteresis** makes it close later than it opens, which stops it from fluttering.
+- **Range** is how far it turns down, **Hold** how long it stays open after the sound falls.
+- **Turn Over** lets through only what is quieter.
+- It can listen to another track, as the [compressor](#compressor) can. Whether it is open is also a gate for [CV](cv-modules.md).
+
+## Saturator
+
+![The saturator](pictures/effect-saturator.png)
+
+Adds warmth, and with more **Drive** dirt. **Curve** chooses the kind, and **Bias** adds even harmonics. **Colour** drives the lows or the highs harder. With **Same Loudness** on, more drive does not mean louder, so you can compare fairly.
+
+**Quality** says how clean the highs stay. Higher ones need more power and delay the track a little; **Live** does not delay it.
+
+## Distortion
+
+Two stages one after the other, each with a **Gain** and a **Curve**, a **Low Cut** before them and **Low**, **Middle** and **High** after them. **Tightness** takes lows away between the stages. **Crush** reduces the sound to few **Bits** and a low **Rate**. **Speaker** makes it sound as if through a guitar cabinet.
+
+## Chorus, Phaser and Flanger
+
+Each has an LFO of its own, free or in time with the song. **Stereo Phase** lets it run apart on both sides.
+
+- **Chorus** adds up to four delayed **Voices** a side. Below **Low Dry** the sound stays as it was, so that a bass keeps its place.
+- **Phaser** sweeps notches through the sound. More **Stages** make more notches. **Follow Input** lets loud notes move them.
+- **Flanger** mixes in a very short delay that moves. With **Through Zero** the delayed sound passes the dry one, as with two tape machines. That delays the track by 5 ms.

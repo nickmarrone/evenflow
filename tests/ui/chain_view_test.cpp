@@ -1119,6 +1119,8 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
     pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 1", "CV 1");
     pick_for(app, {"Chain", "component:Voice 1", "Gate output"}, "CV 2", "CV 2");
     pick_for(app, {"Chain", "component:Voice 1", "Velocity output"}, "CV 3", "CV 3");
+    pick_for(app, {"Chain", "component:Voice 1", "Pressure output"}, "CV 4", "CV 4");
+    pick_for(app, {"Chain", "component:Voice 1", "Slide output"}, "CV 4", "CV 4");
     pick_for(app, {"Chain", "component:Voice 2", "Pitch output"}, "CV 4", "CV 4");
     pick_for(app, {"Chain", "component:Voice 2", "Pitch output"}, "None: send nothing",
              "None");
@@ -1199,7 +1201,7 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
 }
 
 TEST_CASE("What a MIDI Track plays from and sends to is chosen",
-          "[ui][TRK-10][TRK-11][TRK-12][REC-13][sound]")
+          "[ui][TRK-10][TRK-11][TRK-12][REC-13][MPE-9][sound]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -1222,6 +1224,20 @@ TEST_CASE("What a MIDI Track plays from and sends to is chosen",
     const Path out_channel{"Chain", "component:MIDI out", "Channel"};
     CHECK_FALSE(app.part(out_channel).enabled);
     pick_for(app, out, "MIDI Out", "MIDI Out");
+    pick_for(app, {"Chain", "component:MIDI out", "Channel"}, "MPE", "MPE");
+    const Path zone{"Chain", "component:MIDI out", "MPE zone"};
+    app.wait_value(zone, "Low 15, \xC2\xB1" "48");
+    app.click(zone);
+    app.pick({"Upper zone: channels 16 and down"});
+    app.wait_value(zone, "Up 15, \xC2\xB1" "48");
+    app.click(zone);
+    app.pick({"Channels for notes", "7"});
+    app.wait_value(zone, "Up 7, \xC2\xB1" "48");
+    app.click(zone);
+    app.pick({"Bend range", "\xC2\xB1" "24 semitones"});
+    app.wait_value(zone, "Up 7, \xC2\xB1" "24");
+    pick_for(app, {"Chain", "component:MIDI out", "Channel"}, "2", "Ch 2");
+    app.wait_gone(zone);
     pick_for(app, out_channel, "10", "Ch 10");
     pick_for(app, out, "None: send nowhere", "No port");
 }

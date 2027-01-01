@@ -701,7 +701,7 @@ std::string TimelineEditor::split()
 
 CopiedClips TimelineEditor::copied()
 {
-    CopiedClips copied;
+    CopiedClips copied{.grooves = project_.grooves()};
     if (!anything_selected()) {
         return copied;
     }
@@ -829,6 +829,7 @@ std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
         const std::size_t before = placed.size();
         for (auto clip = clips.rows[n].clips.rbegin(); clip != clips.rows[n].clips.rend(); ++clip) {
             const ClipId put = project_.place_clip(tracks[n], *clip, at + clip->position);
+            bring_groove(project_, put, clips.grooves);
             placed.push_back(put);
             // What it had in its Slot is the Lanes' now (CLA-5).
             put_parts(engine::automation_in(project_, around(), *clip), clips.rows[n].track,

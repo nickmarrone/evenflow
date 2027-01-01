@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "clip_view.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -861,6 +862,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
 
     refresh();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 ClipView::~ClipView()

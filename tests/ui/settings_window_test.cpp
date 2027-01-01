@@ -96,8 +96,7 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
         return saved && saved->cue_output && saved->cue_output->left == 2
                && saved->metronome_to_cue;
     });
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "settings-cue-output.png");
+    app.keep_picture("settings-cue-output");
     // Main takes the pair over.
     app.choose(in_settings("choice:Main output"), "Phones");
     app.wait_value(in_settings("choice:Cue output"), "None");
@@ -339,7 +338,7 @@ TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui
     app.wait_value(note, "\"Out 3\" is calibrated");
 }
 
-TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][MAP-13][UI-21][sound]")
+TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP-1][MAP-13][MPE-1][UI-21][sound]")
 {
     AppWindow app{{.sound = true}};
     open_settings(app, "MIDI");
@@ -353,17 +352,19 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     CHECK_FALSE(app.part(in_settings("MIDI In remote")).on);
     app.click(in_settings("MIDI In remote"));
     wait_on(app, in_settings("MIDI In remote"));
+    CHECK_FALSE(app.part(in_settings("MIDI In MPE")).on);
+    app.click(in_settings("MIDI In MPE"));
+    wait_on(app, in_settings("MIDI In MPE"));
+    CHECK_FALSE(app.shows(in_settings("MIDI Out MPE")));
     app.click(in_settings("MIDI Out answers"));
     wait_on(app, in_settings("MIDI Out answers"));
     for (const char* state : {"empty", "filled", "waiting", "recording"}) {
         app.wait_for(in_settings(std::string("editor:MIDI Out ") + state));
     }
     app.enter(in_settings("editor:MIDI Out playing"), "64");
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "answers-typed.png");
+    app.keep_picture("answers-typed");
     app.wait_value(in_settings("editor:MIDI Out playing"), "64");
-    app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                     / "settings-midi-answers.png");
+    app.keep_picture("settings-midi-answers");
     app.click(in_settings("MIDI Out sync"));
     wait_on(app, in_settings("MIDI Out sync"));
     app.set(in_settings("slider:MIDI Out offset"), "-12.5");
@@ -373,6 +374,7 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][MAP
     open_settings(app, "MIDI");
     CHECK_FALSE(app.part(in_settings("MIDI In track")).on);
     CHECK(app.part(in_settings("MIDI In remote")).on);
+    CHECK(app.part(in_settings("MIDI In MPE")).on);
     CHECK(app.value(in_settings("editor:MIDI Out playing")) == "64");
     CHECK(app.part(in_settings("MIDI Out track")).on);
     CHECK(app.part(in_settings("MIDI Out sync")).on);
@@ -487,7 +489,7 @@ TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10]")
 }
 
 TEST_CASE("The general preferences are kept, and new Projects start with them",
-          "[ui][AUD-2][TR-10][AUD-31]")
+          "[ui][AUD-2][TR-10][AUD-31][MPE-9]")
 {
     AppWindow app{{}};
     open_settings(app, "General");
@@ -495,6 +497,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     app.choose(in_settings("choice:Launch quantization of a new Project"), "2 bars");
     app.choose(in_settings("choice:Stretch mode of new clips"), "Tape");
     app.choose(in_settings("choice:Imported files"), "Reference in place");
+    app.choose(in_settings("choice:MIDI files with several channels"), "Read as MPE");
     app.choose(in_settings("choice:Sound played from the disk"), "Longer than 5 minutes");
     app.choose(in_settings("choice:Launching the selected Scene"), "Selects the next Scene");
     CHECK(app.value({"Transport", "choice:Launch quantization"}) == "1 bar"); // this one's own
@@ -505,6 +508,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     CHECK(app.value(in_settings("choice:Autosave every")) == "15 seconds");
     CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Tape");
     CHECK(app.value(in_settings("choice:Imported files")) == "Reference in place");
+    CHECK(app.value(in_settings("choice:MIDI files with several channels")) == "Read as MPE");
     CHECK(app.value(in_settings("choice:Sound played from the disk")) == "Longer than 5 minutes");
     CHECK(app.value(in_settings("choice:Launching the selected Scene")) == "Selects the next Scene");
     app.close_window("Settings");

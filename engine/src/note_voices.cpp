@@ -7,6 +7,7 @@ namespace evenflow::engine {
 void NoteVoices::begin_block() noexcept EVENFLOW_REALTIME
 {
     events_size_ = 0;
+    moved_size_ = 0;
     followed_before_ = followed_;
     for (std::size_t n = 0; n < count; ++n) {
         in_use_before_[n] = voices_[n].in_use;
@@ -61,14 +62,31 @@ NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
     return Place{.voice = static_cast<std::uint8_t>(place), .began = voice.began, .tune = tune};
 }
 
-void NoteVoices::note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept
-    EVENFLOW_REALTIME
+void NoteVoices::note_off(Player player, std::uint8_t pitch, std::uint32_t frame,
+                          std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     for (std::size_t n = 0; n < count; ++n) {
         const Voice& voice = voices_[n];
         if (voice.in_use && voice.held && voice.player == player && voice.pitch == pitch) {
-            end(n, frame);
+            end(n, frame, release);
             return; // a player holds a pitch once
+        }
+    }
+}
+
+void NoteVoices::express(Player player, const NoteExpression& now, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    for (std::size_t n = 0; n < count; ++n) {
+        Voice& voice = voices_[n];
+        if (voice.in_use && voice.held && voice.player == player && voice.pitch == now.pitch) {
+            voice.expression[static_cast<std::size_t>(now.kind)] = now.value;
+            const std::size_t at = moved_size_ < moved_.size() ? moved_size_++ : moved_size_ - 1;
+            moved_[at] = {.frame = frame,
+                          .voice = static_cast<std::uint8_t>(n),
+                          .kind = now.kind,
+                          .value = now.value};
+            return;
         }
     }
 }
@@ -91,8 +109,10 @@ void NoteVoices::end_all(std::uint32_t frame) noexcept EVENFLOW_REALTIME
     }
 }
 
-void NoteVoices::end(std::size_t voice, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void NoteVoices::end(std::size_t voice, std::uint32_t frame,
+                     std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
+    voices_[voice].release = static_cast<double>(release) / MidiNote::max_velocity;
     voices_[voice].held = false;
     voices_[voice].ended = ++moments_;
     voices_[voice].released_s = 0.0;
@@ -110,7 +130,8 @@ void NoteVoices::put(std::size_t voice, std::uint32_t frame, bool starts) noexce
                                    .pitch = voices_[voice].pitch,
                                    .velocity = voices_[voice].velocity,
                                    .tune = voices_[voice].tune,
-                                   .random = voices_[voice].random};
+                                   .random = voices_[voice].random,
+                                   .release = starts ? 0.0 : voices_[voice].release};
     }
 }
 
@@ -118,6 +139,7 @@ void NoteVoices::clear() noexcept EVENFLOW_REALTIME
 {
     voices_ = {};
     events_size_ = 0;
+    moved_size_ = 0;
     held_ = 0;
     in_use_before_ = {};
     followed_.reset();

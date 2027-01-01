@@ -16,6 +16,7 @@
 #include <pluginterfaces/vst/ivstmessage.h>
 #include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstnoteexpression.h>
+#include <pluginterfaces/vst/ivstphysicalui.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/ivstprocesscontext.h>
 #include <pluginterfaces/vst/vstspeaker.h>
@@ -44,6 +45,7 @@ namespace evenflow::sandbox {
 namespace fs = std::filesystem;
 namespace protocol = engine::sandbox_protocol;
 namespace vst = Steinberg::Vst;
+using engine::ExpressionWay;
 using engine::PluginEdit;
 using engine::PluginEvent;
 using engine::Sandbox;
@@ -549,7 +551,8 @@ public:
     Vst3Plugin(vst::HostApplication& host, const VST3::Hosting::PluginFactory& factory,
                const VST3::Hosting::ClassInfo& info)
         : host_(host),
-          events_(Steinberg::owned(new vst::EventList(static_cast<int32>(Sandbox::event_capacity)))),
+          events_(Steinberg::owned(
+              new vst::EventList(static_cast<int32>(4 * Sandbox::event_capacity)))),
           out_events_(Steinberg::owned(new vst::EventList(static_cast<int32>(Sandbox::event_capacity)))),
           changes_(Sandbox::event_capacity, Sandbox::event_capacity, 0),
           out_changes_(64, 64 * 16, 16),
@@ -608,6 +611,11 @@ public:
 
     [[nodiscard]] bool takes_sidechain() const override { return sidechain_ >= 0; }
     [[nodiscard]] bool tunes_notes() const override { return tunes_notes_; }
+    [[nodiscard]] ExpressionWay expression_way() const override
+    {
+        return tunes_notes_ || pressure_ || slide_ ? ExpressionWay::each_note
+                                                   : ExpressionWay::most_recent;
+    }
 
     std::uint32_t latency() override { return processor_->getLatencySamples(); }
 
@@ -662,7 +670,25 @@ public:
             record.value = engine_value(controller_->getParamNormalized(info.id), steps);
             copy_text(record.name, sizeof record.name, vst::StringConvert::convert(info.title));
         }
-        return total;
+        // What single notes have here (MPE-6), as parameters of the whole plugin too.
+        std::uint32_t index = total;
+        for (std::size_t n = 0; n < of_notes_.size(); ++n) {
+            if (!has_of_note(n)) {
+                continue;
+            }
+            if (index++ >= first && filled < capacity) {
+                const OfNote& its = of_notes_[n];
+                protocol::ParameterRecord& record = records[filled++];
+                record = {};
+                record.id = first_of_notes + static_cast<std::uint32_t>(n);
+                record.flags = protocol::parameter_per_note | protocol::parameter_ours;
+                record.min = its.min;
+                record.max = its.max;
+                record.value = its.base.load(std::memory_order_relaxed);
+                copy_text(record.name, sizeof record.name, its.name);
+            }
+        }
+        return index;
     }
 
     bool save_state(std::vector<char>& bytes) override
@@ -838,7 +864,7 @@ private:
         set_up_buses();
         list_parameter_slots();
         map_controllers();
-        tunes_notes_ = has_tuning();
+        map_expressions();
     }
 
     // Main thread: which parameter each controller on each channel moves (MID-41), for the
@@ -1120,7 +1146,9 @@ private:
                 }
                 break;
             case PluginEvent::Kind::param_value:
-                if (const ParameterSlot* slot = parameter(event.id); slot != nullptr) {
+                if (event.id - first_of_notes < of_notes_.size()) {
+                    set_of_notes(offset, event.id - first_of_notes, event.value);
+                } else if (const ParameterSlot* slot = parameter(event.id); slot != nullptr) {
                     const double value = slot->steps > 0 ? event.value / slot->steps : event.value;
                     const double normalized = std::clamp(value, 0.0, 1.0);
                     changes_.add_point(slot->id, offset, normalized);
@@ -1128,9 +1156,88 @@ private:
                 }
                 break;
             case PluginEvent::Kind::note_expression:
-            case PluginEvent::Kind::param_mod:
-                break; // not in this format (note expression is to come)
+                add_expression(offset, event);
+                break;
+            case PluginEvent::Kind::param_mod: // only these take it in this format
+                if (Playing* const note = playing(event.note_id);
+                    note != nullptr && event.id - first_of_notes < of_notes_.size()) {
+                    note->moved[event.id - first_of_notes] = event.value;
+                    tell_of_note(offset, *note, event.id - first_of_notes);
+                }
+                break;
             }
+        }
+    }
+
+    // ---- What single notes have (MPE-5, MPE-6) ----
+
+    // Of each note, and moved for each: as parameters, which the format has not. The engine
+    // knows them by ids from here on, which no parameter of a plugin may have.
+    static constexpr std::uint32_t first_of_notes = 0xFFFF'FF00;
+    static constexpr std::size_t its_volume = 0;
+    static constexpr std::size_t its_pan = 1;
+    static constexpr std::size_t its_tuning = 2;
+    struct OfNote {
+        const char* name;
+        double min;
+        double max;
+        std::atomic<double> base{0.0}; // of every note
+    };
+    std::array<OfNote, 3> of_notes_{{{"Each note's volume (dB)", -60.0, 12.0},
+                                     {"Each note's pan", -100.0, 100.0},
+                                     {"Each note's tuning (semitones)", -48.0, 48.0}}};
+    [[nodiscard]] bool has_of_note(std::size_t which) const noexcept
+    {
+        return which == its_volume ? has_volume_ : which == its_pan ? has_pan_ : tunes_notes_;
+    }
+
+    // The notes that were started, by their ids; the last ones, for none says when it has died
+    // away.
+    struct Playing {
+        std::int32_t id = -1;
+        bool held = false;
+        double tune = 0.0; // in semitones, with its bend
+        std::array<double, 3> moved{}; // by modulation, from the base
+    };
+    std::array<Playing, 256> playing_{};
+    [[nodiscard]] Playing* playing(std::int32_t id) noexcept
+    {
+        Playing& its = playing_[static_cast<std::uint32_t>(id) % playing_.size()];
+        return id >= 0 && its.id == id ? &its : nullptr;
+    }
+
+    void set_of_notes(int32 offset, std::size_t which, double value) noexcept
+    {
+        of_notes_[which].base.store(value, std::memory_order_relaxed);
+        for (const Playing& note : playing_) {
+            if (note.held) {
+                tell_of_note(offset, note, which);
+            }
+        }
+    }
+
+    void tell_of_note(int32 offset, const Playing& note, std::size_t which) noexcept
+    {
+        if (!has_of_note(which)) {
+            return;
+        }
+        const OfNote& its = of_notes_[which];
+        const double value = std::clamp(
+            its.base.load(std::memory_order_relaxed) + note.moved[which], its.min, its.max);
+        vst::Event event{};
+        event.sampleOffset = offset;
+        event.flags = vst::Event::kIsLive;
+        switch (which) {
+        case its_volume: // as gains up to 4
+            add_value(event, note.id, vst::kVolumeTypeID,
+                      value <= its.min ? 0.0 : std::pow(10.0, value / 20.0) / 4.0);
+            break;
+        case its_pan:
+            add_value(event, note.id, vst::kPanTypeID, 0.5 + value / 200.0);
+            break;
+        default:
+            add_value(event, note.id, vst::kTuningTypeID, 0.5 + (note.tune + value) / 240.0);
+            break;
         }
     }
 
@@ -1167,33 +1274,122 @@ private:
             event.noteOff.noteId = note_id;
         }
         (void)events_->addEvent(event);
-        if (on && tunes_notes_ && tune != 0.0) {
-            vst::Event tuned = event;
-            tuned.type = vst::Event::kNoteExpressionValueEvent;
-            tuned.noteExpressionValue = {};
-            tuned.noteExpressionValue.typeId = vst::kTuningTypeID;
-            tuned.noteExpressionValue.noteId = note_id;
-            tuned.noteExpressionValue.value = std::clamp(0.5 + tune / 240.0, 0.0, 1.0);
-            (void)events_->addEvent(tuned);
+        if (note_id < 0) {
+            return;
+        }
+        if (!on) {
+            if (Playing* const note = playing(note_id)) {
+                note->held = false;
+            }
+            return;
+        }
+        Playing& note = playing_[static_cast<std::uint32_t>(note_id) % playing_.size()];
+        note = {.id = note_id, .held = true, .tune = tune, .moved = {}};
+        for (std::size_t n = 0; n < of_notes_.size(); ++n) {
+            if (of_notes_[n].base.load(std::memory_order_relaxed) != 0.0
+                || (n == its_tuning && tune != 0.0)) {
+                tell_of_note(offset, note, n);
+            }
         }
     }
 
-    // Whether the plugin has the note expression for tuning on its first input for notes.
-    [[nodiscard]] bool has_tuning() const
+    // An event for the note `note_id`, otherwise as `like`.
+    void add_value(const vst::Event& like, std::int32_t note_id, vst::NoteExpressionTypeID type,
+                   double value) noexcept
+    {
+        vst::Event event = like;
+        event.type = vst::Event::kNoteExpressionValueEvent;
+        event.noteExpressionValue = {};
+        event.noteExpressionValue.typeId = type;
+        event.noteExpressionValue.noteId = note_id;
+        event.noteExpressionValue.value = std::clamp(value, 0.0, 1.0);
+        (void)events_->addEvent(event);
+    }
+
+    // What a single note has (MPE-5, MPE-6), by what the plugin has for it.
+    void add_expression(int32 offset, const PluginEvent& of) noexcept
+    {
+        vst::Event event{};
+        event.busIndex = std::max<int32>(of.port, 0);
+        event.sampleOffset = offset;
+        event.flags = vst::Event::kIsLive;
+        switch (of.id) {
+        case engine::expression_tuning:
+            if (Playing* const note = playing(of.note_id)) {
+                note->tune = of.value;
+                tell_of_note(offset, *note, its_tuning);
+            }
+            break;
+        case engine::expression_volume:
+            if (has_volume_) {
+                add_value(event, of.note_id, vst::kVolumeTypeID, of.value / 4.0);
+            }
+            break;
+        case engine::expression_pan:
+            if (has_pan_) {
+                add_value(event, of.note_id, vst::kPanTypeID, of.value);
+            }
+            break;
+        case engine::expression_slide:
+            if (slide_) {
+                add_value(event, of.note_id, *slide_, of.value);
+            }
+            break;
+        case engine::expression_pressure:
+            if (pressure_) {
+                add_value(event, of.note_id, *pressure_, of.value);
+            } else if (of.key >= 0) {
+                event.type = vst::Event::kPolyPressureEvent;
+                event.polyPressure = {};
+                event.polyPressure.channel =
+                    static_cast<Steinberg::int16>(std::clamp<int>(of.channel, 0, 15));
+                event.polyPressure.pitch = of.key;
+                event.polyPressure.pressure = static_cast<float>(of.value);
+                event.polyPressure.noteId = of.note_id;
+                (void)events_->addEvent(event);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    // Which note expressions the plugin has on its first input for notes, and which of them
+    // it means a key's pressure and the finger's way along it to move.
+    void map_expressions()
     {
         const Steinberg::FUnknownPtr<vst::INoteExpressionController> expressions(controller_);
-        if (expressions == nullptr) {
-            return false;
-        }
-        const int32 count = expressions->getNoteExpressionCount(0, 0);
+        const int32 count = expressions ? expressions->getNoteExpressionCount(0, 0) : 0;
+        bool bright = false;
         for (int32 n = 0; n < count; ++n) {
             vst::NoteExpressionTypeInfo info{};
-            if (expressions->getNoteExpressionInfo(0, 0, n, info) == kResultOk
-                && info.typeId == vst::kTuningTypeID) {
-                return true;
+            if (expressions->getNoteExpressionInfo(0, 0, n, info) == kResultOk) {
+                tunes_notes_ = tunes_notes_ || info.typeId == vst::kTuningTypeID;
+                has_volume_ = has_volume_ || info.typeId == vst::kVolumeTypeID;
+                has_pan_ = has_pan_ || info.typeId == vst::kPanTypeID;
+                bright = bright || info.typeId == vst::kBrightnessTypeID;
             }
         }
-        return false;
+        if (const Steinberg::FUnknownPtr<vst::INoteExpressionPhysicalUIMapping> mapping(
+                controller_);
+            mapping) {
+            std::array<vst::PhysicalUIMap, 2> maps{
+                vst::PhysicalUIMap{vst::kPUIPressure, vst::kInvalidTypeID},
+                vst::PhysicalUIMap{vst::kPUIYMovement, vst::kInvalidTypeID}};
+            vst::PhysicalUIMapList list{static_cast<Steinberg::uint32>(maps.size()), maps.data()};
+            if (mapping->getPhysicalUIMapping(0, 0, list) == kResultOk) {
+                const auto given = [](const vst::PhysicalUIMap& map) {
+                    return map.noteExpressionTypeID != vst::kInvalidTypeID
+                               ? std::optional(map.noteExpressionTypeID)
+                               : std::nullopt;
+                };
+                pressure_ = given(maps[0]);
+                slide_ = given(maps[1]);
+            }
+        }
+        if (!slide_ && bright) {
+            slide_ = vst::kBrightnessTypeID;
+        }
     }
 
     // A MIDI note on or off, as a note with no id.
@@ -1267,6 +1463,10 @@ private:
     std::vector<Bus> inputs_;
     int32 sidechain_ = -1; // the input that takes one
     bool tunes_notes_ = false; // by note expression
+    bool has_volume_ = false;
+    bool has_pan_ = false;
+    std::optional<vst::NoteExpressionTypeID> pressure_;
+    std::optional<vst::NoteExpressionTypeID> slide_;
     int32 mode_ = vst::kRealtime;
     std::vector<Bus> outputs_;
     std::vector<vst::AudioBusBuffers> input_buffers_;

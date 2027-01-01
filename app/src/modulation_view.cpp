@@ -3,6 +3,7 @@
 #include "modulation_view.hpp"
 
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "preset_menu.hpp"
 #include "track_text.hpp"
@@ -70,11 +71,28 @@ class ModulationView::NoteChoice final : public juce::Button {
 public:
     explicit NoteChoice(engine::NoteValue shown) : juce::Button({}), value(shown)
     {
-        using enum engine::NoteValue;
-        name_ = shown == velocity ? "Velocity" : shown == pitch ? "Pitch" : "Random";
-        about_ = shown == velocity ? "How hard the note was played"
-                 : shown == pitch  ? "Which note it is, from five octaves below note 60 to five above"
-                                   : "A new value for each note, drawn when it starts";
+        const auto [name, about] = [shown]() -> std::pair<const char*, const char*> {
+            switch (shown) {
+            case engine::NoteValue::velocity: return {"Velocity", "How hard the note was played"};
+            case engine::NoteValue::pitch:
+                return {"Pitch",
+                        "Which note it is, from five octaves below note 60 to five above"};
+            case engine::NoteValue::gate: return {"Gate", "On while the note is held"};
+            case engine::NoteValue::bend:
+                return {"Bend", "How far this note alone is bent, an octave a volt"};
+            case engine::NoteValue::pressure:
+                return {"Pressure", "How hard its key is pressed, from an MPE controller or its "
+                                    "curves"};
+            case engine::NoteValue::slide:
+                return {"Slide", "How far the finger is along its key, half-way at rest"};
+            case engine::NoteValue::release:
+                return {"Release", "How fast its key came up, from then on"};
+            case engine::NoteValue::random: break;
+            }
+            return {"Random", "A new value for each note, drawn when it starts"};
+        }();
+        name_ = name;
+        about_ = about;
         setTitle("Note " + name_.toLowerCase());
         setToggleable(true);
         keep_focus_away(*this);
@@ -198,7 +216,9 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
         });
     };
     for (const engine::NoteValue value :
-         {engine::NoteValue::velocity, engine::NoteValue::pitch, engine::NoteValue::random}) {
+         {engine::NoteValue::velocity, engine::NoteValue::pitch, engine::NoteValue::random,
+          engine::NoteValue::bend, engine::NoteValue::pressure, engine::NoteValue::slide,
+          engine::NoteValue::release}) {
         NoteChoice& note = *notes_.emplace_back(std::make_unique<NoteChoice>(value));
         note.onClick = [this, value] {
             if (view_.track && view_.track->track) {
@@ -264,6 +284,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
     keep_focus_away(add_);
     refresh();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 ModulationView::~ModulationView()

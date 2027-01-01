@@ -32,6 +32,39 @@ Pitch goes up, time goes to the right, and the handles at the bottom are the vel
 
 With **Preview** on, you hear notes as you add, click and move them.
 
+### Work on many notes
+
+Beside the notes, **Scale**, **Tools**, **Make** and **Groove** each open a page. Most of it is in the menu of a right-click too. The tools work on the selected notes, or on all of them if none is selected.
+
+| | |
+| --- | --- |
+| **Quantize** | Moves starts, ends or both to a grid. **Strength** says how far, and **Leave near ones** keeps those that are nearly right |
+| **Humanize** | Moves starts and velocities a little, at random. Undo it and try again for another result |
+| **Split**, **Join** | Cuts notes at the pointer or into equal parts, or makes one of neighbours |
+| **Legato**, **Lengths...**, **Reverse**, **Turn over**, **Twice**, **Half** | What they say. **Turn over** turns the notes upside down around a pitch |
+| **Switch off** | Keeps a note but does not play it |
+| **Chance**, **Repeats**, **Velocity spread** | How likely a note is to play each time round, how often it repeats within its length, and how much its velocity varies |
+| **Group** | Of the notes in a chance group, one plays each time |
+
+**Make** writes notes for you: a **rhythm** that spreads hits evenly over steps, a **line** that walks through the scale, or **chords** of it. They are ordinary notes, and you can change the settings and make them again.
+
+### Scales
+
+Choose a **Scale** and a **Root**, and its pitches are tinted. It changes no sound by itself. **Fit to scale** moves notes to the nearest pitch of it, and **Step up** and **Step down** move them along it. **Fold** hides the pitches that are not used, or not in the scale.
+
+**Behind** shows the notes of the clips that play at the same time, in grey.
+
+## Grooves
+
+A groove moves notes a little off the grid, and makes some louder than others. Choose one on the page **Groove**: some swings come with Evenflow.
+
+- **Timing** and **Velocity** say how strongly it works. **Quantize first** straightens the notes before, and **Random** loosens them.
+- The notes stay where they are, and outlines show where you hear them. **Write groove** moves them there for good.
+- **From this clip...** makes a groove of a clip that feels right, from its notes or from the hits in an audio clip.
+- **Groove amount** works on the timing of the whole Project.
+
+An audio clip follows a groove while it plays if its Stretch mode is *Slices*. In the other modes, use **Write groove**.
+
 ## Length and loop
 
 The settings beside the editor are those of an [audio clip](audio-clips.md#every-setting), without the ones that only concern sound. A new clip is one bar and loops. For a clip of four bars, type `5.1` in **End**, because the clip ends where bar 5 starts, and `4 bars` in **for**.

@@ -51,20 +51,6 @@ std::string without_case(std::string_view text)
     return plain;
 }
 
-// 0 where the name begins with it, 1 where a word does, 2 anywhere; none if it is not there.
-std::optional<int> how_well(std::string_view name, const std::string& wanted)
-{
-    const std::string plain = without_case(name);
-    std::optional<int> best;
-    for (auto at = plain.find(wanted); at != std::string::npos; at = plain.find(wanted, at + 1)) {
-        const auto before = at == 0 ? 0U : static_cast<unsigned char>(plain[at - 1]);
-        const bool in_word = before >= 0x80 || (before >= 'a' && before <= 'z')
-                             || (before >= '0' && before <= '9');
-        best = std::min(best.value_or(2), at == 0 ? 0 : in_word ? 2 : 1);
-    }
-    return best;
-}
-
 std::string joined(const std::string& before, const std::string& name)
 {
     return before.empty() ? name : before + " > " + name;
@@ -83,8 +69,8 @@ const char* kind_of(const engine::Track& track)
 
 class Search {
 public:
-    Search(const engine::Project& project, std::string_view text, const FindHardware& hardware)
-        : project_(project), wanted_(without_case(text)), hardware_(hardware)
+    Search(const engine::Project& project, NameMatch wanted, const FindHardware& hardware)
+        : project_(project), wanted_(std::move(wanted)), hardware_(hardware)
     {
     }
 
@@ -174,7 +160,7 @@ private:
 
     void add(Found found)
     {
-        if (const auto rank = how_well(found.name, wanted_)) {
+        if (const auto rank = wanted_.rank(found.name)) {
             found_.push_back({*rank, std::move(found)});
         }
     }
@@ -187,13 +173,13 @@ private:
         const std::string tag = project_.tag_of(modulator.id);
         Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "CV " + tag,
                     .where = where, .track = track, .modulator = modulator.id};
-        if (without_case(tag) == wanted_) {
+        if (wanted_.is(tag)) {
             found_.push_back({0, std::move(found)});
         } else if (const auto by_kind =
                        engine::is_named_by_tag(modulator)
-                           ? how_well(engine::modulator_kind_name(modulator.kind), wanted_)
+                           ? wanted_.rank(engine::modulator_kind_name(modulator.kind))
                            : std::nullopt;
-                   by_kind && !how_well(found.name, wanted_)) {
+                   by_kind && !wanted_.rank(found.name)) {
             found_.push_back({*by_kind, std::move(found)});
         } else {
             add(std::move(found));
@@ -266,7 +252,11 @@ private:
         for (const engine::Device& device : chain) {
             const auto* const stack = std::get_if<engine::StackDevice>(&device);
             add({.kind = Found::Kind::device, .name = device_name(device),
-                 .what = stack != nullptr ? "Stack" : "Device", .where = where, .track = track,
+                 .what = stack != nullptr                 ? "Stack"
+                         : engine::is_midi_effect(device) ? "MIDI effect"
+                                                          : "Device",
+                 .where = where,
+                 .track = track,
                  .device = engine::id_of(device)});
             if (stack != nullptr) {
                 for (const engine::Layer& layer : stack->layers) {
@@ -277,12 +267,37 @@ private:
     }
 
     const engine::Project& project_;
-    std::string wanted_;
+    NameMatch wanted_;
     FindHardware hardware_;
     std::vector<Ranked> found_;
 };
 
 } // namespace
+
+NameMatch::NameMatch(std::string_view typed)
+{
+    if (const auto first = typed.find_first_not_of(' '); first != std::string_view::npos) {
+        wanted_ = without_case(typed.substr(first, typed.find_last_not_of(' ') - first + 1));
+    }
+}
+
+bool NameMatch::is(std::string_view name) const
+{
+    return without_case(name) == wanted_;
+}
+
+std::optional<int> NameMatch::rank(std::string_view name) const
+{
+    const std::string plain = without_case(name);
+    std::optional<int> best;
+    for (auto at = plain.find(wanted_); at != std::string::npos; at = plain.find(wanted_, at + 1)) {
+        const auto before = at == 0 ? 0U : static_cast<unsigned char>(plain[at - 1]);
+        const bool in_word = before >= 0x80 || (before >= 'a' && before <= 'z')
+                             || (before >= '0' && before <= '9');
+        best = std::min(best.value_or(2), at == 0 ? 0 : in_word ? 2 : 1);
+    }
+    return best;
+}
 
 std::string device_name(const engine::Device& device)
 {
@@ -307,12 +322,9 @@ std::string device_name(const engine::Device& device)
 std::vector<Found> find_in(const engine::Project& project, std::string_view text,
                            const FindHardware& hardware)
 {
-    const auto first = text.find_first_not_of(' ');
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    const auto last = text.find_last_not_of(' ');
-    return Search(project, text.substr(first, last - first + 1), hardware).all();
+    NameMatch wanted(text);
+    return wanted.empty() ? std::vector<Found>{}
+                          : Search(project, std::move(wanted), hardware).all();
 }
 
 } // namespace evenflow::app

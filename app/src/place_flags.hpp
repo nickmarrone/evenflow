@@ -17,6 +17,17 @@
 
 namespace evenflow::app {
 
+// How a place looks, on the ruler and beside the Grid.
+namespace place_flag {
+
+constexpr int height = 21;
+[[nodiscard]] int width(const PlacesModel::View& place);
+// In the place's colour if it has one; `filled` for the one that matters.
+void paint(juce::Graphics& g, juce::Rectangle<int> box, const PlacesModel::View& place,
+           bool filled);
+
+} // namespace place_flag
+
 // The places of the Timeline, as flags over its ruler (TLN-14, TLN-15). Beside them the mouse
 // goes to the ruler.
 //

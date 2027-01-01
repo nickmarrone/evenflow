@@ -142,6 +142,36 @@ TEST_CASE("The browser lists what there is, and its field searches all of it",
     CHECK(rig.names() == std::vector<std::string>{"Utility"});
 }
 
+TEST_CASE("Find finds what is in the browser by its name, whatever is shown there", "[app][UI-169]")
+{
+    Rig rig;
+    rig.browser.show(Section::devices);
+    rig.browser.search("no such thing");
+    const auto found = rig.browser.named(" BREAK ", 100);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].kind == evenflow::app::Found::Kind::browser);
+    CHECK(found[0].name == "Break one");
+    CHECK(found[0].what == "Sound");
+    CHECK(found[0].where == "Browser: Sounds / Loops");
+    CHECK(found[0].section == static_cast<std::size_t>(Section::sounds));
+    CHECK_FALSE(found[0].key.empty());
+    CHECK(found[0].key != found[1].key);
+    CHECK(rig.browser.named("break", 1).size() == 1);
+    CHECK(rig.browser.named("  ", 100).empty());
+    // By the name alone: a folder's finds nothing.
+    CHECK(rig.browser.named("loops", 100).empty());
+
+    const auto devices = rig.browser.named("arpegg", 100);
+    REQUIRE_FALSE(devices.empty());
+    CHECK(devices[0].what == "Device");
+    CHECK(devices[0].where == "Browser: MIDI effect");
+    CHECK(rig.browser.searched() == "no such thing"); // the browser stays as it was
+    CHECK(rig.browser.section() == Section::devices);
+    CHECK(rig.browser.size() == 0);
+    rig.browser.search("");
+    CHECK(rig.find(Section::sounds, "Break one").key == found[0].key);
+}
+
 TEST_CASE("What is in the browser goes where it belongs, and says where it cannot", "[app][BRW-6]")
 {
     Rig rig;

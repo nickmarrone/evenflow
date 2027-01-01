@@ -90,6 +90,15 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
           });
     imports_.setTooltip("Where the audio files you import from now on are kept");
 
+    offer(midi_files_, std::array{false, true}, preferences_.midi_files_as_mpe,
+          [](bool mpe) { return juce::String(mpe ? "Read as MPE" : "Put together"); },
+          [this](bool mpe) {
+              preferences_.midi_files_as_mpe = mpe;
+              on_change_(preferences_);
+          });
+    midi_files_.setTooltip("As MPE, the bend, pressure and slide of a channel are those of its "
+                           "note alone");
+
     offer(from_disk_, from_disk_choices, preferences_.from_disk_if_longer_than,
           [](int seconds) {
               return seconds == 0 ? juce::String("Never from the disk")
@@ -116,11 +125,13 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
     quantization_.setTitle(quantization_caption_.getText());
     stretch_.setTitle(stretch_caption_.getText());
     imports_.setTitle(imports_caption_.getText());
+    midi_files_.setTitle(midi_files_caption_.getText());
     from_disk_.setTitle(from_disk_caption_.getText());
     next_scene_.setTitle(next_scene_caption_.getText());
     for (auto* child : std::initializer_list<juce::Component*>{
              &autosave_caption_, &autosave_, &quantization_caption_, &quantization_,
              &stretch_caption_, &stretch_, &imports_caption_, &imports_,
+             &midi_files_caption_, &midi_files_,
              &from_disk_caption_, &from_disk_, &next_scene_caption_, &next_scene_}) {
         addAndMakeVisible(*child);
     }
@@ -139,6 +150,7 @@ void GeneralSettingsPage::resized()
     row(quantization_caption_, quantization_);
     row(stretch_caption_, stretch_);
     row(imports_caption_, imports_);
+    row(midi_files_caption_, midi_files_);
     row(from_disk_caption_, from_disk_);
     row(next_scene_caption_, next_scene_);
 }

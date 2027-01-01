@@ -4,6 +4,7 @@
 
 #include "keyboard_focus.hpp"
 #include "modulation_view.hpp"
+#include "one_off.hpp"
 #include "painted_parts.hpp"
 #include "parts.hpp"
 #include "source_tags.hpp"
@@ -497,6 +498,7 @@ LeftPanel::LeftPanel(ModulationModel& model, const engine::Engine& engine,
     }
     show_open(false);
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 LeftPanel::~LeftPanel()

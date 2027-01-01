@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "plugin_settings_page.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
@@ -247,6 +248,7 @@ PluginSettingsPage::PluginSettingsPage(PluginSettingsModel& model)
     setSize(preferred_width, preferred_height);
     refresh();
     startTimer(250);
+    set_refresh_ms(*this, 250);
 }
 
 PluginSettingsPage::~PluginSettingsPage()

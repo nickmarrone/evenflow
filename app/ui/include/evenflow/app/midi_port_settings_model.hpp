@@ -59,6 +59,8 @@ public:
     std::string set_sync(std::size_t row, bool on);
     // Of an input (MAP-1) or an output (MAP-13).
     std::string set_remote(std::size_t row, bool on);
+    // Of an input (MPE-1).
+    std::string set_mpe(std::size_t row, bool on);
     // What pads are sent on an output: one of them, as typed, from 0 to 127.
     std::string set_answer(std::size_t row, std::uint8_t PadAnswers::*state,
                            const std::string& typed);

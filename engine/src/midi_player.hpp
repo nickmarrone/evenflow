@@ -110,6 +110,17 @@ public:
 
 private:
     static constexpr Tick not_sounding = std::numeric_limits<Tick>::min();
+    static constexpr Tick no_curves = std::numeric_limits<Tick>::min();
+    // A note that is settled, in the transport's ticks.
+    struct Waiting {
+        Tick at = 0;
+        Tick ends = 0;
+        std::uint8_t pitch = 0;
+        std::uint8_t velocity = 0;
+        std::uint8_t release = MidiNote::usual_release;
+        Tick starts = no_curves; // in the clip, if it has curves
+        Tick origin = 0;
+    };
 
     void end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& out) noexcept
         EVENFLOW_REALTIME;
@@ -127,8 +138,19 @@ private:
     // it plays from.
     void settle(const MidiClipNode& clip, std::size_t n, Tick from, bool resumes, Tick cursor,
                 std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
-    void sound(std::uint8_t pitch, std::uint8_t velocity, Tick now, Tick ends,
-               std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // `due.at` no later than it is heard.
+    void sound(const MidiClipNode& clip, const Waiting& due, Tick cursor, std::uint32_t frame,
+               BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // The curves of the note that sounds at `pitch`, as the clip has them now; null if it has
+    // none any more.
+    [[nodiscard]] const NoteCurves* curves_of(const MidiClipNode& clip,
+                                              std::uint8_t pitch) const noexcept EVENFLOW_REALTIME;
+    // Says where the curves of the notes that sound are at `cursor` (MPE-3), and when the next of
+    // them goes on.
+    void tell_expression(const MidiClipNode& clip, Tick cursor, std::uint32_t frame,
+                         BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Tick>
+    next_expression(const MidiClipNode& clip) const noexcept EVENFLOW_REALTIME;
     // Its next pass is as if it had begun on that tick.
     void begin_pass(Tick began) noexcept EVENFLOW_REALTIME;
     // How loud the clip's `n`th note is at this pass; 0 if it does not play.
@@ -148,19 +170,22 @@ private:
     // The tick of the clip that falls on transport tick `anchor_transport_`:
     // the clip is at anchor_clip_ + (tick - anchor_transport_) at any tick
     // until it loops, which starts a new anchor.
+    // Of each pitch that sounds with curves: where its note starts in the clip, the
+    // transport's tick that its curves count from, and how far they have been told.
+    struct Expression {
+        Tick starts = no_curves;
+        Tick origin = 0;
+        Tick told_to = 0;
+    };
+    std::array<Expression, MidiNote::max_pitch + 1U> expressions_{};
+    std::array<std::uint8_t, MidiNote::max_pitch + 1U> releases_{}; // of those that sound
+    std::size_t expressive_ = 0; // how many there are
     Tick anchor_clip_ = 0;
     Tick anchor_transport_ = 0;
     std::size_t next_note_ = 0; // that is not settled
     Tick settled_to_ = 0; // of the clip: no note that starts before is still to be settled
     double groove_amount_ = 1.0;
-    // Notes that are settled and not heard yet, in the transport's ticks. One for which there
-    // is no room is heard at once.
-    struct Waiting {
-        Tick at = 0;
-        Tick ends = 0;
-        std::uint8_t pitch = 0;
-        std::uint8_t velocity = 0;
-    };
+    // Notes that are not heard yet. One for which there is no room is heard at once.
     std::array<Waiting, 128> waiting_{};
     std::size_t waits_ = 0;
     Tick position_ = 0; // in the clip, after the ticks rendered last

@@ -14,9 +14,9 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-4 | `engine/controller_mapping_test.cpp`, `app/command_mappings_test.cpp`, `ui/recording_test.cpp` |
 | MAP-5 | `engine/controller_playback_test.cpp`, `app/perform_model_test.cpp` |
 | MAP-6 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp` |
-| MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. Finding the coding while mapping, not built yet: T7 |
+| MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`, `app/controller_map_model_test.cpp` |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
-| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`; *Tap* and places, not built yet: their own tickets |
+| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp` |
 | MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
 | MAP-11 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-12 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
@@ -68,15 +68,15 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | SCL-6 | `engine/tuning_playback_test.cpp`, `plugins/per_note_modulation_test.cpp`, `app/tuning_model_test.cpp`, `ui/tuning_test.cpp` |
 | SCL-7 | `engine/tuning_playback_test.cpp` |
 | SCL-8 | `engine/cv_holding_test.cpp` |
-| MPE-1 | Not built yet: T35 |
-| MPE-2 | Not built yet: T35 |
-| MPE-3 | Not built yet: T35 |
-| MPE-4 | Not built yet: T36 |
-| MPE-5 | Not built yet: T35 |
-| MPE-6 | Not built yet: T35 |
-| MPE-7 | Not built yet: T36 |
-| MPE-8 | Not built yet: T35 |
-| MPE-9 | Not built yet: T36 |
+| MPE-1 | `engine/mpe_input_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `plugins/mpe_test.cpp`, `ui/settings_window_test.cpp` |
+| MPE-2 | `engine/mpe_input_test.cpp`, `engine/note_curves_test.cpp`, `plugins/mpe_test.cpp` |
+| MPE-3 | `engine/note_curves_test.cpp`, `engine/consolidate_test.cpp`, `app/record_notes_test.cpp` |
+| MPE-4 | `engine/mpe_output_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/note_editor_test.cpp` |
+| MPE-5 | `plugins/mpe_test.cpp` |
+| MPE-6 | `plugins/mpe_test.cpp` |
+| MPE-7 | `engine/expression_cv_test.cpp` |
+| MPE-8 | `plugins/mpe_test.cpp` |
+| MPE-9 | `engine/mpe_output_test.cpp`, `ui/chain_view_test.cpp`, `ui/settings_window_test.cpp` |
 
 ## More effects
 
@@ -109,7 +109,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MFX-2 | `engine/midi_effect_playback_test.cpp`, `engine/note_effects_test.cpp` |
 | MFX-3 | `engine/note_effects_test.cpp` |
 | MFX-4 | `engine/midi_effect_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/chain_view_test.cpp` |
-| MFX-5 | Not built yet: T35 |
+| MFX-5 | `engine/note_effects_test.cpp` |
 | MFX-6 | `engine/midi_effect_playback_test.cpp`, `engine/midi_effect_document_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | ARP-1 | `engine/arpeggiator_test.cpp` |
 | ARP-2 | `engine/arpeggiator_test.cpp` |
@@ -179,15 +179,15 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-54 | Not built yet: T41 |
-| PRJ-55 | Not built yet: T41 |
-| PRJ-56 | Not built yet: T41 |
-| PERF-21 | Not built yet: T40 |
-| PERF-22 | Not built yet: T40 |
-| PERF-23 | Not built yet: T40 |
-| PERF-24 | Not built yet: T40 |
-| PERF-25 | Not built yet: T40 |
-| PERF-26 | Not built yet: T40 |
+| PRJ-54 | `app/milestone_5_scenarios_test.cpp`, `engine/note_curves_test.cpp` |
+| PRJ-55 | `app/milestone_5_scenarios_test.cpp`, `engine/freeze_test.cpp` |
+| PRJ-56 | `engine/paste_test.cpp`, `app/clipboard_test.cpp` |
+| PERF-21 | The benchmark `controller-mappings` |
+| PERF-22 | The benchmark `later-effects` |
+| PERF-23 | The benchmark `expressive-notes` |
+| PERF-24 | The benchmark `freezing` |
+| PERF-25 | The benchmark `browser-list` |
+| PERF-26 | `benchmarks/against_milestone.py`, which compares with milestone 4's engine |
 
 ## The window
 
@@ -201,36 +201,36 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-163 | `app/effect_picture_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-164 | `ui/freeze_test.cpp` |
 | UI-165 | `app/window_frame_test.cpp`, `ui/browser_test.cpp` |
-| UI-166 | Not built yet: T39 |
+| UI-166 | `ui/place_flags_test.cpp` |
 | UI-167 | `ui/tempo_sync_test.cpp` |
-| UI-168 | Not built yet: T39 |
-| UI-169 | Not built yet: T39 |
-| UI-170 | Not built yet: T39 |
+| UI-168 | `app/edit_lock_test.cpp` |
+| UI-169 | `app/find_test.cpp`, `app/browser_model_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-170 | `ui/keyboard_test.cpp`; that each control has a row in `tests/ui/controls.md` is checked with UI-66 |
 
 ## Milestone 5 acceptance
 
 | Requirement | Checked by |
 |---|---|
-| TEST-26 | `engine/controller_playback_test.cpp`; MPE and what is sent back, not built yet: T6, T35 |
+| TEST-26 | `engine/controller_playback_test.cpp`, `app/controller_answers_test.cpp`, `plugins/mpe_test.cpp` |
 | TEST-27 | `engine/limiter_effect_test.cpp`, `engine/gate_effect_test.cpp`, `engine/saturator_effect_test.cpp`, `engine/modulation_effects_test.cpp` |
-| TEST-28 | Not built yet: T35 |
+| TEST-28 | `plugins/mpe_test.cpp`, `app/record_notes_test.cpp` |
 | TEST-29 | `engine/tempo_sync_test.cpp` |
-| TEST-30 | Not built yet: T39 |
-| TEST-31 | Not built yet: T41 |
-| 64 | Not built yet: T41 |
-| 65 | Not built yet: T41 |
-| 66 | Not built yet: T41 |
-| 67 | Not built yet: T41 |
-| 68 | Not built yet: T41 |
-| 69 | Not built yet: T41 |
-| 70 | Not built yet: T41 |
-| 71 | Not built yet: T41 |
-| 72 | Not built yet: T41 |
-| 73 | Not built yet: T41 |
-| 74 | Not built yet: T41 |
-| 75 | Not built yet: T41 |
-| 76 | Not built yet: T41 |
-| 77 | Not built yet: T41 |
-| 78 | Not built yet: T41 |
-| 79 | Not built yet: T41 |
-| 80 | Not built yet: T41 |
+| TEST-30 | `ui/place_flags_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp`, `ui/keyboard_test.cpp` |
+| TEST-31 | A person: [A set for the stage](../../hardware/a-set-for-the-stage.md) |
+| 64 | `app/milestone_5_scenarios_test.cpp` |
+| 65 | `app/milestone_5_scenarios_test.cpp` |
+| 66 | `engine/milestone_5_scenarios_test.cpp` |
+| 67 | `engine/milestone_5_scenarios_test.cpp` |
+| 68 | `engine/note_odds_test.cpp` |
+| 69 | `plugins/milestone_5_scenarios_test.cpp` |
+| 70 | `plugins/milestone_5_scenarios_test.cpp` |
+| 71 | `engine/milestone_5_scenarios_test.cpp` |
+| 72 | `engine/milestone_5_scenarios_test.cpp` |
+| 73 | `plugins/milestone_5_scenarios_test.cpp` |
+| 74 | `engine/bounce_test.cpp` |
+| 75 | `app/milestone_5_scenarios_test.cpp`; with 100 000 files the benchmark `browser-list` |
+| 76 | `engine/tempo_sync_test.cpp` |
+| 77 | `app/milestone_5_scenarios_test.cpp` |
+| 78 | `app/milestone_5_scenarios_test.cpp` |
+| 79 | `app/milestone_5_scenarios_test.cpp` |
+| 80 | A person: [A set for the stage](../../hardware/a-set-for-the-stage.md) |

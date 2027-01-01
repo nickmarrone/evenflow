@@ -19,13 +19,6 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-std::filesystem::path pictures()
-{
-    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
-    std::filesystem::create_directories(folder);
-    return folder;
-}
-
 // "Voice" with three takes of four bars and one that was broken off, the third of them in
 // use; and "Bass", which has none.
 AppWindow::Options takes_of_a_voice()
@@ -85,7 +78,7 @@ int bar_at(const AppWindow& app, int bar)
 } // namespace
 
 TEST_CASE("Parts are chosen from three takes with the mouse",
-          "[ui][TAKE-5][TAKE-8][UI-147][UI-148]")
+          "[ui][TAKE-5][TAKE-8][UI-147][UI-148][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -111,7 +104,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
     wait_used(app, "Take 2", "used 4.1.1 to 5.1.1");
     app.click({"Timeline", "Use by dragging"});
     wait_off(app, {"Timeline", "Use by dragging"});
-    app.save_picture(pictures() / "takes.png");
+    app.keep_picture("takes");
     app.press("ctrl+z");
     wait_used(app, "Take 2", "not used");
     app.click_at(strip("Take 2"), {bar_at(app, 1), 12});
@@ -125,7 +118,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
     wait_used(app, "Take 1", "listened to");
     app.click({"Timeline", "button:Listen: Voice, Take 3"});
     app.wait_until(listen, "is off", is_off);
-    app.save_picture(pictures() / "takes-listen.png");
+    app.keep_picture("takes-listen");
     app.click({"Timeline", "button:Listen: Voice, Take 3"});
 
     // All of them are made higher together, and are closed again.
@@ -139,7 +132,7 @@ TEST_CASE("Parts are chosen from three takes with the mouse",
 }
 
 TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their menu",
-          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156]")
+          "[ui][TAKE-5][TAKE-7][TAKE-10][UI-147][UI-148][UI-156][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -204,7 +197,7 @@ TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their m
 }
 
 TEST_CASE("The next take is put in place of a clip while the loop range goes round",
-          "[ui][TAKE-7][scenario-46]")
+          "[ui][TAKE-7][scenario-46][sound]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);
@@ -226,7 +219,7 @@ TEST_CASE("The next take is put in place of a clip while the loop range goes rou
 }
 
 TEST_CASE("A take is found by its name, and take rows are closed in Perform",
-          "[ui][UI-153][UI-155]")
+          "[ui][UI-153][UI-155][sound]")
 {
     AppWindow app{takes_of_a_voice()};
     open_song(app);

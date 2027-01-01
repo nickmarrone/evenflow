@@ -523,6 +523,7 @@ NoteEditorModel::NoteBox NoteEditorModel::box_of(const MidiNote& note) const
                    .velocity_spread = note.velocity_spread,
                    .repeats = note.repeats,
                    .group = note.group,
+                   .curves = note.curves,
                    .lifted = selected && gesture_.started
                              && gesture_.kind == Gesture::Kind::move && !gesture_.copy};
 }
@@ -1016,8 +1017,7 @@ std::vector<engine::NotePlacement> NoteEditorModel::placements_for(const MidiCli
         }
         switch (change.kind) {
         case Gesture::Kind::resize_left:
-            note.start += change.dt;
-            note.length -= change.dt;
+            note.cut_front(change.dt);
             break;
         case Gesture::Kind::resize_right:
             note.length += change.dt;
@@ -1993,6 +1993,29 @@ NoteEditorModel::Result NoteEditorModel::switch_off(const Target& target, bool o
                 [off](const MidiClip& clip, auto chosen) {
                     return engine::switch_notes(clip.notes, chosen, off);
                 });
+}
+
+bool NoteEditorModel::has_expression() const
+{
+    const MidiClip* const clip = clip_now();
+    return clip != nullptr
+           && std::ranges::any_of(worked_on(*clip), [clip](std::size_t index) {
+                  return !clip->notes[index].curves.none();
+              });
+}
+
+NoteEditorModel::Result NoteEditorModel::clear_expression(const Target& target)
+{
+    return work(target, "Clear Expression", [](const MidiClip& clip, auto chosen) {
+        return engine::clear_expression(clip.notes, chosen);
+    });
+}
+
+NoteEditorModel::Result NoteEditorModel::thin_expression(const Target& target, double tolerance)
+{
+    return work(target, "Thin Expression", [tolerance](const MidiClip& clip, auto chosen) {
+        return engine::thin_expression(clip.notes, chosen, tolerance);
+    });
 }
 
 NoteEditorModel::Result NoteEditorModel::set_chance(const Target& target, int percent,

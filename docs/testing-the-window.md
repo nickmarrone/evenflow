@@ -23,11 +23,15 @@ Your own desktop, settings, plugins and sound are left alone. Each run has an X 
 
 ## When one fails
 
-It leaves a folder named after the test in `build/<preset>/ui-failures/`, as things were when the check failed:
+It prints its last steps, and leaves a folder in `build/<preset>/ui-failures/<test>/`, one for each of the last five runs that failed, as things were when the first check failed (or, if nothing had the keys, when that was seen):
 
+- `steps.txt`: every step, when it began, how long it took, and what a wait saw last.
 - `screen.png`: the screen.
-- `app.log`: what the app wrote.
 - `parts.txt`: what was on the windows, by role, name, value, place and state.
+- `app.log`, and `app-2.log` after a restart: what the app wrote. Its crash reports are beside it.
+- `sound-server.log`, `plugins.log`, `beside.log`: of the sound server, the test plugins and a program beside the app, where there are any.
+
+A test that is lost before the window shows leaves the same. `lacks.txt` says what could not be kept. `tests/ui/evidence.hpp` is what keeps it. With `EVENFLOW_UI_STEPS` in the environment a test that passes prints its steps too: that shows what takes long.
 
 In CI the folders are kept as the artifact `ui-failures-<preset>` of the job that failed.
 
@@ -49,7 +53,11 @@ TEST_CASE("Mute works from the strip", "[ui][MIX-3]")
 ```
 
 - A path names a part from the outside in, and must fit one part only. A name can start with a role (`button:Play`), and a role alone (`slot:`) fits any name.
-- Every step waits until its part is there and stands still. After a step, wait for what it should lead to (`wait_value`, `wait_until`); never sleep.
+- Every step waits until its part is there, and ends when the app has dealt with it: with the input, the messages it set off and what the window does by itself after that. The next look waits until each view has looked anew. So what a step changes in the window shows at once: `app.click(mute); CHECK(app.part(mute).on);`.
+- A test of the Timeline takes a `SongStage` (`tests/ui/song.hpp`): the app with a Song open in it, changed as the test wants. It knows where the bars are, as the ruler tells it: `app.click_at(ruler, song.at(ruler, 9, 20))`, `app.drag(loop, song.bars(4), 0)`. Do not write down how wide a bar is.
+- What other threads do (the sound, a file that loads, a plugin) is not waited for: wait for what it should lead to (`wait_value`, `wait_until`). Never sleep.
+- A step that the app does not get done with fails there, and says what the app still waited for.
+- If you write a view that looks anew less than 30 times a second, say so with `set_refresh_ms`, and if it does something once a little later, with a `OneOff` (`app/src/one_off.hpp`).
 - `AppWindow app({.sound = true, .test_plugins = true})` starts the app with a sound server and the test plugins. `steps.hpp` and `material.hpp` have steps and files that tests share.
 - `tab_to(path)` presses Tab until a control has the keys, and fails if it never gets there. `press("f6")` goes from area to area.
 - Every test also fails if the window showed a control that Tab does not reach, or one without a name for screen readers.
@@ -84,7 +92,7 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `titles` | prints the windows, the lowest first |
 | `picture file.png`, `picture file.png of path` | saves the screen; with a part, also prints where on it the part is |
 | `click`, `right-click`, `double-click`, `ctrl-click`, `shift-click`, `hover path` | |
-| `at path by x,y` | clicks that far from the part's top left corner |
+| `at path by x,y`, `double-at path by x,y` | clicks, or double-clicks, that far from the part's top left corner |
 | `drag path to path`, `move path by dx,dy` | drags to another part, or by so much; `drag path to path = file.png` takes a picture before it lets go |
 | `scroll path by notches` | turns the wheel; above zero is up |
 | `press keys`, `type text` | such as `press ctrl+shift+s` |

@@ -198,8 +198,7 @@ TEST_CASE("Nothing in the transport bar covers anything else, at any width", "[u
         app.click({"Transport", "button:Patch view"});
         app.wait_for({"Transport", "slider:Cable opacity"});
         apart();
-        app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
-                         / ("bar-" + std::to_string(width) + ".png"));
+        app.keep_picture("bar-" + std::to_string(width));
         app.click({"Transport", "button:Patch view"});
         app.wait_gone({"Transport", "slider:Cable opacity"});
     }

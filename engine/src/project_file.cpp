@@ -50,11 +50,15 @@ static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1
               grid_names.size());
 
 // What a voice puts out, as a Source (CV-17).
-constexpr std::array<std::pair<std::string_view, NoteValue>, 4> note_value_kinds = {{
+constexpr std::array<std::pair<std::string_view, NoteValue>, 8> note_value_kinds = {{
     {"note_velocity", NoteValue::velocity},
     {"note_pitch", NoteValue::pitch},
     {"note_random", NoteValue::random},
     {"note_gate", NoteValue::gate},
+    {"note_bend", NoteValue::bend},
+    {"note_pressure", NoteValue::pressure},
+    {"note_slide", NoteValue::slide},
+    {"note_release", NoteValue::release},
 }};
 
 constexpr std::array<std::pair<std::string_view, VoiceOutput>, 3> voice_source_kinds = {{
@@ -176,6 +180,14 @@ void add_next_action(Value& clip, const NextAction& action, const NextAction& as
     value.add("times", Value::integer(static_cast<std::uint64_t>(action.times)));
     value.add("length", tick_value(action.length));
 }
+
+void add_points(Value& entry, const AutomationPoints& all, bool level);
+
+// What the curves of a note are called.
+constexpr std::array<std::pair<NoteExpressionKind, std::string_view>, note_expression_kinds>
+    note_curve_keys{{{NoteExpressionKind::bend, "bend"},
+                     {NoteExpressionKind::pressure, "pressure"},
+                     {NoteExpressionKind::slide, "slide"}}};
 
 // Where the clip is comes first in it: its Scene, or its position on the Timeline and how
 // long it goes on looping there.
@@ -391,6 +403,14 @@ Value midi_clip_value(const MidiClip& clip, const Placed& placed)
         }
         if (note.group != usual.group) {
             item.add("group", Value::integer(note.group));
+        }
+        if (note.release != usual.release) {
+            item.add("release", Value::integer(note.release));
+        }
+        for (const auto& [kind, key] : note_curve_keys) {
+            if (const AutomationPoints& points = note.curves.points(kind); !points.empty()) {
+                add_points(item.add(std::string(key), Value::object(true)), points, false);
+            }
         }
     }
     add_scale(value, clip.scale);
@@ -1025,6 +1045,12 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
             output.add("port", Value::string(track.midi_output->port));
         }
         output.add("channel", Value::integer(track.midi_output->channel));
+        if (const std::optional<MpeOutput>& mpe = track.midi_output->mpe) { // MPE-9
+            Value& zone = output.add("mpe", Value::object(true));
+            zone.add("zone", Value::string(mpe->upper ? "upper" : "lower"));
+            zone.add("channels", Value::integer(mpe->channels));
+            zone.add("range", Value::integer(mpe->range));
+        }
     }
     // What a MIDI Track listens to, and when (TRK-10, TRK-11), only when that
     // is not every port and channel while it is selected. No port or channel
@@ -2350,6 +2376,27 @@ private:
                 invalid(member(output, "channel"), "\"channel\" must be from 1 to 16");
             }
             target.channel = static_cast<std::uint8_t>(channel);
+            if (output.find("mpe") != nullptr) { // MPE-9
+                const Value& zone = member(output, "mpe");
+                if (target.track) {
+                    invalid(zone, "MPE goes to a port, not to a track");
+                }
+                const std::string which = text(zone, "zone");
+                const std::uint64_t channels = whole_number(zone, "channels");
+                const std::uint64_t range = whole_number(zone, "range");
+                if (which != "lower" && which != "upper") {
+                    invalid(member(zone, "zone"), "\"zone\" must be \"lower\" or \"upper\"");
+                }
+                if (channels < 1 || channels > MpeOutput::most_channels) {
+                    invalid(member(zone, "channels"), "\"channels\" must be from 1 to 15");
+                }
+                if (range < 1 || range > MpeOutput::most_range) {
+                    invalid(member(zone, "range"), "\"range\" must be from 1 to 96 semitones");
+                }
+                target.mpe = MpeOutput{.upper = which == "upper",
+                                       .channels = static_cast<std::uint8_t>(channels),
+                                       .range = static_cast<std::uint8_t>(range)};
+            }
             track.midi_output = std::move(target);
         }
 
@@ -3107,8 +3154,8 @@ private:
         }
         invalid(member(source, "kind"),
                 "a Source's kind is \"transport\", \"launches\", \"open_gate\", \"macro\", \"voice_pitch\", \"voice_gate\", "
-                "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\" or "
-                "\"note_gate\"");
+                "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\", "
+                "\"note_gate\", \"note_bend\", \"note_pressure\", \"note_slide\" or \"note_release\"");
     }
 
     // What the Scope is set to (TOOL-65).
@@ -3213,6 +3260,24 @@ private:
             points.push_back(point);
         }
         return points;
+    }
+
+    // Those of a single note (MPE-2).
+    static NoteCurves read_note_curves(const Value& note)
+    {
+        NoteCurves curves;
+        for (const auto& [kind, key] : note_curve_keys) {
+            const Value* const there = note.find(key);
+            if (there == nullptr) {
+                continue;
+            }
+            AutomationPoints points = read_all_points(*there, false);
+            if (const auto refused = points_refusal(kind, points)) {
+                invalid(*there, "in a note's " + quoted(key) + ", " + *refused);
+            }
+            curves = curves.with(kind, std::move(points));
+        }
+        return curves;
     }
 
     static std::optional<Tick> read_own_length(const Value& value)
@@ -3667,7 +3732,10 @@ private:
                                 .repeats = static_cast<std::uint8_t>(
                                     within("repeats", 1, MidiNote::max_repeats, 1)),
                                 .group = static_cast<std::uint16_t>(within(
-                                    "group", 0, std::numeric_limits<std::uint16_t>::max(), 0))};
+                                    "group", 0, std::numeric_limits<std::uint16_t>::max(), 0)),
+                                .release = static_cast<std::uint8_t>(within(
+                                    "release", 0, MidiNote::max_velocity, MidiNote::usual_release)),
+                                .curves = read_note_curves(item)};
             if (note.length <= 0) {
                 invalid(member(item, "length"), "a note's \"length\" must be above 0");
             }
@@ -4312,17 +4380,17 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 needed.insert(clip.file);
             }
         });
-        for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
-            if (clip.file.is_absolute() || !copied.insert(clip.file).second) {
+        const auto bring = [&](const fs::path& file) {
+            if (file.is_absolute() || !copied.insert(file).second) {
                 return;
             }
-            const fs::path from = project.folder() / clip.file;
-            const fs::path to = folder / clip.file;
+            const fs::path from = project.folder() / file;
+            const fs::path to = folder / file;
             // A clip that is offline keeps its reference whether or not
             // there is anything to copy (AUD-50): a file that is not
             // there, or that cannot be copied, is left, and the clip is
             // still offline in the new folder.
-            const bool optional = !needed.contains(clip.file);
+            const bool optional = !needed.contains(file);
             if (optional) {
                 std::error_code absent;
                 if (!fs::is_regular_file(from, absent)) {
@@ -4357,7 +4425,11 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 std::error_code ignored_error;
                 fs::remove(to, ignored_error);
             }
-        });
+        };
+        for_each_audio_clip(project.tracks(),
+                            [&bring](const AudioClip& clip) { bring(clip.file); });
+        // What was rendered of a frozen track: one that is missing is made again (FRZ-9).
+        std::ranges::for_each(project.frozen_files(), bring);
         for (const fs::path& media_folder : media_folders) {
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);

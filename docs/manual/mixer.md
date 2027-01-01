@@ -12,6 +12,7 @@ Each track has a strip under its column of the Grid, and **Main**, the sum of al
 | Pan | Negative is left, positive is right |
 | **M** | Mute. Silences the track |
 | **S** | Solo. Silences every other track. Solo on another track takes over; Shift+click adds it to the first |
+| **Cue**, **A**, **B** | See [Controllers, cue and crossfader](controllers.md#cue-listen-before-the-others-do) |
 | Sends, output, input, delay | See [Groups, Returns and routing](routing.md) |
 | Macros | The controls of the track's [Stack](stacks.md#macros) that move something |
 

@@ -11,6 +11,8 @@
 // carried from one graph to the next.
 
 #include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/note_expression.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
@@ -41,6 +43,12 @@ public:
         double tune = 0.0; // how far above the pitch it is, in semitones (TOOL-53)
         // Drawn when its note started, from -1 to +1 (VOX-2).
         double random = 0.0;
+        // Of its expression where it is now, by NoteExpressionKind (MPE-7); and how fast its key
+        // came up, from 0 to 1, which is 0 until then.
+        std::array<double, note_expression_kinds> expression{
+            neutral(NoteExpressionKind::bend), neutral(NoteExpressionKind::pressure),
+            neutral(NoteExpressionKind::slide)};
+        double release = 0.0;
         Player player = 0;
         // When its note started and ended: the count of starts and ends by then.
         std::uint64_t began = 0;
@@ -59,6 +67,14 @@ public:
         std::uint8_t velocity = 0;
         double tune = 0.0;
         double random = 0.0;
+        double release = 0.0; // of one that ends
+    };
+    // The expression of a voice's note moves on a frame of the block.
+    struct Moved {
+        std::uint32_t frame = 0;
+        std::uint8_t voice = 0;
+        NoteExpressionKind kind = NoteExpressionKind::bend;
+        double value = 0.0;
     };
 
     // `track` tells them from those of other tracks, and picks the random values.
@@ -81,7 +97,10 @@ public:
     std::optional<Place> note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
                                  std::uint32_t frame, double tune = 0.0) noexcept
         EVENFLOW_REALTIME;
-    void note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept
+    void note_off(Player player, std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
+    // Of a note that the player holds.
+    void express(Player player, const NoteExpression& now, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     // Every note at the pitch ends, whoever plays it.
     void end_pitch(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
@@ -98,6 +117,11 @@ public:
     [[nodiscard]] std::span<const Event> events() const noexcept EVENFLOW_REALTIME
     {
         return {events_.data(), events_size_};
+    }
+    // What moved in it, in order; a start on the same frame comes before.
+    [[nodiscard]] std::span<const Moved> moved() const noexcept EVENFLOW_REALTIME
+    {
+        return {moved_.data(), moved_size_};
     }
     // As they are after the block's events.
     [[nodiscard]] const Voice& voice(std::size_t n) const noexcept EVENFLOW_REALTIME
@@ -120,7 +144,8 @@ public:
 
 private:
     [[nodiscard]] std::size_t voice_for_new() const noexcept EVENFLOW_REALTIME;
-    void end(std::size_t voice, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void end(std::size_t voice, std::uint32_t frame,
+             std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
     void put(std::size_t voice, std::uint32_t frame, bool starts) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double draw() noexcept EVENFLOW_REALTIME;
 
@@ -131,6 +156,8 @@ private:
     std::array<Voice, count> voices_{};
     std::array<Event, most_events> events_{};
     std::size_t events_size_ = 0;
+    std::array<Moved, most_events> moved_{}; // past the last, that takes the newest
+    std::size_t moved_size_ = 0;
     std::size_t held_ = 0;
     std::uint64_t moments_ = 0;
     std::uint64_t track_ = 0;

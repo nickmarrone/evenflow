@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "problem_list.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -148,6 +149,7 @@ void ProblemList::open()
     toFront(false);
     grabKeyboardFocus();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 void ProblemList::close()

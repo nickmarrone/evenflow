@@ -252,6 +252,17 @@ int main(int argc, char** argv)
     check(wait_for([&] { return one.tempo() == 140.0 && two.tempo() == 140.0; }),
           "its tempo is theirs");
 
+    // One that has them before it is asked for its first block.
+    TempoSync late;
+    late.switch_on(Tempo::from_bpm(100.0), false);
+    check(wait_for([&] { return late.others() == 3; }), "one more finds them all");
+    std::this_thread::sleep_for(2s);
+    (void)late.hear(256, 48'000, 4 * ticks_per_quarter_note);
+    check(late.given() && late.given()->tempo.bpm() == 140.0,
+          "and knows with its first block that the tempo is theirs");
+    late.switch_off();
+    check(wait_for([&] { return first.others() == 2; }), "then it is gone");
+
     // Without the others each goes on.
     first.switch_off();
     check(first.others() == 0, "switched off there is nobody");

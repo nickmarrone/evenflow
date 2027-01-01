@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What a Project with nothing newer than milestone 1, 2 or 3 in it costs, for PERF-7, PERF-12 and PERF-19:
-// prints the percentage of one core that playing it takes. against_milestone.py builds this file
+// What a Project with nothing newer than milestone 1, 2, 3 or 4 in it costs, for PERF-7,
+// PERF-12, PERF-19 and PERF-26: prints the percentage of one core that playing it takes. against_milestone.py builds this file
 // as it is in this version and in the earlier one, and compares. So it may only use what both
 // have.
 
@@ -23,6 +23,10 @@
 #define EVENFLOW_HAS_MILESTONE_3 1
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/tempo_map.hpp>
+#endif
+
+#if __has_include(<evenflow/engine/outboard.hpp>)
+#define EVENFLOW_HAS_MILESTONE_4 1
 #endif
 
 #include <algorithm>
@@ -129,6 +133,40 @@ void add_milestone_3([[maybe_unused]] engine::Project& project)
 #endif
 }
 
+// A quarter of the clips in Slices, and for every other track an attenuverter between an LFO and
+// its pan.
+void add_milestone_4([[maybe_unused]] engine::Project& project)
+{
+#ifdef EVENFLOW_HAS_MILESTONE_4
+    std::vector<engine::TrackId> tracks;
+    for (const engine::Track& track : project.tracks()) {
+        if (track.kind == engine::TrackKind::audio) {
+            tracks.push_back(track.id);
+        }
+    }
+    const engine::ModulatorId lfo = project.add_lfo();
+    project.set_lfo_rate(lfo, 3.0);
+    for (std::size_t n = 0; n < tracks.size(); ++n) {
+        if (n % 4 == 2) {
+            project.set_clip_stretch_mode(project.clip_at(tracks[n], 0),
+                                          engine::StretchMode::slices);
+        }
+        if (n % 2 == 0) {
+            engine::Attenuverter tool;
+            tool.channels.assign(1, {.level = 0.5});
+            const engine::ModulatorId module = project.add_module(tool);
+            (void)project.add_offset(
+                engine::ModuleOutput(lfo, 0),
+                engine::ModulatorSettingDestination{module, engine::Attenuverter::channel}, 0.5);
+            (void)project.add_offset(engine::ModuleOutput(module, engine::Attenuverter::mix),
+                                     engine::TrackPanDestination{tracks[n]}, 0.1);
+        }
+    }
+#else
+    throw std::runtime_error("this version is older than milestone 4");
+#endif
+}
+
 double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks, int milestone)
 {
     constexpr std::size_t frames = 128;
@@ -167,6 +205,9 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
     if (milestone >= 2) {
         add_milestone_2(project);
     }
+    if (milestone >= 4) {
+        add_milestone_4(project); // whose clips are then laid out
+    }
     if (milestone >= 3) {
         add_milestone_3(project);
     }
@@ -201,7 +242,7 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
 int main(int argc, char** argv)
 {
     if (argc != 4) {
-        std::cerr << "usage: earlier-project <new folder> <blocks> <milestone, 1 to 3>\n";
+        std::cerr << "usage: earlier-project <new folder> <blocks> <milestone, 1 to 4>\n";
         return 2;
     }
     try {

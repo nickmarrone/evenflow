@@ -275,6 +275,8 @@ struct PitchGateNode final : SourceFeed {
         std::ptrdiff_t pitch = no_line;
         std::ptrdiff_t gate = no_line;
         std::ptrdiff_t velocity = no_line;
+        std::ptrdiff_t pressure = no_line;
+        std::ptrdiff_t slide = no_line;
     };
     // What a voice puts out in the frames being rendered, as PitchGateVoice writes
     // it, and its places in RenderGraph::destinations_ (CV-17): three Sources and
@@ -284,6 +286,8 @@ struct PitchGateNode final : SourceFeed {
         std::vector<double> pitch; // as a Source
         std::vector<double> gate;
         std::vector<double> velocity;
+        std::vector<double> pressure;
+        std::vector<double> slide;
         std::vector<NoteVoices::Place> played;
         // What the note's own modulation added when its voice was last its own, in
         // semitones: the pitch stays, and so does that (VOX-3).
@@ -520,6 +524,7 @@ struct TrackNode {
     // What its notes are tuned by at a MIDI output (SCL-6): in RenderGraph::tunings_, or null.
     const Tuning* tuning = nullptr;
     std::optional<double> bend_range{};
+    std::optional<MpeOutput> mpe_output{}; // of its MIDI output (MPE-9)
     TrackKind kind = TrackKind::audio;
     // The Group it is in, in the same graph: null if in none.
     TrackNode* group = nullptr;
@@ -993,6 +998,11 @@ public:
     [[nodiscard]] std::size_t midi_input_delay(std::size_t port) const noexcept EVENFLOW_REALTIME
     {
         return port < midi_input_delays_.size() ? midi_input_delays_[port] : 0;
+    }
+    // Whether it is set to MPE (MPE-1).
+    [[nodiscard]] bool midi_input_mpe(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < midi_inputs_mpe_.size() && midi_inputs_mpe_[port] != 0;
     }
     // How many frames earlier its messages count when they are recorded, where the user set
     // that (SYNC-3): played live they cannot be.
@@ -1544,6 +1554,7 @@ private:
     std::vector<ControllerPlace> controller_places_;
     std::vector<TriggerNode> triggers_;
     std::vector<PadNode> pads_;
+    std::vector<std::uint8_t> midi_inputs_mpe_; // whether each is set to MPE, the same
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;
     std::optional<CvClockInputs> cv_clock_;

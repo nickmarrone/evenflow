@@ -6,6 +6,7 @@
 #include "../support/mappings.hpp"
 
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
@@ -96,6 +97,54 @@ TEST_CASE("Tracks are pasted as they were when they were copied", "[engine][PRJ-
     CHECK(names(project)[4] == "Bass copy");
     CHECK_FALSE(project.tracks()[4].group);
     CHECK_THROWS_AS(project.paste_tracks(copied, {bass}, TrackId{9999}), std::out_of_range);
+}
+
+TEST_CASE("A copied track brings its groove, its tuning and its MIDI effects",
+          "[engine][PRJ-56][PRJ-47][GRV-3][SCL-2][MFX-1]")
+{
+    TempFolder folder;
+    Project project{folder.path(), 2};
+    const TrackId keys = project.add_midi_track("Keys");
+    const ClipId clip = project.create_midi_clip(keys, 0).id;
+    const Groove swing{.name = "Mine", .steps = {{}, {.move = 5'000, .velocity = -7}}};
+    const GrooveUse use{.groove = project.add_groove(swing), .timing = 80, .random = 4};
+    project.set_clip_groove(clip, use);
+    (void)project.place_clip(keys, project.as_on_timeline(clip), 0);
+    const ChosenTuning tuning{TuningSettings{.reference_hz = 432.0}};
+    project.set_track_tuning(keys, tuning);
+    project.set_track_bend_range(keys, 12.0);
+    EffectDevice chord = EffectDevice::of(EffectKind::chord);
+    chord.values[ChordSetting::strum] = 30.0;
+    (void)project.add_device(keys, chord);
+    (void)project.add_device(keys, EffectDevice::of(EffectKind::arpeggiator));
+    const auto check = [&](TrackId id) {
+        const Track& copy = project.track(id);
+        CHECK(copy.tuning == tuning);
+        CHECK(copy.bend_range == 12.0);
+        REQUIRE(copy.devices.size() == 2);
+        CHECK(std::get<EffectDevice>(copy.devices[0]).values == chord.values);
+        CHECK(std::get<EffectDevice>(copy.devices[1]).kind
+              == EffectDevice::of(EffectKind::arpeggiator).kind);
+        REQUIRE(copy.timeline.size() == 1);
+        for (const MidiClip* const each :
+             {copy.slots[0].clip.midi(), copy.timeline.front().clip.midi()}) {
+            REQUIRE(each != nullptr);
+            REQUIRE(each->groove);
+            CHECK(each->groove->timing == use.timing);
+            CHECK(each->groove->random == use.random);
+            REQUIRE(project.groove(each->groove->groove) != nullptr);
+            CHECK(project.groove(each->groove->groove)->steps == swing.steps);
+        }
+        check_document(project);
+    };
+    check(project.duplicate_track(keys));
+    CHECK(project.grooves().size() == 1);
+
+    // Also when the Project has lost the groove since it was copied.
+    const Project copied = project;
+    project.remove_groove(use.groove);
+    check(project.paste_tracks(copied, {keys}, std::nullopt).front());
+    CHECK(project.grooves().size() == 1);
 }
 
 TEST_CASE("A pasted track drops routes that are gone, or that would close a loop now",

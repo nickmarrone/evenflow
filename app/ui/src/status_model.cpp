@@ -36,6 +36,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::project_file:
     case engine::ProblemKind::plugin_state:
     case engine::ProblemKind::recording_found:
+    case engine::ProblemKind::unexpressed:
     case engine::ProblemKind::untuned:
     case engine::ProblemKind::broken_device:
     case engine::ProblemKind::broken_loop:
@@ -119,6 +120,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "A recording ended by itself";
     case engine::ProblemKind::recording_found:
         return "A crash left recordings that this Project does not have";
+    case engine::ProblemKind::unexpressed:
+        return "An Instrument takes no expression of single notes";
     case engine::ProblemKind::untuned:
         return "An Instrument takes no tunings";
     case engine::ProblemKind::recording_disk:

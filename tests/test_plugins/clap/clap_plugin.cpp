@@ -534,9 +534,12 @@ private:
         }
         info->id = 0;
         // With the environment variable EVENFLOW_TEST_PLUGIN_NOTES set to
-        // "midi" it takes its notes only as MIDI messages, as some do.
-        const bool midi_only = environment("EVENFLOW_TEST_PLUGIN_NOTES") == "midi";
-        info->supported_dialects = CLAP_NOTE_DIALECT_MIDI;
+        // "midi" it takes its notes only as MIDI messages, as some do, and with "mpe" as
+        // MPE, where it says so.
+        const bool mpe = environment("EVENFLOW_TEST_PLUGIN_NOTES") == "mpe";
+        const bool midi_only = mpe || environment("EVENFLOW_TEST_PLUGIN_NOTES") == "midi";
+        info->supported_dialects =
+            CLAP_NOTE_DIALECT_MIDI | (mpe ? std::uint32_t{CLAP_NOTE_DIALECT_MIDI_MPE} : 0U);
         if (!midi_only) {
             info->supported_dialects |= CLAP_NOTE_DIALECT_CLAP;
         }

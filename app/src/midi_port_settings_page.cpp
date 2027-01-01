@@ -70,6 +70,11 @@ private:
                                          "Offset (ms)");
         auto& remote = make<juce::Label>(width_ - offset_width - 3 * switch_width, y, switch_width,
                                          juce::String(), "Remote");
+        if (title == "MIDI inputs") {
+            auto& mpe = make<juce::Label>(width_ - offset_width - 4 * switch_width, y,
+                                          switch_width, juce::String(), "MPE");
+            mpe.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+        }
         for (auto* heading : {&remote, &track, &sync, &offset}) {
             heading->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
@@ -152,11 +157,21 @@ private:
         const auto title = utf8(port.port);
         const int name_width = width_ - offset_width - 2 * switch_width;
         auto& name = make<juce::Label>(
-            0, y, name_width - switch_width, juce::String(),
+            0, y, name_width - 2 * switch_width, juce::String(),
             utf8(port.port)
                 + (port.connected ? "" : "   (not connected)"));
         if (!port.connected) {
             name.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+        }
+        if (port.direction == PortDirection::input) {
+            auto& mpe = make<juce::ToggleButton>(name_width - 2 * switch_width, y, switch_width,
+                                                 juce::String());
+            mpe.setTitle(title + " MPE");
+            mpe.setToggleState(port.choice.mpe, juce::dontSendNotification);
+            mpe.onClick = [this, index, &mpe] {
+                const bool on = mpe.getToggleState();
+                page_.act([this, index, on] { return page_.model_.set_mpe(index, on); });
+            };
         }
         auto& remote = make<juce::ToggleButton>(name_width - switch_width, y, switch_width,
                                                 juce::String());
@@ -207,7 +222,8 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
     : model_(model), content_(std::make_unique<Content>(*this))
 {
     keep_focus_away(*this);
-    help_.setText("Remote lets the knobs and buttons of an input move what they are mapped "
+    help_.setText("MPE is for a controller that bends and presses each note by itself and does not "
+                  "say so. Remote lets the knobs and buttons of an input move what they are mapped "
                   "to, and lights up the pads and moves the faders of an output. Track sends a port's notes to and from the tracks. Sync sends clock to an "
                   "output, and makes the tempo follow the clock of an input, which can be one at "
                   "most. Offset shifts everything on the port, clock and notes alike, "
@@ -240,7 +256,7 @@ MidiPortSettingsPage::~MidiPortSettingsPage()
 void MidiPortSettingsPage::resized()
 {
     auto area = getLocalBounds().reduced(12);
-    help_.setBounds(area.removeFromTop(66));
+    help_.setBounds(area.removeFromTop(80));
     area.removeFromTop(gap);
     note_.setBounds(area.removeFromBottom(row_height));
     view_.setBounds(area);

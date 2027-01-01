@@ -53,10 +53,11 @@ void NoteTape::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t 
     }
 }
 
-void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame,
+                        std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     if (size_ < events_.size()) {
-        add({.frame = frame, .port = 0, .message = MidiMessage::note_off(0, pitch)}, {});
+        add({.frame = frame, .port = 0, .message = MidiMessage::note_off(0, pitch, release)}, {});
     }
 }
 
@@ -80,12 +81,13 @@ bool TrackInstrument::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
 }
 
 void TrackInstrument::note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                               std::uint32_t frame) const noexcept EVENFLOW_REALTIME
+                               std::uint32_t frame,
+                               std::uint8_t release) const noexcept EVENFLOW_REALTIME
 {
     if (taken != nullptr) {
-        taken->note_off(from, pitch, frame);
+        taken->note_off(from, pitch, frame, release);
     } else {
-        notes->note_off(from, channel, pitch, frame);
+        notes->note_off(from, channel, pitch, frame, release);
     }
 }
 
@@ -145,8 +147,54 @@ void TrackNotes::begin_block(const MidiDestination& to, const NoteOutputs& out) 
 {
     if (!(sent_to_ == to)) {
         end_all(out);
+        if (told_zone_) { // that port has its channels back
+            NoteOutputs without = out;
+            without.mpe = std::nullopt;
+            tell_zone(without);
+        }
         sent_to_ = to;
     }
+    if (told_zone_ != out.mpe) {
+        tell_zone(out);
+    }
+}
+
+void TrackNotes::tell_zone(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+{
+    MidiBuffer* const port = sent_to_.instruments ? nullptr : port_of(out);
+    if (port == nullptr) {
+        return; // once there is one
+    }
+    for (std::uint8_t pitch = 0; pitch < pitches; ++pitch) {
+        end_at_port(pitch, 0, out); // on the channel it is on
+    }
+    const auto send = [&](std::uint8_t channel, std::uint8_t controller, std::uint8_t value)
+                          noexcept EVENFLOW_REALTIME {
+        port->push(0, MidiMessage::control_change(channel, controller, value),
+                   static_cast<std::uint32_t>(sent_to_.source));
+    };
+    // A registered parameter, and then none, so that nothing else changes it.
+    const auto set = [&](std::uint8_t channel, std::uint8_t which, std::uint8_t value)
+                         noexcept EVENFLOW_REALTIME {
+        send(channel, 101, 0);
+        send(channel, 100, which);
+        send(channel, 6, value);
+        send(channel, 101, 127);
+        send(channel, 100, 127);
+    };
+    constexpr std::uint8_t bend_range = 0;
+    constexpr std::uint8_t zone = 6;
+    if (told_zone_ && (!out.mpe || out.mpe->upper != told_zone_->upper)) {
+        set(bends_.for_all(), zone, 0);
+    }
+    bends_.set_zone(out.mpe ? out.mpe->channels : BendChannels::count,
+                    out.mpe && out.mpe->upper);
+    if (out.mpe) {
+        set(bends_.for_all(), zone, out.mpe->channels);
+        // That of one of its channels is that of all.
+        set(out.mpe->upper ? 14 : 1, bend_range, out.mpe->range);
+    }
+    told_zone_ = out.mpe;
 }
 
 void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity,
@@ -169,23 +217,30 @@ void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t vel
 }
 
 void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
-                          const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+                          const NoteOutputs& out, std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     if ((played_by_[pitch] & bit_of(source)) == 0) {
         return;
     }
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] & ~bit_of(source));
     if (out.voices != nullptr) {
-        out.voices->note_off(bit_of(source), pitch, frame);
+        out.voices->note_off(bit_of(source), pitch, frame, release);
     }
     if (played_by_[pitch] == 0) {
-        send_off(pitch, frame, out);
+        send_off(pitch, frame, out, release);
     }
 }
 
 void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uint32_t frame,
                          const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
+    // Of a note that the source does not play it is nobody's.
+    if (message.is_note_expression() && (played_by_[message.data1] & bit_of(source)) == 0) {
+        return;
+    }
+    if (message.is_note_expression() && out.voices != nullptr) {
+        out.voices->express(bit_of(source), message.note_expression(), frame);
+    }
     const auto moved = [source](bool from_rest) noexcept {
         return from_rest ? bit_of(source) : std::uint8_t{0};
     };
@@ -216,12 +271,28 @@ void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uin
         const auto send = [&](const MidiMessage& each) noexcept EVENFLOW_REALTIME {
             port->push(frame, each, static_cast<std::uint32_t>(sent_to_.source));
         };
-        if (out.tuning == nullptr || !out.bend_range) {
+        if (message.is_note_expression() && out.mpe) {
+            const NoteExpression now = message.note_expression();
+            if (now.kind == NoteExpressionKind::bend) {
+                bends_.bend_note(now.pitch, now.value, *out.own_channels(), send);
+            } else {
+                bends_.press(now.pitch, now, send);
+            }
+        } else if (message.is_note_expression()) {
+            // As an ordinary keyboard would say it, which has only this.
+            if (message.expression_kind == NoteExpressionKind::pressure && at_port_[message.data1]) {
+                const BendChannels::Place* const its = bends_.find(message.data1);
+                const auto key = its != nullptr
+                                     ? *its
+                                     : BendChannels::Place{sent_to_.channel, message.data1};
+                send({static_cast<std::uint8_t>(0xA0U | key.channel), key.pitch, message.data2});
+            }
+        } else if (!out.own_channels()) {
             send(message.on_channel(sent_to_.channel));
-        } else if (message.is_pitch_bend()) {
+        } else if (message.is_pitch_bend() && !out.mpe) { // MPE has one of the zone's
             bends_.bend_all(message.bend(), send);
         } else {
-            send(message.on_channel(BendChannels::for_all));
+            send(message.on_channel(bends_.for_all()));
         }
     }
     if (out.tape != nullptr) {
@@ -324,11 +395,13 @@ void TrackNotes::start_at_port(std::uint8_t pitch, std::uint8_t velocity, std::u
         port->push(frame, message, static_cast<std::uint32_t>(sent_to_.source));
     };
     BendChannels::Place to{.channel = sent_to_.channel, .pitch = pitch};
-    if (out.tuning != nullptr && out.bend_range) {
+    if (const std::optional<double> range = out.own_channels()) {
         if (bends_.full()) {
             end_at_port(static_cast<std::uint8_t>(bends_.oldest()), frame, out);
         }
-        to = bends_.start(pitch, pitch + tune + out.tuning->offset(pitch), *out.bend_range, send);
+        to = bends_.start(pitch,
+                          pitch + tune + (out.tuning != nullptr ? out.tuning->offset(pitch) : 0.0),
+                          *range, send);
     } else {
         bends_.leave(send);
     }
@@ -337,7 +410,8 @@ void TrackNotes::start_at_port(std::uint8_t pitch, std::uint8_t velocity, std::u
 }
 
 void TrackNotes::end_at_port(std::uint8_t pitch, std::uint32_t frame,
-                             const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+                             const NoteOutputs& out,
+                             std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     BendChannels::Place from{.channel = sent_to_.channel, .pitch = pitch};
     if (const BendChannels::Place* const found = bends_.find(pitch)) {
@@ -345,21 +419,21 @@ void TrackNotes::end_at_port(std::uint8_t pitch, std::uint32_t frame,
         bends_.end(pitch);
     }
     if (MidiBuffer* const port = port_of(out); port != nullptr && at_port_[pitch]) {
-        port->push(frame, MidiMessage::note_off(from.channel, from.pitch),
+        port->push(frame, MidiMessage::note_off(from.channel, from.pitch, release),
                    static_cast<std::uint32_t>(sent_to_.source));
     }
     at_port_.reset(pitch);
 }
 
-void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) noexcept
-    EVENFLOW_REALTIME
+void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out,
+                          std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instruments) {
         // To all: the zones may have changed since it started, and one that did not get its
         // start does nothing (STK-23).
         for (const TrackInstrument& each : out.instruments) {
             if (each.track == *sent_to_.instruments) {
-                each.note_off(sent_to_.source, sent_to_.channel, pitch, frame);
+                each.note_off(sent_to_.source, sent_to_.channel, pitch, frame, release);
             }
         }
         for (const TrackVoices& each : out.pitch_gates) {
@@ -368,10 +442,10 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
             }
         }
     } else {
-        end_at_port(pitch, frame, out);
+        end_at_port(pitch, frame, out, release);
     }
     if (out.tape != nullptr) {
-        out.tape->note_off(pitch, frame);
+        out.tape->note_off(pitch, frame, release);
     }
 }
 
@@ -439,7 +513,7 @@ const LiveMidiEvent* LiveNotes::next_up_to(std::uint32_t frame) noexcept EVENFLO
         const LiveMidiEvent& event = events_.front();
         events_ = events_.subspan(1);
         const MidiMessage& message = event.message;
-        const bool note = (message.is_note_on() || message.is_note_off())
+        const bool note = (message.is_note() || message.is_note_expression())
                           && message.data1 <= MidiNote::max_pitch;
         if ((note || message.is_controller()) && heard_.hears(event)) {
             return &event;
@@ -491,9 +565,10 @@ void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
     }
 }
 
-void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame,
+                          std::uint8_t release) noexcept EVENFLOW_REALTIME
 {
-    const MidiMessage message = MidiMessage::note_off(0, pitch);
+    const MidiMessage message = MidiMessage::note_off(0, pitch, release);
     if (!waits(message, frame)) {
         leave(message, frame, 0.0);
     }
@@ -511,12 +586,12 @@ void BlockNotes::leave(const MidiMessage& message, std::uint32_t frame,
                        double ticks) noexcept EVENFLOW_REALTIME
 {
     others_up_to(frame);
-    if (message.is_controller()) {
+    if (!message.is_note()) {
         if (!clips_rest_) {
             notes_.control(NoteSource::clips, message, frame, out_);
         }
     } else if (!message.is_note_on()) {
-        notes_.note_off(NoteSource::clips, message.data1, frame, out_);
+        notes_.note_off(NoteSource::clips, message.data1, frame, out_, message.data2);
     } else if (!clips_rest_) {
         notes_.note_on(NoteSource::clips, message.data1, message.data2, frame, out_, 0.0, ticks);
     }
@@ -540,13 +615,14 @@ void BlockNotes::play(NoteSource source, const LiveMidiEvent& event) noexcept EV
     previews_.end_up_to(event.frame, notes_, out_);
     const MidiMessage& message = event.message;
     // A note on with no velocity is a note off on the wire.
-    if (message.is_controller()) {
+    if (!message.is_note()) {
         notes_.control(source, message, event.frame, out_);
     } else if (message.is_note_on() && message.data2 != 0) {
         notes_.note_on(source, message.data1, message.data2, event.frame, out_, event.tune,
                        event.ticks);
     } else {
-        notes_.note_off(source, message.data1, event.frame, out_);
+        notes_.note_off(source, message.data1, event.frame, out_,
+                        message.is_note_off() ? message.data2 : MidiNote::usual_release);
     }
 }
 

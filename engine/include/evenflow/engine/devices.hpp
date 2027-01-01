@@ -160,6 +160,9 @@ struct PitchGateVoiceOutputs {
     std::optional<std::string> gate{};
     // Velocity is optional by nature (CV-14): used only when assigned.
     std::optional<std::string> velocity{};
+    // So are the note's Pressure and Slide (MPE-7), with the Velocity's highest voltage.
+    std::optional<std::string> pressure{};
+    std::optional<std::string> slide{};
     // The pitch table of that pitch output that it uses, by name (TUN-10), or none. One that
     // is not there does nothing: the voice plays at 1 V per octave.
     std::optional<std::string> pitch_table{};
@@ -170,6 +173,8 @@ struct PitchGateVoiceOutputs {
         settings.output("pitch", voice.pitch);
         settings.output("gate", voice.gate);
         settings.output("velocity", voice.velocity);
+        settings.output("pressure", voice.pressure);
+        settings.output("slide", voice.slide);
         settings.table("pitch_table", voice.pitch_table);
     }
 

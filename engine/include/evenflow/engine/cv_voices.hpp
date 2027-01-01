@@ -25,6 +25,10 @@ public:
         pitch,    // an octave is a volt, and note 60 is 0 V
         velocity, // from 0 V at velocity 1 to 10 V at 127
         random,   // drawn when the note starts, from -5 V to 5 V
+        bend,     // how far it is bent, an octave a volt
+        pressure, // from 0 V to 10 V, as are the two after it
+        slide,
+        release, // how fast its key came up: 0 V until then
         outputs
     };
 
@@ -32,7 +36,8 @@ public:
 
     // Before a run() of the graph in which something happens to the voice: the events of the
     // block, which starts at `now` on the graph's clock. They are read during the run.
-    void hear(std::span<const NoteVoices::Event> events, std::int64_t now) noexcept
+    void hear(std::span<const NoteVoices::Event> events,
+              std::span<const NoteVoices::Moved> moved, std::int64_t now) noexcept
         EVENFLOW_REALTIME;
     // The note the voice already has, on the next run().
     void has(const NoteVoices::Voice& voice) noexcept EVENFLOW_REALTIME;
@@ -45,15 +50,20 @@ public:
 private:
     void find_next() noexcept EVENFLOW_REALTIME;
     void set(double pitch, std::uint8_t velocity, double random) noexcept EVENFLOW_REALTIME;
+    void express(NoteExpressionKind kind, double value) noexcept EVENFLOW_REALTIME;
 
     std::size_t voice_;
     std::span<const NoteVoices::Event> events_{};
     std::size_t next_ = 0;
+    std::span<const NoteVoices::Moved> moved_{};
+    std::size_t next_moved_ = 0;
     std::int64_t block_ = 0;
     bool on_ = false;
     double pitch_ = 0.0;
     double velocity_ = 0.0;
     double random_ = 0.0;
+    std::array<double, note_expression_kinds> expression_{}; // in volts
+    double release_ = 0.0;
 };
 
 // One value of what is per voice: that of the voice the notes follow. Its inputs are the lanes.

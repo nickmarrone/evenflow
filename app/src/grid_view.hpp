@@ -104,6 +104,7 @@ public:
 
     // Where *Still sounding* in Perform looks (UI-105).
     void list_sounding(PerformModel& model) { next_.list_sounding(model); }
+    void list_places(PlacesModel& model) { next_.list_places(model); }
 
     // The crossfader and the cue output's controls, under what comes next (UI-160). The
     // models must outlive the view.

@@ -334,6 +334,117 @@ TEST_CASE("Under Lock nothing on the Timeline is edited, and it says so", "[app]
     }
 }
 
+TEST_CASE("Under Lock no note, groove, tuning, place, mapping or frozen track is changed",
+          "[app][UI-168]")
+{
+    constexpr engine::Tick quarter = Song::quarter;
+    Song song;
+    engine::PlaceId verse{};
+    engine::ControllerMappingId knob{};
+    (void)song.session.editor().edit("Set up", [&] {
+        engine::Project& project = song.session.project();
+        project.add_midi_note(song.phrase, {.pitch = 61, .start = 100, .length = quarter / 2});
+        project.add_midi_note(song.phrase, {.pitch = 64, .start = quarter, .length = quarter / 2});
+        verse = project.add_place(8 * quarter, "Verse");
+        knob = project.add_controller_mapping(
+            {.port = "Desk",
+             .control = {.kind = engine::ControlKind::control_change, .number = 21},
+             .destination = song.volume,
+             .minimum = -60.0,
+             .maximum = 0.0});
+    });
+    // The notes as the user has them: all selected.
+    const auto notes = [](Song& s) -> NoteEditorModel& {
+        s.edits().select(s.phrase);
+        s.models->notes.set_size(1200, 240);
+        s.models->notes.refresh();
+        (void)s.models->notes.select_all(s.models->notes.view().target);
+        return s.models->notes;
+    };
+    const auto of_notes = [&notes](const auto& change) {
+        return [&notes, change](Song& s) {
+            NoteEditorModel& all = notes(s);
+            REQUIRE(all.selected_count() == 2);
+            (void)change(all, all.view().target);
+        };
+    };
+    using Notes = NoteEditorModel;
+    using At = Notes::Target;
+    const SongDeeds held{
+        {"notes quantized", of_notes([](Notes& n, const At& at) { return n.quantize(at); })},
+        {"notes humanized", of_notes([](Notes& n, const At& at) { return n.humanize(at); })},
+        {"notes switched off",
+         of_notes([](Notes& n, const At& at) { return n.switch_off(at, true); })},
+        {"the chance of notes",
+         of_notes([](Notes& n, const At& at) { return n.set_chance(at, 40); })},
+        {"repeats", of_notes([](Notes& n, const At& at) { return n.set_repeats(at, 3); })},
+        {"notes split", of_notes([](Notes& n, const At& at) { return n.split_into(at, 2); })},
+        {"legato", of_notes([](Notes& n, const At& at) { return n.make_legato(at); })},
+        {"a scale",
+         of_notes([](Notes& n, const At& at) {
+             return n.set_scale(at, engine::Scale{.root = 2, .steps = 0b101010110101});
+         })},
+        {"a groove",
+         of_notes([](Notes& n, const At& at) { return n.set_groove(at, n.groove_choices().at(0)); })},
+        {"the tuning",
+         [](Song& s) { (void)s.models->tunings.set_bend_range(s.keys, 12.0); }},
+        {"a new place", [](Song& s) { (void)s.open().places.add(12 * quarter); }},
+        {"a place moved", [&](Song& s) { (void)s.open().places.move(verse, 10 * quarter); }},
+        {"a place renamed", [&](Song& s) { (void)s.open().places.rename(verse, "Drop"); }},
+        {"a place that stops", [&](Song& s) { (void)s.open().places.set_stops(verse, true); }},
+        {"a place deleted", [&](Song& s) { (void)s.open().places.remove(verse); }},
+        {"a mapping's mode",
+         [&](Song& s) {
+             (void)s.open().controllers.set_mode(knob, ControllerMapModel::Mode::scale);
+         }},
+        {"a mapping removed", [&](Song& s) { (void)s.open().controllers.remove(knob); }},
+    };
+    const std::string before = song.document();
+    for (const auto& [what, try_it] : held) {
+        CAPTURE(what);
+        song.session.edit_lock().set(true);
+        song.told = 0;
+        try_it(song);
+        CHECK(song.told > 0);
+        CHECK(song.document() == before);
+        song.session.edit_lock().set(false);
+        try_it(song);
+        CHECK(song.document() != before);
+        REQUIRE(song.session.undo());
+        CHECK(song.document() == before);
+    }
+
+    // What goes on for a while does not begin.
+    song.session.edit_lock().set(true);
+    song.told = 0;
+    FreezeModel& freezing = song.open().freezing;
+    CHECK(freezing.freeze({song.sound}) == EditLock::message);
+    CHECK(freezing.bounce(engine::all_clips_of(song.session.project(), song.sound), {})
+          == EditLock::message);
+    CHECK_FALSE(freezing.busy());
+    song.open().controllers.start();
+    CHECK_FALSE(song.open().controllers.on());
+    CHECK(song.told >= 3);
+    CHECK(song.document() == before);
+}
+
+TEST_CASE("Under Lock places are gone to, and the tempo is shared", "[app][UI-168]")
+{
+    Song song;
+    engine::PlaceId verse{};
+    (void)song.session.editor().edit(
+        "Set up", [&] { verse = song.session.project().add_place(8 * Song::quarter, "Verse"); });
+    song.session.edit_lock().set(true);
+    song.open().places.go(verse);
+    song.run();
+    CHECK(song.open().places.position() == 8 * Song::quarter);
+    song.session.mixer().set_cue_mix(0.25);
+    CHECK(song.session.mixer().cue_mix() == 0.25);
+    song.models->tempo_sync.set_together(true);
+    CHECK(song.models->tempo_sync.together());
+    CHECK(song.told == 0);
+}
+
 TEST_CASE("Under Lock the Timeline is played, and a recording ends", "[app][UI-132]")
 {
     Song song;

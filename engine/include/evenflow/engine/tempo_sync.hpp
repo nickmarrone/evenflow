@@ -76,6 +76,7 @@ private:
     std::atomic<bool> together_{false};
     std::atomic<int> quantum_{0}; // 0 for the Project's bar
     std::atomic<double> latency_{0.0};
+    std::atomic<std::int32_t> began_tempo_{0}; // what it was switched on with, in hundredths
     std::atomic<std::int32_t> given_tempo_{0};
     std::atomic<std::uint32_t> times_given_{0};
 

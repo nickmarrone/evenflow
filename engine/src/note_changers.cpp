@@ -25,17 +25,18 @@ void NoteChanger::process(std::span<const LiveMidiEvent> in, const NoteTime& tim
         chance_.start();
     }
     for (const LiveMidiEvent& event : in) {
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             out.control(event.message, event.frame);
             continue;
         }
         const std::uint8_t key = event.message.data1;
         if (const auto was = std::exchange(made_[key], std::nullopt)) {
-            out.end(*was, event.frame);
+            out.end(*was, event.frame, release_of(event));
         }
         if (!starts_note(event)) {
             continue;
         }
+        out.press(key);
         const std::optional<Note> note =
             change({.pitch = key, .velocity = static_cast<double>(event.message.data2)}, settings);
         if (!note || !is_pitch(note->pitch)) {
@@ -44,7 +45,7 @@ void NoteChanger::process(std::span<const LiveMidiEvent> in, const NoteTime& tim
         const auto pitch = static_cast<std::uint8_t>(note->pitch);
         const auto velocity = static_cast<std::uint8_t>(
             std::clamp<long>(std::lround(note->velocity), 1, MidiNote::max_velocity));
-        if (out.start(pitch, velocity, event.frame, event.tune, event.ticks)) {
+        if (out.start(pitch, velocity, event.frame, key, event.tune, event.ticks)) {
             made_[key] = pitch;
         }
     }

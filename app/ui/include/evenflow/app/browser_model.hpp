@@ -84,6 +84,10 @@ public:
     [[nodiscard]] std::string summary() const;
     [[nodiscard]] std::string remark() const;
 
+    // For Find (UI-169): what has it in its name, whatever is shown or searched here, without
+    // the files of this Project, whose clips Find has. The best first, and at most so many.
+    [[nodiscard]] std::vector<Found> named(const std::string& text, std::size_t most);
+
     // Brings the lists up to date. True if what is found may be other than before.
     bool refresh(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
     // The presets, grooves and folders on disk may have changed.
@@ -179,6 +183,7 @@ private:
     std::vector<std::size_t> found_;
     std::array<std::size_t, sections> counts_{};
     std::uint64_t looked_ = 0; // goes up with look_again()
+    bool listed_for_find_ = false; // which refresh() has to tell yet
     std::optional<Swap> swap_;
     std::string gone_to_; // the file of next_use(), and which use is next
     std::size_t next_ = 0;

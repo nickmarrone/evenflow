@@ -119,6 +119,7 @@ public:
         return takes_sidechain_;
     }
     [[nodiscard]] bool tunes_notes() const noexcept { return tunes_notes_; }
+    [[nodiscard]] ExpressionWay expression_way() const noexcept { return expression_way_; }
 
     // ---- Audio thread ----
 
@@ -144,6 +145,7 @@ private:
     bool sidechain_;
     bool takes_sidechain_;
     bool tunes_notes_;
+    ExpressionWay expression_way_;
     PluginParameters parameters_;
     std::vector<std::string> outputs_;
     // Audio thread.
@@ -323,6 +325,8 @@ public:
     // Whether it is loaded and plays single notes at pitches between two keys (SCL-5); none
     // if it is not loaded.
     [[nodiscard]] std::optional<bool> tunes_notes(DeviceId device) const;
+    // How it is told the expression of single notes (MPE-5); the same.
+    [[nodiscard]] std::optional<ExpressionWay> expression_way(DeviceId device) const;
     // One of them as the engine knows it, its value the one last set, here or (as
     // of take_edits()) in the plugin's editor; none if the device has no plugin
     // loaded, or the plugin no such parameter. Does not ask the Sandbox.

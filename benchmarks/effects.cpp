@@ -47,7 +47,15 @@ engine::EffectDevice working_compressor()
     return compressor;
 }
 
-Result effects(const Options& options, JobProgress& progress)
+namespace {
+
+struct Case {
+    const char* name;
+    engine::EffectDevice device;
+    double target; // % of one core
+};
+
+Result cost_of_each(const std::vector<Case>& cases, const Options& options, JobProgress& progress)
 {
     const WorkFolder folder(options.folder);
     const auto file = folder.path() / "loop.wav";
@@ -70,16 +78,6 @@ Result effects(const Options& options, JobProgress& progress)
         return std::make_unique<Player>(project);
     };
 
-    struct Case {
-        const char* name;
-        engine::EffectDevice device;
-        double target; // % of one core
-    };
-    const Case cases[] = {
-        {"parametric EQ with eight bands", working_eq(), 0.5},
-        {"compressor", working_compressor(), 0.3},
-        {"reverb", engine::EffectDevice::of(engine::EffectKind::reverb), 2.0},
-    };
     std::ostringstream measured;
     measured << std::fixed << std::setprecision(3);
     bool passed = true;
@@ -88,7 +86,7 @@ Result effects(const Options& options, JobProgress& progress)
         const auto without = player(std::nullopt);
         const auto with = player(each.device);
         const Cost cost = compare(*without, *with, options.brief ? 20 : 20000, [&](double done) {
-            progress.update((before + done) / static_cast<double>(std::size(cases)));
+            progress.update((before + done) / static_cast<double>(cases.size()));
         });
         before += 1.0;
         const double one = cost.more / static_cast<double>(copies);
@@ -98,6 +96,45 @@ Result effects(const Options& options, JobProgress& progress)
                  << " %)" << std::setprecision(3);
     }
     return {.passed = passed, .measured = measured.str()};
+}
+
+} // namespace
+
+Result effects(const Options& options, JobProgress& progress)
+{
+    return cost_of_each({{"parametric EQ with eight bands", working_eq(), 0.5},
+                         {"compressor", working_compressor(), 0.3},
+                         {"reverb", engine::EffectDevice::of(engine::EffectKind::reverb), 2.0}},
+                        options, progress);
+}
+
+// PERF-22: at their defaults, and the two that distort at eight times the rate.
+Result later_effects(const Options& options, JobProgress& progress)
+{
+    using engine::EffectDevice;
+    using engine::EffectKind;
+    std::vector<Case> cases;
+    // Made in its place: GCC 14 warns of a Case that is moved.
+    const auto add = [&cases](const char* name, const EffectDevice& device, double target) {
+        Case& made = cases.emplace_back();
+        made.name = name;
+        made.device = device;
+        made.target = target;
+    };
+    for (const auto& [name, kind] :
+         {std::pair{"limiter", EffectKind::limiter}, std::pair{"gate", EffectKind::gate},
+          std::pair{"saturator", EffectKind::saturator},
+          std::pair{"distortion", EffectKind::distortion}, std::pair{"chorus", EffectKind::chorus},
+          std::pair{"phaser", EffectKind::phaser}, std::pair{"flanger", EffectKind::flanger}}) {
+        add(name, EffectDevice::of(kind), 1.5);
+    }
+    auto saturator = EffectDevice::of(EffectKind::saturator);
+    saturator.values[engine::SaturatorSetting::quality] = engine::EffectQuality::eight_times;
+    add("saturator at eight times the rate", saturator, 4.0);
+    auto distortion = EffectDevice::of(EffectKind::distortion);
+    distortion.values[engine::DistortionSetting::quality] = engine::EffectQuality::eight_times;
+    add("distortion at eight times the rate", distortion, 4.0);
+    return cost_of_each(cases, options, progress);
 }
 
 } // namespace evenflow::benchmark

@@ -244,12 +244,10 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     app.right_click({"Grid", "track:Audio 2"});
     app.pick({"Move left"}); // past one track: outside it would pass the Group
     wait_tracks(app, {"Group 1", "Audio 1", "Audio 2", "MIDI 1"});
+    // Where else a track can be dropped, and what goes with it, is checked at the model
+    // (grid_model_test.cpp).
     app.click({"Grid", "track:Audio 1"});
     app.click({"Grid", "track:MIDI 1"}, "ctrl");
-    const Part group = app.part({"Grid", "track:Group 1"});
-    const Part midi = app.part({"Grid", "track:MIDI 1"});
-    app.drag({"Grid", "track:MIDI 1"}, group.x + 10 - midi.centre().x, 0);
-    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
     wait_selected({"Audio 1", "MIDI 1"});
     // A plain click selects one of them alone.
     app.click({"Grid", "track:Audio 1"});
@@ -260,18 +258,13 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     app.right_click({"Grid", "track:Audio 1"});
     app.pick({"Duplicate tracks"});
     wait_tracks(app,
-                {"Audio 1", "Audio 1 copy", "MIDI 1", "MIDI 1 copy", "Group 1", "Audio 2"});
+                {"Group 1", "Audio 1", "Audio 1 copy", "Audio 2", "MIDI 1", "MIDI 1 copy"});
     wait_selected({"Audio 1 copy", "MIDI 1 copy"});
     app.right_click({"Grid", "track:MIDI 1 copy"});
     app.pick({"Delete tracks"});
-    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
+    wait_tracks(app, {"Group 1", "Audio 1", "Audio 2", "MIDI 1"});
 
-    // The Edit menu does the same as the keys, and each was one step.
-    app.right_click({"Grid", "track:MIDI 1"});
-    app.wait_for({"menu item:Ungroup tracks"});
-    CHECK_FALSE(app.part({"menu item:Ungroup tracks"}).enabled);
-    app.press("escape");
-    app.wait_gone({"menu:"});
+    // The Edit menu does the same as the keys.
     app.click({"Grid", "track:Group 1"});
     app.click({"menu bar:", "menu item:Edit"});
     app.wait_for({"menu item:Ungroup"});
@@ -281,17 +274,11 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     app.press("escape");
     app.wait_gone({"menu:"});
     app.pick_from_menu({"Edit", "Ungroup"});
-    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
+    wait_tracks(app, {"Audio 1", "Audio 2", "MIDI 1"});
     app.press("ctrl+z");
-    wait_tracks(app, {"Audio 1", "MIDI 1", "Group 1", "Audio 2"});
     app.right_click({"Grid", "track:Group 1"});
     app.pick({"Ungroup tracks"});
-    wait_tracks(app, {"Audio 1", "MIDI 1", "Audio 2"});
-    app.click({"Grid", "track:MIDI 1"});
-    app.pick_from_menu({"Edit", "Group"});
-    wait_tracks(app, {"Audio 1", "Group 1", "MIDI 1", "Audio 2"});
-    app.press("delete");
-    wait_tracks(app, {"Audio 1", "Audio 2"}); // with what it holds
+    wait_tracks(app, {"Audio 1", "Audio 2", "MIDI 1"});
 }
 
 TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")

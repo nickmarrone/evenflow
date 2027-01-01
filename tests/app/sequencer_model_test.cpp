@@ -119,6 +119,8 @@ TEST_CASE("A stroke drawing steps is one undo step, and a typed value another",
     REQUIRE(rig.session.undo());
     CHECK(rig.steps() == std::vector<long>(8, 0));
     CHECK(rig.session.history().undo_name() == "Add Sequencer");
+    REQUIRE(rig.session.redo());
+    CHECK(rig.steps() == std::vector<long>{0, 25, 50, 75, 0, 0, 0, 0});
 
     CHECK_FALSE(rig.modulation.set_step(rig.target(), id, 8, 10.0).empty());
     CHECK_FALSE(rig.modulation.set_step(rig.target(), id, -1, 10.0).empty());

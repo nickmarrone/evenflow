@@ -4,6 +4,7 @@
 
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -230,6 +231,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     setSize(520, 620);
     refresh();
     startTimer(200);
+    set_refresh_ms(*this, 200);
 }
 
 ExportPage::~ExportPage() = default;

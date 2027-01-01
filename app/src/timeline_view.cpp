@@ -151,7 +151,32 @@ public:
                                             1, owner_.sizes_.ruler_height}});
             }
         }
+        parts.push_back({.role = "bars", .name = "Bars in sight", .value = bars_in_sight(),
+                         .bounds = getLocalBounds()});
         return parts;
+    }
+
+    // Where each bar begins, for the tests of the window: "5@96 6@120".
+    [[nodiscard]] juce::String bars_in_sight() const
+    {
+        const engine::TempoMap& song = owner_.now_.song;
+        const auto x_of = [this](Tick tick) {
+            return owner_.look_.sight.x_of(static_cast<double>(tick));
+        };
+        juce::StringArray bars;
+        Tick at = std::max<Tick>(owner_.tick_at_x(0), 0);
+        {
+            const engine::Meter& meter = song.meter_at(at);
+            at -= (at - meter.origin) % meter.signature.ticks_per_bar();
+        }
+        while (x_of(at) <= getWidth()) {
+            const engine::Meter& meter = song.meter_at(at);
+            bars.add(juce::String(engine::bar_beat_tick(at, meter).bar) + "@"
+                     + juce::String(juce::roundToInt(x_of(at))));
+            const Tick next = at + meter.signature.ticks_per_bar();
+            at = std::min(next, song.next_signature(at).value_or(next)); // a change begins a bar
+        }
+        return bars.joinIntoString(" ");
     }
 
     void mouseMove(const juce::MouseEvent& event) override
@@ -2325,6 +2350,7 @@ void TimelineView::reveal_lane(const engine::ModulationDestination& destination)
 
 void TimelineView::switch_lanes()
 {
+    sync_rows(); // the selection may have changed just now
     for (const Row& row : rows_) {
         if (row.selected) {
             lanes_model_.switch_track(row.track);
@@ -2339,6 +2365,7 @@ void TimelineView::switch_takes()
         say("Take rows are closed in Perform.");
         return;
     }
+    sync_rows(); // the selection may have changed just now
     std::vector<engine::TrackId> tracks;
     for (const Row& row : rows_) {
         if (row.selected) {

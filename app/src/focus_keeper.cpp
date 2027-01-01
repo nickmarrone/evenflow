@@ -32,9 +32,11 @@ void FocusKeeper::globalFocusChanged(juce::Component* focused)
 {
     if (focused == nullptr) {
         startTimer(wait_ms);
+        returns_.set(window_ != nullptr);
         return;
     }
     stopTimer();
+    returns_.set(false);
     // Not in a menu, which is a window of its own for as long as it is open.
     auto* const window = focused->getTopLevelComponent();
     if (dynamic_cast<juce::ResizableWindow*>(window) != nullptr) {
@@ -45,6 +47,7 @@ void FocusKeeper::globalFocusChanged(juce::Component* focused)
 
 void FocusKeeper::timerCallback()
 {
+    returns_.set(false); // now, or else when the window has them again
     if (window_ == nullptr || juce::Component::getCurrentlyFocusedComponent() != nullptr) {
         stopTimer();
         return;

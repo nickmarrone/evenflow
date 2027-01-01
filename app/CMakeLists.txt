@@ -54,6 +54,7 @@ add_library(evenflow_app_ui
     ui/src/round_trip_flow.cpp
     ui/src/voice_tuner.cpp
     ui/src/tuner_model.cpp
+    ui/src/expression_notice.cpp
     ui/src/tuning_model.cpp
     ui/src/tempo_sync_model.cpp
     ui/src/parameter_panel_model.cpp
@@ -271,6 +272,7 @@ if(EVENFLOW_WITH_JACK)
         src/lane_rows.cpp
         src/take_rows.cpp
         src/place_flags.cpp
+        src/places_list.cpp
         src/tempo_rows.cpp
         src/timeline_view.cpp
         src/modulation_view.cpp

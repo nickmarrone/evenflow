@@ -15,9 +15,9 @@
 
 namespace evenflow::app {
 
-// Something in the Project whose name holds what was typed (UI-77).
+// Something in the Project, or in the browser, whose name holds what was typed (UI-77, UI-169).
 struct Found {
-    enum class Kind { track, scene, clip, take, device, source, outboard, place };
+    enum class Kind { track, scene, clip, take, device, source, outboard, place, browser };
     Kind kind = Kind::track;
     std::string name;
     std::string what;  // "Audio Track", "Clip", "Device", "Source L1"...
@@ -31,7 +31,25 @@ struct Found {
     engine::PlaceId place{};
     // Of a clip on the Timeline, a take or a place: where it starts.
     std::optional<engine::Tick> position{};
+    // In the browser: a BrowserModel::Section, and the key of its item there.
+    std::size_t section = 0;
+    std::string key{};
     friend bool operator==(const Found&, const Found&) = default;
+};
+
+// What was typed, to hold names against.
+class NameMatch {
+public:
+    // Without the spaces around it.
+    explicit NameMatch(std::string_view typed);
+    [[nodiscard]] bool empty() const noexcept { return wanted_.empty(); }
+    // 0 where the name begins with it, 1 where a word does, 2 anywhere; none if it is not there.
+    [[nodiscard]] std::optional<int> rank(std::string_view name) const;
+    // All of it, and nothing else.
+    [[nodiscard]] bool is(std::string_view name) const;
+
+private:
+    std::string wanted_;
 };
 
 // What the device has, of which a Project knows the names only: for the Outboards.

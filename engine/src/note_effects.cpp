@@ -130,18 +130,24 @@ std::span<const LiveMidiEvent> NoteEffects::run(std::span<const LiveMidiEvent> i
             if (const Held& held = held_[pitch]; held.velocity != 0) {
                 in_.note_on(static_cast<std::uint8_t>(pitch), held.velocity, 0,
                             {.tune = held.tune});
+                held.expression.tell(static_cast<std::uint8_t>(pitch),
+                                     [this](const MidiMessage& message) noexcept
+                                     EVENFLOW_REALTIME { in_.control(message, 0); });
             }
         }
     }
     for (const LiveMidiEvent& event : in) {
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
+            if (event.message.is_note_expression()) {
+                held_[event.message.data1].expression.take(event.message.note_expression());
+            }
             in_.control(event.message, event.frame);
             continue;
         }
         const std::uint8_t pitch = event.message.data1;
         Held& held = held_[pitch];
         if (held.velocity != 0) {
-            in_.note_off(pitch, event.frame);
+            in_.note_off(pitch, event.frame, release_of(event));
             held = {};
         }
         if (starts_note(event) && in_.has_room()) {

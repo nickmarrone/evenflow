@@ -123,6 +123,17 @@ std::string MidiPortSettingsModel::set_remote(std::size_t row, bool on)
     });
 }
 
+std::string MidiPortSettingsModel::set_mpe(std::size_t row, bool on)
+{
+    return edit(row, [this, row, on](MidiPortChoice& choice) -> std::string {
+        if (rows()[row].direction != PortDirection::input) {
+            return "Only an input can be set to MPE.";
+        }
+        choice.mpe = on;
+        return {};
+    });
+}
+
 std::string MidiPortSettingsModel::set_answer(std::size_t row, std::uint8_t PadAnswers::*state,
                                               const std::string& typed)
 {

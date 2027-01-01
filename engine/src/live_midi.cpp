@@ -8,7 +8,7 @@ namespace evenflow::engine {
 
 void LiveMidi::prepare(std::size_t ports)
 {
-    events_.assign(ports * MidiBuffer::default_capacity, LiveMidiEvent{});
+    events_.assign(ports * (2 * MidiBuffer::default_capacity + spare), LiveMidiEvent{});
     ports_ = std::vector<Port>(ports);
     size_ = 0;
 }
@@ -30,7 +30,7 @@ void LiveMidi::begin_block(std::span<const MidiBuffer* const> ports, std::uint32
         }
         port.delay.process(port.due, frames, port.frames);
     }
-    while (size_ < events_.size()) {
+    while (true) {
         std::size_t earliest = count;
         std::uint32_t frame = 0;
         for (std::size_t n = 0; n < count; ++n) {
@@ -47,10 +47,17 @@ void LiveMidi::begin_block(std::span<const MidiBuffer* const> ports, std::uint32
             return;
         }
         Port& port = ports_[earliest];
-        events_[size_] = LiveMidiEvent{.frame = frame,
-                                       .port = static_cast<std::uint8_t>(earliest),
-                                       .message = port.due.events()[port.taken].message};
-        ++size_;
+        const auto from = static_cast<std::uint8_t>(earliest);
+        port.notes.take(
+            port.due.events()[port.taken].message,
+            [&](const MidiMessage& message) noexcept EVENFLOW_REALTIME {
+                add({.frame = frame, .port = from, .message = message});
+            },
+            [&](const NoteExpression& expression, std::uint8_t channel) noexcept EVENFLOW_REALTIME {
+                add({.frame = frame,
+                     .port = from,
+                     .message = MidiMessage::note_expression(channel, expression)});
+            });
         ++port.taken;
     }
 }

@@ -16,14 +16,18 @@
 //
 //   app.click({"Mixer", "Audio 1", "button:Mute"});
 //
+// Each step ends when the app has dealt with it, and the next look at the window waits until
+// its views show what came of it. So only what other threads do, or time does, needs a wait.
+//
 // A name can start with its role ("button:", "slot:", "menu item:"), and a role
 // alone fits any name. A path must fit one thing only. Every step waits for what
-// it needs, and fails the test if that does not come; then the screen, the parts
-// on it and the app's log are kept in the build's ui-failures folder.
+// it needs, and fails the test if that does not come; what there was is then kept
+// in the build's ui-failures folder (evidence.hpp).
 
 #include "../support/private_pipewire.hpp"
 #include "../support/processes.hpp"
 #include "desktop.hpp"
+#include "evidence.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -85,6 +89,9 @@ private:
 
 class AppWindow {
 public:
+    // Long, for a busy machine and the sanitizers; only a failing test waits for all of it.
+    static const std::chrono::seconds usual_patience;
+
     struct Options {
         bool sound = false; // a JACK server to play through, else there is none
         int scale = 1; // the display's: pixels to a point
@@ -99,6 +106,10 @@ public:
         // A program with the Link library alone runs beside the app, at 97 BPM, and the two
         // have a network of their own (TEST-29).
         bool beside_peer = false;
+        // How long it waits for anything the app should do.
+        std::chrono::seconds patience = usual_patience;
+        // What runs, if not the app.
+        std::filesystem::path program{};
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };
@@ -114,8 +125,11 @@ public:
 
     // ---- Looking ----------------------------------------------------------------
 
+    // Once each view has shown what the last step did.
     [[nodiscard]] Look look() const;
-    // The part, once it is there and stands still.
+    // At once, as soon as the app answers: to measure how long that takes.
+    [[nodiscard]] Look look_now() const;
+    // The part, once it is there and its views show what the last step did.
     [[nodiscard]] Part part(const Path& path) const;
     [[nodiscard]] std::string value(const Path& path) const { return part(path).value; }
     // Whether it is there now.
@@ -156,6 +170,8 @@ public:
     void scroll(const Path& path, int notches_up, const std::string& held = {});
     void scroll_at(const Path& path, Point offset, int notches_up,
                    const std::string& held = {});
+    // At a point of the screen, without looking first: to measure how long it takes.
+    void scroll_at(Point at, int notches_up, const std::string& held = {});
     void hover(const Path& path);
     // Presses the left button on the part's middle, does `meanwhile`, and lets go.
     void press_and_hold(const Path& path, const std::function<void()>& meanwhile);
@@ -165,6 +181,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // One after the other, faster than what looks at the selection now and then.
+    void press_at_once(const std::vector<std::string>& all);
     // Whether the keys go to that area, or to something in it.
     [[nodiscard]] bool keys_in(const std::string& area);
     // Presses Tab until the control has the keys.
@@ -209,6 +227,8 @@ public:
     void crash_and_restart();
     // Nothing of the app runs for so long, its sound included.
     void hold_up(std::chrono::milliseconds time);
+    // Nothing it is asked for after this gets done.
+    void stop_for_good();
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
@@ -217,16 +237,18 @@ public:
     // The colour of the screen there, as six hexadecimal digits.
     [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 
-    // Keeps the screen, the parts and the log of the app running now, if any, for
-    // the test that failed.
-    static void keep_evidence(const std::string& test);
-
 private:
     void start();
+    // What to keep of what runs.
+    [[nodiscard]] std::vector<Evidence::Writer> evidence() const;
     [[nodiscard]] Desktop::Window find_window(const std::string& title) const;
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
     void wait_for_keyboard();
+    // Ends a step: fails the test if the app does not get done with it.
+    void handled();
+    void wait_to_be(const char* state) const;
+    mutable bool views_due_ = false; // to show what the last step did
     void hold_point(Point at, const std::function<void()>& meanwhile);
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);
@@ -250,7 +272,8 @@ private:
     std::filesystem::path settings_;
     std::filesystem::path temporary_;
     std::filesystem::path probe_;
-    std::filesystem::path log_;
+    std::filesystem::path log_;  // of the app that runs
+    std::vector<std::filesystem::path> logs_; // and of those before it
     std::unique_ptr<Desktop> desktop_;
     std::unique_ptr<support::PipeWireDaemon> sound_;
     std::vector<std::unique_ptr<support::ChildProcess>> beside_;
@@ -258,6 +281,20 @@ private:
     Point last_click_{-1, -1};
     Button last_button_ = Button::left;
     std::chrono::steady_clock::time_point last_click_time_;
+
+    // The last member, and so the first to go: all of the above is still there to be kept if
+    // the test ends here by an exception that no check told of.
+    class Watched {
+    public:
+        explicit Watched(const AppWindow& window);
+        ~Watched();
+        Watched(const Watched&) = delete;
+        Watched& operator=(const Watched&) = delete;
+
+    private:
+        int exceptions_;
+    };
+    Watched watched_{*this};
 };
 
 } // namespace evenflow::test::ui

@@ -19,13 +19,64 @@ using engine::Tick;
 
 namespace {
 
-constexpr int flag_height = 21;
 constexpr int least_drag = 3;
 constexpr int sign_room = 14; // of the square of Stop here, or the hourglass
 
 juce::Font flag_font() { return parts::font(look::usual_text, parts::Weight::semi_bold); }
 
 } // namespace
+
+namespace place_flag {
+
+int width(const PlacesModel::View& place)
+{
+    const int text = juce::roundToInt(parts::width_of(utf8(place.name), flag_font()));
+    return 18 + text + 6 + (place.stops || place.waits ? sign_room : 0);
+}
+
+void paint(juce::Graphics& g, juce::Rectangle<int> box, const PlacesModel::View& place, bool filled)
+{
+    parts::paint_shape(g, box.toFloat().reduced(0.5F),
+                       filled          ? look::PartStyle{.fill = look::ink}
+                       : place.waits ? look::PartStyle{.fill = look::ground,
+                                                       .outline = look::ink,
+                                                       .line_width = 1.5F,
+                                                       .dashed = true}
+                                     : look::PartStyle{.fill = look::field,
+                                                       .outline = look::edge},
+                       2.0F);
+    const auto ink = parts::to_juce(filled ? look::ink_on_light : look::ink);
+    const auto area = box.toFloat();
+    // A flag on its pole, in the place's colour if it has one.
+    g.setColour(ink);
+    g.fillRect(area.getX() + 5.0F, area.getY() + 5.0F, 1.5F, 11.0F);
+    juce::Path cloth;
+    cloth.addTriangle(area.getX() + 6.5F, area.getY() + 5.0F, area.getX() + 14.0F,
+                      area.getY() + 8.5F, area.getX() + 6.5F, area.getY() + 12.0F);
+    if (place.colour) {
+        g.setColour(juce::Colour(place.colour->red, place.colour->green, place.colour->blue));
+    }
+    g.fillPath(cloth);
+    g.setColour(ink);
+    g.setFont(flag_font());
+    g.drawText(utf8(place.name),
+               box.withTrimmedLeft(18).withTrimmedRight(place.stops || place.waits ? sign_room : 0),
+               juce::Justification::centredLeft, true);
+    const float sign = area.getRight() - 14.0F;
+    if (place.waits) {
+        juce::Path hourglass;
+        hourglass.startNewSubPath(sign, area.getY() + 6.0F);
+        hourglass.lineTo(sign + 8.0F, area.getY() + 6.0F);
+        hourglass.lineTo(sign, area.getY() + 15.0F);
+        hourglass.lineTo(sign + 8.0F, area.getY() + 15.0F);
+        hourglass.closeSubPath();
+        g.strokePath(hourglass, juce::PathStrokeType(1.3F));
+    } else if (place.stops) {
+        g.fillRect(sign, area.getY() + 6.0F, 9.0F, 9.0F);
+    }
+}
+
+} // namespace place_flag
 
 PlaceFlags::PlaceFlags(PlacesModel& model, Surroundings with)
     : model_(model), with_(std::move(with))
@@ -71,8 +122,7 @@ juce::Rectangle<int> PlaceFlags::bounds_of(const View& place) const
     // Held to numbers that a rectangle can have, far zoomed in.
     const auto x = static_cast<int>(std::lround(
         std::clamp(with_.sight().x_of(static_cast<double>(place.at)), -1.0e6, 1.0e6)));
-    const int text = juce::roundToInt(parts::width_of(utf8(place.name), flag_font()));
-    return {x, 0, 18 + text + 6 + (place.stops || place.waits ? sign_room : 0), flag_height};
+    return {x, 0, place_flag::width(place), place_flag::height};
 }
 
 const PlaceFlags::View* PlaceFlags::place_at(juce::Point<int> at) const
@@ -94,47 +144,8 @@ bool PlaceFlags::hitTest(int x, int y)
 void PlaceFlags::paint(juce::Graphics& g)
 {
     for (const View& place : places_) {
-        const auto box = bounds_of(place);
-        if (!box.intersects(getLocalBounds())) {
-            continue;
-        }
-        const bool here = selected_ == place.id;
-        parts::paint_shape(g, box.toFloat().reduced(0.5F),
-                           here          ? look::PartStyle{.fill = look::ink}
-                           : place.waits ? look::PartStyle{.fill = look::ground,
-                                                           .outline = look::ink,
-                                                           .line_width = 1.5F,
-                                                           .dashed = true}
-                                         : look::PartStyle{.fill = look::field,
-                                                           .outline = look::edge},
-                           2.0F);
-        const auto ink = parts::to_juce(here ? look::ink_on_light : look::ink);
-        const auto area = box.toFloat();
-        // A flag on its pole, in the place's colour if it has one.
-        g.setColour(ink);
-        g.fillRect(area.getX() + 5.0F, area.getY() + 5.0F, 1.5F, 11.0F);
-        juce::Path cloth;
-        cloth.addTriangle(area.getX() + 6.5F, area.getY() + 5.0F, area.getX() + 14.0F,
-                          area.getY() + 8.5F, area.getX() + 6.5F, area.getY() + 12.0F);
-        if (place.colour) {
-            g.setColour(juce::Colour(place.colour->red, place.colour->green, place.colour->blue));
-        }
-        g.fillPath(cloth);
-        g.setColour(ink);
-        g.setFont(flag_font());
-        g.drawText(utf8(place.name), box.withTrimmedLeft(18), juce::Justification::centredLeft,
-                   false);
-        const float sign = area.getRight() - 14.0F;
-        if (place.waits) {
-            juce::Path hourglass;
-            hourglass.startNewSubPath(sign, area.getY() + 6.0F);
-            hourglass.lineTo(sign + 8.0F, area.getY() + 6.0F);
-            hourglass.lineTo(sign, area.getY() + 15.0F);
-            hourglass.lineTo(sign + 8.0F, area.getY() + 15.0F);
-            hourglass.closeSubPath();
-            g.strokePath(hourglass, juce::PathStrokeType(1.3F));
-        } else if (place.stops) {
-            g.fillRect(sign, area.getY() + 6.0F, 9.0F, 9.0F);
+        if (const auto box = bounds_of(place); box.intersects(getLocalBounds())) {
+            place_flag::paint(g, box, place, selected_ == place.id);
         }
     }
 }

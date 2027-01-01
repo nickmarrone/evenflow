@@ -2,6 +2,7 @@
 
 #include "voltage_panel.hpp"
 
+#include "one_off.hpp"
 #include "parts.hpp"
 
 #include <evenflow/app/look.hpp>
@@ -110,6 +111,7 @@ void VoltagePanel::open(const engine::ModulationSource& output,
     toFront(false);
     armed_.grabKeyboardFocus();
     startTimerHz(5);
+    set_refresh_ms(*this, 200);
 }
 
 void VoltagePanel::close()

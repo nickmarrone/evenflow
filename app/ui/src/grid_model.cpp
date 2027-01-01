@@ -551,7 +551,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         refused = editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
             if (column.kind == engine::TrackKind::midi) {
-                (void)project_.import_midi_file(column.id, scene, file);
+                (void)project_.import_midi_file(column.id, scene, file, midi_files_);
             } else {
                 (void)project_.import_audio_clip(
                     column.id, scene, file, true,
@@ -583,7 +583,7 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
     ReadFile read;
     try {
         if (ending == ".mid" || ending == ".midi") {
-            read.clips = project_.read_midi_clips(file);
+            read.clips = project_.read_midi_clips(file, midi_files_);
         } else {
             read.clips.push_back(project_.read_audio_clip(
                 file, true,
@@ -602,7 +602,7 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
 
 CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
 {
-    CopiedClips copied;
+    CopiedClips copied{.grooves = project_.grooves()};
     if (!holds_clip(track, scene)) {
         return copied;
     }
@@ -680,6 +680,7 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
                         (void)project_.add_scene();
                     }
                     const engine::ClipId put = project_.put_in_slot(onto[n], at++, clip);
+                    bring_groove(project_, put, clips.grooves);
                     behind += automation_in(clip) - project_.clip_automation(put).size();
                     behind += take_automation(clips.rows[n], clip, put, onto[n]);
                     ++placed;

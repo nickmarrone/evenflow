@@ -305,3 +305,43 @@ TEST_CASE("A list that a key opens has the keyboard's line around it", "[ui][UI-
         return app.colour_at({list.x - 4, list.y + list.height / 2}) == "f4e04d";
     });
 }
+
+TEST_CASE("What came with controllers, tempo sync and places is reached with the keys in both layouts",
+          "[ui][UI-170][UI-64][UI-65][TEST-30]")
+{
+    AppWindow app;
+    app.resize_window("Untitled - Evenflow", {1440, 900});
+    app.click({"Grid", "track:Audio 1"});
+    app.press("ctrl+alt+p"); // a place, so that there is one to go to
+    show_rows(app, "Cue and crossfader");
+    const Path to_places{"Grid", "component:Go to"};
+    app.wait_for(to_places);
+    for (const std::string layout : {"Build", "Perform"}) {
+        CAPTURE(layout);
+        app.click({"Transport", "button:" + layout});
+        wait_on(app, {"Transport", "button:" + layout});
+        app.click({"Grid", "track:Audio 1"});
+        app.tab_to(to_places);
+        app.press("right");
+        app.wait_until(to_places, "says its name",
+                       [](const Part& part) { return part.value.find("Place 1") != std::string::npos; });
+        app.tab_to({"Cue and crossfader", "slider:Crossfader"});
+        for (int n = 0; n < 8 && !app.keys_in("Transport"); ++n) {
+            app.press("f6");
+        }
+        app.tab_to({"Transport", "button:Tempo sync"});
+        const Path map{"Transport", "button:Map controllers"};
+        app.tab_to(map);
+        app.press("return");
+        wait_on(app, map);
+        app.press("return");
+        wait_off(app, map);
+
+        app.press("ctrl+alt+b");
+        app.wait_until({"Browser", "Search the browser"}, "has the keys",
+                       [](const Part& part) { return part.focused; });
+        app.tab_to({"Browser", "button:Devices"});
+        app.press("ctrl+alt+b");
+        app.wait_gone({"Browser", "Search the browser"});
+    }
+}

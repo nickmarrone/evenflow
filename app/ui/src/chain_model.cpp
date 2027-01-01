@@ -604,6 +604,8 @@ ChainModel::View ChainModel::view() const
                 {.pitch = output_of(voice.pitch),
                  .gate = output_of(voice.gate),
                  .velocity = output_of(voice.velocity),
+                 .pressure = output_of(voice.pressure),
+                 .slide = output_of(voice.slide),
                  .pitch_modulation = control_modulation(
                      session_.project(), engine_, engine::VoicePitchDestination{device.id, n})});
             PitchGateVoiceView& made = shown.voices.back();
@@ -2721,11 +2723,14 @@ std::string ChainModel::set_midi_port(const Target& target, const std::optional<
         if (track.midi_output && track.midi_output->port == *port) {
             return {};
         }
-        // The channel stays when the port changes.
+        // The channel and the zone stay when the port changes.
         const std::uint8_t channel =
             track.midi_output ? track.midi_output->channel : engine::MidiOutputTarget::min_channel;
-        session_.project().set_track_midi_output(target.track,
-                                                 engine::MidiOutputTarget{*port, channel});
+        engine::MidiOutputTarget output{*port, channel};
+        if (track.midi_output) {
+            output.mpe = track.midi_output->mpe;
+        }
+        session_.project().set_track_midi_output(target.track, std::move(output));
         return {};
     });
 }
@@ -2767,6 +2772,22 @@ std::vector<TrackChoice> ChainModel::midi_output_tracks(const Target& target) co
     return choices;
 }
 
+std::string ChainModel::set_midi_output_mpe(const Target& target,
+                                           std::optional<engine::MpeOutput> mpe)
+{
+    return edit(target, "Change MPE Output", [&](const engine::Track& track) -> std::string {
+        if (!track.midi_output || track.midi_output->track) {
+            return "MPE goes to a MIDI output port: choose one first.";
+        }
+        if (track.midi_output->mpe != mpe) {
+            engine::MidiOutputTarget output = *track.midi_output;
+            output.mpe = mpe;
+            session_.project().set_track_midi_output(target.track, std::move(output));
+        }
+        return {};
+    });
+}
+
 std::string ChainModel::set_midi_channel(const Target& target, int channel)
 {
     return edit(target, "Change MIDI Channel", [&](const engine::Track& track) -> std::string {
@@ -2780,10 +2801,11 @@ std::string ChainModel::set_midi_channel(const Target& target, int channel)
             || channel > engine::MidiOutputTarget::max_channel) {
             return "A MIDI channel is from 1 to 16.";
         }
-        if (track.midi_output->channel == channel) {
+        if (track.midi_output->channel == channel && !track.midi_output->mpe) {
             return {};
         }
         engine::MidiOutputTarget output = *track.midi_output;
+        output.mpe.reset();
         output.channel = static_cast<std::uint8_t>(channel);
         session_.project().set_track_midi_output(target.track, std::move(output));
         return {};

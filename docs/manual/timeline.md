@@ -54,6 +54,16 @@ A copy is a clip of its own: changing it does not change the one in the Slot.
 
 What you move onto other clips takes their place. Nothing changes until you let go, and Esc leaves all as it was. The commands are in **Edit > Clips and Time** too.
 
+### Places
+
+![Two places above the song](pictures/places.png)
+
+A place is a flag on the ruler with a name, such as *Chorus*. Right-click the ruler and choose **Add place here**, or press Ctrl+Alt+P to add one at the position, also while it plays.
+
+Click a flag to go there. While the song plays, Evenflow waits for the next launch quantization, and the flag shows that it waits. Ctrl+Alt+Page Down and Ctrl+Alt+Page Up go to the next and the previous one. Beside the Grid, the places are listed under the next change.
+
+Right-click a flag to rename it, give it a colour, loop from it to the next, or end playing there with **Stop Here**. Drag it to move it. **Files for each place**, in the window for [Export](#export), writes each stretch between two places to a file of its own.
+
 ### Fades and crossfades
 
 Drag the handles at the upper corners of an audio clip to fade it in and out. Where two audio clips touch, select them and choose **Crossfade** in **Edit > Clips and Time**: each plays on a little past the cut while the other takes over. The lengths and curves can be typed in the tab **Clip**.

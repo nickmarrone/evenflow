@@ -8,6 +8,7 @@
 
 #include "processes.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -39,7 +40,10 @@ public:
     }
     // Runs a JACK client on PipeWire's libjack.
     [[nodiscard]] const std::filesystem::path& pw_jack() const noexcept { return pw_jack_; }
-    [[nodiscard]] std::string log_tail() const { return process_->log_tail(); }
+    [[nodiscard]] std::string log_tail(std::size_t bytes = 1500) const
+    {
+        return process_->log_tail(bytes);
+    }
 
 private:
     TempFolder runtime_{"pw"};

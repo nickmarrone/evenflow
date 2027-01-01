@@ -26,6 +26,7 @@ constexpr Tick block_ticks = ticks_per_quarter_note / 16;
 struct Sounding {
     Tick start = 0;
     std::uint8_t velocity = 0; // 0: none
+    std::vector<NoteCurves::Heard> told{};
 };
 
 } // namespace
@@ -61,13 +62,16 @@ MidiClip clip_through_effects(const Project& project, const Track& track, const 
 
     std::vector<MidiNote> made;
     std::array<Sounding, MidiNote::max_pitch + 1U> sounding{};
-    const auto end = [&](std::uint8_t pitch, Tick at) {
+    const auto end = [&](std::uint8_t pitch, Tick at,
+                         std::uint8_t release = MidiNote::usual_release) {
         const Sounding was = std::exchange(sounding[pitch], {});
         if (was.velocity != 0 && at > was.start) {
             made.push_back({.pitch = pitch,
                             .start = clip.start + was.start,
                             .length = at - was.start,
-                            .velocity = was.velocity});
+                            .velocity = was.velocity,
+                            .release = release,
+                            .curves = NoteCurves::heard(was.told)});
         }
     };
     for (Tick at = 0; at < length; at += block_ticks) {
@@ -94,12 +98,21 @@ MidiClip clip_through_effects(const Project& project, const Track& track, const 
                             .first_bar = 0};
         for (const LiveMidiEvent& event : effects.run(tape.events(), time)) {
             const std::uint8_t pitch = event.message.data1;
-            if (event.message.is_controller()) {
+            if (event.message.is_note_expression() && sounding[pitch].velocity != 0) {
+                const Tick since = at + event.frame - sounding[pitch].start;
+                sounding[pitch].told.push_back(
+                    {.tick = since,
+                     .seconds = static_cast<double>(since) * seconds_per_tick,
+                     .now = event.message.note_expression()});
+            }
+            if (!event.message.is_note()) {
                 continue; // the clip's curves stay as they are
             }
-            end(pitch, at + event.frame);
+            end(pitch, at + event.frame, release_of(event));
             if (starts_note(event)) {
-                sounding[pitch] = {.start = at + event.frame, .velocity = event.message.data2};
+                sounding[pitch] = {.start = at + event.frame,
+                                   .velocity = event.message.data2,
+                                   .told = {}};
             }
         }
     }

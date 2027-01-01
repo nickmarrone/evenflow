@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -143,6 +144,41 @@ inline void open_song(AppWindow& app)
     app.wait_for({"Grid", "track:Bass"});
     app.press("ctrl+t");
     app.wait_for({"Timeline", "track:Bass"});
+}
+
+// The app with the song of write_song() in it. It knows where the bars are, as the ruler tells
+// it, so that no test reckons with a zoom or with where the view stands.
+class SongStage {
+public:
+    struct With {
+        int more = 0; // further tracks
+        bool sound = false;
+        std::function<void(engine::Project&)> edit{}; // before it is opened
+        bool opened = true; // in the Timeline; else open() does that, or the test itself
+    };
+
+    explicit SongStage(const With& with);
+
+    void open() { open_song(app); }
+
+    // Where `bar` begins, across `in`, `y` below its upper edge. 9.25 is the second beat of
+    // four in the ninth bar.
+    [[nodiscard]] Point at(const Path& in, double bar, int y) const;
+    // How wide so many bars are, from the first in sight on.
+    [[nodiscard]] int bars(double count) const;
+
+    AppWindow app;
+
+private:
+    // On the screen, from the ruler's left.
+    [[nodiscard]] double x_of(double bar) const;
+    [[nodiscard]] std::vector<std::pair<int, int>> in_sight() const;
+};
+
+// A part of the song on the Timeline.
+inline Path clip_named(const std::string& name)
+{
+    return {"Timeline", "clip:" + name};
 }
 
 } // namespace evenflow::test::ui

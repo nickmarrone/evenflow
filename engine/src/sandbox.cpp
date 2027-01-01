@@ -165,6 +165,11 @@ SandboxSlot Sandbox::load_locked(PluginFormat format, const std::filesystem::pat
     }
     takes_sidechain_[slot].store(shared_->takes_sidechain != 0, std::memory_order_release);
     tunes_notes_[slot].store(shared_->tunes_notes != 0, std::memory_order_release);
+    expression_ways_[slot].store(
+        shared_->expression_way <= static_cast<std::uint32_t>(ExpressionWay::channels)
+            ? static_cast<ExpressionWay>(shared_->expression_way)
+            : ExpressionWay::most_recent,
+        std::memory_order_release);
     used_[slot] = true;
     return SandboxSlot{slot};
 }
@@ -239,7 +244,8 @@ std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
                 .hidden = (record.flags & sandbox_protocol::parameter_hidden) != 0,
                 .read_only = (record.flags & sandbox_protocol::parameter_read_only) != 0,
                 .modulatable = (record.flags & sandbox_protocol::parameter_modulatable) != 0,
-                .per_note = (record.flags & sandbox_protocol::parameter_per_note) != 0});
+                .per_note = (record.flags & sandbox_protocol::parameter_per_note) != 0,
+                .ours = (record.flags & sandbox_protocol::parameter_ours) != 0});
         }
         next += count;
         if (count == 0) {
@@ -434,6 +440,13 @@ bool Sandbox::tunes_notes(SandboxSlot slot) const noexcept
 {
     const auto index = static_cast<std::uint32_t>(slot);
     return index < slot_capacity && tunes_notes_[index].load(std::memory_order_acquire);
+}
+
+ExpressionWay Sandbox::expression_way(SandboxSlot slot) const noexcept
+{
+    const auto index = static_cast<std::uint32_t>(slot);
+    return index < slot_capacity ? expression_ways_[index].load(std::memory_order_acquire)
+                                 : ExpressionWay::most_recent;
 }
 
 bool Sandbox::takes_sidechain(SandboxSlot slot) const noexcept

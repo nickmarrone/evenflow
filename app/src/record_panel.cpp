@@ -2,6 +2,7 @@
 
 #include "record_panel.hpp"
 
+#include "one_off.hpp"
 #include "parts.hpp"
 
 #include <algorithm>
@@ -105,6 +106,7 @@ void RecordPanel::open()
     (chosen != count_ins_.end() ? *chosen : count_ins_.front()).grabKeyboardFocus();
     juce::Desktop::getInstance().addGlobalMouseListener(this);
     startTimerHz(10);
+    set_refresh_ms(*this, 100);
 }
 
 void RecordPanel::close()

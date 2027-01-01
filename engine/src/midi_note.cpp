@@ -9,6 +9,13 @@
 
 namespace evenflow::engine {
 
+void MidiNote::cut_front(Tick by)
+{
+    curves = by > 0 ? curves.part(by, std::max(length, by + 1)) : curves.later(-by);
+    start += by;
+    length -= by;
+}
+
 bool valid_notes(std::span<const MidiNote> notes) noexcept
 {
     // The last note of each pitch seen so far; in start order, it is the only

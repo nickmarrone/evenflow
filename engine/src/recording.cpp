@@ -493,28 +493,44 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool 
         std::uint8_t velocity = 0;
         double from = 0.0;
         double to = std::numeric_limits<double>::infinity();
+        std::uint8_t release = MidiNote::usual_release;
+        std::vector<std::pair<double, NoteExpression>> expression{}; // and its frames
     };
     std::vector<Key> keys;
+    // Of each pitch on each channel the key that is down, if one is, counted from 1.
+    std::array<std::size_t, 16 * (MidiNote::max_pitch + 1U)> down{};
+    const auto down_at = [&down](const MidiMessage& message) -> std::size_t& {
+        return down[message.channel() * (MidiNote::max_pitch + 1U) + message.data1];
+    };
     for (const Played& played : played_) {
         const MidiMessage& message = played.message;
+        if (played.track == span.track && message.is_note_expression()) {
+            if (const std::size_t key = down_at(message); key != 0) {
+                keys[key - 1].expression.emplace_back(static_cast<double>(played.frame),
+                                                      message.note_expression());
+            }
+            continue;
+        }
         const bool on = message.is_note_on() && message.data2 > 0;
         if (played.track != span.track || (!on && !message.is_note_on() && !message.is_note_off())) {
             continue;
         }
         const auto frame = static_cast<double>(played.frame);
         // It ends, or is pressed again without a word of its end.
-        const auto held = std::find_if(keys.rbegin(), keys.rend(), [&](const Key& key) {
-            return key.channel == message.channel() && key.pitch == message.data1
-                   && std::isinf(key.to);
-        });
-        if (held != keys.rend()) {
-            held->to = frame;
+        std::size_t& held = down_at(message);
+        if (held != 0) {
+            keys[held - 1].to = frame;
+            if (message.is_note_off()) {
+                keys[held - 1].release = message.data2;
+            }
+            held = 0;
         }
         if (on) {
             keys.push_back({.channel = message.channel(),
                             .pitch = message.data1,
                             .velocity = message.data2,
                             .from = frame});
+            held = keys.size();
         }
     }
     const double early = early_note * sample_rate_;
@@ -545,10 +561,18 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool 
     for (const Key& key : keys) {
         const Tick start = std::max<Tick>(tick_of(key.from) - span.from, -made.before);
         const Tick end = std::min(key.to < ends ? tick_of(key.to) : until, until) - span.from;
+        std::vector<NoteCurves::Heard> heard;
+        for (const auto& [frame, expression] : key.expression) {
+            heard.push_back({.tick = tick_of(frame) - span.from - start,
+                             .seconds = frame / sample_rate_,
+                             .now = expression});
+        }
         made.notes.push_back({.pitch = key.pitch,
                               .start = start + made.before,
                               .length = std::max<Tick>(end - start, 1),
-                              .velocity = key.velocity});
+                              .velocity = key.velocity,
+                              .release = key.release,
+                              .curves = NoteCurves::heard(heard)});
     }
     normalize_notes(made.notes);
     made.controllers = controllers_of(span, until, made.before);
@@ -567,8 +591,8 @@ std::vector<RecordedNotes> Recording::notes_so_far(Tick now) const
         for (MidiNote& note : made.notes) {
             note.start -= made.before;
             if (note.start < 0) {
-                note.length = std::max<Tick>(note.length + note.start, 1);
-                note.start = 0;
+                note.cut_front(-note.start);
+                note.length = std::max<Tick>(note.length, 1);
             }
         }
         std::vector<ControllerCurve> controllers;
@@ -690,7 +714,7 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
                 if (at < clip.position || at >= end) {
                     continue;
                 }
-                note.length -= std::max(made.before - note.start, Tick{0});
+                note.cut_front(std::max(made.before - note.start, Tick{0}));
                 note.start = static_cast<Tick>(
                     std::llround(path.curve_at(static_cast<double>(at - clip.position))));
                 const Tick content = path.loops ? path.loop_end : clip.clip.midi()->region_end();

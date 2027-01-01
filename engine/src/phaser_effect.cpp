@@ -148,6 +148,12 @@ void PhaserEffect::rest() noexcept EVENFLOW_REALTIME
     }
 }
 
+// 50 ms: its filters have settled by then, also at the lowest notches.
+std::size_t PhaserEffect::fills_in() const noexcept
+{
+    return 5 * fade_frames_;
+}
+
 void PhaserEffect::reset() noexcept EVENFLOW_REALTIME
 {
     rest();

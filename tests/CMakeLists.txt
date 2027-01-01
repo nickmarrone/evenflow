@@ -106,6 +106,7 @@ add_executable(evenflow_tests
     app/loop_takes_test.cpp
     app/cv_scenarios_test.cpp
     app/milestone_4_scenarios_test.cpp
+    app/milestone_5_scenarios_test.cpp
     app/main_input_test.cpp
     app/record_model_test.cpp
     app/held_back_text_test.cpp
@@ -165,6 +166,8 @@ add_executable(evenflow_tests
     engine/pitch_gate_output_test.cpp
     engine/voice_allocation_test.cpp
     engine/voice_modulation_document_test.cpp
+    engine/expression_cv_test.cpp
+    engine/mpe_output_test.cpp
     engine/voice_modulation_test.cpp
     engine/slices_test.cpp
   engine/stretch_test.cpp
@@ -235,6 +238,7 @@ add_executable(evenflow_tests
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
     engine/milestone_3_scenarios_test.cpp
+    engine/milestone_5_scenarios_test.cpp
     engine/next_action_test.cpp
     engine/nudge_test.cpp
     engine/scene_tempo_test.cpp
@@ -268,6 +272,8 @@ add_executable(evenflow_tests
     engine/clock_transport_test.cpp
     engine/midi_clock_test.cpp
     engine/midi_delay_test.cpp
+    engine/mpe_input_test.cpp
+    engine/note_curves_test.cpp
     engine/midi_playback_test.cpp
     engine/midi_port_offset_test.cpp
     engine/latency_plan_test.cpp
@@ -379,6 +385,7 @@ add_executable(evenflow_tests
     plugins/acceptance_test.cpp
     plugins/milestone_2_scenarios_test.cpp
     plugins/milestone_3_scenarios_test.cpp
+    plugins/milestone_5_scenarios_test.cpp
     plugins/chain_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
@@ -389,6 +396,7 @@ add_executable(evenflow_tests
     plugins/instrument_playback_test.cpp
     plugins/instrument_stack_playback_test.cpp
     plugins/parameter_modulation_test.cpp
+    plugins/mpe_test.cpp
     plugins/per_note_modulation_test.cpp
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp
@@ -504,6 +512,10 @@ if(EVENFLOW_WITH_JACK)
         ui/chain_view_test.cpp
         ui/clip_view_test.cpp
         ui/desktop.cpp
+        ui/done_test.cpp
+        ui/evidence.cpp
+        ui/evidence_test.cpp
+        ui/song.cpp
         ui/explore.cpp
         ui/export_window_test.cpp
         ui/browser_test.cpp

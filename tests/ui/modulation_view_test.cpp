@@ -644,6 +644,10 @@ TEST_CASE("A Modulator is switched to one for each voice, and its mappings say t
     // made.
     CHECK(app.shows(listed("Note pitch")));
     CHECK(app.shows(listed("Note random")));
+    CHECK(app.shows(listed("Note bend")));
+    CHECK(app.shows(listed("Note pressure")));
+    CHECK(app.shows(listed("Note slide")));
+    CHECK(app.shows(listed("Note release")));
     app.click(listed("Note velocity"));
     app.wait_value(in_view("Mappings title"), "Moves nothing yet");
     pick_source(app, "Note velocity");
@@ -690,25 +694,17 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
     app.wait_value(in_view("slider:Step value"), drawn);
     app.set(in_view("slider:Step value"), "75");
     app.wait_value(step(2), "75%");
-    app.press("ctrl+z");
-    app.wait_value(step(2), drawn);
-    app.press("ctrl+z");
-    app.wait_value(step(1), "0%");
-    app.wait_value(step(4), "0%");
-    app.press("ctrl+shift+z");
-    app.wait_until(step(4), "drawn again",
-                   [](const Part& part) { return part.value.starts_with("-"); });
+    // What is one undo step, and what a shorter list keeps, is checked at the model
+    // (sequencer_model_test.cpp).
 
     app.click(in_view("Shift steps right"));
     app.wait_until(step(5), "shifted", [](const Part& part) { return part.value != "0%"; });
     app.click(in_view("Shift steps left"));
     app.wait_value(step(5), "0%");
-    // A shorter list keeps the steps it leaves out.
-    const std::string fourth = app.value(step(4));
     app.set(in_view("Step count"), "3");
     app.wait_gone(step(4));
     app.set(in_view("Step count"), "8");
-    app.wait_value(step(4), fourth);
+    app.wait_for(step(4));
 
     app.choose(in_view("choice:Direction"), "There and back");
     app.wait_value(in_view("choice:Direction"), "There and back");

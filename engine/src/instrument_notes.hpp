@@ -59,7 +59,10 @@ class InstrumentNotes {
     static constexpr std::int32_t no_note = -1;
 
 public:
-    explicit InstrumentNotes(const HostedPlugin& plugin) noexcept : plugin_(&plugin) {}
+    explicit InstrumentNotes(const HostedPlugin& plugin) noexcept
+        : way_(plugin.expression_way()), plugin_(&plugin)
+    {
+    }
     // Those of a Hardware Instrument (HWD-1), which go to a MIDI port.
     explicit InstrumentNotes(DeviceId hardware) noexcept : hardware_(hardware) {}
 
@@ -92,8 +95,8 @@ public:
                                std::uint8_t velocity, std::uint32_t frame,
                                std::optional<NoteVoices::Place> voice = std::nullopt,
                                double tune = 0.0) noexcept EVENFLOW_REALTIME;
-    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                  std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch, std::uint32_t frame,
+                  std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME;
     // What a controller sends, with the channel it is to come on. Left out if there is no room.
     void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
@@ -184,6 +187,7 @@ private:
         std::uint16_t order = 0; // in which the tracks wrote them
         Key key = 0;
         std::uint8_t velocity = 0; // 0: it ends
+        std::uint8_t release = MidiNote::usual_release; // and with that
         TrackId from{};
         std::optional<NoteVoices::Place> voice{}; // of one that starts
         double tune = 0.0; // of that, in semitones above its pitch (TOOL-53)
@@ -222,7 +226,25 @@ private:
 
     const Tuning* tuning_ = nullptr;
     std::optional<double> bend_range_{};
+    // How what single notes have goes to it (MPE-5).
+    static constexpr double mpe_range = 48.0; // in semitones, of a note on a channel of its own
+    static constexpr double usual_range = 2.0; // of a pitch bend, where nobody says
+    ExpressionWay way_ = ExpressionWay::most_recent;
+    // The bend that notes on channels of their own have, if they go so.
+    [[nodiscard]] std::optional<double> channel_range() const noexcept EVENFLOW_REALTIME
+    {
+        return bend_range_                           ? bend_range_
+               : way_ == ExpressionWay::channels ? std::optional(mpe_range)
+                                                     : std::nullopt;
+    }
     BendChannels bends_; // by the key of `playing_`
+    // Of each that plays, how far above its key it started.
+    std::array<float, keys> tuned_{};
+    // Where there is only one for all notes: whose it is, and what it was told of it.
+    Key recent_ = 0;
+    double all_bent_ = 0.0;   // by the controller that is for all, of its range
+    double recent_bent_ = 0.0; // and by that note, in semitones
+    bool recent_moved_ = false; // its Pressure or Slide
     std::size_t bends_due_ = 0; // that this block's events bring with them, at most
     const HostedPlugin* plugin_ = nullptr;
     std::optional<DeviceId> hardware_{};

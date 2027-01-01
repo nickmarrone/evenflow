@@ -347,7 +347,7 @@ void ArpeggiatorEffect::play(const Step& step, std::uint32_t frame, const Settin
             std::clamp<long>(std::lround(key.velocity * now.velocity), 1, 127));
         const auto its = static_cast<std::size_t>(pitch);
         end(its, frame, out);
-        if (out.start(static_cast<std::uint8_t>(pitch), velocity, frame, key.tune,
+        if (out.start(static_cast<std::uint8_t>(pitch), velocity, frame, key.pitch, key.tune,
                       in_ticks && !tied_on ? length : 0.0)) {
             sounding_[its] = {.on = true, .open = tied_on, .in_ticks = in_ticks, .left = left};
         }
@@ -407,9 +407,10 @@ void ArpeggiatorEffect::process(std::span<const LiveMidiEvent> in, const NoteTim
 
     for (const LiveMidiEvent& event : in) {
         run_until(event.frame, s, time, out);
-        if (event.message.is_controller()) {
+        if (!event.message.is_note()) {
             out.control(event.message, event.frame);
         } else if (starts_note(event)) {
+            out.press(event.message.data1);
             press(event, s, time);
         } else {
             release(event.message.data1, event.frame, s, out);

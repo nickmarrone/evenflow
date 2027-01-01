@@ -34,13 +34,6 @@ void offer_inputs(const AppWindow& app)
     REQUIRE(evenflow::app::save_audio_settings(app.settings() / "audio.conf", settings));
 }
 
-std::filesystem::path pictures()
-{
-    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
-    std::filesystem::create_directories(folder);
-    return folder;
-}
-
 // A song with a recording in which the device lost 3 ms, a beat in.
 void write_recording(const AppWindow& app)
 {
@@ -135,7 +128,7 @@ TEST_CASE("Inputs are armed and recorded, and their clips grow in the Timeline",
         return part.value.starts_with("audio, records, 1 bar");
     });
     app.wait_for({"Timeline", "clip:MIDI 1, recording"});
-    app.save_picture(pictures() / "recording.png");
+    app.keep_picture("recording");
     app.click(record);
     app.click({"Transport", "button:Stop"});
     app.wait_until({"Status bar", "Message"}, "says what was recorded", [](const Part& part) {
@@ -174,7 +167,7 @@ TEST_CASE("Bars are counted in, and Punch records the loop range alone",
     app.click({"Record settings", "toggle:Punch"});
     app.wait_until({"Record settings", "toggle:Punch"}, "is on", is_on);
     app.wait_until(loop, "has the sign of Punch", punches);
-    app.save_picture(pictures() / "record-menu.png");
+    app.keep_picture("record-menu");
     app.press("escape");
     app.wait_gone({"Record settings", "toggle:Punch"});
 
@@ -185,7 +178,7 @@ TEST_CASE("Bars are counted in, and Punch records the loop range alone",
     app.wait_until(record, "waits", tip_begins("Waits for the transport to run"));
     app.press("space");
     app.wait_until(record, "counts", tip_begins("Counted in: 2 bars are left"));
-    app.save_picture(pictures() / "count-in.png");
+    app.keep_picture("count-in");
     app.press("space"); // ends it
     app.wait_until(record, "waits", tip_begins("Waits for the transport to run"));
     app.press("space");
@@ -197,7 +190,7 @@ TEST_CASE("Bars are counted in, and Punch records the loop range alone",
 
     app.press("ctrl+shift+p");
     app.wait_until(loop, "has it again", punches);
-    app.save_picture(pictures() / "punch.png");
+    app.keep_picture("punch");
     app.click(record);
     app.wait_until(record, "waits for the range",
                    tip_begins("Waits for the transport to come into the loop range"));
@@ -223,7 +216,7 @@ TEST_CASE("What was played is kept from its button and the keys, as far back as 
     app.wait_until(keep, "says how far back", tip_begins("Makes clips of what came in on the armed "
                                                          "tracks in the last 5 minutes"));
     CHECK(app.part({"Transport", "button:Play"}).x == play_at);
-    app.save_picture(pictures() / "keep.png");
+    app.keep_picture("keep");
 
     // Nothing sounds at the test's inputs.
     app.click(keep);
@@ -241,7 +234,7 @@ TEST_CASE("What was played is kept from its button and the keys, as far back as 
     app.choose(in_settings("choice:Memory for Keep what was played"), "10 minutes");
     app.wait_value(in_settings("label:Memory taken"),
                    "23 MB a minute, 230 MB in all, for what is armed or one stereo input");
-    app.save_picture(pictures() / "keep-settings.png");
+    app.keep_picture("keep-settings");
     app.wait_until("the choice is kept", [&] {
         const auto saved =
             evenflow::app::load_app_preferences(evenflow::app::app_preferences_file(app.settings()));
@@ -275,7 +268,7 @@ TEST_CASE("Record says when the performance is all it takes, and Ctrl-click arms
     app.click(record);
     app.click({"Transport", "button:Play"});
     app.wait_until(record, "records", tip_begins("Records what the Grid plays;"));
-    app.save_picture(pictures() / "recording-the-performance.png");
+    app.keep_picture("recording-the-performance");
     app.click(record);
 }
 
@@ -291,7 +284,7 @@ TEST_CASE("The mark of a dropout says how long it was, and is dismissed", "[ui][
         return part.value.find("a dropout at 1.2.1, 3.0 ms") != std::string::npos;
     });
     app.click(clip);
-    app.save_picture(pictures() / "dropout.png");
+    app.keep_picture("dropout");
     app.pick_from_menu({"Edit", "Clips and Time", "Dismiss Dropout Marks"});
     app.wait_until(clip, "has none", [](const Part& part) {
         return part.value.find("dropout") == std::string::npos;
@@ -318,7 +311,7 @@ TEST_CASE("After a crash a Project never saved is offered with its recordings",
     app.crash_and_restart();
     const Path question{"dialog:Restore the unsaved Project?"};
     app.wait_for(question);
-    app.save_picture(pictures() / "restore-the-unsaved.png");
+    app.keep_picture("restore-the-unsaved");
     // Left for later, it is offered at the next start again.
     app.click({question.front(), "button:Not now"});
     app.wait_gone(question);
@@ -332,7 +325,7 @@ TEST_CASE("After a crash a Project never saved is offered with its recordings",
     app.press("ctrl+q");
     app.click({"dialog:Save changes?", "button:Don't save"});
     app.wait_for(sure);
-    app.save_picture(pictures() / "delete-the-recordings.png");
+    app.keep_picture("delete-the-recordings");
     app.click({sure.front(), "button:Cancel"});
     app.wait_gone(sure);
     app.wait_for({"Timeline", "clip:Audio 1 1"});
@@ -356,7 +349,7 @@ TEST_CASE("Recordings found are put on new tracks or left, from the list of prob
     SECTION("put on new tracks")
     {
         app.wait_for({"button:Put on new tracks"});
-        app.save_picture(pictures() / "recordings-found.png");
+        app.keep_picture("recordings-found");
         app.click({"button:Put on new tracks"});
         app.wait_until({"Timeline", "clip:Bass 1"}, "is where it was played", [](const Part& part) {
             return part.value.find("at 2.1.1") != std::string::npos;
@@ -436,7 +429,7 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
         app.wait_until(button, "is chosen", is_on);
     }
     app.click({"Record settings", "button:Record length 2 bars"});
-    app.save_picture(pictures() / "record-length.png");
+    app.keep_picture("record-length");
     app.press("escape");
     app.wait_gone({"Record settings", "button:Record length open"});
 
@@ -463,7 +456,7 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
     app.right_click(second);
     app.pick({"Record"});
     app.wait_for({"Grid", "waits to record:Audio 1, 2"});
-    app.save_picture(pictures() / "slot-waits.png");
+    app.keep_picture("slot-waits");
     app.right_click(second);
     app.pick({"Then stop"});
     app.right_click(second);
@@ -479,7 +472,7 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
     app.wait_until({"Grid", "records:Audio 1, 2"}, "is open", [](const Part& part) {
         return part.value == "1 bar, open end";
     });
-    app.save_picture(pictures() / "slot-records.png");
+    app.keep_picture("slot-records");
     app.press("return");
     app.wait_until({"Grid", "records:Audio 1, 2"}, "is to end", [](const Part& part) {
         return part.value.starts_with("Ends 0.");
@@ -491,7 +484,7 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
     app.press("ctrl+shift+return");
     app.wait_for({"Grid", "records:Audio 1, 4"});
     app.wait_for({"Grid", "records:MIDI 1, 4"});
-    app.save_picture(pictures() / "scene-records.png");
+    app.keep_picture("scene-records");
     app.right_click({"Grid", "slot:Audio 1, 4"});
     app.pick({"End recording"});
     app.wait_until({"Grid", "slot:Audio 1, 4"}, "holds a clip", holds("Audio 1"));
@@ -528,7 +521,7 @@ TEST_CASE("Notes are added to the clip of a Slot from its control and its menu",
     app.click(control);
     app.wait_until(control, "is on", is_on);
     app.wait_until(slot, "plays", is_on);
-    app.save_picture(pictures() / "add-notes.png");
+    app.keep_picture("add-notes");
     app.click(control);
     app.wait_until(control, "is off again", is_off);
     app.right_click(slot);

@@ -511,7 +511,7 @@ TEST_CASE("The window answers within a frame while the engine plays, in both lay
         std::vector<std::chrono::steady_clock::duration> waits;
         for (int n = 0; n < 100; ++n) {
             const auto asked = std::chrono::steady_clock::now();
-            REQUIRE_FALSE(app.look().parts().empty());
+            REQUIRE_FALSE(app.look_now().parts().empty());
             waits.push_back(std::chrono::steady_clock::now() - asked);
             std::this_thread::sleep_for(std::chrono::milliseconds(7));
         }

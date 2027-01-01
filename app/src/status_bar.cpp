@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "status_bar.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -146,6 +147,7 @@ StatusBar::StatusBar(engine::Engine& engine, ProjectSession& session, StatusMode
     addChildComponent(action_);
     refresh();
     startTimerHz(refreshes_per_second);
+    set_refresh_ms(*this, 1000 / refreshes_per_second);
 }
 
 StatusBar::~StatusBar()

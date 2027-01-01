@@ -56,6 +56,21 @@ Signals you look at together are a **group**. The first box names the group and 
 4. On the Quantizer, leave only the notes of your scale lit.
 5. Patch the Quantizer to **Notes in** at the right, and press play.
 
+## Record a voltage
+
+Turn a knob of the modular into automation, or keep what a random module did.
+
+1. Right-click the output's jack and choose **Record Voltage...**.
+2. Choose where it goes:
+   - **Lane**: the automation of what the output moves. Its cables are taken out, since the lane now does the same.
+   - **Clip Modulation**: a curve in each clip that the track plays.
+   - **Audio**: an audio clip on a track of its own, for voltages that move too fast for a curve. A **CV level** device with **Sound as a voltage** on puts it out again.
+3. Press Record. A ring marks a jack that is armed.
+
+## One for each voice
+
+On a MIDI Track, choose **Per Voice** in the menu of a module, and every note gets a copy of its own: its own envelope, its own random value. All that is patched to the module has to be per voice too; if something is not, the menu says what. A cable into a module that is not per voice says *mono* and carries the newest note.
+
 ## Rows, and the Project
 
 Drag a strip by its head to another place, in its row or another, or below the last row for a new one. **•••** on the strip does the same, and removes or duplicates the module, and **Goes To** folds out a list of all that it moves, with the strength of each. **All Settings and Mappings** there shows one module by itself, as [Modulation](modulation.md) describes; **All modules** leads back.

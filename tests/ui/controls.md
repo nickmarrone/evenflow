@@ -112,6 +112,7 @@ says "None:" and why.
 | --- | --- |
 | `Name`, the field; `Found`, what has it; the arrows, `Return` and `Escape` | Something is found by part of its name, and gone to, with the keyboard alone |
 | A click on what was found | A click goes to what was found, a device in a Stack too; A Source on another track is found by its tag |
+| What is in the browser | What is in the browser is found too, and chosen there |
 
 ## The report window (`report_window`)
 
@@ -207,6 +208,12 @@ says "None:" and why.
 | --- | --- |
 | `Launch mode`, `Launch quantization`, `Next Action`, `Stop all clips`, `Cancel waiting` | The next change is shown, with how the selected clip is launched |
 | `Still sounding` in Perform | What still sounds is listed in Perform, and cleared there |
+
+## The places beside the Grid (`places_list`)
+
+| Control | Test |
+| --- | --- |
+| `Go to`, with a flag for each place; the arrows and `Return` | Beside the Grid places are listed under the next change, and gone to from there |
 
 ## What still sounds (`sounding_list`)
 
@@ -373,13 +380,13 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Random notes are patched with cables, from Noise to the track |
+| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Every kind of module is in the menu, and its strip has its jacks and their ranges |
 | The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
 | The jacks with the keys: `Patch From` with the modules, `To <jack>` and `From <jack>` with `Invert`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
 | `Patch To`, and of a cable `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Show in Scope`, `Go to <module>` | A cable has a strength, and its menu leads to the other end and to the Scope |
 | `Carry Notes`, `Carry CV` of a cable | Random notes are patched with cables, from Noise to the track |
 | `Goes To` in the menu of a strip, with `<destination> strength`, `<destination> by octaves`, `Invert <destination>` and `Remove <destination>` | Where a module goes folds out of its strip |
-| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
+| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module is in the menu, and its strip has its jacks and their ranges |
 | `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
 | `Open <module>`, `Fold <module>`, `Go to <module>` beside the tabs, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `CV of the track`, `CV of the Project` (`Project`) | The CV of the Project is patched into that of a track |
@@ -501,14 +508,14 @@ says "None:" and why.
 | A plugin's sidechain: `Track`, `No track`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
-| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
+| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output`, `Pressure output`, `Slide output` | The pitch and gate device has voices, outputs and settings |
 | `Hardware Instrument`: `MIDI port`, `MIDI channel`, `Audio in`, `Measure`; and `Audio in` and `Measure` of `Pitch and gate` | A Hardware Instrument is joined to a port and an input |
 | `Hardware Effect`: `Audio out`, `Audio in`, `Measure`, `Level out`, `Level in` | A Hardware Effect is joined to an output and an input |
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map Level`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Sound as a voltage`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
-| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1`, or `MPE` and its zone (`MPE zone`: `Channels for notes`, `Bend range`) | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `MIDI effects` in the menu of `+ Device`, with `Note length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
@@ -570,6 +577,7 @@ says "None:" and why.
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
 | `Chance` (`Chance below the notes`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
+| `Note` (`Note below the notes`), `Which of the note`, `Shown` (`Range of the bend`), `Points: Bend`, `Points: Pressure`, `Points: Slide` | One note of a chord is bent, and its bend thinned and cleared |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <module>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 
@@ -608,6 +616,7 @@ says "None:" and why.
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
 | The menu of the notes: `Switch Off`, `Switch On`; `Quantize to`, `How to Quantize` with `Grid` and `Moves`; `Humanize`, `How to Humanize` with `Starts by up to` and `Velocities by up to`; `Split Here`, `Split into`, `Join`, `Delete` | Notes are quantized, humanized, split, joined and switched off, from the menu |
+| `Expression` in *Transform*: `Thin within <n> %`, `Clear` | One note of a chord is bent, and its bend thinned and cleared |
 | `Transform` with `Lengths` and `Velocities`, `Scale` with `Root`, `Own Choice` and `For New Clips Too`, and `Show`, in the menu of the notes | A clip gets a scale, its notes are fitted, folded and transformed, from the menu |
 | `Chance`, with `Velocity Spread`, `Repeats` and the chance groups, in the menu of the notes | A note is left to chance, repeated and put in a group from the menu |
 
@@ -626,7 +635,7 @@ says "None:" and why.
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
 | `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count` | Step sequencers are added, drawn and set from their panel |
 | `Reseed` | Random Modulators are added, set and reseeded from their panel |
-| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
+| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`, `Note bend`, `Note pressure`, `Note slide`, `Note release`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
@@ -771,7 +780,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| A port's switches and offset, an output's answers (`Empty`, `Filled`, `Waiting`, `Playing`, `Recording`), `Note` | A MIDI port's switches and offset are set |
+| A port's switches (`MPE`, `Remote`, `Track`, `Sync`) and offset, an output's answers (`Empty`, `Filled`, `Waiting`, `Playing`, `Recording`), `Note` | A MIDI port's switches and offset are set |
 
 ## Settings: plugins (`plugin_settings_page`)
 
@@ -786,7 +795,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Autosave interval, Stretch mode, launch quantization, imported files, `Sound played from the disk`, launching the selected Scene | The general preferences are kept, and new Projects start with them |
+| Autosave interval, Stretch mode, launch quantization, imported files, `MIDI files with several channels`, `Sound played from the disk`, launching the selected Scene | The general preferences are kept, and new Projects start with them |
 
 ## A setting with its slider (`control_cell`)
 

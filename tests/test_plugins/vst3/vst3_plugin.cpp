@@ -20,6 +20,7 @@
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstnoteexpression.h>
+#include <pluginterfaces/vst/ivstphysicalui.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/vsttypes.h>
 #include <public.sdk/source/main/pluginfactory.h>
@@ -515,7 +516,8 @@ private:
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #endif
 class Controller : public vst::EditController, public vst::IMidiMapping,
-                   public vst::INoteExpressionController
+                   public vst::INoteExpressionController,
+                   public vst::INoteExpressionPhysicalUIMapping
 {
 public:
     static Steinberg::FUnknown* create(void*)
@@ -590,19 +592,26 @@ public:
         return Steinberg::kResultTrue;
     }
 
-    // The instrument takes the tuning of single notes; the others have no note expression.
+    // What the instrument takes of single notes; the others have no note expression, and it
+    // has none with EVENFLOW_TEST_PLUGIN_NOTES set to "plain".
+    static constexpr std::array<vst::NoteExpressionTypeID, 5> expressions{
+        vst::kTuningTypeID, vst::kVolumeTypeID, vst::kPanTypeID, pressure_expression,
+        slide_expression};
     int32 PLUGIN_API getNoteExpressionCount(int32, Steinberg::int16) SMTG_OVERRIDE
     {
-        return std::string_view(plugin_spec.slug) == "recorder-instrument" ? 1 : 0;
+        return std::string_view(plugin_spec.slug) == "recorder-instrument"
+                       && environment("EVENFLOW_TEST_PLUGIN_NOTES") != "plain"
+                   ? static_cast<int32>(expressions.size())
+                   : 0;
     }
     tresult PLUGIN_API getNoteExpressionInfo(int32 bus, Steinberg::int16 channel, int32 index,
                                              vst::NoteExpressionTypeInfo& info) SMTG_OVERRIDE
     {
-        if (bus != 0 || index != 0 || getNoteExpressionCount(bus, channel) == 0) {
+        if (bus != 0 || index < 0 || index >= getNoteExpressionCount(bus, channel)) {
             return Steinberg::kResultFalse;
         }
         info = {};
-        info.typeId = vst::kTuningTypeID;
+        info.typeId = expressions[static_cast<std::size_t>(index)];
         info.valueDesc.defaultValue = 0.5;
         info.valueDesc.maximum = 1.0;
         info.flags = vst::NoteExpressionTypeInfo::kIsBipolar;
@@ -623,10 +632,27 @@ public:
         return Steinberg::kResultFalse;
     }
 
+    tresult PLUGIN_API getPhysicalUIMapping(int32 bus, Steinberg::int16 channel,
+                                            vst::PhysicalUIMapList& list) SMTG_OVERRIDE
+    {
+        if (bus != 0 || getNoteExpressionCount(bus, channel) == 0) {
+            return Steinberg::kResultFalse;
+        }
+        for (Steinberg::uint32 n = 0; n < list.count; ++n) {
+            vst::PhysicalUIMap& map = list.map[n];
+            map.noteExpressionTypeID =
+                map.physicalUITypeID == vst::kPUIPressure    ? pressure_expression
+                : map.physicalUITypeID == vst::kPUIYMovement ? slide_expression
+                                                             : vst::kInvalidTypeID;
+        }
+        return Steinberg::kResultTrue;
+    }
+
     OBJ_METHODS(Controller, vst::EditController)
     DEFINE_INTERFACES
         DEF_INTERFACE(vst::IMidiMapping)
         DEF_INTERFACE(vst::INoteExpressionController)
+        DEF_INTERFACE(vst::INoteExpressionPhysicalUIMapping)
     END_DEFINE_INTERFACES(vst::EditController)
     REFCOUNT_METHODS(vst::EditController)
 

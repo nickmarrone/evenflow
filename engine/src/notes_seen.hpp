@@ -24,7 +24,7 @@ public:
     void follow(std::span<const LiveMidiEvent> events) noexcept EVENFLOW_REALTIME
     {
         for (const LiveMidiEvent& event : events) {
-            if (event.message.is_controller()) {
+            if (!event.message.is_note()) {
                 continue;
             }
             const std::size_t word = event.message.data1 / bits;

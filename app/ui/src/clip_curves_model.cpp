@@ -105,6 +105,24 @@ ControlModel semitones(double range)
                          .decimals = 2});
 }
 
+constexpr double most_bend = 96.0; // of a note, in semitones
+
+std::string name_of(engine::NoteExpressionKind kind)
+{
+    switch (kind) {
+    case engine::NoteExpressionKind::bend: return "Bend";
+    case engine::NoteExpressionKind::pressure: return "Pressure";
+    case engine::NoteExpressionKind::slide: break;
+    }
+    return "Slide";
+}
+
+ControlModel part_of_all()
+{
+    return ControlModel({.min = 0.0, .max = 100.0, .default_value = 0.0, .unit = "%",
+                         .decimals = 1});
+}
+
 // Of a curve whose places are in seconds.
 constexpr auto in_second = static_cast<std::uint32_t>(ClipAutomation::ticks_per_second);
 
@@ -214,7 +232,9 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
             }
         });
     }
-    if (view.below == Below::controller) {
+    if (view.below == Below::note) {
+        fill_notes(view, *place->midi);
+    } else if (view.below == Below::controller) {
         // It has one, drawn or not.
     } else if (!none_ || (wanted && std::holds_alternative<ModulatorId>(*wanted))) {
         auto item = wanted ? std::ranges::find(view.items, *wanted, &Item::curve)
@@ -252,6 +272,9 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
         return view;
     }
     const Curve& curve = view.items[*view.chosen].curve;
+    if (std::holds_alternative<engine::NoteExpressionKind>(curve)) {
+        return view;
+    }
     if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
         view.range = controller->range();
         const auto found = std::ranges::find(place->midi->controllers, *controller,
@@ -287,6 +310,88 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
     return view;
 }
 
+void ClipCurvesModel::fill_notes(View& view, const engine::MidiClip& clip) const
+{
+    using Kind = engine::NoteExpressionKind;
+    for (const engine::MidiNote& note : clip.notes) {
+        NoteLine line{.curves = note.curves,
+                      .kind = expression_,
+                      .from = note.start,
+                      .to = note.end(),
+                      .selected = is_selected_ && is_selected_(note)};
+        if (line.selected && !view.note) {
+            view.note = std::move(line);
+        } else if (!note.curves.points(expression_).empty()) {
+            view.others.push_back(std::move(line));
+        }
+    }
+    for (const Kind kind : {Kind::bend, Kind::pressure, Kind::slide}) {
+        view.items.push_back(
+            {kind, {}, name_of(kind), view.note && !view.note->curves.points(kind).empty()});
+    }
+    view.chosen = static_cast<std::size_t>(expression_);
+    view.level = engine::neutral(expression_);
+    if (view.note) {
+        for (engine::AutomationPoint point : view.note->curves.points(expression_)) {
+            if (point.tick <= view.note->to - view.note->from) { // what is past it waits there
+                point.tick += view.note->from;
+                view.points.push_back(point);
+            }
+        }
+    }
+    if (expression_ == Kind::bend) {
+        double most = bends_shown_;
+        const auto see = [&most](const NoteLine& line) {
+            for (const engine::AutomationPoint& point : line.curves.points(Kind::bend)) {
+                for (const int range : bend_ranges) {
+                    if (range > most && std::abs(point.value) > most) {
+                        most = range;
+                    }
+                }
+            }
+        };
+        if (view.note) {
+            see(*view.note);
+        }
+        std::ranges::for_each(view.others, see);
+        view.range = {.min = -most, .max = most};
+    }
+}
+
+std::string ClipCurvesModel::set_note_points(const engine::ClipPlace& place,
+                                             engine::NoteExpressionKind kind,
+                                             const AutomationPoints& points, const char* name)
+{
+    std::vector<engine::MidiNote> notes = place.midi->notes;
+    const auto note = std::ranges::find_if(
+        notes, [this](const engine::MidiNote& each) { return is_selected_ && is_selected_(each); });
+    if (note == notes.end()) {
+        return "Select a note to draw its curve.";
+    }
+    AutomationPoints made;
+    for (engine::AutomationPoint point : points) {
+        point.tick = std::clamp<Tick>(point.tick - note->start, 0, note->length);
+        if (!made.empty() && made.back().tick == point.tick && point.tick == 0) {
+            made.back() = point; // where the note starts
+        } else if (made.empty() || made.back().tick < note->length) {
+            made.push_back(point);
+        }
+    }
+    // What was there past its end, for when it is longer again. With nothing before it, it
+    // would count from the start.
+    if (!made.empty()) {
+        for (const engine::AutomationPoint& point : note->curves.points(kind)) {
+            if (point.tick > note->length) {
+                made.push_back(point);
+            }
+        }
+    }
+    note->curves = note->curves.with(kind, std::move(made));
+    return session_.editor().edit(name, [&] {
+        session_.project().set_midi_notes(place.midi->id, std::move(notes));
+    });
+}
+
 void ClipCurvesModel::choose(std::optional<Curve> curve)
 {
     if (chosen_in_ != session_.generation()) {
@@ -297,6 +402,12 @@ void ClipCurvesModel::choose(std::optional<Curve> curve)
             curve ? std::get_if<engine::MidiController>(&*curve) : nullptr) {
         controller_ = *controller;
         below_ = Below::controller;
+        return;
+    }
+    if (const auto* const kind =
+            curve ? std::get_if<engine::NoteExpressionKind>(&*curve) : nullptr) {
+        expression_ = *kind;
+        below_ = Below::note;
         return;
     }
     below_ = curve ? Below::curve : Below::velocities;
@@ -370,6 +481,10 @@ std::string ClipCurvesModel::set_points(const Target& target, const Curve& curve
         return clip_gone;
     }
     try {
+        if (const auto* const kind = std::get_if<engine::NoteExpressionKind>(&curve)) {
+            return place->midi != nullptr ? set_note_points(*place, *kind, points, name)
+                                          : std::string(clip_gone);
+        }
         return session_.editor().edit(name, [&] {
             if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
                 AutomationPoints whole_steps = points;
@@ -415,8 +530,9 @@ std::string ClipCurvesModel::set_length(const Target& target, const Curve& curve
                 }
                 return;
             }
-            if (std::holds_alternative<engine::MidiController>(curve)) {
-                return; // it has the clip's
+            if (std::holds_alternative<engine::MidiController>(curve)
+                || std::holds_alternative<engine::NoteExpressionKind>(curve)) {
+                return; // it has the clip's, or the note's
             }
             const auto& destination = std::get<ModulationDestination>(curve);
             const auto& all = project.clip_automation(target.clip);
@@ -501,6 +617,10 @@ std::string ClipCurvesModel::text(const Curve& curve, double value) const
         }
         return whole(controller->range()).display(std::round(value));
     }
+    if (const auto* const kind = std::get_if<engine::NoteExpressionKind>(&curve)) {
+        return *kind == engine::NoteExpressionKind::bend ? semitones(most_bend).display(value)
+                                                         : part_of_all().display(100.0 * value);
+    }
     return percent().display(100.0 * value);
 }
 
@@ -518,6 +638,12 @@ std::optional<double> ClipCurvesModel::value(const Curve& curve, std::string_vie
         }
         ControlModel typed = whole(controller->range());
         return typed.set_text(text) ? std::optional(typed.value()) : std::nullopt;
+    }
+    if (const auto* const kind = std::get_if<engine::NoteExpressionKind>(&curve)) {
+        const bool bend = *kind == engine::NoteExpressionKind::bend;
+        ControlModel typed = bend ? semitones(most_bend) : part_of_all();
+        return typed.set_text(text) ? std::optional(typed.value() / (bend ? 1.0 : 100.0))
+                                    : std::nullopt;
     }
     ControlModel typed = percent();
     return typed.set_text(text) ? std::optional(typed.value() / 100.0) : std::nullopt;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/note_tools.hpp>
+#include <evenflow/engine/automation_edit.hpp>
+#include <evenflow/engine/destination_range.hpp>
 
 #include "note_odds.hpp"
 
@@ -193,8 +195,7 @@ ChangedNotes split_notes_at(std::span<const MidiNote> notes, std::span<const std
         if (all[n].chosen && note.start < tick && note.end() > tick) {
             all[n].note.length = tick - note.start;
             MidiNote rest = note;
-            rest.start = tick;
-            rest.length = note.end() - tick;
+            rest.cut_front(tick - note.start);
             all.push_back({.note = rest, .was = tick, .chosen = true});
         }
     }
@@ -221,7 +222,7 @@ ChangedNotes split_notes_into(std::span<const MidiNote> notes, std::span<const s
         all[n].note.length = from(1) - note.start;
         for (Tick part = 1; part < count; ++part) {
             MidiNote piece = note;
-            piece.start = from(part);
+            piece.cut_front(from(part) - note.start);
             piece.length = from(part + 1) - piece.start;
             all.push_back({.note = piece, .was = piece.start, .chosen = true});
         }
@@ -243,7 +244,11 @@ ChangedNotes join_notes(std::span<const MidiNote> notes, std::span<const std::si
         std::size_t& last = before[each.note.pitch];
         if (each.chosen && last != none
             && (across_gaps || joined[last].note.end() == each.note.start)) {
-            joined[last].note.length = each.note.end() - joined[last].note.start;
+            MidiNote& whole = joined[last].note;
+            whole.curves = whole.curves.followed_by(each.note.curves, each.note.start - whole.start,
+                                                    each.note.length);
+            whole.length = each.note.end() - whole.start;
+            whole.release = each.note.release;
             continue;
         }
         last = each.chosen ? joined.size() : none;
@@ -280,6 +285,30 @@ ChangedNotes with_each(std::span<const MidiNote> notes, std::span<const std::siz
 }
 
 } // namespace
+
+ChangedNotes clear_expression(std::span<const MidiNote> notes, std::span<const std::size_t> chosen)
+{
+    return with_each(notes, chosen, [](MidiNote& note) { note.curves = {}; });
+}
+
+ChangedNotes thin_expression(std::span<const MidiNote> notes, std::span<const std::size_t> chosen,
+                             double tolerance)
+{
+    return with_each(notes, chosen, [tolerance](MidiNote& note) {
+        for (const NoteExpressionKind kind :
+             {NoteExpressionKind::bend, NoteExpressionKind::pressure, NoteExpressionKind::slide}) {
+            const AutomationPoints& points = note.curves.points(kind);
+            if (points.size() > 2) {
+                // Of an octave, for a bend: a hundredth of all it can be is much.
+                const DestinationRange range =
+                    kind == NoteExpressionKind::bend ? DestinationRange{.min = -12.0, .max = 12.0}
+                                                     : DestinationRange{};
+                note.curves = note.curves.with(
+                    kind, simplified(points, range, tolerance, 0, points.back().tick));
+            }
+        }
+    });
+}
 
 ChangedNotes set_chance(std::span<const MidiNote> notes, std::span<const std::size_t> chosen,
                         int chance)
@@ -420,6 +449,7 @@ ChangedNotes reverse_notes(std::span<const MidiNote> notes, std::span<const std:
         }
         const Tick end = std::min(note.end(), to);
         note.length = end - note.start;
+        note.curves = note.curves.reversed(note.length);
         note.start = from + to - end;
     });
 }
@@ -435,6 +465,7 @@ ChangedNotes stretch_notes(std::span<const MidiNote> notes, std::span<const std:
         const Tick end = there(note.end());
         note.start = there(note.start);
         note.length = std::max<Tick>(end - note.start, 1);
+        note.curves = note.curves.stretched(times, parts);
     });
 }
 

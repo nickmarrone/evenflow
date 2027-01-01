@@ -22,7 +22,7 @@ TEST_CASE("Tempo sync is switched on in its window, and says who is there",
     // What the song has for the tempo gives way to what the others set.
     app.pick_from_menu({"View", "Timeline"});
     app.click({"Timeline", "button:Tempo"});
-    app.click_at({"Timeline", "Ruler"}, {24 * 8, 36});
+    app.click_at({"Timeline", "Ruler"}, {200, 36}); // anywhere but at the start
     app.click({"Timeline", "Add tempo change"});
     app.press("return");
     app.type("90");

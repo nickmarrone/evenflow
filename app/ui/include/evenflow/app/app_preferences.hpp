@@ -39,6 +39,9 @@ struct AppPreferences {
     // otherwise.
     bool reference_media_in_place = false;
 
+    // Whether an imported MIDI file whose notes are on several channels is read as MPE (MPE-9).
+    bool midi_files_as_mpe = false;
+
     // How often a Project with unsaved changes is autosaved (PRJ-20): one of
     // autosave_interval_choices.
     std::chrono::seconds autosave_interval = engine::autosave_interval;

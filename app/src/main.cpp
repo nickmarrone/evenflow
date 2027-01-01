@@ -95,6 +95,7 @@
 #include <functional>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -132,6 +133,9 @@ struct TimelineLooks {
 // The window's content (UI-50): the transport bar at the top, the Grid with the mixer
 // strips under it, the lower area, the left panel beside them, and the status bar with
 // the problems (UI-22) and whether audio runs.
+// What Find lists of the browser at the most: there can be a great many sounds.
+constexpr std::size_t most_found_in_browser = 100;
+
 class MainView final : public juce::Component,
                        public SourceGuide,
                        private EditWindow,
@@ -214,6 +218,7 @@ public:
         detail_.setTitle("Lower area");
         perform_.setTitle("Perform");
         grid_.list_sounding(perform_model_);
+        grid_.list_places(places_);
         grid_.add_crossfader(open.mixer, open.modulation);
         perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         left_.setTitle("Left panel");
@@ -373,7 +378,11 @@ public:
             }
         };
         find_.on_search = [this](const std::string& text) {
-            return session_.find(text);
+            auto found = session_.find(text);
+            auto more = browser_model_.named(text, most_found_in_browser);
+            found.insert(found.end(), std::make_move_iterator(more.begin()),
+                         std::make_move_iterator(more.end()));
+            return found;
         };
         find_.on_go = [this](const Found& to) { go_to(to); };
         find_.on_resize = [this] { place_find(); };
@@ -1026,7 +1035,7 @@ public:
     void go_to(const Found& to)
     {
         if (choices_.lower_fills && to.kind != Found::Kind::device
-            && to.kind != Found::Kind::source) {
+            && to.kind != Found::Kind::source && to.kind != Found::Kind::browser) {
             fill_or_restore(); // the Grid is out of sight
         }
         switch (to.kind) {
@@ -1062,6 +1071,10 @@ public:
                 show_timeline(true);
             }
             timeline_.go_to_place(to.place);
+            break;
+        case Found::Kind::browser:
+            show_browser(true);
+            browser_.go_to(to);
             break;
         }
     }
@@ -2552,6 +2565,8 @@ private:
     {
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
+        session_->set_midi_files(preferences_.midi_files_as_mpe ? engine::MidiFileNotes::mpe
+                                                                : engine::MidiFileNotes::plain);
         session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_kept_minutes(preferences_.kept_minutes);
         session_->set_from_disk_if_longer_than(preferences_.from_disk_if_longer_than);

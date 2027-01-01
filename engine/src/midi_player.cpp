@@ -23,7 +23,11 @@ void MidiPlayer::end_note(std::uint8_t pitch, std::uint32_t frame, BlockNotes& o
 {
     ends_at_[pitch] = not_sounding;
     --sounding_;
-    out.note_off(pitch, frame);
+    if (expressions_[pitch].starts != no_curves) {
+        expressions_[pitch] = {};
+        --expressive_;
+    }
+    out.note_off(pitch, frame, releases_[pitch]);
 }
 
 void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
@@ -122,15 +126,91 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     settled_to_ = to;
 }
 
-void MidiPlayer::sound(std::uint8_t pitch, std::uint8_t velocity, Tick now, Tick ends,
+void MidiPlayer::sound(const MidiClipNode& clip, const Waiting& due, Tick cursor,
                        std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
-    if (ends_at_[pitch] != not_sounding) {
-        end_note(pitch, frame, out);
+    if (ends_at_[due.pitch] != not_sounding) {
+        end_note(due.pitch, frame, out);
     }
-    ends_at_[pitch] = ends;
+    ends_at_[due.pitch] = due.ends;
+    releases_[due.pitch] = due.release;
     ++sounding_;
-    out.note_on(pitch, velocity, frame, static_cast<double>(ends - now));
+    out.note_on(due.pitch, due.velocity, frame, static_cast<double>(due.ends - due.at));
+    if (due.starts == no_curves) {
+        return;
+    }
+    Expression& its = expressions_[due.pitch];
+    its = {.starts = due.starts, .origin = due.origin, .told_to = cursor - due.origin};
+    ++expressive_;
+    if (const NoteCurves* const curves = curves_of(clip, due.pitch)) {
+        // What it starts with, also in the middle (MPE-8).
+        for (const NoteExpressionKind kind :
+             {NoteExpressionKind::bend, NoteExpressionKind::pressure, NoteExpressionKind::slide}) {
+            if (const double value = curves->value_at(kind, its.told_to); value != neutral(kind)) {
+                out.control(MidiMessage::note_expression(0, {kind, due.pitch, value}), frame);
+            }
+        }
+    }
+}
+
+const NoteCurves* MidiPlayer::curves_of(const MidiClipNode& clip, std::uint8_t pitch) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Tick starts = expressions_[pitch].starts;
+    for (std::size_t n = first_note_from(clip.notes, starts);
+         n < clip.notes.size() && clip.notes[n].start == starts; ++n) {
+        if (clip.notes[n].pitch == pitch) {
+            return &clip.notes[n].curves;
+        }
+    }
+    return nullptr;
+}
+
+void MidiPlayer::tell_expression(const MidiClipNode& clip, Tick cursor, std::uint32_t frame,
+                                 BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    std::size_t left = expressive_;
+    for (std::uint8_t pitch = 0; left > 0 && pitch <= MidiNote::max_pitch; ++pitch) {
+        Expression& its = expressions_[pitch];
+        if (its.starts == no_curves) {
+            continue;
+        }
+        --left;
+        const Tick place = cursor - its.origin;
+        const NoteCurves* const curves = place > its.told_to ? curves_of(clip, pitch) : nullptr;
+        if (curves == nullptr) {
+            continue;
+        }
+        const std::span<const NoteCurves::Step> steps = curves->steps();
+        for (auto step = std::ranges::upper_bound(steps, its.told_to, {}, &NoteCurves::Step::tick);
+             step != steps.end() && step->tick <= place; ++step) {
+            out.control(MidiMessage::note_expression(0, {step->kind, pitch, step->value}), frame);
+        }
+        its.told_to = place;
+    }
+}
+
+std::optional<Tick> MidiPlayer::next_expression(const MidiClipNode& clip) const noexcept
+    EVENFLOW_REALTIME
+{
+    std::optional<Tick> next;
+    std::size_t left = expressive_;
+    for (std::uint8_t pitch = 0; left > 0 && pitch <= MidiNote::max_pitch; ++pitch) {
+        const Expression& its = expressions_[pitch];
+        if (its.starts == no_curves) {
+            continue;
+        }
+        --left;
+        if (const NoteCurves* const curves = curves_of(clip, pitch)) {
+            const std::span<const NoteCurves::Step> steps = curves->steps();
+            const auto step =
+                std::ranges::upper_bound(steps, its.told_to, {}, &NoteCurves::Step::tick);
+            if (step != steps.end()) {
+                next = std::min(next.value_or(its.origin + step->tick), its.origin + step->tick);
+            }
+        }
+    }
+    return next;
 }
 
 void MidiPlayer::settle(const MidiClipNode& clip, std::size_t n, Tick from, bool resumes,
@@ -159,14 +239,22 @@ void MidiPlayer::settle(const MidiClipNode& clip, std::size_t n, Tick from, bool
     const auto on_transport = [this](Tick place) noexcept EVENFLOW_REALTIME {
         return anchor_transport_ + (place - anchor_clip_);
     };
-    if (on_transport(at) <= cursor || waits_ == waiting_.size()) {
-        sound(note.pitch, velocity, std::min(on_transport(at), cursor),
-              std::max(on_transport(end), cursor + 1), frame, out);
+    Waiting due{.at = on_transport(at),
+                .ends = on_transport(end),
+                .pitch = note.pitch,
+                .velocity = velocity,
+                .release = note.release};
+    if (!note.curves.none()) {
+        due.starts = note.start;
+        due.origin = due.at;
+    }
+    if (due.at <= cursor || waits_ == waiting_.size()) {
+        due.origin = std::min(due.origin, cursor); // one for which there is no room to wait
+        due.at = std::min(due.at, cursor);
+        due.ends = std::max(due.ends, cursor + 1);
+        sound(clip, due, cursor, frame, out);
     } else {
-        waiting_[waits_++] = {.at = on_transport(at),
-                              .ends = on_transport(end),
-                              .pitch = note.pitch,
-                              .velocity = velocity};
+        waiting_[waits_++] = due;
     }
 }
 
@@ -187,9 +275,13 @@ void MidiPlayer::move(Tick ticks) noexcept EVENFLOW_REALTIME
             end += ticks;
         }
     }
+    for (Expression& its : expressions_) {
+        its.origin += ticks;
+    }
     for (std::size_t n = 0; n < waits_; ++n) {
         waiting_[n].at += ticks;
         waiting_[n].ends += ticks;
+        waiting_[n].origin += ticks;
     }
 }
 
@@ -230,6 +322,9 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
                 next = std::min(next, anchor_transport_ + (*change - anchor_clip_));
             }
         }
+        if (const std::optional<Tick> change = next_expression(clip)) {
+            next = std::min(next, *change);
+        }
         next = std::max(next, cursor);
         if (next >= to) {
             break;
@@ -260,6 +355,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             waits_ = 0;
         }
         tell_controllers(clip, anchor_clip_ + (cursor - anchor_transport_), frame, out);
+        tell_expression(clip, cursor, frame, out);
         // Notes that are heard now.
         for (std::size_t n = 0; n < waits_;) {
             if (waiting_[n].at > cursor) {
@@ -268,7 +364,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             }
             const Waiting due = waiting_[n];
             waiting_[n] = waiting_[--waits_];
-            sound(due.pitch, due.velocity, due.at, due.ends, frame, out);
+            sound(clip, due, cursor, frame, out);
         }
         const Tick place = anchor_clip_ + (cursor - anchor_transport_);
         while (next_note_ < clip.notes.size()) {

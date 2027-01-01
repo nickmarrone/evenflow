@@ -3,6 +3,7 @@
 #include "round_trip_window.hpp"
 
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -86,6 +87,7 @@ void RoundTripPage::go_on()
     flow_->begin(output_channels_[static_cast<std::size_t>(output - 1)],
                  static_cast<std::uint32_t>(input - 1));
     startTimerHz(polls_per_second);
+    set_refresh_ms(*this, 1000 / polls_per_second);
     show_step();
 }
 

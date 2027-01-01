@@ -70,6 +70,7 @@ void TempoSync::switch_on(Tempo tempo, bool plays)
     shared_->link.commitAppSessionState(state);
     shared_->link.enableStartStopSync(together_.load());
     times_given_.store(0);
+    began_tempo_.store(tempo.hundredths_of_bpm());
     shared_->link.enable(true);
     in_use_.store(shared_.get(), std::memory_order_release);
 }
@@ -134,6 +135,10 @@ const SharedBeat* TempoSync::hear(std::uint32_t frames, std::uint32_t sample_rat
         samples_ = 0.0;
         shared->times.reset();
     }
+    if (first) { // the others may have been found, and theirs taken, before this block
+        own_tempo_ = began_tempo_.load(std::memory_order_relaxed);
+        known_tempo_ = own_tempo_;
+    }
     const auto now = shared->link.clock().micros();
     const double rate = static_cast<double>(sample_rate);
     // In microseconds of the samples, which keeps the sums small.
@@ -163,7 +168,7 @@ const SharedBeat* TempoSync::hear(std::uint32_t frames, std::uint32_t sample_rat
                       * static_cast<double>(ticks_per_quarter_note),
              .bar = length,
              .alone = shared->link.numPeers() == 0};
-    if (!first && beat_.tempo.hundredths_of_bpm() != known_tempo_) {
+    if (beat_.tempo.hundredths_of_bpm() != known_tempo_) {
         given_tempo_.store(beat_.tempo.hundredths_of_bpm(), std::memory_order_relaxed);
         times_given_.fetch_add(1, std::memory_order_release);
     }

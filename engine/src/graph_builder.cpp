@@ -126,6 +126,7 @@ void GraphBuilder::add_ports()
             graph_.clock_source_.midi_input = graph_.midi_input_delays_.size();
             graph_.clock_offset_ = frames_of(port.offset_ms);
         }
+        graph_.midi_inputs_mpe_.push_back(port.mpe ? 1 : 0);
         graph_.midi_inputs_early_.push_back(std::max<std::int64_t>(0, -frames_of(port.offset_ms)));
         graph_.midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
@@ -385,6 +386,7 @@ void GraphBuilder::add_midi(const Track& track, TrackNode& node)
                 .port = static_cast<std::int32_t>(port - device_.midi_outputs.begin()),
                 .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1),
                 .source = track.id};
+            node.mpe_output = track.midi_output->mpe;
             const auto at = static_cast<std::size_t>(port - device_.midi_outputs.begin());
             graph_.midi_outputs_[at].used = true;
         }

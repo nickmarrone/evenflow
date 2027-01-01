@@ -417,6 +417,51 @@ TEST_CASE("The velocities, a controller or a curve show below the notes", "[ui][
     app.wait_gone({"component:Clip", "+ Clip Automation"});
 }
 
+TEST_CASE("One note of a chord is bent, and its bend thinned and cleared", "[ui][MPE-4]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 1.1);
+    add_note(app, "E4", 1.1);
+    add_note(app, "D4", 1.1);
+    app.click(in_editor("note:E4 at 1.00"));
+    app.click({"component:Clip", "Note below the notes"});
+    const Path which{"component:Clip", "choice:Which of the note"};
+    app.wait_value(which, "Bend");
+    const Path bend{"component:Clip", "Points: Bend"};
+    app.wait_for(bend);
+    const int left = app.part(in_editor("note:E4 at 1.00")).x - app.part(bend).x;
+    app.double_click_at(bend, {left + 1, app.part(bend).height / 2});
+    app.wait_for({"component:Clip", "Points: Bend", "point:1.2"});
+    app.double_click_at(bend, {left + app.part(in_editor("note:E4 at 1.00")).width - 2, 8});
+    app.wait_until("there are two points", [&] {
+        return app.look().find({"component:Clip", "Points: Bend", "point:"}).size() == 2;
+    });
+    app.keep_picture("note-bend");
+
+    // The others have none.
+    app.click(in_editor("note:C4 at 1.00"));
+    app.wait_until("C4 is not bent", [&] {
+        return app.look().find({"component:Clip", "Points: Bend", "point:"}).empty();
+    });
+    app.choose({"component:Clip", "choice:Range of the bend"}, "\xC2\xB1" "2 semitones");
+    app.choose(which, "Pressure (not drawn yet)");
+    app.wait_for({"component:Clip", "Points: Pressure"});
+    app.wait_gone({"component:Clip", "choice:Range of the bend"});
+    app.choose(which, "Slide (not drawn yet)");
+    app.wait_for({"component:Clip", "Points: Slide"});
+    app.choose(which, "Bend (not drawn yet)");
+
+    app.click(in_editor("note:E4 at 1.00"));
+    app.wait_for({"component:Clip", "Points: Bend", "point:1.2"});
+    app.right_click(in_editor("note:E4 at 1.00"));
+    app.pick({"Transform", "Expression", "Thin within 2 %"});
+    app.wait_for({"component:Clip", "Points: Bend", "point:1.2"}); // two points are as few as it takes
+    app.right_click(in_editor("note:E4 at 1.00"));
+    app.pick({"Transform", "Expression", "Clear"});
+    app.wait_gone({"component:Clip", "Points: Bend", "point:1.2"});
+}
+
 TEST_CASE("Notes are quantized, humanized, split, joined and switched off, from the menu",
           "[ui][NOTE-1][NOTE-2][NOTE-3][NOTE-4]")
 {

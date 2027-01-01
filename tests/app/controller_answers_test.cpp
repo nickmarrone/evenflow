@@ -111,7 +111,7 @@ struct Desk {
 
 } // namespace
 
-TEST_CASE("A pad sees what its Slot and its Scene do", "[app][MAP-13][MAP-14]")
+TEST_CASE("A pad sees what its Slot and its Scene do", "[app][MAP-13][TEST-26][MAP-14]")
 {
     Desk desk;
     desk.add_pad(36, desk.track, 0);

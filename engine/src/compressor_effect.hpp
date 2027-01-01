@@ -38,6 +38,10 @@ public:
         key_.listen_to(left, right, from_source);
     }
     [[nodiscard]] std::size_t latency() const noexcept override { return delay_.latency(); }
+    [[nodiscard]] std::size_t fills_in() const noexcept override
+    {
+        return 2 * latency();
+    }
     [[nodiscard]] std::optional<EffectReading> reading() const noexcept EVENFLOW_REALTIME override
     {
         return reading_;

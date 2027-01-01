@@ -343,11 +343,10 @@ TEST_CASE("Unused files are listed, ticked and moved to the trash", "[ui][PRJ-51
     std::ofstream(media / "older take.wav") << std::string(2'000, 'x');
     app.pick_from_menu({"File", "Remove Unused Files..."});
     app.wait_value(there("label:About the files"), "Tick what is to go.");
-    const auto pictures = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
     app.click(there("media/old take.wav, 1.5 MB"));
     app.wait_value(there("label:About the files"), "1 file, 1.5 MB");
     app.wait_for(there("media/old take.wav, 1.5 MB, ticked"));
-    app.save_picture(pictures / "unused-files.png");
+    app.keep_picture("unused-files");
     app.click(there("button:Tick all"));
     app.wait_value(there("label:About the files"), "2 files, 1.5 MB");
     app.click(there("button:Tick none"));

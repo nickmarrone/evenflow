@@ -4,6 +4,7 @@
 #include "choice_box.hpp"
 #include "next_action_editor.hpp"
 #include "painted_parts.hpp"
+#include "places_list.hpp"
 #include "sounding_list.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -35,6 +36,9 @@ public:
     // What still sounds is listed under it there (UI-105). The model must outlive the panel's
     // use of it.
     void list_sounding(PerformModel& model);
+    // The places of the Timeline are listed under the change, where there are any (UI-166). The
+    // model must outlive the panel's use of it.
+    void list_places(PlacesModel& model);
     // Told why an edit was refused, or nothing.
     std::function<void(const std::string&)> on_message;
 
@@ -44,7 +48,10 @@ public:
 
 private:
     [[nodiscard]] bool lists_sounding() const { return sounding_ != nullptr && sounding_->isVisible(); }
+    // The change is small in Perform too: something is under it.
+    [[nodiscard]] bool shares_room() const;
     [[nodiscard]] bool room_for_clip() const;
+    [[nodiscard]] int places_height() const; // with the space under them
     void told(const std::string& message) const;
 
     [[nodiscard]] juce::Rectangle<int> change_bounds() const;
@@ -62,6 +69,7 @@ private:
     ChoiceBox quantization_;
     NextActionEditor next_action_;
     std::unique_ptr<SoundingList> sounding_;
+    std::unique_ptr<PlacesList> places_;
     juce::TextButton stop_all_{"Stop all clips"};
     juce::TextButton cancel_{"Cancel waiting"};
 };

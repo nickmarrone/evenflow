@@ -34,6 +34,9 @@ public:
     // The panel is opened, with the keys in the field, or closed.
     void open();
     void close();
+    // Chooses what Find has found here, with the keys in the field: Return then puts it where it
+    // belongs. It is not played.
+    void go_to(const Found& found);
 
     // The window sets these. Puts it where it belongs by what is selected.
     std::function<void(const BrowserModel::Item&)> on_put;

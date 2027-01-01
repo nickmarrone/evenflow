@@ -31,6 +31,7 @@ public:
         return lingering_.rings() || dry_.rings();
     }
     void reset() noexcept EVENFLOW_REALTIME override;
+    [[nodiscard]] std::size_t fills_in() const noexcept override;
     [[nodiscard]] std::size_t latency() const noexcept override { return dry_.latency(); }
 
 private:

@@ -17,20 +17,6 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-using Edit = std::function<void(evenflow::engine::Project&)>;
-
-// The song, with what `edit` does to it.
-AppWindow::Options song_with(const Edit& edit)
-{
-    return {.sound = true, .prepare = [edit](const AppWindow& window) {
-                const auto folder = window.home() / "Song";
-                write_song(folder);
-                evenflow::engine::Project project = evenflow::engine::open_project(folder);
-                edit(project);
-                evenflow::engine::save_project(project);
-            }};
-}
-
 evenflow::engine::TrackId track_named(const evenflow::engine::Project& project,
                                       const std::string& name)
 {
@@ -68,38 +54,38 @@ void wait_point(AppWindow& app, const std::string& at, const std::string& what,
 } // namespace
 
 TEST_CASE("A lane is opened for any parameter of a track, and its points made with the mouse",
-          "[ui][AUT-11][AUT-12][UI-126]")
+          "[ui][AUT-11][AUT-12][UI-126][sound]")
 {
-    AppWindow app(song_with([](auto&) {}));
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.click({"Timeline", "Add lane: Bass"});
     app.pick({"Volume"});
     const Path lane{"Timeline", "lane:Volume"};
     app.wait_value(lane, "0.0 dB, No automation yet");
-    app.double_click_at(curve, {96, 10}); // the first point changes nothing
+    app.double_click_at(curve, song.at(curve, 5, 10)); // the first point changes nothing
     app.wait_value(point("5.1"), "0.0 dB");
     app.wait_value(lane, "0.0 dB");
-    app.double_click_at(curve, {192, 38});
+    app.double_click_at(curve, song.at(curve, 9, 38));
     app.wait_for(point("9.1"));
     CHECK(decibels(app.value(point("9.1"))) < -10.0);
 }
 
 TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
-          "[ui][AUT-12][AUT-13]")
+          "[ui][AUT-12][AUT-13][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         project.set_automation(
             evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")},
             {{.tick = 0, .value = 0.0}, {.tick = 4 * song_bar, .value = -20.0},
              {.tick = 8 * song_bar, .value = 0.0}, {.tick = 20 * song_bar, .value = 0.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.wait_value(point("5.1"), "-20.0 dB");
 
     // Two bars later, and only up a little.
-    app.drag(point("5.1"), 48, -6);
+    app.drag(point("5.1"), song.bars(2), -6);
     app.wait_for(point("7.1"));
     CHECK(decibels(app.value(point("7.1"))) > -20.0);
     CHECK(decibels(app.value(point("7.1"))) < 0.0);
@@ -107,7 +93,7 @@ TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
     app.wait_value(point("5.1"), "-20.0 dB");
 
     // Over the next one, which gives way.
-    app.drag(point("5.1"), 144, 0);
+    app.drag(point("5.1"), song.bars(6), 0);
     app.wait_gone(point("9.1"));
     app.wait_value(point("11.1"), "-20.0 dB");
     app.press("ctrl+z");
@@ -143,12 +129,12 @@ TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
     app.double_click(point("6.3"));
     app.wait_gone(point("6.3"));
     // Those in a rectangle.
-    app.drag_at(curve, {150, 48}, {240, 2});
+    app.drag_at(curve, song.at(curve, 7.25, 48), song.at(curve, 11, 2));
     app.wait_until(point("9.1"), "is selected", [](const Part& part) { return part.selected; });
     app.press("delete");
     app.wait_gone(point("9.1"));
     CHECK(app.shows(point("1.1")));
-    app.right_click_at(curve, {200, 3});
+    app.right_click_at(curve, song.at(curve, 9.33, 3));
     app.pick({"Select All Points"});
     app.wait_until(point("21.1"), "is selected", [](const Part& part) { return part.selected; });
     app.right_click(point("1.1"));
@@ -156,14 +142,14 @@ TEST_CASE("Points are moved, bent, held, typed and deleted with the mouse",
     app.wait_gone(point("21.1"));
 }
 
-TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-64]")
+TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-64][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         project.set_automation(
             evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")},
             {{.tick = 0, .value = -6.0}, {.tick = 4 * song_bar, .value = -20.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.wait_for(point("5.1"));
     app.click({"Timeline", "lane:Volume"}); // the keys go to its curve
@@ -191,14 +177,14 @@ TEST_CASE("Points are made, moved and deleted with the keys", "[ui][AUT-12][UI-6
 }
 
 TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pastes",
-          "[ui][AUT-12][AUT-15][AUT-17]")
+          "[ui][AUT-12][AUT-15][AUT-17][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         project.set_automation(
             evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")},
             {{.tick = 0, .value = -6.0}, {.tick = 4 * song_bar, .value = -20.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.wait_for(point("5.1"));
     app.right_click(point("5.1"));
@@ -208,22 +194,22 @@ TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pas
     app.wait_for(point("5.1"));
 
     // Time is selected: what is in it goes on behind it, and to where it is pasted.
-    app.drag_at(curve, {97, 3}, {191, 12}); // bars 5 to 9
+    app.drag_at(curve, song.at(curve, 5.05, 3), song.at(curve, 8.95, 12));
     const Path time{"Timeline", "Points: Volume", "Time selected"};
     app.wait_value(time, "5.1 to 9.1");
-    app.right_click_at(curve, {140, 3});
+    app.right_click_at(curve, song.at(curve, 6.8, 3));
     app.pick({"Copy"});
-    app.right_click_at(curve, {140, 3});
+    app.right_click_at(curve, song.at(curve, 6.8, 3));
     app.pick({"Duplicate"});
     app.wait_value(time, "9.1 to 13.1");
     app.wait_for(point("9.1"));
-    app.drag_at(curve, {24 * 14 + 1, 3}, {24 * 16 - 1, 12}); // bars 15 and 16
+    app.drag_at(curve, song.at(curve, 15.05, 3), song.at(curve, 16.95, 12));
     app.wait_value(time, "15.1 to 17.1");
-    app.right_click_at(curve, {24 * 15, 3});
+    app.right_click_at(curve, song.at(curve, 16, 3));
     app.pick({"Paste"});
     app.wait_for(point("15.1"));
 
-    app.right_click_at(curve, {24 * 18, 3});
+    app.right_click_at(curve, song.at(curve, 19, 3));
     app.pick({"Select All Points"});
     app.wait_until(point("1.1"), "is selected", [](const Part& part) { return part.selected; });
     app.right_click(point("1.1"));
@@ -231,9 +217,9 @@ TEST_CASE("The menu of a lane deletes a point or all of them, and copies and pas
     app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
 }
 
-TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8][AUT-9]")
+TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8][AUT-9][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         const auto kick = track_named(project, "Kick");
         project.set_automation(evenflow::engine::TrackVolumeDestination{kick},
                                {{.tick = 0, .value = -20.0}});
@@ -241,8 +227,8 @@ TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8
         project.set_automation(pan, {{.tick = 0, .value = 0.5}});
         const auto lfo = project.add_lfo(kick);
         project.set_amount_range(project.add_offset(lfo, pan, 0.5), -1.0, 1.0);
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Kick"});
     const Path volume{"Timeline", "lane:Volume"};
     app.wait_value(volume, "-20.0 dB");
@@ -265,16 +251,17 @@ TEST_CASE("A lane says that it is held, rests or is driven", "[ui][UI-126][AUT-8
 }
 
 TEST_CASE("Show Automation opens the lane of a control, whose sign leads there",
-          "[ui][AUT-11][AUT-19][UI-127]")
+          "[ui][AUT-11][AUT-19][UI-127][sound]")
 {
-    AppWindow app(song_with([](auto&) {}));
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.press("ctrl+t");
     app.right_click({"Mixer", "slider:Main volume"});
     app.pick({"Show Automation"});
     const Path lane{"Timeline", "lane:Volume, Main"};
     app.wait_value(lane, "0.0 dB, No automation yet");
-    app.double_click_at({"Timeline", "Points: Volume, Main"}, {96, 10});
+    const Path of_main{"Timeline", "Points: Volume, Main"};
+    app.double_click_at(of_main, song.at(of_main, 5, 10));
     app.wait_value(lane, "0.0 dB");
     app.click({"Timeline", "Close lane: Volume, Main"});
     app.wait_gone(lane);
@@ -289,15 +276,15 @@ TEST_CASE("Show Automation opens the lane of a control, whose sign leads there",
     app.wait_gone({"Mixer", "button:Automation"});
 }
 
-TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-127]")
+TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-127][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         const auto kick = track_named(project, "Kick");
         const evenflow::engine::TrackVolumeDestination volume{kick};
         project.set_automation(volume, {{.tick = 0, .value = -20.0}});
         (void)project.add_offset(project.add_lfo(kick), volume, 0.1);
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.press("ctrl+t");
     app.click_at({"Mixer", "button:Moved by automation, L1"}, {24, 6}); // beside the sign
     app.pick({"Automation"});
@@ -305,9 +292,9 @@ TEST_CASE("The list of what moves a control leads to its lane", "[ui][UI-92][UI-
 }
 
 TEST_CASE("All lanes with automation are opened at once, each of its own height",
-          "[ui][UI-126]")
+          "[ui][UI-126][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         for (const auto* const name : {"Kick", "Bass"}) {
             project.set_automation(
                 evenflow::engine::TrackVolumeDestination{track_named(project, name)},
@@ -315,8 +302,8 @@ TEST_CASE("All lanes with automation are opened at once, each of its own height"
         }
         project.set_automation(evenflow::engine::MainVolumeDestination{},
                                {{.tick = 0, .value = -3.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Keys"}); // which has none
     app.click({"Timeline", "Show all with automation"});
     app.wait_for({"Timeline", "lane:Volume, Main"});
@@ -371,10 +358,10 @@ TEST_CASE("The parameter last moved in a plugin's window has its lane opened fro
     app.wait_for({"Timeline", "Points: Gain"});
 }
 
-TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui][AUT-14]")
+TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui][AUT-14][sound]")
 {
-    AppWindow app(song_with([](auto&) {}));
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.click({"Timeline", "Add lane: Bass"});
     app.pick({"Volume"});
@@ -382,7 +369,7 @@ TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui
     app.click(draw);
     app.wait_until(draw, "is on", [](const Part& part) { return part.on; });
     app.choose({"Timeline", "Snap"}, "1 bar");
-    app.drag_at(curve, {100, 40}, {170, 20});
+    app.drag_at(curve, song.at(curve, 5.2, 40), song.at(curve, 8.1, 20));
     const auto low = [](const std::string& value) {
         return value.find("holds") != std::string::npos && decibels(value) < -10.0;
     };
@@ -394,7 +381,7 @@ TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui
     app.press("ctrl+z"); // it was one step
     app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
 
-    app.drag_at(curve, {100, 40}, {170, 20}, "alt");
+    app.drag_at(curve, song.at(curve, 5.2, 40), song.at(curve, 8.1, 20), "alt");
     app.wait_until("there is a line", [&] {
         const auto points = app.look().find({"Timeline", "Points: Volume", "point:"});
         return points.size() >= 2 && std::ranges::none_of(points, [](const Part& part) {
@@ -404,22 +391,22 @@ TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui
 }
 
 TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and simplified",
-          "[ui][AUT-15][AUT-16][AUT-17][AUT-18]")
+          "[ui][AUT-15][AUT-16][AUT-17][AUT-18][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         const auto bass = track_named(project, "Bass");
         project.set_automation(evenflow::engine::TrackVolumeDestination{bass},
                                {{.tick = 0, .value = -20.0}});
         project.set_automation(evenflow::engine::TrackPanDestination{bass},
                                {{.tick = 0, .value = 0.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.wait_for(point("1.1"));
-    app.drag_at(curve, {97, 3}, {191, 12}); // bars 5 to 9
+    app.drag_at(curve, song.at(curve, 5.05, 3), song.at(curve, 8.95, 12));
     const Path time{"Timeline", "Points: Volume", "Time selected"};
     app.wait_value(time, "5.1 to 9.1");
-    app.right_click_at(curve, {140, 3});
+    app.right_click_at(curve, song.at(curve, 6.8, 3));
     app.pick({"Insert Shape", "Square", "2 cycles"});
     app.wait_for(point("6.1"));
     app.wait_for(point("8.1"));
@@ -427,7 +414,7 @@ TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and 
     wait_point(app, "5.1", "is the loudest", loudest);
 
     const Path volume{"Timeline", "Points: Volume"};
-    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the end"}, 96, 0);
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the end"}, song.bars(4), 0);
     app.wait_value(time, "5.1 to 13.1");
     app.wait_for(point("7.1"));
     app.wait_for(point("11.1"));
@@ -459,9 +446,9 @@ TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and 
         app.press("ctrl+z");
         app.wait_until("the points are as they were", [&] { return values() == flat; });
     }
-    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, 48, 0);
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, song.bars(2), 0);
     app.wait_value(time, "7.1 to 13.1");
-    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, -48, 0);
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the start"}, -song.bars(2), 0);
     app.wait_value(time, "5.1 to 13.1");
 
     // Into the lane of another parameter, by the keys, where the position is.
@@ -479,39 +466,39 @@ TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and 
     app.wait_value({"Timeline", "lane:Pan"}, "0%, No automation yet");
 }
 
-TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17]")
+TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         evenflow::engine::AutomationPoints points;
         for (int n = 0; n <= 8; ++n) {
             points.push_back({.tick = n * song_bar, .value = -6.0 + 0.01 * (n % 2)});
         }
         project.set_automation(
             evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")}, points);
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.wait_for(point("5.1"));
-    app.right_click_at(curve, {300, 3});
+    app.right_click_at(curve, song.at(curve, 13.5, 3));
     app.pick({"Simplify", "Within 1 %"});
     app.wait_gone(point("5.1"));
     CHECK(app.shows(point("1.1")));
 }
 
-TEST_CASE("Clips take their automation along until that is switched off", "[ui][TED-17]")
+TEST_CASE("Clips take their automation along until that is switched off", "[ui][TED-17][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         project.set_automation(
             evenflow::engine::TrackVolumeDestination{track_named(project, "Keys")},
             {{.tick = 0, .value = -20.0, .hold = true},
              {.tick = 4 * song_bar, .value = -10.0, .hold = true},
              {.tick = 5 * song_bar, .value = -20.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Keys"});
     app.wait_value(point("5.1"), "-10.0 dB, holds");
     const Path stabs{"Timeline", "clip:Stabs"};
-    app.drag(stabs, 48, 0);
+    app.drag(stabs, song.bars(2), 0);
     wait_point(app, "7.1", "has come along",
                [](const std::string& value) { return value == "-10.0 dB, holds"; });
     CHECK_FALSE(app.shows(point("5.1")));
@@ -520,16 +507,16 @@ TEST_CASE("Clips take their automation along until that is switched off", "[ui][
 
     app.pick_from_menu({"Edit", "Clips and Time", "Automation Follows Clips"});
     const int before = app.part(stabs).x;
-    app.drag(stabs, 48, 0);
-    app.wait_until(stabs, "has moved", [&](const Part& part) { return part.x > before + 40; });
+    app.drag(stabs, song.bars(2), 0);
+    app.wait_until(stabs, "has moved", [&](const Part& part) { return part.x > before + song.bars(1); });
     CHECK(app.value(point("5.1")) == "-10.0 dB, holds");
     CHECK_FALSE(app.shows(point("7.1")));
 }
 
-TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
+TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125][sound]")
 {
-    AppWindow app(song_with([](auto&) {}));
-    open_song(app);
+    SongStage song({.sound = true});
+    AppWindow& app = song.app;
     app.click({"Timeline", "Lanes: Bass"});
     app.click({"Timeline", "Add lane: Bass"});
     app.pick({"Pan"});
@@ -542,13 +529,13 @@ TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
 }
 
 TEST_CASE("The keys show the lanes of the selected track, and release all",
-          "[ui][UI-137][UI-139][AUT-9][TEST-16]")
+          "[ui][UI-137][UI-139][AUT-9][TEST-16][sound]")
 {
-    AppWindow app(song_with([](auto& project) {
+    SongStage song({.sound = true, .edit = [](auto& project) {
         project.set_automation(evenflow::engine::TrackVolumeDestination{track_named(project, "Kick")},
                                {{.tick = 0, .value = -20.0}});
-    }));
-    open_song(app);
+    }});
+    AppWindow& app = song.app;
     app.click({"Timeline", "track:Kick"});
     app.press("ctrl+shift+a");
     const Path volume{"Timeline", "lane:Volume"};

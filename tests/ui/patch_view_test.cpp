@@ -210,3 +210,20 @@ TEST_CASE("Patch view has jacks at the settings of Hardware Devices", "[ui][UI-1
         app.wait_for({"jack:Audio 1: " + std::string(setting) + " (Hardware Effect)"});
     }
 }
+
+TEST_CASE("Patch view has jacks at the settings of MIDI effects and the new effects",
+          "[ui][UI-169][TEST-30]")
+{
+    AppWindow app;
+    add_midi_track(app);
+    app.click({"Chain", "+ Device"});
+    app.pick({"MIDI effects", "Arpeggiator"});
+    app.wait_for({"Chain", "component:MIDI effect 1"});
+    app.click({"Transport", "Patch view"});
+    app.wait_for({"jack:MIDI 1: Gate (Arpeggiator)"});
+
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Gate"});
+    app.wait_for({"jack:Audio 1: Threshold (Gate)"});
+}

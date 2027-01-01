@@ -1096,6 +1096,23 @@ std::optional<Id> copy_among(const std::vector<std::pair<Id, Id>>& copies, Id or
 
 } // namespace
 
+namespace {
+
+// Every clip of the track, in its Slots, on its Timeline and in its takes.
+template <typename Body>
+void for_each_clip(Track& track, const Body& body)
+{
+    const auto of = [&body](auto& holder) {
+        if (!holder.clip.empty()) {
+            body(*holder.clip.operator->());
+        }
+    };
+    std::ranges::for_each(track.slots, of);
+    for_each_row(track, [&of](auto& row) { std::ranges::for_each(row, of); });
+}
+
+} // namespace
+
 TrackId Project::duplicate_track(TrackId track)
 {
     return paste_tracks(*this, {track}, track).front();
@@ -1143,6 +1160,19 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
         copy.slots.resize(scenes_.size());
         // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
         copy.mixer.solo = false;
+        if (&from != this) { // which may have grooves that are not here
+            for_each_clip(copy, [this, &from](ClipBasics& clip) {
+                if (!clip.groove) {
+                    return;
+                }
+                const Groove* const its = from.groove(clip.groove->groove);
+                if (its == nullptr) {
+                    clip.groove.reset();
+                } else {
+                    clip.groove->groove = add_groove(*its);
+                }
+            });
+        }
         for (Slot& slot : copy.slots) {
             if (!slot.empty()) {
                 slot.clip->id = ClipId{new_id()};
@@ -1229,23 +1259,6 @@ double checked_strength(double strength)
         throw std::invalid_argument("Project: an Amount's strength is from -100 % to +100 %");
     }
     return strength;
-}
-
-} // namespace
-
-namespace {
-
-// Every clip of the track, in its Slots, on its Timeline and in its takes.
-template <typename Body>
-void for_each_clip(Track& track, const Body& body)
-{
-    const auto of = [&body](auto& holder) {
-        if (!holder.clip.empty()) {
-            body(*holder.clip.operator->());
-        }
-    };
-    std::ranges::for_each(track.slots, of);
-    for_each_row(track, [&of](auto& row) { std::ranges::for_each(row, of); });
 }
 
 } // namespace
@@ -4700,10 +4713,11 @@ TimelineClip Project::recorded_clip(const std::filesystem::path& stored,
     return placed;
 }
 
-std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& file)
+std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& file,
+                                                   MidiFileNotes notes)
 {
     std::vector<TimelineClip> clips;
-    for (MidiClip& clip : read_notes(file)) {
+    for (MidiClip& clip : read_notes(file, notes)) {
         TimelineClip& placed = clips.emplace_back();
         placed.clip = std::move(clip);
         placed.length = one_pass(placed);
@@ -5853,6 +5867,13 @@ void Project::set_track_midi_output(TrackId track, std::optional<MidiOutputTarge
         throw std::invalid_argument(
             "Project: a MIDI output is a named port or a track, and a channel from 1 to 16");
     }
+    if (output && output->mpe
+        && (output->track || output->mpe->channels < 1
+            || output->mpe->channels > MpeOutput::most_channels || output->mpe->range < 1
+            || output->mpe->range > MpeOutput::most_range)) {
+        throw std::invalid_argument(
+            "Project: MPE goes to a port, with 1 to 15 channels and 1 to 96 semitones");
+    }
     if (output && output->track) {
         require_other_midi_track(tracks_, track, *output->track);
     }
@@ -5925,12 +5946,13 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
 }
 
 std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
-                                              const std::filesystem::path& file)
+                                              const std::filesystem::path& file,
+                                              MidiFileNotes notes)
 {
     (void)slot(track, scene);
     require_midi_track(find_track(tracks_, track));
     // Read first, so a file that is not a MIDI file changes nothing.
-    std::vector<MidiClip> clips = read_notes(file);
+    std::vector<MidiClip> clips = read_notes(file, notes);
     // A track of the file for each Slot, so Scenes are added to fit them.
     while (find_track(tracks_, track).slots.size() < scene + clips.size()) {
         (void)add_scene();
@@ -5944,10 +5966,10 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
     return ids;
 }
 
-std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file)
+std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file, MidiFileNotes notes)
 {
     // The notes are copied out of it; nothing of the file is kept (MID-2).
-    std::vector<MidiFileTrack> parts = read_midi_file(file);
+    std::vector<MidiFileTrack> parts = read_midi_file(file, notes);
     if (parts.empty()) {
         throw MidiFileError("the file \"" + utf8(file) + "\" holds no notes");
     }
@@ -6663,6 +6685,9 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
                  + bytes_of(slot.clip.midi()->automation)
                  + bytes_of(slot.clip.midi()->curves)
                  + slot.clip.midi()->controllers.capacity() * sizeof(ControllerCurve);
+        for (const MidiNote& note : slot.clip.midi()->notes) {
+            bytes += note.curves.bytes();
+        }
         for (const ControllerCurve& curve : slot.clip.midi()->controllers) {
             bytes += curve.points().capacity() * sizeof(AutomationPoint)
                      + curve.steps().capacity() * sizeof(ControllerCurve::Step);

@@ -3,6 +3,7 @@
 #include "bounce_window.hpp"
 
 #include "keyboard_focus.hpp"
+#include "one_off.hpp"
 #include "track_text.hpp"
 
 #include <initializer_list>
@@ -78,6 +79,7 @@ void BouncePage::begin(BounceOffer offer)
     what_.setSelectedId(1, juce::dontSendNotification);
     show();
     startTimerHz(10);
+    set_refresh_ms(*this, 100);
 }
 
 engine::BounceSettings BouncePage::settings() const

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace evenflow::engine {
 namespace {
@@ -38,18 +39,17 @@ PluginEvent control_event(const MidiMessage& message, std::uint32_t offset) noex
     return event;
 }
 
-// A clip's notes have no velocity for their end: the one MIDI sends.
-constexpr std::uint8_t end_velocity = MidiMessage::note_off(0, 0).data2;
-
 } // namespace
 
 void InstrumentNotes::take_over_from(const InstrumentNotes& before) noexcept EVENFLOW_REALTIME
 {
     const Tuning* const tuning = tuning_;
     const std::optional<double> range = bend_range_;
+    const ExpressionWay way = way_;
     *this = before;
     tuning_ = tuning;
     bend_range_ = range;
+    way_ = way;
 }
 
 void InstrumentNotes::begin_block() noexcept EVENFLOW_REALTIME
@@ -94,7 +94,10 @@ void InstrumentNotes::owe_control(const MidiMessage& message) noexcept EVENFLOW_
     const auto found =
         std::find_if(owed_controls_.begin(), end, [&](const MidiMessage& each) noexcept {
             return each.status == message.status
-                   && (!message.is_control_change() || each.data1 == message.data1);
+                   && (!message.is_control_change() || each.data1 == message.data1)
+                   && (!message.is_note_expression()
+                       || (each.data1 == message.data1
+                           && each.expression_kind == message.expression_kind));
         });
     if (found != end) {
         *found = message;
@@ -115,7 +118,9 @@ bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
         tune += tuning_->offset(pitch);
     }
     // With this start, every note held has room to end.
-    const std::size_t bends = bend_range_ ? 1 : 0;
+    const std::size_t bends = way_ == ExpressionWay::each_note && !bend_range_
+                                  ? 0
+                                  : BendChannels::to_start;
     if (held_ == max_held || size_ + bends_due_ + held_ + 2 + bends > capacity) {
         return false;
     }
@@ -128,7 +133,8 @@ bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
 }
 
 void InstrumentNotes::note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                               std::uint32_t frame) noexcept EVENFLOW_REALTIME
+                               std::uint32_t frame, std::uint8_t release) noexcept
+    EVENFLOW_REALTIME
 {
     const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
     const auto end = held_notes_.begin() + static_cast<std::ptrdiff_t>(held_);
@@ -138,6 +144,7 @@ void InstrumentNotes::note_off(TrackId from, std::uint8_t channel, std::uint8_t 
     }
     *found = held_notes_[--held_];
     push(frame, note, 0);
+    events_[size_ - 1].release = release;
 }
 
 void InstrumentNotes::keep_out(const Event& event) noexcept EVENFLOW_REALTIME
@@ -213,7 +220,9 @@ void InstrumentNotes::send(PortNotes& port, std::uint32_t first, std::uint32_t f
                                                       static_cast<std::uint8_t>(std::lround(
                                                           event.value * MidiNote::max_velocity))));
             } else {
-                port.push(frame, MidiMessage::note_off(channel, pitch));
+                port.push(frame, MidiMessage::note_off(channel, pitch,
+                                                       static_cast<std::uint8_t>(std::lround(
+                                                           event.value * MidiNote::max_velocity))));
             }
         },
         first, frames, choices, values);
@@ -230,6 +239,12 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
     // All of it fits (see `capacity`), so no event is refused. A pitch that is started
     // again while it sounds ends once more than it is told to, and that uses the room of
     // an end that will tell the plugin nothing.
+    const auto recent_bend = [this](std::uint8_t channel) noexcept EVENFLOW_REALTIME {
+        const double bend = std::clamp(all_bent_ + recent_bent_ / usual_range, -1.0, 1.0);
+        return MidiMessage::pitch_bend(
+            channel, MidiMessage::no_bend
+                         + static_cast<int>(std::lround(bend * (bend < 0.0 ? 8192.0 : 8191.0))));
+    };
     const auto tell = [&](PluginEvent::Kind kind, std::size_t key, std::uint32_t offset,
                           std::uint8_t velocity, double tune = 0.0) noexcept EVENFLOW_REALTIME {
         BendChannels::Place to{.channel = static_cast<std::uint8_t>(key / pitches),
@@ -243,33 +258,97 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
                 to = *found;
                 bends_.end(as);
             }
-        } else if (bend_range_) {
-            to = bends_.start(as, to.pitch + tune, *bend_range_, bend);
+        } else if (const std::optional<double> range = channel_range()) {
+            to = bends_.start(as, to.pitch + tune, *range, bend);
             tune = 0.0;
         } else {
             bends_.leave(bend);
+            if (way_ == ExpressionWay::most_recent) {
+                // The note before it has nothing to say any more (VOX-4).
+                recent_ = static_cast<Key>(key);
+                if (std::exchange(recent_bent_, 0.0) != 0.0) {
+                    bend(recent_bend(to.channel));
+                }
+                if (std::exchange(recent_moved_, false)) {
+                    for (const NoteExpressionKind each :
+                         {NoteExpressionKind::pressure, NoteExpressionKind::slide}) {
+                        bend(BendChannels::channel_message(to.channel, {each, 0, neutral(each)}));
+                    }
+                }
+            }
+        }
+        if (kind == PluginEvent::Kind::note_on) {
+            tuned_[key] = static_cast<float>(tune);
         }
         PluginEvent event =
             note_event(kind, to.channel, to.pitch, playing_[key], offset, velocity);
         event.tune = tune;
         add(event);
     };
+    const auto express = [&](const MidiMessage& message, std::uint32_t offset) noexcept
+        EVENFLOW_REALTIME {
+            const auto key = static_cast<Key>(message.channel() * pitches + message.data1);
+            if (playing_[key] == no_note) {
+                return;
+            }
+            const NoteExpression of = message.note_expression();
+            const auto send = [&](const MidiMessage& each) noexcept EVENFLOW_REALTIME {
+                add(control_event(each, offset));
+            };
+            if (const std::optional<double> range = channel_range()) {
+                if (of.kind == NoteExpressionKind::bend) {
+                    bends_.bend_note(key, of.value, *range, send);
+                } else {
+                    bends_.press(key, of, send);
+                }
+            } else if (way_ == ExpressionWay::each_note) {
+                PluginEvent event = note_event(PluginEvent::Kind::note_expression,
+                                               message.channel(), message.data1, playing_[key],
+                                               offset, 0);
+                const bool bends = of.kind == NoteExpressionKind::bend;
+                event.id = bends ? expression_tuning
+                           : of.kind == NoteExpressionKind::slide ? expression_slide
+                                                                   : expression_pressure;
+                event.value = of.value + (bends ? static_cast<double>(tuned_[key]) : 0.0);
+                add(event);
+            } else if (key == recent_) {
+                if (of.kind == NoteExpressionKind::bend) {
+                    recent_bent_ = of.value;
+                    send(recent_bend(message.channel()));
+                } else {
+                    recent_moved_ = true;
+                    send(BendChannels::channel_message(message.channel(), of));
+                }
+            }
+        };
     const auto move = [&](const MidiMessage& message, std::uint32_t offset) noexcept
         EVENFLOW_REALTIME {
-            if (!bend_range_) {
-                add(control_event(message, offset));
+            if (message.is_note_expression()) {
+                express(message, offset);
+            } else if (!bend_range_) {
+                if (message.is_pitch_bend()) {
+                    all_bent_ = message.bend();
+                }
+                // Of a zone it is on the first channel, which is for all of its notes.
+                add(control_event(way_ == ExpressionWay::channels
+                                      ? message.on_channel(bends_.for_all())
+                                  : way_ == ExpressionWay::most_recent && message.is_pitch_bend()
+                                      ? recent_bend(message.channel())
+                                      : message,
+                                  offset));
             } else if (message.is_pitch_bend()) {
                 bends_.bend_all(message.bend(), [&](const MidiMessage& each) noexcept
                                                     EVENFLOW_REALTIME {
                                                         add(control_event(each, offset));
                                                     });
             } else {
-                add(control_event(message.on_channel(BendChannels::for_all), offset));
+                add(control_event(message.on_channel(bends_.for_all()), offset));
             }
         };
-    const auto end = [&](std::size_t key, std::uint32_t offset) noexcept EVENFLOW_REALTIME {
+    const auto end = [&](std::size_t key, std::uint32_t offset,
+                         std::uint8_t release = MidiNote::usual_release) noexcept EVENFLOW_REALTIME {
         if (playing_[key] != no_note) {
-            tell(PluginEvent::Kind::note_off, key, offset, end_velocity);
+            tell(PluginEvent::Kind::note_off, key, offset, release);
             playing_[key] = no_note;
         }
     };
@@ -299,7 +378,7 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
                 continue;
             }
             end(event->key, offset);
-            if (bend_range_ && bends_.full()) {
+            if (channel_range() && bends_.full()) {
                 end(bends_.oldest(), offset);
             }
             ++players;
@@ -311,7 +390,7 @@ void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uin
         } else if (take_kept_out(*event)) {
             continue;
         } else if (players != 0 && --players == 0) {
-            end(event->key, offset);
+            end(event->key, offset, event->release);
         }
     }
 }

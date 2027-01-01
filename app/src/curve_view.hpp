@@ -4,6 +4,7 @@
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
 
+#include <evenflow/app/clip_curves_model.hpp>
 #include <evenflow/app/look.hpp>
 #include <evenflow/app/point_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -80,6 +82,9 @@ public:
         bool waits = false;           // for something else sets the value: dashed
         std::optional<double> hand{}; // where that is, if it is a hand
         std::optional<look::Colour> colour{}; // of the line, if it has its own
+        // Curves of other notes behind it, and the time that it can have points in (MPE-4).
+        std::vector<ClipCurvesModel::NoteLine> others{};
+        std::optional<std::pair<Tick, Tick>> within{};
         bool middle = false; // there is a line where the value is 0, halfway up
         friend bool operator==(const Shown&, const Shown&) = default;
     };

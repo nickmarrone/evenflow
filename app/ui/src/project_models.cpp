@@ -61,6 +61,8 @@ OpenProjectModels& ProjectModels::open()
     open_.reset(); // first: it lets go of the Grid, which may be the same
     OpenProjectModels& made = open_.emplace(session, engine, chain, presets);
     made.controllers.set_commands(controller_commands);
+    made.curves.set_selected_notes(
+        [this](const engine::MidiNote& note) { return notes.is_selected(note); });
     return made;
 }
 
