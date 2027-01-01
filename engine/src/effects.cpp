@@ -444,6 +444,142 @@ constexpr std::array<EffectSetting, NoteLengthSetting::count> note_length_settin
     {.key = "at_release", .name = "At Release", .type = EffectSetting::Type::flag},
 }};
 
+constexpr std::array<EffectSettingChoice, 8> arpeggiator_orders{{
+    {.word = "up", .name = "Up"},
+    {.word = "down", .name = "Down"},
+    {.word = "up_and_down", .name = "Up and down"},
+    {.word = "down_and_up", .name = "Down and up"},
+    {.word = "as_played", .name = "As played"},
+    {.word = "together", .name = "Together"},
+    {.word = "random", .name = "Random"},
+    {.word = "walk", .name = "Walk"},
+}};
+constexpr std::array<EffectSettingChoice, 2> rate_units{{
+    {.word = "note", .name = "Note"},
+    {.word = "time", .name = "Time"},
+}};
+constexpr std::array<EffectSettingChoice, 3> arpeggiator_starts{{
+    {.word = "first_key", .name = "With the first key"},
+    {.word = "every_key", .name = "With every key"},
+    {.word = "bar", .name = "With the bar"},
+}};
+constexpr std::array<EffectSettingChoice, ArpeggiatorSetting::notes> arpeggiator_notes = [] {
+    std::array<EffectSettingChoice, ArpeggiatorSetting::notes> all{};
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        all[n] = {.word = lfo_cycle_words[n].word, .name = lfo_cycle_words[n].word};
+    }
+    return all;
+}();
+
+// The keys and the names of what each step of the pattern has: "step_7_velocity", "Step 7
+// Velocity".
+struct StepText {
+    std::array<char, 20> text{};
+    std::size_t size = 0;
+
+    constexpr void add(std::string_view more)
+    {
+        for (const char each : more) {
+            text[size++] = each;
+        }
+    }
+    [[nodiscard]] constexpr std::string_view view() const { return {text.data(), size}; }
+};
+constexpr StepText step_text(std::string_view step, std::size_t number, std::string_view what)
+{
+    StepText made;
+    made.add(step);
+    const std::array<char, 2> digits{static_cast<char>('0' + number / 10),
+                                     static_cast<char>('0' + number % 10)};
+    made.add(std::string_view(digits.data(), 2).substr(number < 10 ? 1 : 0));
+    made.add(what);
+    return made;
+}
+template <std::size_t Size>
+constexpr auto step_texts(std::string_view step,
+                          const std::array<std::string_view, Size>& what)
+{
+    std::array<StepText, ArpeggiatorSetting::most_steps * Size> all{};
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        all[n] = step_text(step, n / Size + 1, what[n % Size]);
+    }
+    return all;
+}
+constexpr auto step_keys = step_texts(
+    "step_", std::array<std::string_view, 4>{"_on", "_velocity", "_octave", "_tie"});
+constexpr auto step_names =
+    step_texts("Step ", std::array<std::string_view, 4>{"", " Velocity", " Octave", " Tie"});
+
+constexpr std::array<EffectSetting, ArpeggiatorSetting::count> arpeggiator_settings = [] {
+    using A = ArpeggiatorSetting;
+    using Type = EffectSetting::Type;
+    std::array<EffectSetting, A::count> all{};
+    all[A::order] = {.key = "order",
+                     .name = "Order",
+                     .type = Type::list,
+                     .max = static_cast<double>(arpeggiator_orders.size() - 1),
+                     .choices = arpeggiator_orders};
+    all[A::octaves] = {.key = "octaves", .name = "Octaves", .min = 1.0, .max = 4.0, .initial = 1.0};
+    all[A::unit] = {.key = "unit",
+                    .name = "Rate In",
+                    .type = Type::list,
+                    .max = static_cast<double>(rate_units.size() - 1),
+                    .choices = rate_units};
+    all[A::note] = {.key = "note",
+                    .name = "Rate",
+                    .type = Type::list,
+                    .max = static_cast<double>(arpeggiator_notes.size() - 1),
+                    .initial = 7.0, // 1/16
+                    .choices = arpeggiator_notes};
+    all[A::milliseconds] = {.key = "time",
+                            .name = "Time",
+                            .min = 10.0,
+                            .max = 1000.0,
+                            .initial = 125.0,
+                            .unit = "ms",
+                            .curve = EffectSetting::Curve::logarithmic};
+    all[A::gate] = {
+        .key = "gate", .name = "Gate", .min = 1.0, .max = 200.0, .initial = 80.0, .unit = "%"};
+    all[A::swing] = {
+        .key = "swing", .name = "Swing", .min = 50.0, .max = 75.0, .initial = 50.0, .unit = "%"};
+    all[A::repeats] = {.key = "repeats", .name = "Repeats", .min = 1.0, .max = 8.0, .initial = 1.0};
+    all[A::hold] = {.key = "hold", .name = "Hold", .type = Type::flag};
+    all[A::start_again] = {.key = "start_again",
+                           .name = "Start Again",
+                           .type = Type::list,
+                           .max = static_cast<double>(arpeggiator_starts.size() - 1),
+                           .initial = static_cast<double>(A::with_bar),
+                           .choices = arpeggiator_starts};
+    all[A::pattern] = {.key = "pattern", .name = "Pattern", .type = Type::flag};
+    all[A::steps] = {.key = "steps",
+                     .name = "Steps",
+                     .min = 1.0,
+                     .max = static_cast<double>(A::most_steps),
+                     .initial = 16.0};
+    for (std::size_t n = 0; n < step_keys.size(); ++n) {
+        EffectSetting& each = all[A::first_step + n];
+        each = {.key = step_keys[n].view(), .name = step_names[n].view(), .modulated = false};
+        switch (n % A::step_values) {
+        case A::step_on:
+            each.type = Type::flag;
+            each.initial = 1.0;
+            break;
+        case A::step_velocity:
+            each.min = 1.0;
+            each.max = 200.0;
+            each.initial = 100.0;
+            each.unit = "%";
+            break;
+        case A::step_octave:
+            each.min = -3.0;
+            each.max = 3.0;
+            break;
+        default: each.type = Type::flag; break;
+        }
+    }
+    return all;
+}();
+
 // 1 bar is the default cycle (LFO-3).
 constexpr double default_cycle = 18.0;
 
@@ -1121,7 +1257,7 @@ constexpr std::array<EffectSetting, HardwareEffectSetting::count> hardware_effec
 }};
 
 // In the order of EffectKind.
-constexpr std::array<EffectType, 17> types{{
+constexpr std::array<EffectType, 18> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -1191,6 +1327,11 @@ constexpr std::array<EffectType, 17> types{{
      .key = "note_length",
      .name = "Note Length",
      .settings = note_length_settings,
+     .notes = true},
+    {.kind = EffectKind::arpeggiator,
+     .key = "arpeggiator",
+     .name = "Arpeggiator",
+     .settings = arpeggiator_settings,
      .notes = true},
 }};
 

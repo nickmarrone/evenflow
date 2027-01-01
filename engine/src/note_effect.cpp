@@ -2,6 +2,7 @@
 
 #include "note_effect.hpp"
 
+#include "arpeggiator_effect.hpp"
 #include "note_length_effect.hpp"
 
 #include <limits>
@@ -44,6 +45,8 @@ std::unique_ptr<NoteEffect> make_note_effect(EffectKind kind)
     switch (kind) {
     case EffectKind::note_length:
         return std::make_unique<NoteLengthEffect>();
+    case EffectKind::arpeggiator:
+        return std::make_unique<ArpeggiatorEffect>();
     default:
         return nullptr;
     }

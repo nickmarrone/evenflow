@@ -2011,9 +2011,9 @@ TEST_CASE("MIDI effects are added, moved and written into a clip", "[ui][MFX-1][
         app.click({"Chain", "+ Device"});
         app.pick(items);
     };
-    add({"MIDI effects", "Note length"});
-    app.wait_value({"Chain", "component:MIDI effect 1", "Caption"}, "Note length");
-    add({"MIDI effects", "From Preset", "Note length", "Evenflow", "Staccato"});
+    add({"MIDI effects", "Note Length"});
+    app.wait_value({"Chain", "component:MIDI effect 1", "Caption"}, "Note Length");
+    add({"MIDI effects", "From Preset", "Note Length", "Evenflow", "Staccato"});
     app.wait_for({"Chain", "component:MIDI effect 2"});
     add({"Hardware Instrument"});
     app.wait_for({"Chain", "component:Instrument"});

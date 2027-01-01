@@ -14,9 +14,9 @@ Devices that change notes on their way to the Instrument. They stand first in th
 ## Arpeggiator
 
 - **ARP-1** Plays the held notes one after another: *Up*, *Down*, *Up and down*, *Down and up*, *As played*, *Together*, *Random* without a repeat, or *Walk*; over 1 to 4 octaves.
-- **ARP-2** *Rate* 1/1 to 1/64 with dotted and triplet values, or free from 10 ms to 1 s; *Gate* 1–200 % of a step; *Swing* 50–75 %; *Repeats* of each note, 1 to 8.
-- **ARP-3** A pattern of 1 to 32 steps, each with on or off, velocity, octave and tie; off by default, when all steps are alike.
-- **ARP-4** *Hold* goes on after the keys are up until new ones are pressed. *Start again* with the first key, with every key, or with the bar (default).
+- **ARP-2** *Rate* 1/1 to 1/64 with dotted and triplet values, or free from 10 ms to 1 s; *Gate* 1–200 % of a step; *Swing* 50–75 %; *Repeats* of each note, 1 to 8. While the transport plays, steps in note values lie on its bars, and a key between two waits for the next; the longest rate is a bar *(proposed)*.
+- **ARP-3** A pattern of 1 to 32 steps, each with on or off, velocity, octave and tie; off by default, when all steps are alike. A velocity is 1–200 % of the key's, an octave from 3 down to 3 up; the order goes on only at steps that play a note *(proposed)*.
+- **ARP-4** *Hold* goes on after the keys are up until new ones are pressed. *Start again* with the first key, with every key, or with the bar (default). What only *Hold* keeps ends as the transport stops *(proposed)*.
 
 ## Chord, scale, length and random
 

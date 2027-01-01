@@ -410,6 +410,41 @@ constexpr std::array note_length_presets{
     BuiltInPreset{"One Bar", long_tones},
 };
 
+constexpr std::array climbing{
+    Value{ArpeggiatorSetting::octaves, 3.0},
+    Value{ArpeggiatorSetting::gate, 60.0},
+};
+constexpr std::array rolling{
+    Value{ArpeggiatorSetting::order, ArpeggiatorSetting::up_and_down},
+    Value{ArpeggiatorSetting::octaves, 2.0},
+    Value{ArpeggiatorSetting::note, 6.0}, // 1/16 triplet
+    Value{ArpeggiatorSetting::gate, 110.0},
+};
+constexpr std::array stabs{
+    Value{ArpeggiatorSetting::order, ArpeggiatorSetting::together},
+    Value{ArpeggiatorSetting::gate, 40.0},
+    Value{ArpeggiatorSetting::pattern, 1.0},
+    Value{ArpeggiatorSetting::steps, 8.0},
+    Value{ArpeggiatorSetting::of_step(1, ArpeggiatorSetting::step_on), 0.0},
+    Value{ArpeggiatorSetting::of_step(2, ArpeggiatorSetting::step_on), 0.0},
+    Value{ArpeggiatorSetting::of_step(3, ArpeggiatorSetting::step_velocity), 80.0},
+    Value{ArpeggiatorSetting::of_step(4, ArpeggiatorSetting::step_on), 0.0},
+    Value{ArpeggiatorSetting::of_step(5, ArpeggiatorSetting::step_on), 0.0},
+    Value{ArpeggiatorSetting::of_step(6, ArpeggiatorSetting::step_velocity), 90.0},
+    Value{ArpeggiatorSetting::of_step(7, ArpeggiatorSetting::step_on), 0.0},
+};
+constexpr std::array wandering{
+    Value{ArpeggiatorSetting::order, ArpeggiatorSetting::walk},
+    Value{ArpeggiatorSetting::octaves, 2.0},
+    Value{ArpeggiatorSetting::swing, 58.0},
+};
+constexpr std::array arpeggiator_presets{
+    BuiltInPreset{"Climbing", climbing},
+    BuiltInPreset{"Rolling", rolling},
+    BuiltInPreset{"Three Against Four", stabs},
+    BuiltInPreset{"Wandering", wandering},
+};
+
 } // namespace
 
 std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
@@ -448,6 +483,8 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return reverb_presets;
     case EffectKind::note_length:
         return note_length_presets;
+    case EffectKind::arpeggiator:
+        return arpeggiator_presets;
     }
     return {};
 }

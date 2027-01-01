@@ -60,6 +60,7 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
     case EffectKind::hardware_effect:
         return std::make_unique<HardwareEffect>(sample_rate);
     case EffectKind::note_length:
+    case EffectKind::arpeggiator:
         break; // it has no sound: make_note_effect()
     }
     return std::make_unique<UtilityEffect>(sample_rate);

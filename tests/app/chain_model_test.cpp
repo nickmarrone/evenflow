@@ -639,7 +639,7 @@ TEST_CASE("MIDI effects are added before the Instrument, with one or without", "
     auto view = rig.chain.view();
     REQUIRE(view.effects.size() == 3);
     CHECK(view.midi_effects == 2);
-    CHECK(view.effects[0].status.text == "Note length");
+    CHECK(view.effects[0].status.text == "Note Length");
     CHECK(view.effects[2].status.text == "Utility");
     CHECK(view.instrument);
 

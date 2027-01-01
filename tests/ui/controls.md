@@ -473,7 +473,7 @@ says "None:" and why.
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
-| `MIDI effects` in the menu of `+ Device`, with `Note length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
+| `MIDI effects` in the menu of `+ Device`, with `Note Length` and `From Preset`; the menu of a card, with `Move left`, `Move right` and `Remove`; `Before its MIDI effects` in the menu of a `Monitor`; `Notes to Clip` in the *Transform* menu of the notes | MIDI effects are added, moved and written into a clip |
 | `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |

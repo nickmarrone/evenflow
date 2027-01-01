@@ -111,10 +111,10 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MFX-4 | `engine/midi_effect_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/chain_view_test.cpp` |
 | MFX-5 | Not built yet: T25, T35 |
 | MFX-6 | `engine/midi_effect_playback_test.cpp`, `engine/midi_effect_document_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
-| ARP-1 | Not built yet: T24 |
-| ARP-2 | Not built yet: T24 |
-| ARP-3 | Not built yet: T24 |
-| ARP-4 | Not built yet: T24 |
+| ARP-1 | `engine/arpeggiator_test.cpp` |
+| ARP-2 | `engine/arpeggiator_test.cpp` |
+| ARP-3 | `engine/arpeggiator_test.cpp` |
+| ARP-4 | `engine/arpeggiator_test.cpp` |
 | CHD-1 | Not built yet: T25 |
 | SCA-1 | Not built yet: T25 |
 | LEN-1 | `engine/note_effects_test.cpp`, `engine/midi_effect_playback_test.cpp` |

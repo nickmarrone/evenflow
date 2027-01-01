@@ -357,6 +357,50 @@ struct NoteLengthSetting {
     static constexpr std::size_t notes = 20;
 };
 
+// The settings of the Arpeggiator (ARP-1 to ARP-4).
+struct ArpeggiatorSetting {
+    static constexpr std::size_t order = 0; // one of these
+    static constexpr std::size_t up = 0;
+    static constexpr std::size_t down = 1;
+    static constexpr std::size_t up_and_down = 2;
+    static constexpr std::size_t down_and_up = 3;
+    static constexpr std::size_t as_played = 4;
+    static constexpr std::size_t together = 5;
+    static constexpr std::size_t random = 6;
+    static constexpr std::size_t walk = 7;
+    static constexpr std::size_t octaves = 1;
+    static constexpr std::size_t unit = 2; // what gives the rate: one of these
+    static constexpr std::size_t by_note = 0;
+    static constexpr std::size_t by_time = 1;
+    static constexpr std::size_t note = 3; // the place in the list, which lfo_cycle_words begin with
+    static constexpr std::size_t notes = 19;
+    static constexpr std::size_t milliseconds = 4;
+    static constexpr std::size_t gate = 5;  // percent of a step
+    static constexpr std::size_t swing = 6; // percent of two steps that the first has
+    static constexpr std::size_t repeats = 7;
+    static constexpr std::size_t hold = 8;
+    static constexpr std::size_t start_again = 9; // one of these
+    static constexpr std::size_t with_first_key = 0;
+    static constexpr std::size_t with_every_key = 1;
+    static constexpr std::size_t with_bar = 2;
+    static constexpr std::size_t pattern = 10; // whether there is one
+    static constexpr std::size_t steps = 11;   // of the pattern
+    // From here on the pattern's, these for each of its steps.
+    static constexpr std::size_t first_step = 12;
+    static constexpr std::size_t step_on = 0;
+    static constexpr std::size_t step_velocity = 1; // percent of the key's
+    static constexpr std::size_t step_octave = 2;
+    static constexpr std::size_t step_tie = 3; // the note before goes on through it
+    static constexpr std::size_t step_values = 4;
+    static constexpr std::size_t most_steps = 32;
+    static constexpr std::size_t count = first_step + most_steps * step_values;
+
+    [[nodiscard]] static constexpr std::size_t of_step(std::size_t step, std::size_t value) noexcept
+    {
+        return first_step + step * step_values + value;
+    }
+};
+
 // The chorus's settings (CHO-1, FX-4, FX-10).
 struct ChorusSetting {
     static constexpr std::size_t voices = 0; // a side: 0 is one of them

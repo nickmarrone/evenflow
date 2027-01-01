@@ -323,7 +323,7 @@ TEST_CASE("The presets that come with an effect are loaded and added, and stay a
               std::ranges::count_if(engine::effect_types(), [](const engine::EffectType& type) {
                   return !type.instrument && !type.notes;
               })));
-    CHECK(rig.presets.groups(PresetsModel::Of::midi_effects).front().name == "Note length");
+    CHECK(rig.presets.groups(PresetsModel::Of::midi_effects).front().name == "Note Length");
     REQUIRE(rig.presets.add_built_in(rig.target(), "delay", "Slapback") == "");
     const engine::DeviceId added = rig.chain.view().effects.back().id;
     CHECK(effect(added).values[engine::DelaySetting::left_time] == 95.0);

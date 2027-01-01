@@ -246,6 +246,7 @@ add_executable(evenflow_tests
     engine/groove_playback_test.cpp
     engine/groove_test.cpp
     engine/note_effects_test.cpp
+    engine/arpeggiator_test.cpp
     engine/midi_effect_document_test.cpp
     engine/midi_effect_playback_test.cpp
     engine/note_makers_test.cpp
