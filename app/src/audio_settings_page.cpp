@@ -51,6 +51,21 @@ std::optional<double> number_in(const juce::TextEditor& editor)
     return text.getDoubleValue();
 }
 
+// What a click on `button` does, done after the field that the click took the keys from has
+// taken what was typed: it hears by a message that they have left, which on a quick click comes
+// after the click, when its row may be gone.
+template <typename Act>
+std::function<void()> after_the_fields(juce::Button& button, Act act)
+{
+    return [safe = juce::Component::SafePointer<juce::Button>(&button), act = std::move(act)] {
+        juce::MessageManager::callAsync([safe, act]() mutable {
+            if (safe != nullptr) {
+                act();
+            }
+        });
+    };
+}
+
 } // namespace
 
 // The channel names and pairs of both directions, the CV outputs and the Hardware CV ins, edited in
@@ -194,7 +209,7 @@ private:
         toggle.setTitle(prefix + " " + juce::String(left + 1) + "+" + juce::String(left + 2)
                         + " stereo");
         toggle.setToggleState(paired, juce::dontSendNotification);
-        toggle.onClick = [this, &layout, &toggle, left] {
+        toggle.onClick = after_the_fields(toggle, [this, &layout, &toggle, left] {
             if (toggle.getToggleState()) {
                 std::string name;
                 for (int n = 1; name.empty() || !layout.make_pair(left, left + 1, name); ++n) {
@@ -209,8 +224,8 @@ private:
             }
             say_({});
             end_flows();
-            rebuild_soon();
-        };
+            rebuild();
+        });
         if (!paired) {
             return;
         }
@@ -245,7 +260,7 @@ private:
         toggle.setTitle(title + " CV");
         toggle.setTooltip(tooltip);
         toggle.setToggleState(layout.is_cv(channel), juce::dontSendNotification);
-        toggle.onClick = [this, &layout, &toggle, channel] {
+        toggle.onClick = after_the_fields(toggle, [this, &layout, &toggle, channel] {
             if (toggle.getToggleState()) {
                 layout.mark_cv(channel);
             } else {
@@ -253,8 +268,8 @@ private:
             }
             say_({});
             end_flows();
-            rebuild_soon();
-        };
+            rebuild();
+        });
     }
 
     // The voltage at its full scale (CV-2, CV-36).
@@ -710,10 +725,10 @@ private:
         make<juce::Label>(460, y, 30, juce::String(), "ms");
         auto& remove = make<juce::TextButton>(520, y, 80, "Remove");
         remove.setTitle("Remove " + title);
-        remove.onClick = [this, n] {
+        remove.onClick = after_the_fields(remove, [this, n] {
             draft_.outboards.erase(draft_.outboards.begin() + static_cast<std::ptrdiff_t>(n));
-            rebuild_soon();
-        };
+            rebuild();
+        });
         y += row_height + gap;
 
         using Outboard = AudioSettings::Outboard;
@@ -971,7 +986,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     addAndMakeVisible(channels_view_);
 
     apply_.setTooltip("Stops playback, then reopens the audio with these settings");
-    apply_.onClick = [this] {
+    apply_.onClick = after_the_fields(apply_, [this] {
         if (const auto problem = draft_.problem()) {
             set_note(juce::String("Cannot apply: ") + *problem);
             return;
@@ -979,7 +994,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
         set_note({});
         stop_calibrating();
         on_apply_(draft_);
-    };
+    });
     reset_.onClick = [this] { reset_to_defaults(); };
     addAndMakeVisible(apply_);
     addAndMakeVisible(reset_);

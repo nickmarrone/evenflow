@@ -564,6 +564,43 @@ TEST_CASE("The audio settings show what comes in, and an Outboard is made there"
     wait_off(app, in_time);
 }
 
+TEST_CASE("What is typed in the audio settings is taken before a click changes the rows",
+          "[ui][IO-8][UI-152][sound]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    app.wait_for(in_settings("In 1 level"));
+    app.click(in_settings("button:+ Outboard"));
+    app.click(in_settings("button:+ Outboard"));
+    app.wait_value(in_settings("editor:Outboard 2 name"), "Outboard 2");
+    // No Return: the name is taken when the keys leave the field, which the click makes them do.
+    app.click(in_settings("editor:Outboard 2 name"));
+    app.press("ctrl+a");
+    app.type("Tape");
+    app.click(in_settings("button:Remove Outboard 1"));
+    app.wait_gone(in_settings("editor:Outboard 2 name"));
+    app.wait_value(in_settings("editor:Outboard 1 name"), "Tape");
+    // The last one, with the keys in it.
+    app.click(in_settings("editor:Outboard 1 name"));
+    app.click(in_settings("button:Remove Outboard 1"));
+    app.wait_gone(in_settings("editor:Outboard 1 name"));
+
+    // CV stays off, though the keys were in the span that goes with it.
+    app.click(in_settings("In 1 CV"));
+    app.click(in_settings("In 1 span"));
+    app.click(in_settings("In 1 CV"));
+    app.wait_gone(in_settings("In 1 span"));
+    // What is typed is applied.
+    app.click(in_settings("In 1 name"));
+    app.press("ctrl+a");
+    app.type("Voice");
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    app.wait_value(in_settings("In 1 name"), "Voice");
+}
+
 TEST_CASE("What a cable brings back is measured, and an Outboard is heard over it",
           "[ui][UI-152][LAT-7][LAT-9][IO-8][sound]")
 {
