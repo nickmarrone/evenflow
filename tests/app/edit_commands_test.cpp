@@ -29,6 +29,7 @@ struct FakeWindow final : EditWindow {
     bool timeline = false;
     bool covered = false; // by the lower area
     bool clip_tab = false;
+    bool notes_in_sight = false;
     std::optional<ModulatorId> module;
     std::vector<std::string> asked;
     std::string said;
@@ -51,6 +52,12 @@ struct FakeWindow final : EditWindow {
         said = message;
     }
     void log(const std::string&) override { asked.emplace_back("log"); }
+    [[nodiscard]] bool notes_show() const override { return notes_in_sight; }
+    void show_notes(const NoteEditorModel::Result& done) override
+    {
+        said_by = Part::notes;
+        said = done.message;
+    }
     [[nodiscard]] bool can_crop_clip() const override { return clip_tab; }
     void crop_clip() override { asked.emplace_back("crop"); }
     [[nodiscard]] bool can_quantize_clip() const override { return clip_tab; }
@@ -67,7 +74,7 @@ struct Rig {
     ProjectModels models{session, engine, catalog, settings.path()};
     OpenProjectModels& open = models.open();
     FakeWindow window;
-    EditCommands edits{session, open, window};
+    EditCommands edits{session, open, models.notes, window};
     std::size_t row = open.grid.add_midi_track();
     TrackId keys = project().tracks().at(row).id;
     ClipId slot = project().create_midi_clip(keys, 0).id;
@@ -253,7 +260,7 @@ TEST_CASE("What is for clips or time of the Timeline is off without them", "[app
 TEST_CASE("Crop and Quantize are for the clip in the Clip tab too", "[app][UI-54]")
 {
     Rig rig;
-    rig.window.clicked = Part::other;
+    rig.window.clicked = Part::clip;
     CHECK_FALSE(rig.edits.can(Edit::crop));
     REQUIRE(rig.edits.perform(Edit::quantize)); // it can always be chosen, and says why not
     CHECK(rig.window.asked.empty());
@@ -263,4 +270,78 @@ TEST_CASE("Crop and Quantize are for the clip in the Clip tab too", "[app][UI-54
     REQUIRE(rig.edits.perform(Edit::crop));
     REQUIRE(rig.edits.perform(Edit::quantize));
     CHECK(rig.window.asked == std::vector<std::string>{"crop", "quantize"});
+}
+
+TEST_CASE("Notes are copied, cut, pasted and duplicated, and not their clip", "[app][NOTE-12][PRJ-42]")
+{
+    Rig rig;
+    const auto notes_of = [&rig](ClipId id) { return rig.project().find_clip(id)->midi->notes; };
+    const MidiNote first{.pitch = 60, .start = 0, .length = ticks_per_quarter_note};
+    const MidiNote other{.pitch = 64, .start = ticks_per_quarter_note,
+                         .length = ticks_per_quarter_note};
+    rig.project().set_midi_notes(rig.slot, {first, other});
+    rig.open.grid.select_slot(rig.row, 0);
+    NoteEditorModel& editor = rig.models.notes;
+    editor.set_size(1200, 240);
+    editor.refresh();
+    rig.window.clicked = Part::notes;
+    rig.window.notes_in_sight = true;
+
+    // With none selected it is never the clip that they are in.
+    for (const Edit edit : {Edit::copy, Edit::cut, Edit::duplicate, Edit::remove}) {
+        CHECK_FALSE(rig.edits.can(edit));
+        CHECK(rig.edits.perform(edit));
+    }
+    CHECK(rig.edits.pastes().empty());
+    CHECK(rig.window.asked.empty());
+    CHECK(notes_of(rig.slot).size() == 2);
+
+    (void)editor.select_next(editor.view().target, false);
+    REQUIRE(editor.selected_notes() == std::vector<MidiNote>{first});
+    REQUIRE(rig.edits.can(Edit::copy));
+    CHECK(rig.edits.perform(Edit::copy));
+    CHECK(rig.edits.pastes() == "Note");
+    (void)editor.select_all(editor.view().target);
+    REQUIRE(rig.edits.can(Edit::duplicate));
+    CHECK(rig.edits.perform(Edit::duplicate));
+    CHECK(notes_of(rig.slot).size() == 4);
+    CHECK(rig.edits.pastes() == "Note"); // as before
+    CHECK(rig.edits.perform(Edit::cut));
+    CHECK(notes_of(rig.slot).size() == 2);
+    CHECK(rig.edits.pastes() == "Notes");
+    CHECK(rig.session.editor().history().undo_name() == "Cut Notes");
+
+    // Into another clip, chosen in the Grid, at the place they had.
+    const ClipId second = rig.project().create_midi_clip(rig.keys, 1).id;
+    rig.open.grid.select_slot(rig.row, 1);
+    editor.refresh();
+    rig.window.clicked = Part::grid;
+    CHECK(rig.edits.perform(Edit::paste));
+    REQUIRE(notes_of(second).size() == 2);
+    CHECK(notes_of(second).front().start == 2 * ticks_per_quarter_note);
+    CHECK(rig.window.asked.empty());
+
+    // Out of sight they are not changed.
+    rig.window.notes_in_sight = false;
+    CHECK(rig.edits.perform(Edit::paste));
+    CHECK(rig.window.asked == std::vector<std::string>{"pasted"});
+    CHECK_FALSE(rig.window.said.empty());
+    CHECK(notes_of(second).size() == 2);
+}
+
+TEST_CASE("From the Clip tab a clip of the Timeline is duplicated, and not its track",
+          "[app][PRJ-42][UI-129]")
+{
+    Rig rig;
+    rig.on_the_timeline(Part::clip);
+    rig.open.grid.select_track(rig.row);
+    rig.open.timeline_editor.select(rig.clip);
+    const std::size_t tracks = rig.project().tracks().size();
+    CHECK(rig.edits.can(Edit::duplicate));
+    CHECK(rig.edits.perform(Edit::duplicate));
+    CHECK(rig.clips() == 2);
+    CHECK(rig.edits.can(Edit::remove));
+    CHECK(rig.edits.perform(Edit::remove));
+    CHECK(rig.clips() == 1);
+    CHECK(rig.project().tracks().size() == tracks);
 }

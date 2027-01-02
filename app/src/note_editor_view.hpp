@@ -4,6 +4,7 @@
 #include "choice_box.hpp"
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
+#include "region_handles.hpp"
 
 #include <evenflow/app/note_editor_model.hpp>
 
@@ -45,7 +46,7 @@ namespace evenflow::app {
 // only while it has the focus; the keys here are tried first). Keys that are
 // not used here, such as Space, go on to the window's key mappings.
 //
-// The model must outlive the view.
+// The models must outlive the view.
 class NoteEditorView final : public juce::Component,
                              public juce::SettableTooltipClient,
                              public PaintsParts,
@@ -55,7 +56,8 @@ public:
     static constexpr int toolbar_height = 30;
     static constexpr int ruler_height = 18;
 
-    explicit NoteEditorView(NoteEditorModel& model);
+    // `clips` has the start, the end and the loop of the clip, which are dragged over the notes.
+    NoteEditorView(NoteEditorModel& model, ClipModel& clips);
     // What is kept free under the notes, and how high the lane of the velocities under that is;
     // 0 for none.
     void set_under(int free, int velocities);
@@ -72,6 +74,8 @@ public:
 
     // Told what an edit said, when it was not done.
     std::function<void(std::string)> on_message;
+    // Adds Cut, Copy, Paste and Duplicate to the menu of the notes (NOTE-12).
+    std::function<void(juce::PopupMenu&)> on_edit_items;
 
     void resized() override;
     void paint(juce::Graphics& g) override;
@@ -90,6 +94,9 @@ public:
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
 private:
+    // Under the ruler (UI-172).
+    [[nodiscard]] juce::Rectangle<int> handles_area() const;
+    void place_handles();
     [[nodiscard]] juce::Rectangle<int> notes_area() const;
     [[nodiscard]] juce::Rectangle<int> lane_area() const;
     void paint_notes(juce::Graphics& g, juce::Rectangle<int> clip);
@@ -116,6 +123,8 @@ private:
     void update_toolbar();
 
     NoteEditorModel& model_;
+    ClipModel& clips_;
+    RegionHandles handles_;
     int free_ = 0;
     int lane_height_ = 0;
     juce::TextButton grid_button_;

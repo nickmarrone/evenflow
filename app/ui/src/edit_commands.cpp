@@ -36,6 +36,17 @@ bool EditCommands::grid_has_some() const
            || ((kind == Kind::clip || kind == Kind::scene) && !window_.timeline_chosen());
 }
 
+bool EditCommands::notes_selected() const
+{
+    return window_.part() == Part::notes && notes_.selected_count() > 0;
+}
+
+bool EditCommands::clip_of_timeline() const
+{
+    return window_.part() == Part::clip && window_.timeline_chosen()
+           && open_.timeline_editor.anything_selected();
+}
+
 std::vector<engine::TrackId> EditCommands::tracks() const
 {
     std::vector<engine::TrackId> tracks;
@@ -53,6 +64,8 @@ bool EditCommands::can_copy() const
     case Part::grid: return open_.grid.selection().kind == Kind::track || slot_selected();
     case Part::chain: return true; // it says what to select first
     case Part::modulation: return window_.module_selected().has_value();
+    case Part::notes: return notes_selected();
+    case Part::clip:
     case Part::other: break;
     }
     return false;
@@ -65,13 +78,16 @@ bool EditCommands::can(Edit edit) const
     const Part part = window_.part();
     switch (edit) {
     case Edit::copy: return can_copy();
-    case Edit::cut: return clips_selected() || slot_selected();
+    case Edit::cut: return clips_selected() || slot_selected() || notes_selected();
     case Edit::paste: return !pastes().empty();
     case Edit::duplicate:
+        if (part == Part::notes) {
+            return notes_selected();
+        }
         return grid_has_some() || part == Part::chain || part == Part::modulation
                || part == Part::clips;
     case Edit::remove:
-        if (part == Part::chain || part == Part::modulation) {
+        if (part == Part::chain || part == Part::modulation || part == Part::notes) {
             return can_copy();
         }
         return grid_has_some() || clips_selected()
@@ -83,7 +99,8 @@ bool EditCommands::can(Edit edit) const
     case Edit::take_tempo: return clips_selected();
     case Edit::dismiss_dropout_marks: return open_.timeline_editor.can_dismiss_gaps();
     case Edit::crop:
-        return time_selected() || (part == Part::other && window_.can_crop_clip());
+        return time_selected()
+               || ((part == Part::notes || part == Part::clip) && window_.can_crop_clip());
     case Edit::insert_time:
     case Edit::remove_time: return time_selected();
     case Edit::next_take:
@@ -108,7 +125,9 @@ bool EditCommands::perform(Edit edit)
     case Edit::cut: cut(); break;
     case Edit::paste: paste(); break;
     case Edit::duplicate:
-        if (part == Part::clips) {
+        if (part == Part::notes) {
+            window_.show_notes(notes_.duplicate_selected(notes_.view().target));
+        } else if (part == Part::clips || clip_of_timeline()) {
             say(timeline.duplicate());
         } else if (part == Part::chain || part == Part::modulation) {
             window_.duplicate(part);
@@ -119,9 +138,11 @@ bool EditCommands::perform(Edit edit)
     case Edit::remove:
         if (part == Part::chain || part == Part::modulation) {
             window_.remove(part);
+        } else if (part == Part::notes) {
+            window_.show_notes(notes_.delete_selected(notes_.view().target));
         } else if (part == Part::takes) {
             say(open_.takes.remove_selected());
-        } else if (part == Part::clips) {
+        } else if (part == Part::clips || clip_of_timeline()) {
             // Never the track under them, when no clip is selected.
             say(timeline.remove());
         } else {
@@ -205,6 +226,12 @@ void EditCommands::copy()
             say("A clip whose file is missing cannot be copied.");
         }
         break;
+    case Part::notes:
+        if (notes_selected()) {
+            open_.clipboard.copy_notes(notes_.selected_notes());
+        }
+        break;
+    case Part::clip:
     case Part::other: break;
     }
 }
@@ -212,6 +239,11 @@ void EditCommands::copy()
 void EditCommands::cut()
 {
     if (session_.edit_lock().holds_back()) {
+        return;
+    }
+    if (window_.part() == Part::notes) {
+        copy();
+        window_.show_notes(notes_.delete_selected(notes_.view().target, "Cut Notes"));
         return;
     }
     if (!slot_selected()) {
@@ -235,6 +267,11 @@ void EditCommands::paste()
     if (const CopiedClips* const clips = open_.clipboard.clips();
         clips != nullptr && window_.timeline_shows()) {
         say(open_.timeline_editor.paste(*clips));
+        return;
+    }
+    if (const auto* const notes = open_.clipboard.notes();
+        notes != nullptr && window_.notes_show()) {
+        window_.show_notes(notes_.paste(notes_.view().target, *notes));
         return;
     }
     std::string message;

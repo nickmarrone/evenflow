@@ -10,6 +10,7 @@
 #include "note_editor_view.hpp"
 #include "note_tabs.hpp"
 #include "painted_parts.hpp"
+#include "region_handles.hpp"
 #include "part_keys.hpp"
 #include "tab_head.hpp"
 #include "typing.hpp"
@@ -17,6 +18,7 @@
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/app/waveform_trace.hpp>
+#include <evenflow/app/waveform_zoom.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -53,6 +55,17 @@ public:
     ClipView(ClipView&&) = delete;
     ClipView& operator=(ClipView&&) = delete;
 
+    // Its notes: whether they are in sight, and whether a component is among them.
+    [[nodiscard]] bool shows_notes() const { return editor_.isShowing(); }
+    [[nodiscard]] bool within_notes(const juce::Component& other) const
+    {
+        return &editor_ == &other || editor_.isParentOf(&other);
+    }
+    void show_notes(const NoteEditorModel::Result& done) { editor_.show(done); }
+    void set_notes_edit_items(std::function<void(juce::PopupMenu&)> add)
+    {
+        editor_.on_edit_items = std::move(add);
+    }
     // Crop: to the part of the waveform or the notes that are selected (TED-8).
     [[nodiscard]] bool can_crop() const;
     void crop();
@@ -99,19 +112,41 @@ private:
         // With Shift the arrows select from the place chosen on, and Esc lets go of it.
         // Left and right choose a place, or the Anchor near it; with Alt they drag the
         // Anchor. Return plays from there, and Shift+F10 opens the menu.
+        // Ctrl with + and - zooms around the place chosen.
         bool keyPressed(const juce::KeyPress& key) override;
         [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
         std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+        // With Ctrl it zooms around the pointer, and else it scrolls what is zoomed (UI-171).
+        void mouseWheelMove(const juce::MouseEvent& event,
+                            const juce::MouseWheelDetails& wheel) override;
+        void mouseMove(const juce::MouseEvent& event) override;
+
+        [[nodiscard]] const WaveformZoom& zoom() const { return zoom_; }
+        void show_all() { zoomed(zoom_.show_all()); }
+        void scroll_by(int pixels) { zoomed(zoom_.scroll_by(pixels)); }
 
     private:
-        // Under the ruler and the strip that shows what loops.
+        // Under the ruler, the rows of the start, the end and the loop; and the waveform under
+        // those.
+        [[nodiscard]] juce::Rectangle<int> handles_area() const;
         [[nodiscard]] juce::Rectangle<int> wave_area() const;
+        // Shows it, if anything changed.
+        void zoomed(bool changed);
+        [[nodiscard]] juce::Rectangle<int> sight_area() const; // of the bar that says what is
+        // Where the line of a place is drawn: one at the very end is still in sight.
+        [[nodiscard]] int line_x(double position) const;
+        // For what snaps: beats, or the lines between them that the ruler has once it is zoomed.
+        [[nodiscard]] double ruled_width() const;
+        void drag_edge(const juce::MouseEvent& event);
         [[nodiscard]] int x_of(double position) const;
         [[nodiscard]] double position_of(int x) const;
         // The Anchor whose line is within a few pixels of `x`, if any.
         [[nodiscard]] std::optional<std::size_t> anchor_at(int x) const;
 
         ClipView& owner_;
+        WaveformZoom zoom_;
+        ClipModel::Target zoomed_of_;
+        RegionHandles handles_;
         std::vector<ClipModel::View::Anchor> anchors_;
 
         // The Anchor being dragged and what it was when the press began.

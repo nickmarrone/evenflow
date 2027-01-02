@@ -138,6 +138,7 @@ add_executable(evenflow_tests
     app/unsaved_changes_guard_test.cpp
     app/upkeep_test.cpp
     app/waveform_trace_test.cpp
+    app/waveform_zoom_test.cpp
     app/window_controls_test.cpp
     app/window_look_test.cpp
     engine/audio_file_test.cpp

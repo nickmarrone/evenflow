@@ -622,6 +622,74 @@ TEST_CASE("The waveform's ruler has bars, and beats where there is room", "[app]
     CHECK(rig.clips.ruler(rig.select_midi(), 800).empty());
 }
 
+TEST_CASE("Zoomed, the ruler has the part in sight, with lines between the beats",
+          "[app][UI-171][UI-172]")
+{
+    Rig rig;
+    const auto target = rig.select_audio(); // two bars
+    // The second quarter of the file, as wide as 800 points: a beat is 400 of them.
+    const auto marks = rig.clips.ruler(target, 3200, ClipModel::Part{0.25, 0.5});
+    REQUIRE(marks.size() == 8);
+    CHECK(marks[0].position == Approx(0.25));
+    CHECK(marks[0].label == "1.3");
+    CHECK_FALSE(marks[0].major);
+    CHECK(marks[1].position == Approx(0.25 + 0.125 / 4));
+    CHECK(marks[1].label.empty());
+    CHECK(marks[4].label == "1.4");
+    // What is dragged snaps to the same lines, and to beats while it is not zoomed.
+    CHECK(rig.clips.snap_step(target, 3200) == q / 4);
+    CHECK(rig.clips.snap_step(target, 1) == q);
+    CHECK(rig.clips.beat_near(target, 0.27) == Approx(0.25));
+    CHECK(rig.clips.beat_near(target, 0.27, 3200) == Approx(0.25 + 0.125 / 4));
+    CHECK(rig.clips.place_at(target, 0.25) == 2 * q);
+
+    (void)rig.clips.set_stretch(target, false); // four seconds
+    const auto seconds = rig.clips.ruler(target, 3200, ClipModel::Part{0.25, 0.5});
+    REQUIRE(seconds.size() == 10);
+    CHECK(seconds[0].label == "1 s");
+    CHECK(seconds[1].label == "1.1 s");
+    CHECK(rig.clips.snap_step(target, 3200) == 0);
+    CHECK(rig.clips.place_at(target, 0.25) == static_cast<std::int64_t>(file_frames / 4));
+}
+
+TEST_CASE("The start, the end and the loop are dragged, each as one undo step",
+          "[app][UI-172][AUD-40][AUD-41][MID-10]")
+{
+    Rig rig;
+    using clip_region::Edge;
+    const bool midi = GENERATE(false, true);
+    const auto target = midi ? rig.select_midi() : rig.select_audio();
+    const auto whole = rig.clips.region(target);
+    REQUIRE(whole);
+    const Tick u = whole->limit / 8; // a beat, or half of one
+    const std::size_t steps = rig.session.editor().history().position();
+
+    const auto drag = [&](Edge edge, std::initializer_list<Tick> to) {
+        const auto from = rig.clips.region(target);
+        const auto gesture = Gesture::start();
+        for (const Tick tick : to) {
+            CHECK(rig.clips.drag_edge(target, *from, edge, tick, u, gesture).empty());
+        }
+        return *rig.clips.region(target);
+    };
+    CHECK(drag(Edge::start, {2 * u, 4 * u, u}).start == u);
+    CHECK(rig.session.editor().history().position() == steps + 1);
+    CHECK(drag(Edge::end, {6 * u}).end_or_limit() == 6 * u);
+    CHECK(drag(Edge::loop_start, {2 * u}).loop_begin() == 2 * u);
+    CHECK(rig.clips.region(target)->loop_span() == 4 * u);
+    CHECK(drag(Edge::loop_end, {100 * u, 4 * u}).loop_span() == 2 * u);
+    CHECK(drag(Edge::loop, {3 * u}).loop_begin() == 3 * u);
+    CHECK(rig.clips.region(target)->loop_span() == 2 * u);
+    // Dragged over the loop and back, the start leaves it as it was.
+    const clip_region::Region before = *rig.clips.region(target);
+    CHECK(drag(Edge::start, {5 * u, u}) == before);
+
+    for (std::size_t n = rig.session.editor().history().position(); n > steps; --n) {
+        rig.session.editor().undo();
+    }
+    CHECK(*rig.clips.region(target) == *whole);
+}
+
 TEST_CASE("Where a clip plays is shown on its waveform", "[app][UI-85]")
 {
     Rig rig;

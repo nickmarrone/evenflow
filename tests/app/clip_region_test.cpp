@@ -291,3 +291,42 @@ TEST_CASE("A place in the song is written and read by the bars that it has there
     }
     CHECK_FALSE(region::parse_position("0.1", song));
 }
+
+TEST_CASE("An edge that is dragged goes as far as it can", "[app][UI-172][AUD-40][AUD-41]")
+{
+    using region::Edge;
+    const Region clip{.start = 100, .end = 900, .limit = 1000, .loop = true, .loop_start = 200,
+                        .loop_length = 400};
+    const auto at = [&](Edge edge, std::int64_t to) { return region::dragged(clip, edge, to, 50); };
+
+    CHECK(at(Edge::start, 150).start == 150);
+    CHECK(at(Edge::start, -20).start == 0);
+    CHECK(at(Edge::start, 2000).start == 850);
+    CHECK(at(Edge::end, 500).end == 500);
+    CHECK(at(Edge::end, 0).end == 150);
+    CHECK_FALSE(at(Edge::end, 5000).end.has_value()); // the material's
+
+    // The loop's other end stays where it is.
+    CHECK(at(Edge::loop_start, 300).loop_start == 300);
+    CHECK(at(Edge::loop_start, 300).loop_length == 300);
+    CHECK(at(Edge::loop_start, 0).loop_start == 100);
+    CHECK(at(Edge::loop_start, 0).loop_length == 500);
+    CHECK(at(Edge::loop_start, 800).loop_length == 50);
+    CHECK(at(Edge::loop_end, 300).loop_length == 100);
+    CHECK(at(Edge::loop_end, 5000).loop_length == 700);
+    CHECK(at(Edge::loop_end, 0).loop_length == 50);
+    CHECK(at(Edge::loop, 400).loop_start == 400);
+    CHECK(at(Edge::loop, 5000).loop_start == 500);
+    CHECK(at(Edge::loop, 0).loop_start == 100);
+    CHECK(at(Edge::loop, 5000).loop_length == 400);
+
+    for (const Edge edge : {Edge::start, Edge::end, Edge::loop_start, Edge::loop_end, Edge::loop}) {
+        for (std::int64_t to = -100; to <= 1100; to += 37) {
+            CHECK(region::valid(at(edge, to)));
+        }
+    }
+    // With less than that much of it there, nothing moves.
+    const Region narrow{.start = 10, .end = 20, .limit = 1000};
+    CHECK(region::dragged(narrow, Edge::start, 0, 50).start == 10);
+    CHECK(region::dragged(narrow, Edge::end, 500, 50).end == 500);
+}

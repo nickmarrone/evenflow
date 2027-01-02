@@ -28,7 +28,7 @@ namespace evenflow::app {
 class ChainModel;
 class ProjectSession;
 
-// Tracks, neighbouring devices of a chain, a Layer or a Modulator, as they were when they
+// Tracks, clips, notes, neighbouring devices of a chain, a Layer or a Modulator, as they were when they
 // were copied: what is pasted does not change with the original, nor go with it. Its ids
 // are only good in the Project they are from, so it lives no longer than that is open.
 //
@@ -46,6 +46,9 @@ public:
     void copy_clips(CopiedClips clips); // from Slots or the Timeline
     // Those, if they were copied last, for the Timeline to paste; paste() puts them into Slots.
     [[nodiscard]] const CopiedClips* clips() const noexcept;
+    void copy_notes(std::vector<engine::MidiNote> notes);
+    // Those, if they were copied last, for the note editor to paste (NOTE-12): paste() cannot.
+    [[nodiscard]] const std::vector<engine::MidiNote>* notes() const noexcept;
 
     // Calls `visit` with each audio file that Paste may need.
     void for_each_media_file(const std::function<void(const std::filesystem::path&)>& visit) const;
@@ -68,7 +71,9 @@ public:
 private:
     using Tracks = std::vector<engine::TrackId>;
     using Devices = std::vector<engine::DeviceId>;
-    using What = std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId, CopiedClips>;
+    using Notes = std::vector<engine::MidiNote>;
+    using What =
+        std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId, CopiedClips, Notes>;
     struct Held {
         // The whole Project as it was: its audio is shared.
         engine::Project from;

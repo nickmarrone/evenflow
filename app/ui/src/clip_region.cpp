@@ -149,6 +149,38 @@ Outcome set_loop_length(const Region& region, std::int64_t loop_length)
     return {next, {}};
 }
 
+Region dragged(Region region, Edge edge, std::int64_t to, std::int64_t least) noexcept
+{
+    const std::int64_t end = region.end_or_limit();
+    const std::int64_t loop_begin = region.loop_begin();
+    const std::int64_t loop_end = loop_begin + region.loop_span();
+    // Within both, of which the first may be the later one where there is less room than `least`.
+    const auto held = [to](std::int64_t low, std::int64_t high, std::int64_t now) {
+        return low > high ? now : std::clamp(to, low, high);
+    };
+    switch (edge) {
+    case Edge::start: region.start = held(0, end - least, region.start); break;
+    case Edge::end: {
+        const std::int64_t next = held(region.start + least, region.limit, end);
+        region.end = next == region.limit ? std::nullopt : std::optional(next);
+        break;
+    }
+    case Edge::loop_start:
+        region.loop_start = held(region.start, loop_end - least, loop_begin);
+        region.loop_length = loop_end - *region.loop_start;
+        break;
+    case Edge::loop_end:
+        region.loop_start = loop_begin;
+        region.loop_length = held(loop_begin + least, end, loop_end) - loop_begin;
+        break;
+    case Edge::loop:
+        region.loop_start = held(region.start, end - (loop_end - loop_begin), loop_begin);
+        region.loop_length = loop_end - loop_begin;
+        break;
+    }
+    return normalised(region);
+}
+
 Region whole(Region region) noexcept
 {
     region.start = 0;

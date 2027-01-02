@@ -189,6 +189,68 @@ TEST_CASE("Notes are moved and copied", "[ui][MID-23][MID-25][MID-26]")
     wait_notes(app, {"D#4 at 0.75: 100 for 0.25"});
 }
 
+TEST_CASE("The start, the end and the loop are dragged over the notes", "[ui][UI-172][MID-10]")
+{
+    AppWindow app;
+    make_clip(app);
+    const int beat = app.part(notes).width / 4;
+    const auto value = [](const std::string& field) {
+        return Path{"component:Clip", "editor:" + field};
+    };
+    app.drag(in_editor("handle:Start handle"), beat, 0);
+    app.wait_value(value("Start"), "1.2");
+    app.drag(in_editor("handle:End handle"), -beat, 0);
+    app.wait_value(value("End"), "1.4");
+    app.drag(in_editor("handle:Loop end handle"), -beat, 0);
+    app.wait_value(value("Loop length"), "1 beat");
+    app.drag(in_editor("handle:Loop handle"), beat, 0);
+    app.wait_value(value("Loop start"), "1.3");
+    app.keep_picture("notes-handles");
+    app.press("ctrl+z");
+    app.wait_value(value("Loop start"), "1.2");
+    app.drag(in_editor("handle:Loop start handle"), beat / 2, 0);
+    app.wait_value(value("Loop start"), "1.2.40320");
+}
+
+TEST_CASE("Notes are duplicated, cut and pasted, also into another clip", "[ui][NOTE-12][PRJ-42]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 0.1);
+    app.click_at(notes, at(app, "C4", 0.1));
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25 *"});
+
+    app.press("ctrl+d");
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 0.25: 100 for 0.25 *"});
+    app.pick_from_menu({"Edit", "Duplicate"});
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 0.25: 100 for 0.25",
+                     "C4 at 0.50: 100 for 0.25 *"});
+    app.press("ctrl+x");
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 0.25: 100 for 0.25"});
+    app.press("ctrl+v"); // where it was
+    wait_notes(app, {"C4 at 0.00: 100 for 0.25", "C4 at 0.25: 100 for 0.25",
+                     "C4 at 0.50: 100 for 0.25 *"});
+
+    // The same from the menu of the notes.
+    app.right_click(in_editor("note:C4 at 0.50"));
+    app.pick({"Copy"});
+    app.press("shift+f10");
+    app.pick({"Duplicate"});
+    app.wait_until("there are four", [&] { return all_notes(app).size() == 4; });
+    app.press("shift+f10");
+    app.pick({"Cut"});
+    app.wait_until("there are three", [&] { return all_notes(app).size() == 3; });
+    app.press("shift+f10");
+    app.pick({"Paste Note"});
+    app.wait_until("there are four again", [&] { return all_notes(app).size() == 4; });
+
+    // None of it was the clip, which has no neighbour yet.
+    app.click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_until("another clip is shown", [&] { return all_notes(app).empty(); });
+    app.press("ctrl+v"); // the Grid has the keys, and the editor shows the clip
+    wait_notes(app, {"C4 at 0.75: 100 for 0.25 *"});
+}
+
 TEST_CASE("Snapping is ignored for one drag, or switched off", "[ui][MID-26]")
 {
     AppWindow app;

@@ -22,13 +22,16 @@ Pitch goes up, time goes to the right, and the handles at the bottom are the vel
 | Select notes | Click one, drag a rectangle around several, or press Ctrl+A for all. Shift+click adds one or takes it away |
 | Select nothing | Press Escape |
 | Move notes | Drag them, or use the arrow keys: left and right by a grid step, up and down by a semitone, or by an octave with Shift |
-| Copy notes | Drag them while holding Ctrl |
+| Copy notes | Drag them while holding Ctrl, or press Ctrl+D to put a copy right behind them |
+| Take notes to another place or clip | Ctrl+C or Ctrl+X, then Ctrl+V. They go behind the notes that are selected. With none selected they go where they were, which puts them at the same place in another clip |
 | Make a note longer or shorter | Drag its left or right edge |
 | Change how hard notes are played | Drag a handle at the bottom, drag a note up or down with Shift+Alt, or type 1 to 127 in **Velocity**, over the notes, and press Return. This changes all the selected notes |
 | See other pitches or times | Turn the wheel, or Shift with the wheel |
 | Zoom | Ctrl with the wheel |
 
 **Grid step** sets the steps that notes snap to, from 1/1 to 1/64, straight or as triplets (`T`). It can also follow the zoom. **Snap** switches snapping on and off, and holding Alt ignores it for one drag. Escape during a drag puts everything back.
+
+The two flags over the notes are where the clip starts and ends, and the bar under them is what loops. Drag them to change that. To make a clip longer than it is, type its **End**.
 
 With **Preview** on, you hear notes as you add, click and move them.
 

@@ -11,7 +11,7 @@
 namespace evenflow::app {
 
 // A waveform overview reduced to one lowest and highest value for each column
-// of pixels, across the whole file (AUD-4). The overview fills in from the
+// of pixels, across the whole file or a part of it (AUD-4). The overview fills in from the
 // start while a background thread computes it, so the trace is updated in
 // steps: update() reads only the peaks that have become ready since the last
 // call and says which columns that changed, so the view repaints those and
@@ -35,8 +35,10 @@ public:
     };
 
     // Starts over for an overview of `peak_count` peaks in each of `channels`
-    // channels, shown `width` columns wide. Nothing is drawn until update().
-    void reset(std::size_t channels, std::size_t peak_count, std::size_t width);
+    // channels, shown `width` columns wide. Nothing is drawn until update(). Of the file it
+    // shows what is between two places, from 0 to 1.
+    void reset(std::size_t channels, std::size_t peak_count, std::size_t width, double from = 0.0,
+               double to = 1.0);
 
     // Takes the first `ready` peaks as they are, reading only those not read
     // already (the one column they may only partly fill is read again as it
@@ -47,6 +49,10 @@ public:
     std::optional<Columns> update(const engine::WaveformOverview& overview);
 
     [[nodiscard]] std::size_t width() const noexcept { return width_; }
+    [[nodiscard]] bool shows(double from, double to) const noexcept
+    {
+        return from == from_ && to == to_;
+    }
     // The columns, left to right; those from drawn() on have nothing yet.
     [[nodiscard]] const std::vector<engine::Peak>& columns() const noexcept { return columns_; }
     // How many columns, from the first, hold something: the finished ones and
@@ -60,12 +66,16 @@ public:
     [[nodiscard]] std::size_t end_peak(std::size_t column) const noexcept;
 
 private:
+    // Between which peaks a column begins.
+    [[nodiscard]] std::size_t edge_of(std::size_t column) const noexcept;
     [[nodiscard]] engine::Peak read_column(std::size_t column, std::size_t ready,
                                            const PeakAt& peak_at) const;
 
     std::size_t channels_ = 0;
     std::size_t peak_count_ = 0;
     std::size_t width_ = 0;
+    double from_ = 0.0;
+    double to_ = 1.0;
     std::vector<engine::Peak> columns_;
     // Columns whose every peak has been read, and the peaks read in all.
     std::size_t final_ = 0;

@@ -239,3 +239,60 @@ TEST_CASE("Notes are switched off and stay in the clip", "[engine][NOTE-3]")
     CHECK(valid_notes(off.notes));
     CHECK(switch_notes(off.notes, std::vector<std::size_t>{1}, false).notes == notes);
 }
+
+TEST_CASE("Notes are put behind others with all they have, and never behind the clip's end",
+          "[engine][NOTE-12]")
+{
+    MidiNote odd = note(quarter, quarter, 64, 90);
+    odd.chance = 40;
+    odd.velocity_spread = 12;
+    odd.repeats = 3;
+    odd.off = true;
+    const Notes others{note(quarter + sixteenth, sixteenth, 60), odd};
+
+    // The first of them in time is at the place, whichever it is in the list.
+    const auto put = put_notes(Notes{note(0)}, others, 2 * quarter, bar);
+    REQUIRE(put.notes.size() == 3);
+    odd.start = 2 * quarter;
+    CHECK(put.notes[0] == note(0));
+    CHECK(put.notes[1] == odd);
+    CHECK(put.notes[2] == note(2 * quarter + sixteenth, sixteenth, 60));
+    CHECK(put.chosen.size() == 2);
+
+    // One goes over the end and is shortened, the other would start behind it.
+    const auto late = put_notes({}, others, bar - sixteenth, bar);
+    odd.start = bar - sixteenth;
+    odd.length = sixteenth;
+    CHECK(late.notes == Notes{odd});
+    CHECK(late.chosen == Notes{odd});
+    CHECK(put_notes({}, others, bar, bar).chosen.empty());
+    CHECK(put_notes(others, {}, 0, bar).notes == others);
+}
+
+TEST_CASE("Notes that are put cut those of their pitch as a moved note does", "[engine][NOTE-12]")
+{
+    const Notes there{note(0, 2 * quarter), note(0, 2 * quarter, 72), note(2 * quarter)};
+    const auto put = put_notes(there, Notes{note(0, 2 * quarter)}, quarter, bar);
+    CHECK(put.notes
+          == Notes{note(0, quarter), note(0, 2 * quarter, 72), note(quarter, 2 * quarter)});
+    CHECK(valid_notes(put.notes));
+}
+
+TEST_CASE("The groups of notes that are put are others than those that are there",
+          "[engine][NOTE-12][NOTE-7]")
+{
+    const auto of = [](Tick start, std::uint16_t group) {
+        MidiNote made = note(start);
+        made.group = group;
+        return made;
+    };
+    const Notes there{of(0, 1), of(sixteenth, 1), of(2 * sixteenth, 3)};
+    const auto put = put_notes(there, Notes{of(0, 1), of(sixteenth, 1), of(2 * sixteenth, 3),
+                                            of(3 * sixteenth, 0)},
+                               quarter, bar);
+    REQUIRE(put.chosen.size() == 4);
+    CHECK(put.chosen[0].group == 2);
+    CHECK(put.chosen[1].group == 2);
+    CHECK(put.chosen[2].group == 4);
+    CHECK(put.chosen[3].group == 0);
+}

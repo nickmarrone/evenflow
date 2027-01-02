@@ -1431,7 +1431,79 @@ NoteEditorModel::Result NoteEditorModel::nudge(const Target& target, int steps, 
     }
 }
 
-NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
+std::vector<MidiNote> NoteEditorModel::selected_notes() const
+{
+    std::vector<MidiNote> notes;
+    if (const MidiClip* const clip = clip_now()) {
+        std::ranges::copy_if(clip->notes, std::back_inserter(notes),
+                             [this](const MidiNote& note) { return is_selected(note); });
+    }
+    return notes;
+}
+
+Tick NoteEditorModel::behind_selected(const MidiClip& clip) const
+{
+    const auto [from, to] = time_of(clip, worked_on(clip));
+    const Tick beat = view_.signature.ticks_per_beat();
+    const Tick unit = to - from > beat ? beat : std::min(grid_step(), beat);
+    return from + (to - from + unit - 1) / unit * unit;
+}
+
+NoteEditorModel::Result NoteEditorModel::put(const Target& target,
+                                             const std::vector<MidiNote>& notes, const char* step)
+{
+    const auto place = usable(target);
+    if (!place) {
+        return refused("That clip is no longer in the Project.");
+    }
+    if (notes.empty()) {
+        return {};
+    }
+    gesture_ = {};
+    try {
+        const MidiClip& clip = *place->clip;
+        const Tick at = selection_.empty() ? std::ranges::min(notes, {}, &MidiNote::start).start
+                                           : behind_selected(clip);
+        engine::ChangedNotes changed = engine::put_notes(clip.notes, notes, at, clip.length);
+        if (changed.chosen.empty()) {
+            return refused("There is no room for them before the clip's end.");
+        }
+        const std::size_t left_out = notes.size() - changed.chosen.size();
+        session_.editor().edit(step, [&] {
+            session_.project().set_midi_notes(target.clip, std::move(changed.notes));
+        });
+        std::vector<engine::NotePlacement> heard;
+        selection_.clear();
+        for (const MidiNote& note : changed.chosen) {
+            selection_.insert(key_of(note));
+            heard.push_back({.index = 0, .note = note});
+        }
+        audition(place->track, heard);
+        reveal(changed.chosen.front());
+        Result result = whole_area();
+        if (left_out > 0) {
+            result.message = left_out == 1 ? "1 note did not fit before the clip's end."
+                                           : std::to_string(left_out)
+                                                 + " notes did not fit before the clip's end.";
+        }
+        return result;
+    } catch (const std::exception&) {
+        return refused("That cannot be done to this clip.");
+    }
+}
+
+NoteEditorModel::Result NoteEditorModel::paste(const Target& target,
+                                               const std::vector<MidiNote>& notes)
+{
+    return put(target, notes, "Paste Notes");
+}
+
+NoteEditorModel::Result NoteEditorModel::duplicate_selected(const Target& target)
+{
+    return put(target, selected_notes(), "Duplicate Notes");
+}
+
+NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target, const char* step)
 {
     const auto place = usable(target);
     if (!place) {
@@ -1447,7 +1519,7 @@ NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
         if (indices.empty()) {
             return {};
         }
-        session_.editor().edit("Delete Notes", [&] {
+        session_.editor().edit(step, [&] {
             session_.project().remove_midi_notes(place->clip->id, indices);
         });
         selection_.clear();

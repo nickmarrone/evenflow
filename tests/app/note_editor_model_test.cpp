@@ -2298,3 +2298,74 @@ TEST_CASE("Notes to Clip puts what the MIDI effects make into the next Slot", "[
     CHECK(made->notes == std::vector<MidiNote>{note(60, 0, step_ticks / 2)});
     CHECK(rig.session.history().undo_name() == "Notes to Clip");
 }
+
+TEST_CASE("Notes are duplicated behind themselves, on the beat, as one step", "[app][NOTE-12]")
+{
+    Rig rig;
+    const auto starts = [&rig] {
+        std::vector<Tick> all;
+        for (const MidiNote& n : rig.clip().notes) {
+            all.push_back(n.start);
+        }
+        return all;
+    };
+    constexpr Tick sixteenth = quarter / 4;
+
+    SECTION("a short one by the steps it lasts")
+    {
+        rig.put_as_step({note(60, quarter, sixteenth - 10)});
+        rig.editor.set_grid({.division = 16, .triplet = false});
+        (void)rig.editor.select_all(rig.target());
+        CHECK(rig.editor.duplicate_selected(rig.target()).message.empty());
+        CHECK(rig.editor.duplicate_selected(rig.target()).message.empty());
+        CHECK(starts() == std::vector<Tick>{quarter, quarter + sixteenth, quarter + 2 * sixteenth});
+        CHECK(rig.editor.selected_notes().size() == 1);
+        rig.session.editor().undo();
+        rig.session.editor().undo();
+        CHECK(starts() == std::vector<Tick>{quarter});
+    }
+    SECTION("several by whole beats, so that a pattern goes on as it was")
+    {
+        rig.put_as_step({note(60, 0, sixteenth), note(62, quarter, sixteenth)});
+        (void)rig.editor.select_all(rig.target());
+        CHECK(rig.editor.duplicate_selected(rig.target()).message.empty());
+        CHECK(starts() == std::vector<Tick>{0, quarter, 2 * quarter, 3 * quarter});
+        // No room is left.
+        const auto full = rig.editor.duplicate_selected(rig.target());
+        CHECK(full.message == "There is no room for them before the clip's end.");
+        CHECK(rig.clip().notes.size() == 4);
+    }
+    SECTION("but for those that the clip has no room for")
+    {
+        rig.put_as_step({note(60, 0, quarter), note(62, quarter, quarter),
+                         note(64, 2 * quarter, quarter)});
+        (void)rig.editor.select_all(rig.target());
+        const auto most = rig.editor.duplicate_selected(rig.target());
+        CHECK(most.message == "2 notes did not fit before the clip's end.");
+        CHECK(most.dirty.has_value());
+        CHECK(starts() == std::vector<Tick>{0, quarter, 2 * quarter, 3 * quarter});
+    }
+}
+
+TEST_CASE("Notes are pasted where they were, or behind the selected ones", "[app][NOTE-12]")
+{
+    Rig rig;
+    rig.put_as_step({note(60, quarter, quarter), note(67, 2 * quarter, quarter, 30)});
+    (void)rig.editor.select_all(rig.target());
+    const std::vector<MidiNote> copied = rig.editor.selected_notes();
+    REQUIRE(copied == rig.clip().notes);
+    CHECK(rig.editor.delete_selected(rig.target(), "Cut Notes").message.empty());
+    REQUIRE(rig.clip().notes.empty());
+
+    CHECK(rig.editor.paste(rig.target(), copied).message.empty());
+    CHECK(rig.clip().notes == copied);
+    CHECK(rig.editor.selected_notes() == copied);
+
+    (void)rig.editor.clear_selection(rig.target());
+    (void)rig.editor.select_next(rig.target(), false);
+    REQUIRE(rig.editor.selected_notes() == std::vector{copied.front()});
+    CHECK(rig.editor.paste(rig.target(), copied).message.empty());
+    CHECK(rig.clip().notes
+          == std::vector{note(60, quarter, quarter), note(60, 2 * quarter, quarter),
+                         note(67, 2 * quarter, quarter, 30), note(67, 3 * quarter, quarter, 30)});
+}
