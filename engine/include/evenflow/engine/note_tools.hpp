@@ -104,6 +104,14 @@ struct HumanizeNotes {
 [[nodiscard]] ChangedNotes group_notes(std::span<const MidiNote> notes,
                                        std::span<const std::size_t> chosen, bool together);
 
+// Puts `others`, notes of any clip, among these, the first of them at `at` and the others as far
+// behind it as they were (NOTE-12). They cut what they come to as a note that is dragged does.
+// Each of their groups becomes one that is not among `notes`. Those that would start at
+// `length`, the end of the clip, or behind it are left out, and one that reaches over it is
+// shortened. `chosen` are those that were put.
+[[nodiscard]] ChangedNotes put_notes(std::span<const MidiNote> notes,
+                                     std::span<const MidiNote> others, Tick at, Tick length);
+
 // ---- Transforms (NOTE-5) ----------------------------------------------------------------
 //
 // Those that give notes another pitch cut what they come to as a note that is dragged does

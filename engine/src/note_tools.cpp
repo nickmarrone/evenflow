@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
-#include <limits>
+#include <map>
 #include <optional>
 #include <random>
 #include <set>
@@ -337,22 +337,64 @@ ChangedNotes set_repeats(std::span<const MidiNote> notes, std::span<const std::s
     });
 }
 
+namespace {
+
+// Groups that none of these notes is in, one after the other.
+class FreeGroups {
+public:
+    explicit FreeGroups(std::span<const MidiNote> notes)
+    {
+        for (const MidiNote& note : notes) {
+            taken_.insert(note.group);
+        }
+    }
+    [[nodiscard]] std::uint16_t take()
+    {
+        for (std::uint16_t group = 1; group != 0; ++group) {
+            if (taken_.insert(group).second) {
+                return group;
+            }
+        }
+        throw std::length_error("a clip has no more groups of notes");
+    }
+
+private:
+    std::set<std::uint16_t> taken_;
+};
+
+} // namespace
+
 ChangedNotes group_notes(std::span<const MidiNote> notes, std::span<const std::size_t> chosen,
                          bool together)
 {
-    std::uint16_t group = 0;
-    if (together) {
-        std::set<std::uint16_t> taken;
-        for (const MidiNote& note : notes) {
-            taken.insert(note.group);
-        }
-        for (group = 1; taken.contains(group); ++group) {
-            if (group == std::numeric_limits<std::uint16_t>::max()) {
-                throw std::length_error("group_notes: a clip has no more groups");
-            }
-        }
-    }
+    const std::uint16_t group = together ? FreeGroups(notes).take() : std::uint16_t{0};
     return with_each(notes, chosen, [group](MidiNote& note) { note.group = group; });
+}
+
+ChangedNotes put_notes(std::span<const MidiNote> notes, std::span<const MidiNote> others, Tick at,
+                       Tick length)
+{
+    ChangedNotes changed{.notes = {notes.begin(), notes.end()}, .chosen = {}};
+    if (others.empty()) {
+        return changed;
+    }
+    const Tick by = at - std::ranges::min(others, {}, &MidiNote::start).start;
+    FreeGroups free(notes);
+    std::map<std::uint16_t, std::uint16_t> groups{{0, 0}};
+    for (MidiNote note : others) {
+        note.start += by;
+        if (note.start >= length) {
+            continue;
+        }
+        note.length = std::min(note.length, length - note.start);
+        if (!groups.contains(note.group)) {
+            groups.emplace(note.group, free.take());
+        }
+        note.group = groups.at(note.group);
+        add_note(changed.notes, note);
+        changed.chosen.push_back(note);
+    }
+    return changed;
 }
 
 // ---- Transforms -------------------------------------------------------------------------
