@@ -1888,6 +1888,108 @@ std::string ChainModel::move_layer(const Target& target, engine::LayerId layer, 
     });
 }
 
+// ---- Names, and other chains ----------------------------------------------------
+
+std::string ChainModel::own_name(engine::DeviceId device) const
+{
+    const engine::Track* const track = session_.project().track_with(device);
+    return track != nullptr ? engine::own_name_of(*track->device(device)) : std::string();
+}
+
+std::string ChainModel::rename_device(const Target& target, engine::DeviceId device,
+                                      const std::string& name)
+{
+    return edit(target, "Rename Device", [&](const engine::Track& track) -> std::string {
+        if (track.device(device) == nullptr) {
+            return device_gone;
+        }
+        const auto first = name.find_first_not_of(" \t");
+        session_.project().rename_device(
+            device, first == std::string::npos
+                        ? std::string()
+                        : name.substr(first, name.find_last_not_of(" \t") - first + 1));
+        return {};
+    });
+}
+
+std::string ChainModel::move_refused(engine::DeviceId device, const Target& to) const
+{
+    const engine::Track* const from = session_.project().track_with(device);
+    const engine::Track* const track = find(to);
+    if (from == nullptr) {
+        return device_gone;
+    }
+    if (track == nullptr) {
+        return track_gone;
+    }
+    const engine::Device& moved = *from->device(device);
+    if (to.layer != engine::LayerId{}) {
+        const std::vector<PathPart> path = path_in(*track, to.layer);
+        if (path.empty()) {
+            return layer_gone;
+        }
+        if (std::ranges::any_of(path, [device](const PathPart& part) {
+                return part.first->id == device;
+            })) {
+            return "A Stack does not go into itself.";
+        }
+    }
+    if (std::ranges::count(chain_of(*track, to.layer), device, engine::id_of) > 0) {
+        return "It is in that chain already.";
+    }
+    if (engine::takes_instrument_position(moved)) {
+        return instrument_refused(*track, to.layer);
+    }
+    if (engine::is_midi_effect(moved)) {
+        return midi_effects_refused(*track, to.layer);
+    }
+    if (engine::is_audio_effect(moved)) {
+        return to.layer != engine::LayerId{} ? std::string() : effects_refused(*track);
+    }
+    return track->kind == engine::TrackKind::audio || track->kind == engine::TrackKind::midi
+               ? std::string()
+               : "A device that sends CV goes on an Audio or a MIDI Track.";
+}
+
+std::string ChainModel::move_device(engine::DeviceId device, const Target& to)
+{
+    return edit(to, "Move Device", [&](const engine::Track&) -> std::string {
+        if (std::string refused = move_refused(device, to); !refused.empty()) {
+            return refused;
+        }
+        session_.project().move_device_to(
+            device, to.track,
+            to.layer != engine::LayerId{} ? std::optional(to.layer) : std::nullopt, std::nullopt);
+        return {};
+    });
+}
+
+std::vector<ChainModel::Elsewhere> ChainModel::elsewhere_for(engine::DeviceId device) const
+{
+    std::vector<Elsewhere> all;
+    const auto offer = [&](const engine::Track& track, engine::LayerId layer, std::string name) {
+        const Target to{.project = session_.generation(), .track = track.id, .layer = layer};
+        if (move_refused(device, to).empty()) {
+            all.push_back({to, std::move(name)});
+        }
+    };
+    const auto look = [&](const engine::Track& track, const std::string& name) {
+        offer(track, {}, name);
+        engine::for_each_device(track.devices, [&](const engine::Device& each) {
+            if (const auto* const stack = std::get_if<engine::StackDevice>(&each)) {
+                for (const engine::Layer& layer : stack->layers) {
+                    offer(track, layer.id, name + ", " + stack->name + ": " + layer.name);
+                }
+            }
+        });
+    };
+    for (const engine::Track& track : session_.project().tracks()) {
+        look(track, track.name);
+    }
+    look(session_.project().main(), "Main");
+    return all;
+}
+
 std::string ChainModel::rename_layer(const Target& target, engine::LayerId layer,
                                      const std::string& name)
 {

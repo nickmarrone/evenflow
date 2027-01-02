@@ -92,6 +92,10 @@ public:
     // this.
     void show_freezing(FreezeModel& freezing) { freezing_ = &freezing; }
 
+    // A card is dragged out of the chain, to another track, dropped there, or is back.
+    enum class DragAway { over, drop, back };
+    std::function<void(engine::DeviceId, juce::Point<int> screen, DragAway)> on_drag_away;
+
 private:
     void timerCallback() override;
     void handleAsyncUpdate() override;

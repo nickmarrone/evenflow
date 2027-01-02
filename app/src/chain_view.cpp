@@ -5,6 +5,7 @@
 #include "mapping_list.hpp"
 #include "midi_effect_pictures.hpp"
 #include "one_off.hpp"
+#include "name_dialog.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -375,6 +376,34 @@ protected:
                              self->done(action(*self));
                          }
                      });
+    }
+    // To another chain, and another name (TRK-40, DEV-9).
+    template <class Box> static void add_moves(Box& box, juce::PopupMenu& menu)
+    {
+        juce::PopupMenu places;
+        for (const ChainModel::Elsewhere& each : box.model().elsewhere_for(box.device())) {
+            add_action(box, places, utf8(each.name), true, [to = each.target](Box& moved) {
+                return moved.model().move_device(moved.device(), to);
+            });
+        }
+        menu.addSubMenu("Move to", places, places.getNumItems() > 0);
+        menu.addItem("Rename...", [self = juce::Component::SafePointer<Box>(&box)] {
+            if (self == nullptr) {
+                return;
+            }
+            ask_name(*self,
+                     {.title = "Rename Device",
+                      .message = "What the device is called, or nothing for what it is:",
+                      .field = "Device name",
+                      .button = "Rename",
+                      .now = utf8(self->model().own_name(self->device()))},
+                     [self](const std::string& name) {
+                         if (self != nullptr) {
+                             self->done(self->model().rename_device(self->target_, self->device(),
+                                                                    name));
+                         }
+                     });
+        });
     }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
     void tune_voices()
@@ -2464,7 +2493,10 @@ public:
         const bool changed = std::exchange(has_outputs_, outputs->count > 0) != has_outputs_;
         const juce::String text = status != nullptr ? juce::String(status->text) : juce::String();
         // The status says after the name, in brackets, why it cannot play.
-        name_ = text.upToFirstOccurrenceOf(" (", false, false).toStdString();
+        name_ = model().own_name(device_);
+        if (name_.empty()) {
+            name_ = text.upToFirstOccurrenceOf(" (", false, false).toStdString();
+        }
         trouble_ = status != nullptr && needs_attention(*status)
                        ? text.fromFirstOccurrenceOf(" (", false, false).upToLastOccurrenceOf(")", false, false)
                        : juce::String();
@@ -2553,7 +2585,7 @@ protected:
     // Its head, or all of it while it is folded.
     [[nodiscard]] bool can_be_dragged_at(int y) const override
     {
-        return !instrument_ && (folded_ || y < card_head_height);
+        return folded_ || y < card_head_height;
     }
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
@@ -2708,6 +2740,7 @@ private:
                     return std::string();
                 });
         }
+        add_moves(*this, menu);
         add("Remove", true, [](DeviceBox& box) {
             return box.instrument_ ? box.model().remove_instrument(box.target_)
                                    : box.model().remove_effect(box.target_, box.device_);
@@ -2762,13 +2795,13 @@ class CvBox : public Card {
 public:
     CvBox(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
           const juce::String& name)
-        : Card(owner, target), device_(device), face_(name), name_(name)
+        : Card(owner, target), device_(device), face_(name), kind_name_(name), name_(name)
     {
         face_.setInterceptsMouseClicks(false, true);
         face_.show_switch(false);
         face_.on_fold = [this] { fold(key_of(device_), !folded_); };
         addAndMakeVisible(face_);
-        add_button(menu_, "Removes the device", "Device menu");
+        add_button(menu_, "Moves, renames and removes the device", "Device menu");
         menu_.onClick = [this] { show_menu(); };
         set_caption(name, false);
     }
@@ -2804,6 +2837,12 @@ public:
     {
         folded_ = is_folded(key_of(device_));
         face_.show_folded(folded_);
+        const juce::String own = utf8(model().own_name(device_));
+        if (const juce::String& name = own.isNotEmpty() ? own : kind_name_; name != name_) {
+            name_ = name;
+            face_.show_name(name_);
+            set_caption(name_, caption_warns());
+        }
         follow(view);
     }
 
@@ -2825,6 +2864,10 @@ protected:
     {
         return folded_ ? getLocalBounds().withTrimmedTop(62)
                        : juce::Rectangle<int>(12, 0, name_width(), card_head_height);
+    }
+    [[nodiscard]] bool can_be_dragged_at(int y) const override
+    {
+        return folded_ || y < card_head_height;
     }
 
     void add_row(juce::Component& row)
@@ -2854,6 +2897,7 @@ private:
     {
         juce::PopupMenu menu;
         const juce::Component::SafePointer<CvBox> self(this);
+        add_moves(*this, menu);
         menu.addItem("Remove", [self] {
             if (self != nullptr) {
                 self->done(self->remove());
@@ -2864,6 +2908,7 @@ private:
 
     engine::DeviceId device_;
     DeviceCard face_;
+    juce::String kind_name_;
     juce::String name_;
     juce::TextButton menu_{"..."};
     std::vector<std::unique_ptr<NamedRow>> named_;
@@ -3588,7 +3633,7 @@ protected:
     }
     [[nodiscard]] bool can_be_dragged_at(int y) const override
     {
-        return !instrument_ && (folded_ || y < card_head_height);
+        return folded_ || y < card_head_height;
     }
 
 private:
@@ -3626,6 +3671,7 @@ private:
                 return box.model().duplicate_stack(box.target_, box.device_);
             });
         }
+        add_moves(*this, menu);
         add("Remove", true, [](StackBox& box) {
             return box.instrument_ ? box.model().remove_instrument_stack(box.target_)
                                    : box.model().remove_effect(box.target_, box.device_);
@@ -4268,10 +4314,18 @@ juce::Component& ChainView::tools()
 void ChainView::drag_device(const ChainModel::Target& target, engine::DeviceId device,
                             juce::Point<int> at, bool dropped)
 {
+    const bool away = !getScreenBounds().contains(at);
+    if (on_drag_away) {
+        on_drag_away(device, at, !away ? DragAway::back : dropped ? DragAway::drop : DragAway::over);
+    }
+    // An Instrument and what sends CV have no other place in their own chain.
     const auto among = std::ranges::find(view_.effects, device, &ChainModel::EffectView::id);
-    const bool notes = among - view_.effects.begin() < std::ssize(view_.effects)
-                       && static_cast<std::size_t>(among - view_.effects.begin())
-                              < view_.midi_effects;
+    if (away || among == view_.effects.end()) {
+        strip_->end_drop();
+        return;
+    }
+    const bool notes =
+        static_cast<std::size_t>(among - view_.effects.begin()) < view_.midi_effects;
     const std::size_t place = strip_->drop_place(strip_->getLocalPoint(nullptr, at), device)
                               + (notes ? 0 : view_.midi_effects);
     if (dropped) {

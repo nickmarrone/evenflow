@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/hardware_cables.hpp>
+#include <evenflow/app/find.hpp>
 
 #include <algorithm>
 #include <optional>
@@ -115,7 +116,7 @@ std::string shared_cables(const engine::Project& project, const engine::Engine& 
     for_each_other_hardware(
         project, device.id, [&](const engine::EffectDevice& other, const engine::Track& track) {
             const std::string by =
-                std::string(engine::effect_type(other.effect).name) + " on " + track.name;
+                device_name(engine::Device(other)) + " on " + track.name;
             if (!port_told && device.cables.midi_port
                 && other.cables.midi_port == device.cables.midi_port
                 && other.cables.channel == device.cables.channel) {

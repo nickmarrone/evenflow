@@ -1522,6 +1522,37 @@ TEST_CASE("A card is dragged by its head, and copied from its menu", "[ui][UI-82
     app.wait_value({"Chain", "component:Effect 3", "Caption"}, "Delay");
 }
 
+TEST_CASE("A card is renamed, and goes to another track by its menu and by the mouse",
+          "[ui][DEV-9][TRK-40][UI-82]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "+ Track"});
+    app.pick({"Add Audio Track"});
+    app.wait_for({"Grid", "track:Audio 2"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Utility"});
+    const Path caption{"Chain", "component:Effect 1", "Caption"};
+    app.wait_value(caption, "Utility");
+    pick_from_card(app, "Effect 1", "Rename...");
+    app.wait_for({"dialog:Rename Device", "Device name"});
+    app.enter({"dialog:Rename Device", "Device name"}, "Warmth");
+    app.wait_value(caption, "Warmth");
+    app.keep_picture("device-renamed");
+
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Move to", "Main"});
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.press("ctrl+z");
+    app.wait_value(caption, "Warmth");
+
+    app.drag_to(caption, {"Grid", "track:Audio 2"});
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.click({"Grid", "track:Audio 2"});
+    app.wait_value(caption, "Warmth");
+}
+
 TEST_CASE("Effect Stacks are added, opened, layered and left",
           "[ui][STK-1][STK-5][UI-32][UI-84]")
 {

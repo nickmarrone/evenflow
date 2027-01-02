@@ -138,6 +138,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 |---|---|
 | TRK-1 | `app/chain_devices_test.cpp`, `app/chain_model_test.cpp`, `engine/devices_test.cpp` |
 | TRK-2 | `app/chain_model_test.cpp`, `engine/devices_test.cpp`, `plugins/plugin_loading_test.cpp` |
+| TRK-40 | `engine/devices_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | TRK-3 | `app/chain_model_test.cpp`, `plugins/latency_compensation_test.cpp`, `plugins/plugin_loading_test.cpp` |
 | TRK-4 | `engine/clip_playback_test.cpp`, `engine/mixer_playback_test.cpp` |
 | TRK-10 | `app/audio_settings_test.cpp`, `app/chain_devices_test.cpp`, `engine/live_midi_input_test.cpp` |

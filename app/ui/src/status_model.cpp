@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/status_model.hpp>
+#include <evenflow/app/find.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -56,15 +57,13 @@ const engine::Track* find_track(const engine::Project& project, std::int64_t num
 }
 
 // What a Device that makes or changes sound is called; empty for any other.
-std::string device_name(const engine::Track& track, engine::DeviceId device)
+std::string sounding_name(const engine::Track& track, engine::DeviceId device)
 {
-    if (const auto* const plugin = track.device<engine::PluginDevice>(device)) {
-        return plugin->name;
-    }
-    if (const auto* const effect = track.device<engine::EffectDevice>(device)) {
-        return std::string(engine::effect_type(effect->effect).name);
-    }
-    return {};
+    const engine::Device* const found = track.device(device);
+    const bool sounds = found != nullptr
+                        && (std::holds_alternative<engine::PluginDevice>(*found)
+                            || std::holds_alternative<engine::EffectDevice>(*found));
+    return sounds ? device_name(*found) : std::string();
 }
 
 } // namespace
@@ -141,7 +140,7 @@ std::string StatusModel::describe(const engine::Problem& problem, const engine::
     if (problem.kind == engine::ProblemKind::broken_device) {
         const engine::DeviceId device{problem.subject};
         const engine::Track* const track = project.track_with(device);
-        const std::string name = track != nullptr ? device_name(*track, device) : std::string{};
+        const std::string name = track != nullptr ? sounding_name(*track, device) : std::string{};
         if (!name.empty()) {
             return name + " on " + track->name
                    + " put out a broken signal: it was silenced and reset";
@@ -261,7 +260,7 @@ void StatusModel::sync_crashed_plugins(const engine::PluginHost& host, const eng
         const engine::Track* const track = project.track_with(crashed.front());
         if (const auto* const plugin =
                 track != nullptr ? track->device<engine::PluginDevice>(crashed.front()) : nullptr) {
-            name = plugin->name;
+            name = plugin->own_name.empty() ? plugin->name : plugin->own_name;
         }
         message = name + " " + why + ": it is silent until it is reloaded";
     }

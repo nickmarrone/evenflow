@@ -113,6 +113,7 @@ public:
     }
 
     void text(std::string_view, const std::string&) const {}
+    void own_name(std::string_view, const std::string&) const {}
     void parameters(std::string_view key, const std::vector<std::uint32_t>& ids,
                     std::size_t most) const
     {

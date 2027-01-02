@@ -489,6 +489,7 @@ says "None:" and why.
 | `Show Automation of <parameter>` in the menu of a plugin | The parameter last moved in a plugin's window has its lane opened from the card |
 | An Instrument's and an Effect's `A` and `B` (`State A`, `State B`), and `Copy to the other state` in its menu | A device is switched between its states A and B, which are made the same |
 | An Effect's round switch (`Power`), and `Move left`, `Move right`, `Remove` in its menu (`Device menu`); its `Caption` and `State` | Effects are added, moved, switched off and removed |
+| `Move to` and `Rename...` in the menu of a card (`Device menu`), and a card dragged by its `Caption` onto a track; the window `Rename Device` with its `Device name` | A card is renamed, and goes to another track by its menu and by the mouse |
 | `Duplicate` in a card's menu; a card is dragged by its head | A card is dragged by its head, and copied from its menu |
 | The `Picture` of the EQ, the Filter, the Delay and the Reverb | A card has its picture when the area is tall enough |
 | A card is folded and opened (`Fold`, `Open`) | Cards are folded, and eight of them fit beside each other |

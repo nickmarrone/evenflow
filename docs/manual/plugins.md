@@ -19,6 +19,8 @@ Click a track's name, and the tab **Chain** in the lower area shows its chain: t
 
 - Click **+ Device** to add one: an Instrument on a MIDI Track, one of [Evenflow's own effects](effects.md), a plugin, a [Stack](stacks.md), a [CV level or a clock](cv-and-sync.md). On the Instrument's card, **Replace...** puts another one in its place.
 - Drag a card by its head to move an effect. The menu **...** on the card also has **Move left** and **Move right**, **Duplicate** and **Remove**.
+- Drag the card onto another track to move the device there, or choose the track, Main or a Layer under **Move to** in its menu. What is mapped to the device stays mapped.
+- **Rename...** in the menu gives the device a name of your own. Leave it empty to go back to what it is.
 - The round switch switches a device off without removing it. An effect that is off lets the sound through.
 - The arrows at the right of the head fold a card to a narrow strip, which has its name, its switch and its level.
 - **Editor** opens the plugin's own window.

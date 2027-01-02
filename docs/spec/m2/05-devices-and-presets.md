@@ -18,6 +18,7 @@
 - **DEV-7** Evenflow comes with a few presets of its own for each built-in effect, made for it *(proposed)*. They cannot be overwritten.
   - *Detail (proposed).* They are part of the program and are listed apart from the user's, under *Evenflow*. One loaded or added leaves Mix as it is, or as it is in a new effect, since how much is wanted goes by whether the effect is on a Return ([FX-4](06-effects.md)).
 - **DEV-8** A preset made by a newer Evenflow is refused with a clear message; one made by an older version opens ([PRJ-2](../m1/08-project.md)).
+- **DEV-9** The user can give every Device a name of their own, which is then shown wherever the Device is named. Without one it is called what it is, and a Stack what it was called at first. The finder finds it by what it is as well. The name is saved with the Project and copied with the Device, and is not in a preset *(proposed)*.
 
 ## A plugin's panel
 

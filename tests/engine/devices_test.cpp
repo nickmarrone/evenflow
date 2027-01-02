@@ -32,7 +32,8 @@ namespace {
 // A Device of each kind with no setting at its default.
 PluginDevice example(std::type_identity<PluginDevice>)
 {
-    return {.role = PluginRole::effect,
+    return {.own_name = "Long echo",
+            .role = PluginRole::effect,
             .format = PluginFormat::vst3,
             .plugin_id = "org.example.delay",
             .name = "A long enough name to be kept outside the string",
@@ -41,7 +42,8 @@ PluginDevice example(std::type_identity<PluginDevice>)
 
 PitchGateDevice example(std::type_identity<PitchGateDevice>)
 {
-    return {.voices = {{.pitch = "Pitch", .gate = "Gate", .velocity = "Velocity"},
+    return {.own_name = "The modular",
+            .voices = {{.pitch = "Pitch", .gate = "Gate", .velocity = "Velocity"},
                        {.pitch = "Pitch 2", .gate = "Gate 2"}},
             .allocation = evenflow::engine::VoiceAllocation::reuse,
             .reference_note = 48,
@@ -55,7 +57,7 @@ PitchGateDevice example(std::type_identity<PitchGateDevice>)
 
 CvLevelDevice example(std::type_identity<CvLevelDevice>)
 {
-    return {.output = "Pitch", .level_volts = -2.25};
+    return {.own_name = "Slide", .output = "Pitch", .level_volts = -2.25};
 }
 
 ClockDevice example(std::type_identity<ClockDevice>)
@@ -209,6 +211,161 @@ TEST_CASE("The Device in the Instrument position is first in the chain and stays
     CHECK(order() == std::vector{clock, level});
 }
 
+TEST_CASE("A Device moves to another track with all that is mapped to it", "[engine][TRK-40]")
+{
+    Project project = empty_project();
+    const TrackId from = project.add_audio_track("From");
+    const TrackId to = project.add_audio_track("To");
+    const TrackId notes = project.add_midi_track("Notes");
+    const DeviceId first = project.add_device(to, CvLevelDevice{});
+    const DeviceId last = project.add_device(to, EffectDevice{});
+    const DeviceId moved = project.add_device(from, EffectDevice{});
+    const EffectSettingDestination width{moved, UtilitySetting::width};
+    (void)project.add_offset(ModuleOutput(project.add_lfo()), width, 0.5);
+    const auto amounts = project.amounts();
+    (void)project.add_controller_mapping({.port = "Desk", .destination = width});
+    (void)project.add_switch_mapping(
+        {.port = "Desk", .target = {.kind = SwitchTarget::Kind::device, .device = moved}});
+    const auto order = [&](TrackId track) {
+        std::vector<DeviceId> ids;
+        for (const Device& device : project.track(track).devices) {
+            ids.push_back(id_of(device));
+        }
+        return ids;
+    };
+    const Device before = *project.track(from).device(moved);
+
+    project.move_device_to(moved, to, std::nullopt, first);
+    CHECK(order(from).empty());
+    CHECK(order(to) == std::vector{first, moved, last});
+    CHECK(*project.track(to).device(moved) == before);
+    CHECK(project.amounts() == amounts);
+    CHECK(project.controller_mappings().size() == 1);
+    CHECK(project.switch_mappings().size() == 1);
+    const Project opened =
+        read_project_document(project_document(project), std::filesystem::temp_directory_path());
+    CHECK(opened.amounts() == project.amounts());
+
+    project.move_device_to(moved, main_track, std::nullopt, std::nullopt);
+    CHECK(project.main().device(moved) != nullptr);
+    CHECK(project.amounts() == amounts);
+
+    // What cannot be changes nothing.
+    const DeviceId synth = project.add_device(
+        notes, PluginDevice{.role = PluginRole::instrument, .plugin_id = "org.example.synth"});
+    CHECK_THROWS_AS(project.move_device_to(synth, to, std::nullopt, std::nullopt),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.move_device_to(first, main_track, std::nullopt, std::nullopt),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.move_device_to(moved, to, std::nullopt, synth), std::out_of_range);
+    CHECK_THROWS_AS(project.move_device_to(DeviceId{999}, to, std::nullopt, std::nullopt),
+                    std::out_of_range);
+    CHECK(order(to) == std::vector{first, last});
+    CHECK(order(notes) == std::vector{synth});
+
+    // An Instrument takes the place of the one there.
+    const TrackId more = project.add_midi_track("More notes");
+    (void)project.add_device(more, PitchGateDevice{});
+    project.move_device_to(synth, more, std::nullopt, std::nullopt);
+    CHECK(order(notes).empty());
+    CHECK(order(more) == std::vector{synth});
+}
+
+TEST_CASE("The automation of a Device that moves goes along, but not that in clips",
+          "[engine][TRK-40][AUT-20][CLA-1]")
+{
+    Project project = empty_project();
+    const TrackId from = project.add_midi_track("From");
+    const TrackId to = project.add_midi_track("To");
+    const auto synth = PluginDevice{.role = PluginRole::instrument,
+                                    .plugin_id = "org.example.synth"};
+    (void)project.add_device(from, synth);
+    (void)project.add_device(to, synth);
+    const DeviceId moved = project.add_device(from, EffectDevice{});
+    const EffectSettingDestination width{moved, UtilitySetting::width};
+    const AutomationPoints points{{.tick = 0, .value = 20.0}, {.tick = 960, .value = 80.0}};
+    project.set_automation(width, points);
+    const ClipId clip = project.create_midi_clip(from, 0).id;
+    project.set_clip_automation(clip, width, points);
+    project.set_clip_automation(clip, TrackPanDestination{from},
+                                {{.tick = 0, .value = 0.5}});
+
+    project.move_device_to(moved, to, std::nullopt, std::nullopt);
+    REQUIRE(project.lane(width) != nullptr);
+    CHECK(project.lane(width)->points() == points);
+    REQUIRE(project.clip_automation(clip).size() == 1);
+    CHECK(project.clip_automation(clip)[0].curve.destination
+          == ModulationDestination(TrackPanDestination{from}));
+    // Else it could not be opened again.
+    CHECK_NOTHROW(read_project_document(project_document(project),
+                                        std::filesystem::temp_directory_path()));
+}
+
+TEST_CASE("A Stack moves with what it holds, into a Layer too but not its own",
+          "[engine][TRK-40][STK-2][VOX-2]")
+{
+    Project project = empty_project();
+    const TrackId from = project.add_midi_track("From");
+    const TrackId to = project.add_midi_track("To");
+    (void)project.add_device(
+        from, PluginDevice{.role = PluginRole::instrument, .plugin_id = "org.example.synth"});
+    (void)project.add_device(
+        to, PluginDevice{.role = PluginRole::instrument, .plugin_id = "org.example.synth"});
+    const DeviceId one = project.add_device(from, EffectDevice{});
+    const DeviceId two = project.add_device(from, EffectDevice{});
+    const DeviceId inner = project.stack_devices(from, one, one);
+    const DeviceId outer = project.stack_devices(from, two, two);
+    const auto layer_of = [&](TrackId track, DeviceId stack) {
+        return project.track(track).device<StackDevice>(stack)->layers.front().id;
+    };
+    const ModulatorId envelope = project.add_envelope(ModulatorOwner(inner));
+    const auto heard = [&] {
+        std::vector<TrackId> tracks;
+        for (const ModulationSource& source : project.gates_into(envelope)) {
+            if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+                tracks.push_back(note->track);
+            }
+        }
+        return tracks;
+    };
+    REQUIRE(heard() == std::vector{from});
+
+    // The Stack it goes into stands behind it.
+    project.move_device_to(inner, from, layer_of(from, outer), std::nullopt);
+    CHECK(project.track(from).devices.size() == 2);
+    CHECK(heard() == std::vector{from});
+    CHECK_THROWS_AS(
+        project.move_device_to(outer, from, layer_of(from, inner), std::nullopt),
+        std::invalid_argument);
+
+    project.move_device_to(outer, to, std::nullopt, std::nullopt);
+    CHECK(project.track(from).devices.size() == 1);
+    REQUIRE(project.track(to).device(inner) != nullptr);
+    CHECK(project.track(to).device(one) != nullptr);
+    CHECK(heard() == std::vector{to}); // the notes of where it is now
+}
+
+TEST_CASE("A Device has a name of the user's own, or is called what it is", "[engine][DEV-9]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Track");
+    const DeviceId effect = project.add_device(track, EffectDevice{});
+    const DeviceId stack = project.stack_devices(track, effect, effect);
+    const auto name = [&](DeviceId device) {
+        return own_name_of(*project.track(track).device(device));
+    };
+    CHECK(name(effect).empty());
+    project.rename_device(effect, "Warmth");
+    CHECK(name(effect) == "Warmth");
+    project.rename_device(stack, "Parallel");
+    CHECK(name(stack) == "Parallel");
+    project.rename_device(effect, "");
+    project.rename_device(stack, "");
+    CHECK(name(effect).empty());
+    CHECK(name(stack) == "Effect Stack");
+    CHECK_THROWS_AS(project.rename_device(DeviceId{999}, "Nobody"), std::out_of_range);
+}
+
 TEST_CASE("A setting outside its limits is refused when it is added or changed, by name",
           "[engine][TRK-1]")
 {
@@ -250,6 +407,9 @@ TEST_CASE("A Device's memory counts the text it holds", "[engine][PRJ-30]")
     CHECK(extra_bytes_of(PitchGateDevice{.voices = {{.pitch = name, .gate = name}}})
           > 200 + sizeof(PitchGateVoiceOutputs));
     CHECK(extra_bytes_of(CvLevelDevice{}) == 0);
+    CvLevelDevice named;
+    named.own_name = name;
+    CHECK(extra_bytes_of(named) > 100);
     CHECK(extra_bytes_of(EffectDevice{}) >= UtilitySetting::count * sizeof(double));
 }
 

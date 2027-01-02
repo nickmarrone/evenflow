@@ -227,6 +227,7 @@ if(EVENFLOW_WITH_JACK)
         src/midi_effect_pictures.cpp
         src/scope_window.cpp
         src/controller_map_view.cpp
+        src/name_dialog.cpp
         src/mapping_list.cpp
         src/cv_strip.cpp
         src/cv_view.cpp

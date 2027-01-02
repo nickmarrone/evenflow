@@ -422,6 +422,8 @@ public:
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
+        chain_.on_drag_away = [this](engine::DeviceId device, juce::Point<int> screen,
+                                     ChainView::DragAway what) { drag_device(device, screen, what); };
         chain_.on_copy_layer = [this](engine::LayerId layer) {
             return clipboard_.copy_layer(layer);
         };
@@ -998,6 +1000,59 @@ public:
             }
         }
     }
+    [[nodiscard]] static bool is_over(const juce::Component& part, juce::Point<int> screen)
+    {
+        return part.isShowing() && part.getScreenBounds().contains(screen);
+    }
+    // Where something dragged would be dropped.
+    [[nodiscard]] BrowserModel::Place place_under(juce::Point<int> screen) const
+    {
+        using Place = BrowserModel::Place;
+        std::optional<Place> place;
+        if (is_over(detail_, screen)) {
+            place = Place{.kind = Place::Kind::chain};
+        } else if (is_over(timeline_, screen)) {
+            place = timeline_.place_at(screen);
+        } else if (is_over(grid_, screen)) {
+            place = grid_.place_at(screen);
+        }
+        return place.value_or(Place{});
+    }
+
+    // A card of the Chain over another track, which takes it (TRK-40).
+    void drag_device(engine::DeviceId device, juce::Point<int> screen, ChainView::DragAway what)
+    {
+        using Kind = BrowserModel::Place::Kind;
+        if (what == ChainView::DragAway::back) {
+            drag_sign_.setVisible(false);
+            return;
+        }
+        const BrowserModel::Place to = place_under(screen);
+        const auto& tracks = session_.project().tracks();
+        const bool on_track = (to.kind == Kind::slot || to.kind == Kind::track
+                               || to.kind == Kind::timeline)
+                              && to.track < tracks.size();
+        const ChainModel::Target target{
+            .project = session_.generation(),
+            .track = on_track ? tracks[to.track].id : engine::TrackId{}};
+        if (what == ChainView::DragAway::drop) {
+            drag_sign_.setVisible(false);
+            if (on_track) {
+                grid_.show_message(models_.chain.move_device(device, target));
+            }
+            return;
+        }
+        const engine::Track* const from = session_.project().track_with(device);
+        if (from == nullptr) {
+            return;
+        }
+        drag_sign_.show(utf8(device_name(*from->device(device))),
+                        utf8(on_track ? models_.chain.move_refused(device, target)
+                                      : std::string("A Device goes on a track.")),
+                        getLocalPoint(nullptr, screen));
+        drag_sign_.toFront(false);
+    }
+
     void drag_from_browser(BrowserPanel::Drag what, const BrowserModel::Item& item,
                            juce::Point<int> screen)
     {
@@ -1007,18 +1062,7 @@ public:
             return;
         }
         using Place = BrowserModel::Place;
-        const auto within = [screen](const juce::Component& part) {
-            return part.isShowing() && part.getScreenBounds().contains(screen);
-        };
-        std::optional<Place> place;
-        if (within(detail_)) {
-            place = Place{.kind = Place::Kind::chain};
-        } else if (within(timeline_)) {
-            place = timeline_.place_at(screen);
-        } else if (within(grid_)) {
-            place = grid_.place_at(screen);
-        }
-        const Place to = place.value_or(Place{});
+        const Place to = place_under(screen);
         if (what == BrowserPanel::Drag::over) {
             drag_sign_.show(utf8(item.name), utf8(browser_model_.refused(item, to)),
                             getLocalPoint(nullptr, screen));
@@ -1031,7 +1075,7 @@ public:
             } else {
                 timeline_.fileDragExit({});
             }
-        } else if (!within(browser_)) { // back where it came from is no mistake
+        } else if (!is_over(browser_, screen)) { // back where it came from is no mistake
             grid_.show_message(browser_model_.put(item, to));
         }
     }

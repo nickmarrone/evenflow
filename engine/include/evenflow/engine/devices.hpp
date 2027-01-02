@@ -17,11 +17,13 @@
 #include <evenflow/engine/tap_point.hpp>
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -53,6 +55,8 @@ struct Sidechain {
 // never holds (PRJ-5).
 struct CvLevelDevice {
     DeviceId id{};
+    // What the user calls it (DEV-9); empty for what it is.
+    std::string own_name{};
     // The CV output it sends to; none means it sends nothing.
     std::optional<std::string> output{};
     // The level parameter's Base Value, in volts across the output's span: a
@@ -68,6 +72,7 @@ struct CvLevelDevice {
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.own_name("own_name", device.own_name);
         settings.output("output", device.output);
         settings.number("level_volts", device.level_volts);
         settings.flag("plays_sound", device.plays_sound, false);
@@ -111,6 +116,7 @@ struct ClockDevice {
     static constexpr double default_reset_width_ms = 10.0;
 
     DeviceId id{};
+    std::string own_name{};
     // The CV output it sends to; none means it sends nothing.
     std::optional<std::string> output{};
     std::uint8_t pulses_per_quarter = default_rate;
@@ -127,6 +133,7 @@ struct ClockDevice {
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.own_name("own_name", device.own_name);
         settings.output("output", device.output);
         settings.choice("pulses_per_quarter", device.pulses_per_quarter, rates);
         settings.word("width_mode", device.width_mode, clock_width_mode_words);
@@ -229,6 +236,7 @@ struct PitchGateDevice {
     static constexpr double max_velocity_max_volts = 10.0;
 
     DeviceId id{};
+    std::string own_name{};
     // One entry for each voice, in voice order; never empty.
     std::vector<PitchGateVoiceOutputs> voices = std::vector<PitchGateVoiceOutputs>(1);
     VoiceAllocation allocation = VoiceAllocation::rotate;
@@ -249,6 +257,7 @@ struct PitchGateDevice {
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.own_name("own_name", device.own_name);
         settings.whole("reference_note", device.reference_note, 0, max_reference_note);
         settings.whole("transpose", device.transpose, -max_transpose, max_transpose);
         settings.number("fine_tune_cents", device.fine_tune_cents, -max_fine_tune_cents,
@@ -285,6 +294,7 @@ inline constexpr std::array<SettingWord<PluginRole>, 2> plugin_role_words{
 // file.
 struct PluginDevice {
     DeviceId id{};
+    std::string own_name{};
     PluginRole role = PluginRole::effect;
     PluginFormat format = PluginFormat::clap;
     // The format's id for the plugin (reverse-domain for CLAP, the class id
@@ -312,6 +322,7 @@ struct PluginDevice {
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.own_name("own_name", device.own_name);
         settings.word("role", device.role, plugin_role_words);
         settings.word("format", device.format,
                       std::array{SettingWord{PluginFormat::clap,
@@ -357,6 +368,7 @@ struct HardwareCables {
 // (HWD-1), which has its settings, its states and its presets as an effect has.
 struct EffectDevice {
     DeviceId id{};
+    std::string own_name{};
     EffectKind effect = EffectKind::utility;
     // The value of each of its settings, in the order of its table (effects.hpp).
     std::vector<double> values = effect_type(EffectKind::utility).initial();
@@ -393,6 +405,7 @@ struct EffectDevice {
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.own_name("own_name", device.own_name);
         settings.effect("effect", device.effect, device.values);
         settings.flag("enabled", device.enabled, true);
         if (effect_type(device.effect).sidechain) {
@@ -483,6 +496,21 @@ struct StackDevice {
 // A Device in a track's chain (TRK-1), of any kind.
 using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
                             EffectDevice, StackDevice>;
+// What the user calls it (DEV-9), which a Stack always has; empty for what it is.
+template <typename Of>
+    requires std::same_as<std::remove_const_t<Of>, Device>
+[[nodiscard]] auto& own_name_of(Of& device) noexcept
+{
+    return std::visit(
+        [](auto& each) -> auto& {
+            if constexpr (requires { each.own_name; }) {
+                return each.own_name;
+            } else {
+                return each.name;
+            }
+        },
+        device);
+}
 // Whether it is switched on; none for one that has no switch.
 [[nodiscard]] inline std::optional<bool> switched_on(const Device& device) noexcept
 {

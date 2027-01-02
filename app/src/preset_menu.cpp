@@ -2,6 +2,7 @@
 
 #include "preset_menu.hpp"
 
+#include "name_dialog.hpp"
 #include "track_text.hpp"
 
 #include <memory>
@@ -13,42 +14,33 @@ namespace {
 
 using Owner = juce::Component::SafePointer<juce::Component>;
 
-void ask_name(const Owner& owner, PresetsModel& model, const PresetsModel::Subject& subject,
-              const PresetDone& done)
+void save_named(const Owner& owner, PresetsModel& model, const PresetsModel::Subject& subject,
+                const PresetDone& done)
 {
-    // Deletes itself when it is answered.
-    auto* const window = new juce::AlertWindow("Save Preset", "The name of the preset:",
-                                               juce::MessageBoxIconType::NoIcon);
-    window->addTextEditor("Preset name", {});
-    window->getTextEditor("Preset name")->setTitle("Preset name");
-    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    window->enterModalState(
-        true,
-        juce::ModalCallbackFunction::create([owner, window, &model, subject, done](int choice) {
-            if (choice != 1 || owner == nullptr) {
-                return;
-            }
-            const std::string name =
-                window->getTextEditorContents("Preset name").trim().toStdString();
-            if (!model.exists(subject, name)) {
-                done(model.save(subject, name));
-                return;
-            }
-            const auto options = juce::MessageBoxOptions()
-                                     .withIconType(juce::MessageBoxIconType::QuestionIcon)
-                                     .withTitle("Replace the preset?")
-                                     .withMessage("There is a preset \"" + utf8(name)
-                                                  + "\" already. Saving replaces it.")
-                                     .withButton("Replace", 1)
-                                     .withButton("Cancel", 0);
-            juce::AlertWindow::showAsync(options, [owner, &model, subject, done, name](int reply) {
-                if (reply == 1 && owner != nullptr) {
-                    done(model.save(subject, name));
-                }
-            });
-        }),
-        true);
+    ask_name(*owner,
+             {.title = "Save Preset",
+              .message = "The name of the preset:",
+              .field = "Preset name",
+              .button = "Save"},
+             [owner, &model, subject, done](const std::string& name) {
+                 if (!model.exists(subject, name)) {
+                     done(model.save(subject, name));
+                     return;
+                 }
+                 const auto options = juce::MessageBoxOptions()
+                                          .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle("Replace the preset?")
+                                          .withMessage("There is a preset \"" + utf8(name)
+                                                       + "\" already. Saving replaces it.")
+                                          .withButton("Replace", 1)
+                                          .withButton("Cancel", 0);
+                 juce::AlertWindow::showAsync(
+                     options, [owner, &model, subject, done, name](int reply) {
+                         if (reply == 1 && owner != nullptr) {
+                             done(model.save(subject, name));
+                         }
+                     });
+             });
 }
 
 } // namespace
@@ -84,7 +76,7 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
     menu.addSeparator();
     menu.addItem("Save...", [safe, &model, subject, done] {
         if (safe != nullptr) {
-            ask_name(safe, model, subject, done);
+            save_named(safe, model, subject, done);
         }
     });
     menu.addItem("Save as Default", [safe, &model, subject, done] {
