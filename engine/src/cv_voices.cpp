@@ -218,6 +218,7 @@ void CvFollowedVoice::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     } else {
         trail_.forget();
     }
+    stretch.only(followed_);
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     stretch.out(smooth, ends.from, ends.to);
     if (trail_.settled()) {

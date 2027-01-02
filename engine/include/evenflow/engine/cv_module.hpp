@@ -165,6 +165,13 @@ public:
     // The outputs stay as they are until an input moves or the module wakes. If all inputs
     // stand still it is not run before that.
     void rest() noexcept EVENFLOW_REALTIME { rests_ = true; }
+    // Until the module wakes by itself only this input counts, or none: it does not run for the
+    // others, and they may not be read before that.
+    void only(std::optional<std::size_t> input) noexcept EVENFLOW_REALTIME
+    {
+        only_said_ = true;
+        only_ = input;
+    }
     // For a module that adds up what comes in, each input by a steady gain: as long as nothing
     // else moves and it does not wake, each output is a sum of the patched inputs, all in volts.
     // False where that cannot be used now. Else every output starts from 0, and the module says
@@ -232,6 +239,8 @@ private:
     std::int64_t elapsed_ = 0;
     bool settled_ = false; // no input has changed since the last stretch but by a cable
     bool rests_ = false;
+    bool only_said_ = false;
+    std::optional<std::size_t> only_{};
     // Worked out for those who ask.
     const ModulationTime* block_time_ = nullptr;
     std::int64_t into_block_ = 0;
