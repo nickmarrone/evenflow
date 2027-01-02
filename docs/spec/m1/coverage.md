@@ -216,7 +216,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | Requirement | Checked by |
 |---|---|
 | PRJ-1 | `app/project_session_test.cpp`, `engine/project_file_test.cpp` |
-| PRJ-2 | `app/unsaved_changes_guard_test.cpp`, `engine/modulation_document_test.cpp`, `engine/project_file_test.cpp` |
+| PRJ-2 | `app/unsaved_changes_guard_test.cpp`, `engine/modulation_document_test.cpp`, `engine/project_file_test.cpp`, `engine/project_contents_test.cpp` |
 | PRJ-3 | `app/media_relink_test.cpp`, `engine/modulation_document_test.cpp`, `engine/project_file_test.cpp` |
 | PRJ-4 | `engine/collect_test.cpp`, `engine/media_test.cpp`, `engine/path_text_test.cpp` |
 | PRJ-5 | `app/audio_settings_test.cpp`, `app/chain_devices_test.cpp`, `engine/project_file_test.cpp` |
@@ -227,7 +227,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | PRJ-20 | `app/project_session_test.cpp`, `app/unsaved_changes_guard_test.cpp`, `engine/autosave_test.cpp` |
 | PRJ-21 | `app/project_session_test.cpp`, `app/unsaved_changes_guard_test.cpp`, `engine/autosave_test.cpp` |
 | PRJ-22 | `app/plugin_crash_test.cpp`, `app/plugin_state_session_test.cpp`, `app/project_session_test.cpp` |
-| PRJ-30 | `app/project_editor_test.cpp`, `app/undo_history_test.cpp`, `app/undo_test.cpp` |
+| PRJ-30 | `app/project_editor_test.cpp`, `app/undo_history_test.cpp`, `app/undo_test.cpp`, `engine/project_contents_test.cpp` |
 | PRJ-31 | `app/history_model_test.cpp`, `app/undo_test.cpp`, `engine/project_snapshot_test.cpp` |
 | PRJ-32 | `app/history_model_test.cpp`, `app/undo_history_test.cpp` |
 

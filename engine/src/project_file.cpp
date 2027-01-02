@@ -1859,7 +1859,7 @@ namespace detail {
 
 // Reads and writes the Project's private state for the document.
 struct ProjectFileAccess {
-    static std::uint64_t next_id(const Project& project) noexcept { return project.next_id_; }
+    static std::uint64_t next_id(const Project& project) noexcept { return project.contents_.next_id; }
 
     // New ids come after this one, which leaves the document as it is.
     static void skip_id(Project& project, std::uint64_t id) noexcept
@@ -1905,8 +1905,8 @@ struct ProjectFileAccess {
         }
 
         Project project(std::move(folder), 0, std::move(services));
-        project.next_id_ = whole_number(root, "next_id");
-        Ids ids(project.next_id_);
+        project.contents_.next_id = whole_number(root, "next_id");
+        Ids ids(project.contents_.next_id);
 
         const double bpm = number(root, "tempo");
         if (!(bpm >= Tempo::min_hundredths_of_bpm / 100.0 &&
@@ -1949,29 +1949,29 @@ struct ProjectFileAccess {
                 invalid(member(root, "time_signature_changes"), *refused);
             }
         }
-        project.tempo_map_ = TempoMap(std::move(tempos), std::move(signatures));
+        project.contents_.tempo_map = TempoMap(std::move(tempos), std::move(signatures));
         if (member(root, "launch_quantization").is_null()) {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
-        project.launch_quantization_ = *quantization(root, "launch_quantization");
+        project.contents_.launch_quantization = *quantization(root, "launch_quantization");
         if (root.find("cv_limit") != nullptr) {
             const double limit = number(root, "cv_limit");
             if (!(limit >= cv_lowest_limit && limit <= cv_highest_limit)) {
                 invalid(member(root, "cv_limit"), "the limit of CV is from 5 to 100 V");
             }
-            project.cv_limit_ = limit;
+            project.contents_.cv_limit = limit;
         }
-        project.scale_ = scale_in(root);
-        project.next_actions_ =
+        project.contents_.scale = scale_in(root);
+        project.contents_.next_actions =
             root.find("next_actions") == nullptr || boolean(root, "next_actions");
         if (root.find("loop_range") != nullptr) {
             const Value& range = member(root, "loop_range");
             const auto start = whole_number(range, "start");
             const auto end = whole_number(range, "end");
             constexpr auto most = static_cast<std::uint64_t>(std::numeric_limits<Tick>::max());
-            project.loop_range_ = {.start = static_cast<Tick>(std::min(start, most)),
+            project.contents_.loop_range = {.start = static_cast<Tick>(std::min(start, most)),
                                    .end = static_cast<Tick>(std::min(end, most))};
-            if (!project.loop_range_.valid()) {
+            if (!project.contents_.loop_range.valid()) {
                 invalid(range, "the loop range must be at least a 1/16 note long");
             }
             project.loops_ = boolean(range, "on");
@@ -1998,7 +1998,7 @@ struct ProjectFileAccess {
             record.slot_bars = static_cast<int>(length);
         }
         const Value& main = member(root, "main");
-        project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
+        project.contents_.main.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         if (const Value* const value = main.find("crossfader")) {
             const double position = number(*value, "position");
             const auto curve = std::ranges::find(crossfade_curve_words, text(*value, "curve"),
@@ -2007,20 +2007,20 @@ struct ProjectFileAccess {
                 || curve == crossfade_curve_words.end()) {
                 invalid(*value, "a crossfader has a position from -1 to 1 and a known curve");
             }
-            project.crossfader_ = {.position = position, .curve = curve->value};
+            project.contents_.crossfader = {.position = position, .curve = curve->value};
         }
-        read_devices(main, project.main_, ids);
-        read_modulators(main, project.main_.modulators, ids);
+        read_devices(main, project.contents_.main, ids);
+        read_modulators(main, project.contents_.main.modulators, ids);
 
         if (root.find("tuning") != nullptr) {
-            project.tuning_ = tuning(member(root, "tuning"));
+            project.contents_.tuning = tuning(member(root, "tuning"));
         }
         if (root.find("groove_amount") != nullptr) {
             const double amount = number(root, "groove_amount");
             if (!(amount >= groove_least_amount && amount <= groove_most_amount)) {
                 invalid(member(root, "groove_amount"), "the amount of groove is from 0 to 1.3");
             }
-            project.groove_amount_ = amount;
+            project.contents_.groove_amount = amount;
         }
         if (root.find("grooves") != nullptr) {
             for (const Value& value : array(root, "grooves")) {
@@ -2035,7 +2035,7 @@ struct ProjectFileAccess {
                 if (!groove.valid()) {
                     invalid(value, "a groove has steps that move at most half of one");
                 }
-                project.grooves_.push_back(std::move(groove));
+                project.contents_.grooves.push_back(std::move(groove));
             }
         }
         if (root.find("places") != nullptr) {
@@ -2045,14 +2045,14 @@ struct ProjectFileAccess {
                                   .name = text(value, "name"),
                                   .colour = colour(value, "colour"),
                                   .stops = boolean(value, "stops")};
-                if (!project.places_.empty() && place.at <= project.places_.back().at) {
+                if (!project.contents_.places.empty() && place.at <= project.contents_.places.back().at) {
                     invalid(value, "the places are in the order of the Timeline, one on a tick");
                 }
-                project.places_.push_back(place);
+                project.contents_.places.push_back(place);
             }
         }
         for (const Value& scene : array(root, "scenes")) {
-            Scene& read = project.scenes_.emplace_back(Scene{.id = SceneId{ids.take(scene)},
+            Scene& read = project.contents_.scenes.emplace_back(Scene{.id = SceneId{ids.take(scene)},
                                                              .name = text(scene, "name"),
                                                              .colour = colour(scene, "colour")});
             if (scene.find("tempo") != nullptr) {
@@ -2069,7 +2069,7 @@ struct ProjectFileAccess {
             read.next_action = next_action(scene, Scene::default_next_action);
         }
         for (const Value& track : array(root, "tracks")) {
-            project.tracks_.push_back(read_track(track, project.scenes_, ids));
+            project.tracks_.push_back(read_track(track, project.contents_.scenes, ids));
             require_grooves(track, project, project.tracks_.back());
             check_group(track, project.tracks_);
             if (track.find("folded") != nullptr && boolean(track, "folded")) {
@@ -2081,15 +2081,15 @@ struct ProjectFileAccess {
         }
         read_sends(array(root, "tracks"), project);
         read_routes(root, project);
-        read_modulators(root, project.modulators_, ids, true);
+        read_modulators(root, project.contents_.modulators, ids, true);
         project.give_tags(); // to those from before there were any
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
-                project.amounts_.push_back(read_amount(amount, project, ids));
+                project.contents_.amounts.push_back(read_amount(amount, project, ids));
             }
             // Now that they are all known, as one may move another that comes later.
-            for (std::size_t n = 0; n < project.amounts_.size(); ++n) {
-                if (!project.has(project.amounts_[n].destination)) {
+            for (std::size_t n = 0; n < project.contents_.amounts.size(); ++n) {
+                if (!project.has(project.contents_.amounts[n].destination)) {
                     const Value& entry = array(root, "modulation")[n];
                     invalid(member(entry, "destination"), "there is no such Destination");
                 }
@@ -2097,13 +2097,13 @@ struct ProjectFileAccess {
         }
         if (root.find("controller_mappings") != nullptr) {
             for (const Value& mapping : array(root, "controller_mappings")) {
-                project.controller_mappings_.push_back(
+                project.contents_.controller_mappings.push_back(
                     read_controller_mapping(mapping, project, ids));
             }
         }
         if (root.find("pad_mappings") != nullptr) {
             for (const Value& mapping : array(root, "pad_mappings")) {
-                project.pad_mappings_.push_back(read_pad_mapping(mapping, project, ids));
+                project.contents_.pad_mappings.push_back(read_pad_mapping(mapping, project, ids));
             }
         }
         if (root.find("notes_cables") != nullptr) {
@@ -2117,7 +2117,7 @@ struct ProjectFileAccess {
                     invalid(cable, "a notes cable goes once from what sends notes to what takes "
                                    "them, and not round");
                 }
-                project.notes_cables_.push_back(read);
+                project.contents_.notes_cables.push_back(read);
             }
         }
         if (root.find("automation") != nullptr) {
@@ -2306,12 +2306,12 @@ private:
         const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
             check_chain(check_chain, chain, devices);
         };
-        check_sidechains(member(root, "main"), project.main_.devices);
+        check_sidechains(member(root, "main"), project.contents_.main.devices);
         for (std::size_t n = 0; n < values.size(); ++n) {
             check_sidechains(values[n], project.tracks_[n].devices);
         }
-        check_modulators(root, project.modulators_);
-        check_modulators(member(root, "main"), project.main_.modulators);
+        check_modulators(root, project.contents_.modulators);
+        check_modulators(member(root, "main"), project.contents_.main.modulators);
         for (std::size_t n = 0; n < values.size(); ++n) {
             check_modulators(values[n], project.tracks_[n].modulators);
         }

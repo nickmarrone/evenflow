@@ -330,8 +330,8 @@ void Project::freeze(TrackId id, const std::vector<RenderedPart>& parts)
         sound.file = part.file.lexically_relative(folder_);
         sound.audio = open(part.file);
         sound.tempo = tempo();
-        const TempoMap still({{.tick = 0, .tempo = tempo()}}, tempo_map_.signatures());
-        const TempoMap& song = part.in_slot ? still : tempo_map_;
+        const TempoMap still({{.tick = 0, .tempo = tempo()}}, contents_.tempo_map.signatures());
+        const TempoMap& song = part.in_slot ? still : contents_.tempo_map;
         const Tick whole = length_with_tail(song, 0, part.length, *sound.audio);
         sound.anchors = anchors_of_part(song, 0, whole, sound.audio->sample_rate(),
                                         sound.audio->frames());
@@ -460,8 +460,8 @@ Project Project::as_played() const
         for (TimelineClip& clip : track.timeline) {
             const Tick length = clip.clip->frozen
                                     ? clip.clip->frozen->end - clip.clip->frozen->begin
-                                    : clip.end(tempo_map_) - clip.position;
-            clip.clip = rendered_clip(clip.clip, path_of(clip, tempo_map_));
+                                    : clip.end(contents_.tempo_map) - clip.position;
+            clip.clip = rendered_clip(clip.clip, path_of(clip, contents_.tempo_map));
             clip.length = length;
             clip.fade_in = {};
             clip.fade_out = {};

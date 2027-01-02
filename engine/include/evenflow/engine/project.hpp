@@ -897,6 +897,35 @@ struct TakePlace {
     const TimelineClip* take = nullptr;
 };
 
+// What an undo puts back, all but the tracks, which a snapshot keeps in parts. A new field of the
+// document belongs here, and is then in every snapshot, and compared; or it is a member of Project,
+// if an undo is to leave it alone.
+struct ProjectContents {
+    std::vector<Scene> scenes{};
+    Track main{};
+    std::vector<Modulator> modulators{}; // the Project's own
+    std::vector<ModulationAmount> amounts{};
+    std::vector<ControllerMapping> controller_mappings{};
+    std::vector<PadMapping> pad_mappings{};
+    std::vector<NotesCable> notes_cables{};
+    std::vector<AutomationLane> lanes{};
+    TempoMap tempo_map{};
+    LoopRange loop_range{};
+    Crossfader crossfader{};
+    std::vector<Groove> grooves{};
+    double groove_amount = 1.0;
+    ChosenTuning tuning{};
+    std::vector<Place> places{}; // by their ticks
+    LaunchQuantization launch_quantization{};
+    double cv_limit = cv_default_limit; // TOOL-42
+    std::optional<Scale> scale{};       // NOTE-9
+    bool next_actions = true;
+    // Saved with the document as more than any id in it.
+    std::uint64_t next_id = 1;
+
+    friend bool operator==(const ProjectContents&, const ProjectContents&) = default;
+};
+
 class Project;
 
 // The document of a Project at one moment, kept for undo (PRJ-30): its tracks,
@@ -919,10 +948,10 @@ public:
     // Counts the tracks, Slots, clips, notes and names, not the audio.
     [[nodiscard]] std::size_t bytes_beyond(const ProjectSnapshot& other) const;
 
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    [[nodiscard]] Tempo tempo() const noexcept { return contents_.tempo_map.tempos().front().tempo; }
     [[nodiscard]] TimeSignature time_signature() const noexcept
     {
-        return tempo_map_.signatures().front().signature;
+        return contents_.tempo_map.signatures().front().signature;
     }
     // As the function of that name does for tracks.
     template <typename Visit> void for_each_media_file(Visit&& visit) const
@@ -957,27 +986,8 @@ private:
         std::vector<std::size_t> take_rows;                     // how many each row has
     };
 
-    std::vector<Scene> scenes_;
+    ProjectContents contents_;
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
-    std::vector<Modulator> modulators_;
-    std::vector<ModulationAmount> amounts_;
-    std::vector<ControllerMapping> controller_mappings_;
-    std::vector<PadMapping> pad_mappings_;
-    std::vector<NotesCable> notes_cables_;
-    std::vector<AutomationLane> lanes_;
-    TempoMap tempo_map_;
-    LoopRange loop_range_;
-    Crossfader crossfader_;
-    std::vector<Groove> grooves_;
-    double groove_amount_ = 1.0;
-    ChosenTuning tuning_;
-    std::vector<Place> places_; // by their ticks
-    LaunchQuantization launch_quantization_;
-    double cv_limit_ = cv_default_limit; // TOOL-42
-    std::optional<Scale> scale_{}; // NOTE-9
-    bool next_actions_ = true;
-    Track main_;
-    std::uint64_t next_id_ = 1;
 };
 
 // How it is recorded (REC-19, REC-21, REC-25).
@@ -1027,9 +1037,9 @@ public:
                      MediaServices services = {});
 
     [[nodiscard]] const std::filesystem::path& folder() const noexcept { return folder_; }
-    [[nodiscard]] std::size_t scene_count() const noexcept { return scenes_.size(); }
+    [[nodiscard]] std::size_t scene_count() const noexcept { return contents_.scenes.size(); }
     // Top to bottom.
-    [[nodiscard]] const std::vector<Scene>& scenes() const noexcept { return scenes_; }
+    [[nodiscard]] const std::vector<Scene>& scenes() const noexcept { return contents_.scenes; }
     // Left to right: the Returns come after all the others (SEND-1).
     [[nodiscard]] const std::vector<Track>& tracks() const noexcept { return tracks_; }
     // The position of the first Return; tracks().size() without any.
@@ -1041,11 +1051,11 @@ public:
     // tempo it is given; this is the value saved with the Project, which the
     // app hands to the Transport when the Project opens.
     // It is the first of the tempo changes (TMP-1).
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    [[nodiscard]] Tempo tempo() const noexcept { return contents_.tempo_map.tempos().front().tempo; }
     void set_tempo(Tempo tempo);
 
     // The tempo and the time signature all through the Timeline (TMP-1, TMP-8).
-    [[nodiscard]] const TempoMap& tempo_map() const noexcept { return tempo_map_; }
+    [[nodiscard]] const TempoMap& tempo_map() const noexcept { return contents_.tempo_map; }
     // Throw std::invalid_argument for those that changes_refusal() refuses. Everything stays
     // at its tick (TMP-4).
     void set_tempo_changes(std::vector<TempoChange> changes);
@@ -1055,7 +1065,7 @@ public:
     // it once handed the Project with Engine::update().
     [[nodiscard]] TimeSignature time_signature() const noexcept
     {
-        return tempo_map_.signatures().front().signature;
+        return contents_.tempo_map.signatures().front().signature;
     }
     // Throws std::invalid_argument unless the signature is valid
     // (TimeSignature::valid()); the Project is then unchanged.
@@ -1063,7 +1073,7 @@ public:
 
     // The loop range (TR-18), the first four bars of 4/4 until set, and whether it is on.
     // The switch is saved, but an undo leaves it as it is.
-    [[nodiscard]] const LoopRange& loop_range() const noexcept { return loop_range_; }
+    [[nodiscard]] const LoopRange& loop_range() const noexcept { return contents_.loop_range; }
     [[nodiscard]] bool loops() const noexcept { return loops_; }
     // Throws std::invalid_argument unless the range is valid (LoopRange::valid()).
     void set_loop_range(const LoopRange& range);
@@ -1072,7 +1082,7 @@ public:
     // The places of the Timeline (TLN-14), from its start on. To add or move one throws
     // std::invalid_argument for a tick below 0 or one that has a place already, and each of the
     // others std::out_of_range if there is no such place.
-    [[nodiscard]] const std::vector<Place>& places() const noexcept { return places_; }
+    [[nodiscard]] const std::vector<Place>& places() const noexcept { return contents_.places; }
     [[nodiscard]] const Place* place(PlaceId id) const noexcept;
     [[nodiscard]] const Place* place_at(Tick tick) const noexcept;
     PlaceId add_place(Tick at, std::string name);
@@ -1100,26 +1110,26 @@ public:
 
     // Where all CV stops, that many volts above and below 0 (TOOL-42): from 5 to 100 V, or
     // set_cv_limit() throws std::invalid_argument.
-    [[nodiscard]] double cv_limit() const noexcept { return cv_limit_; }
+    [[nodiscard]] double cv_limit() const noexcept { return contents_.cv_limit; }
     void set_cv_limit(double volts);
     // The scale that new clips of notes take over, or none (NOTE-9). Throws
     // std::invalid_argument for one that is not valid().
-    [[nodiscard]] const std::optional<Scale>& scale() const noexcept { return scale_; }
+    [[nodiscard]] const std::optional<Scale>& scale() const noexcept { return contents_.scale; }
     void set_scale(const std::optional<Scale>& scale);
 
     // The global launch quantization (TR-10), one bar until set.
     [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
     {
-        return launch_quantization_;
+        return contents_.launch_quantization;
     }
     void set_launch_quantization(LaunchQuantization quantization) noexcept
     {
-        launch_quantization_ = quantization;
+        contents_.launch_quantization = quantization;
     }
 
     // Whether Next Actions happen at all (NEXT-9); on until set.
-    [[nodiscard]] bool next_actions() const noexcept { return next_actions_; }
-    void set_next_actions(bool on) noexcept { next_actions_ = on; }
+    [[nodiscard]] bool next_actions() const noexcept { return contents_.next_actions; }
+    void set_next_actions(bool on) noexcept { contents_.next_actions = on; }
 
     // Where the clip is now; empty if there is none with that id. What it points to is good
     // until the next edit.
@@ -1406,28 +1416,28 @@ public:
     // `main_track`, its `mixer` holds its volume, and its `devices` are the
     // audio effects that the sum of the tracks goes through before that volume.
     // It is none of tracks(), and nothing else of it is ever set.
-    [[nodiscard]] const Track& main() const noexcept { return main_; }
+    [[nodiscard]] const Track& main() const noexcept { return contents_.main; }
     // The track with this Device in its chain, or Main; null if none has it.
     [[nodiscard]] const Track* track_with(DeviceId device) const noexcept;
     // Main's volume in dB, 0 dB until set; limited as a track's.
-    [[nodiscard]] double main_volume_db() const noexcept { return main_.mixer.volume_db; }
+    [[nodiscard]] double main_volume_db() const noexcept { return contents_.main.mixer.volume_db; }
     void set_main_volume(double volume_db);
 
     // Main's crossfader (XFD-1, XFD-2), clamped; and the side that a track, Group or Return is
     // on. Throws std::invalid_argument for NaN and std::out_of_range for a track there is not.
-    [[nodiscard]] const Crossfader& crossfader() const noexcept { return crossfader_; }
+    [[nodiscard]] const Crossfader& crossfader() const noexcept { return contents_.crossfader; }
     void set_crossfader(double position);
-    void set_crossfade_curve(CrossfadeCurve curve) noexcept { crossfader_.curve = curve; }
+    void set_crossfade_curve(CrossfadeCurve curve) noexcept { contents_.crossfader.curve = curve; }
 
     // ---- Tunings (SCL-3) -----------------------------------------------------------------
 
     // That of the Project, and with a MIDI Track's own in its place.
-    [[nodiscard]] const ChosenTuning& tuning() const noexcept { return tuning_; }
+    [[nodiscard]] const ChosenTuning& tuning() const noexcept { return contents_.tuning; }
     [[nodiscard]] const ChosenTuning& tuning_of(const Track& track) const noexcept
     {
-        return track.tuning ? *track.tuning : tuning_;
+        return track.tuning ? *track.tuning : contents_.tuning;
     }
-    void set_tuning(ChosenTuning tuning) noexcept { tuning_ = std::move(tuning); }
+    void set_tuning(ChosenTuning tuning) noexcept { contents_.tuning = std::move(tuning); }
     // None: as the Project. Throws std::invalid_argument for a track that has no notes, and
     // std::out_of_range for one there is not.
     void set_track_tuning(TrackId track, std::optional<ChosenTuning> tuning);
@@ -1437,7 +1447,7 @@ public:
     // ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
 
     // Those that were copied into the Project to be used, in the order they came.
-    [[nodiscard]] const std::vector<Groove>& grooves() const noexcept { return grooves_; }
+    [[nodiscard]] const std::vector<Groove>& grooves() const noexcept { return contents_.grooves; }
     [[nodiscard]] const Groove* groove(GrooveId id) const noexcept;
     // Copies one in, and gives its id; that of one that is there already if they are alike but
     // for that. Throws std::invalid_argument for one that is not valid().
@@ -1448,7 +1458,7 @@ public:
     // or a use that is not valid(), and std::out_of_range if there is no such clip.
     void set_clip_groove(ClipId id, const std::optional<GrooveUse>& use);
     // Scales the timing of all, from groove_least_amount to groove_most_amount.
-    [[nodiscard]] double groove_amount() const noexcept { return groove_amount_; }
+    [[nodiscard]] double groove_amount() const noexcept { return contents_.groove_amount; }
     void set_groove_amount(double amount);
     // Puts what the clip has where its groove has it heard, and takes the groove away (GRV-5):
     // the notes of a MIDI clip, what is random as at one time through, and the transients of a
@@ -1984,7 +1994,7 @@ public:
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
     {
-        return modulators_;
+        return contents_.modulators;
     }
     // Removes the Modulator and its Amounts (MOD-12), those to its settings too.
     void remove_modulator(ModulatorId modulator);
@@ -2050,7 +2060,7 @@ public:
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
 
     // Every Amount, in the order they were made (MOD-9: no limit).
-    [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
+    [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return contents_.amounts; }
     // Maps the Source to `destination`, on any track (MOD-11) or another Amount
     // (MOD-7), with an Offset of `strength` (MOD-2, MOD-10).
     // Whether what it puts out only ever goes one way from 0, as a voice's gate does and what
@@ -2090,7 +2100,7 @@ public:
     // may have several (MAP-3).
     [[nodiscard]] const std::vector<ControllerMapping>& controller_mappings() const noexcept
     {
-        return controller_mappings_;
+        return contents_.controller_mappings;
     }
     // Adds it, with an id of its own in place of the one given. The port need not be there
     // (MAP-4). Throws std::out_of_range if the Destination is not in the Project, and
@@ -2105,7 +2115,7 @@ public:
     // The pads that launch Slots and Scenes (GRID-80), in the order they were mapped.
     [[nodiscard]] const std::vector<PadMapping>& pad_mappings() const noexcept
     {
-        return pad_mappings_;
+        return contents_.pad_mappings;
     }
     // Adds it, with an id of its own. Throws std::out_of_range if its track or Scene is not in
     // the Project, or the track is a Return, and std::invalid_argument for what refusal() says. A block may go beyond the
@@ -2125,7 +2135,7 @@ public:
     // either end, and is copied with what it goes to.
     [[nodiscard]] const std::vector<NotesCable>& notes_cables() const noexcept
     {
-        return notes_cables_;
+        return contents_.notes_cables;
     }
     // From a MIDI Track to a Layer or a module. Throws std::invalid_argument, saying why, if
     // those cannot be joined: between two tracks it is set_track_midi_input() that does so.
@@ -2139,7 +2149,7 @@ public:
 
     // Every Lane, in the order they were made. A Lane goes with its Destination: it is copied
     // with it, and removed with it (AUT-20).
-    [[nodiscard]] const std::vector<AutomationLane>& lanes() const noexcept { return lanes_; }
+    [[nodiscard]] const std::vector<AutomationLane>& lanes() const noexcept { return contents_.lanes; }
     // The Destination's; null if it has none.
     [[nodiscard]] const AutomationLane*
     lane(const ModulationDestination& destination) const noexcept;
@@ -2149,7 +2159,7 @@ public:
     // points_refusal() has something to say.
     void set_automation(const ModulationDestination& destination, AutomationPoints points);
     // Takes away every Lane.
-    void clear_automation() noexcept { lanes_.clear(); }
+    void clear_automation() noexcept { contents_.lanes.clear(); }
     // Gives the clip, which is in a Slot, these points for a Destination on its own Track
     // (CLA-1) in place of what it had; none takes them away. With a `length`, above 0, they go
     // round by themselves. Refuses what set_automation() does.
@@ -2337,7 +2347,7 @@ private:
     template <class Visit>
     void for_each_chain_owner(Visit&& visit)
     {
-        visit(main_);
+        visit(contents_.main);
         for (Track& track : tracks_) {
             visit(track);
         }
@@ -2407,38 +2417,19 @@ private:
                             std::optional<std::vector<Transient>> transients = std::nullopt);
 
     std::filesystem::path folder_;
-    std::vector<Scene> scenes_;
-    std::vector<Track> tracks_;
-    std::vector<Modulator> modulators_; // the Project's own
-    std::vector<ModulationAmount> amounts_;
-    std::vector<ControllerMapping> controller_mappings_;
-    std::vector<PadMapping> pad_mappings_;
-    std::vector<NotesCable> notes_cables_;
-    std::vector<AutomationLane> lanes_;
-    TempoMap tempo_map_;
-    LoopRange loop_range_;
-    std::vector<Place> places_; // by their ticks
-    LaunchQuantization launch_quantization_;
-    double cv_limit_ = cv_default_limit; // TOOL-42
-    std::optional<Scale> scale_{}; // NOTE-9
-    bool next_actions_ = true;
-    Track main_;
+    ProjectContents contents_;
+    std::vector<Track> tracks_; // the rest of them
     // A new id, never made before while the Project has been open.
     std::uint64_t new_id() noexcept;
 
-    // The next id, saved with the document as more than any id in it; an undo
-    // puts it back with the document.
-    // The Groups that are folded, in no order. One that is gone may be among
+    // What is saved, and is no edit that an undo takes back:
+    // the Groups that are folded, in no order. One that is gone may be among
     // them, for when an undo brings it back.
     std::vector<TrackId> folded_;
     bool loops_ = false;
     RecordSettings record_settings_;
-    Crossfader crossfader_;
-    std::vector<Groove> grooves_;
-    double groove_amount_ = 1.0;
-    ChosenTuning tuning_;
     ScopeGroups scope_;
-    std::uint64_t next_id_ = 1;
+
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.
     std::uint64_t unmade_id_ = 1;
