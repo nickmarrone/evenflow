@@ -562,3 +562,31 @@ Added on 2027-01-01, and done before T41. In two pull requests: what all share w
 - [ ] The regular filter sounds as before, to the bit
 - [ ] Each character meets its row and its rules, in tests without a window
 - [ ] The user has listened to each
+
+### T43
+
+**The Multiband Compressor**
+
+- *Issue:* [#651](https://github.com/nickmarrone/evenflow/issues/651)
+- *Requirements:* MBC-1 to MBC-17, PERF-28, TEST-33
+- *Blocked by:* nothing
+
+Added on 2027-01-02, and done before T41. The sound first, tested without a window; then the panel, after the user has seen a drawing of it.
+
+- [ ] The regular compressor sounds as before, to the bit
+- [ ] With nothing turned up or down the bands add up to the level of the input
+- [ ] The user has listened to it
+
+### T44
+
+**The Classic Compressor**
+
+- *Issue:* [#652](https://github.com/nickmarrone/evenflow/issues/652)
+- *Requirements:* CLC-1 to CLC-19, PERF-29, TEST-34
+- *Blocked by:* nothing
+
+Added on 2027-01-02, and done before T41. In two pull requests: what all share with *Punch*, *Smooth*, *Bus* and *Knock*, then the other three.
+
+- [ ] The regular compressor sounds as before, to the bit
+- [ ] Each character meets its row and its rules, in tests without a window
+- [ ] The user has listened to each

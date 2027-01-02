@@ -62,6 +62,8 @@ Detailed in [m5/](m5/README.md).
 - The remaining audio effects (limiter, gate, saturator, distortion, chorus, phaser, flanger), all MIDI effects, and recording voltages.
 - Freeze and bounce; the browser.
 - The [Classic Filter](m5/12-classic-filter.md): ten filters after well-known analogue circuits.
+- The [Multiband Compressor](m5/13-multiband-compressor.md).
+- The [Classic Compressor](m5/14-classic-compressor.md): seven compressors after well-known ones.
 
 ## Milestone 6: release 1.0
 
