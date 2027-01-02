@@ -4,6 +4,7 @@
 
 #include "one_off.hpp"
 #include "painted_parts.hpp"
+#include "queued_input.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -339,14 +340,14 @@ struct WindowProbe::Impl {
     }
 
     // Whether input, messages or timers wait for the message thread: all come to it through
-    // files that it polls.
+    // files that it polls, but for what Xlib has read already.
     static bool something_waits()
     {
         std::vector<pollfd> files;
         for (const int file : juce::LinuxEventLoopInternal::getRegisteredFds()) {
             files.push_back({.fd = file, .events = POLLIN, .revents = 0});
         }
-        return ::poll(files.data(), files.size(), 0) > 0;
+        return ::poll(files.data(), files.size(), 0) > 0 || QueuedInput::waits();
     }
 
     static int longest_refresh(const juce::Component& component)

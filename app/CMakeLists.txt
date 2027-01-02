@@ -284,6 +284,7 @@ if(EVENFLOW_WITH_JACK)
         src/timeline_view.cpp
         src/modulation_view.cpp
         src/problem_list.cpp
+        src/queued_input.cpp
         src/status_bar.cpp
         src/record_panel.cpp
         src/transport_bar.cpp

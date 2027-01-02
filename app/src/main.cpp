@@ -34,6 +34,7 @@
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
 #include "problem_list.hpp"
+#include "queued_input.hpp"
 #include "record_panel.hpp"
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
@@ -1640,6 +1641,7 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
         focus_mark_ = std::make_unique<FocusMark>();
         focus_keeper_ = std::make_unique<FocusKeeper>();
+        queued_input_ = std::make_unique<QueuedInput>();
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
@@ -1807,6 +1809,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        queued_input_.reset();
         focus_keeper_.reset();
         focus_mark_.reset();
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
@@ -3390,6 +3393,7 @@ private:
     AppLookAndFeel look_;
     std::unique_ptr<FocusMark> focus_mark_;
     std::unique_ptr<FocusKeeper> focus_keeper_;
+    std::unique_ptr<QueuedInput> queued_input_;
     juce::File scratch_folder_;
     std::map<juce::String, std::unique_ptr<juce::InterProcessLock>> claims_; // by claim()
     // Set once the user has answered the question that quitting asks.
