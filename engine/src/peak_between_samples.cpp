@@ -49,11 +49,11 @@ PeakBetweenSamples::PeakBetweenSamples() noexcept
             const double window =
                 bessel(beta * std::sqrt(std::max(0.0, 1.0 - place * place))) / bessel(beta);
             const double angle = std::numbers::pi * x;
-            weights_[point][n] = std::sin(angle) / angle * window;
-            sum += weights_[point][n];
+            weights_[n][point] = std::sin(angle) / angle * window;
+            sum += weights_[n][point];
         }
-        for (double& weight : weights_[point]) {
-            weight /= sum;
+        for (auto& weights : weights_) {
+            weights[point] /= sum;
         }
     }
 }
@@ -72,12 +72,16 @@ double PeakBetweenSamples::next(double in) noexcept EVENFLOW_REALTIME
         middle_ = point;
     };
     add(row[taps / 2 - 1]);
-    for (const auto& weights : weights_) {
-        double sum = 0.0;
-        for (std::size_t n = 0; n < taps; ++n) {
-            sum += weights[n] * row[n];
+    // All of the points at once: a compiler may not do the additions of one sum in another
+    // order, but it may do several sums side by side.
+    std::array<double, lanes> sums{};
+    for (std::size_t n = 0; n < taps; ++n) {
+        for (std::size_t lane = 0; lane < lanes; ++lane) {
+            sums[lane] += weights_[n][lane] * row[n];
         }
-        add(sum);
+    }
+    for (std::size_t point = 0; point < points; ++point) {
+        add(sums[point]);
     }
     return std::max(std::exchange(former_, largest), largest);
 }

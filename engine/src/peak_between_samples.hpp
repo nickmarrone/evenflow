@@ -27,7 +27,10 @@ public:
 
 private:
     static constexpr std::size_t points = 3;
-    std::array<std::array<double, taps>, points> weights_{}; // of the oldest sample first
+    // One more than there are points, which is always 0: two pairs, or one vector.
+    static constexpr std::size_t lanes = points + 1;
+    // Of the oldest sample first, those of one sample side by side.
+    alignas(32) std::array<std::array<double, lanes>, taps> weights_{};
     // Twice over, so that the last ones always lie in a row.
     std::array<double, 2 * taps> last_{};
     std::size_t write_ = 0;
