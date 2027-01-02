@@ -123,17 +123,15 @@ std::vector<Route> routes(const Project& project)
     return all;
 }
 
-Project with_what_it_hears(const Project& project, TrackId id)
+std::optional<std::vector<TrackId>> heard_by(std::span<const Route> ways, TrackId id)
 {
-    Project alone = project;
-    const std::vector<Route> ways = routes(project);
     for (const Route& way : ways) {
         // What reaches the Project, or a control of Main such as the Crossfader, may reach any
         // track from there, and so may Main's sound.
         if (way.from
             && (!way.to || way.from == main_track
                 || (way.to == main_track && way.kind == RouteKind::mapping))) {
-            return alone;
+            return std::nullopt;
         }
     }
     std::vector<TrackId> heard{id};
@@ -144,9 +142,27 @@ Project with_what_it_hears(const Project& project, TrackId id)
             }
         }
     }
+    return heard;
+}
+
+bool is_of_strip(const ModulationDestination& destination)
+{
+    return std::holds_alternative<TrackVolumeDestination>(destination)
+           || std::holds_alternative<TrackPanDestination>(destination)
+           || std::holds_alternative<TrackMuteDestination>(destination)
+           || std::holds_alternative<SendLevelDestination>(destination);
+}
+
+Project with_what_it_hears(const Project& project, TrackId id)
+{
+    Project alone = project;
+    const auto heard = heard_by(routes(project), id);
+    if (!heard) {
+        return alone;
+    }
     std::vector<TrackId> others;
     for (const Track& track : project.tracks()) {
-        if (std::ranges::count(heard, track.id) != 0) {
+        if (std::ranges::count(*heard, track.id) != 0) {
             continue;
         }
         if (track.kind == TrackKind::group) {

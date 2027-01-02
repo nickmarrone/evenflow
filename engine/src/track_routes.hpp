@@ -76,6 +76,14 @@ void for_each_route(SomeTrack& track, Visit&& visit)
 // whatever its level, as that can be moved.
 [[nodiscard]] std::vector<Route> routes(const Project& project);
 
+// This track, first, and those that it can hear or is moved by, whose sound is rendered with its
+// own. None where that is not certain: then it may be all of them, and Main.
+[[nodiscard]] std::optional<std::vector<TrackId>> heard_by(std::span<const Route> ways,
+                                                           TrackId track);
+
+// Whether a Destination is one of a track's strip, which goes on working when it is frozen.
+[[nodiscard]] bool is_of_strip(const ModulationDestination& destination);
+
 // The Project with nothing but this track and those that it can hear, or are moved by, to render
 // its sound: 64 tracks would otherwise each play the Devices of all 64, with the Groups and
 // Returns they go to. Where what it hears is not certain all of them stay.
