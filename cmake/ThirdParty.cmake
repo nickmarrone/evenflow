@@ -211,6 +211,59 @@ evenflow_replace_rubberband_file(src/finer/BinClassifier.h
 evenflow_replace_rubberband_file(src/finer/PhaseAdvance.h
     "ee9c164d50cba827160480ff6eb2fa2d6c2dce30b7615e753a10e077b4032f73")
 
+# The commonest of three classes around each bin: the library's filter counts through a ring
+# buffer, whose every value it puts in and takes out. The same with the classes read from where
+# they are, and its mode, which stays from one call to the next, as it was.
+set(segment_of_library "        HistogramFilter::modalFilter(m_classFilter, m_numeric);")
+set(segment_by_counting "        filterClasses(n); // Changed by Evenflow")
+set(segmenter_of_library "    std::vector<int> m_numeric;
+    HistogramFilter m_classFilter;
+")
+set(segmenter_counting "    std::vector<int> m_numeric;
+    HistogramFilter m_classFilter;
+    // Added by Evenflow
+    std::vector<int> m_classes = std::vector<int>(m_numeric.size(), 0);
+    int m_mode = -1;
+
+    void filterClasses(int n) {
+        m_numeric.swap(m_classes);
+        const int *const in = m_classes.data();
+        int *const out = m_numeric.data();
+        const int length = m_classFilter.getFilterLength();
+        const int half = length / 2;
+        int counts[3] = { 0, 0, 0 };
+        int mode = m_mode;
+        for (int j = 0; j < n + half; ++j) {
+            if (j < n) {
+                if (j >= length) {
+                    --counts[in[j - length]];
+                }
+                const int value = in[j];
+                const int height = ++counts[value];
+                if (mode >= 0) {
+                    const int most = counts[mode];
+                    mode = (height > most || (height == most && value < mode)) ? value : mode;
+                }
+            } else if (j >= length) {
+                const int gone = in[j - length];
+                --counts[gone];
+                mode = gone == mode ? -1 : mode;
+            }
+            if (j >= half) {
+                if (mode < 0) {
+                    mode = counts[1] > counts[0] ? 1 : 0;
+                    mode = counts[2] > counts[mode] ? 2 : mode;
+                }
+                out[j - half] = mode;
+            }
+        }
+        m_mode = mode;
+    }
+")
+evenflow_change_rubberband_file(src/finer/BinSegmenter.h
+    segment_of_library segment_by_counting
+    segmenter_of_library segmenter_counting)
+
 set(polar_of_library "        v_cartesian_to_polar(mag + s.polarFromBin,
                              phase + s.polarFromBin,
                              real + s.polarFromBin,
