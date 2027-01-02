@@ -5,6 +5,7 @@
 
 #include "plugin_test_support.hpp"
 
+#include <evenflow/app/find.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -459,6 +460,52 @@ TEST_CASE("The settings of an effect that comes with Evenflow are set", "[app][F
     CHECK_FALSE(
         rig.chain.set_effect_setting(rig.target, evenflow::engine::DeviceId{999}, gain, 0.0)
             .empty());
+}
+
+TEST_CASE("A device is renamed, and called that wherever its name stands", "[app][DEV-9]")
+{
+    UtilityRig rig;
+    CHECK(rig.chain.own_name(rig.utility).empty());
+    REQUIRE(rig.chain.rename_device(rig.target, rig.utility, "  Warmth ").empty());
+    CHECK(rig.chain.own_name(rig.utility) == "Warmth");
+    const evenflow::engine::Project& project = rig.session.project();
+    CHECK(device_name(*project.track_with(rig.utility)->device(rig.utility)) == "Warmth");
+    // It is found by what it is as well.
+    for (const char* const text : {"warm", "utility"}) {
+        CAPTURE(text);
+        const auto found = find_in(project, text);
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].name == "Warmth");
+        CHECK(found[0].what == "Utility");
+    }
+    REQUIRE(rig.session.undo());
+    CHECK(rig.chain.own_name(rig.utility).empty());
+}
+
+TEST_CASE("A device goes to the chain of another track, or says why not", "[app][TRK-40]")
+{
+    UtilityRig rig;
+    evenflow::engine::Project& project = rig.session.project();
+    const auto audio = project.add_audio_track("Strings");
+    const auto at = [&](evenflow::engine::TrackId track) {
+        return ChainModel::Target{.project = rig.target.project, .track = track};
+    };
+    std::vector<std::string> names;
+    for (const ChainModel::Elsewhere& each : rig.chain.elsewhere_for(rig.utility)) {
+        names.push_back(each.name);
+    }
+    // Not the MIDI Track, which makes no sound yet, nor where it is.
+    CHECK(std::ranges::count(names, "Strings") == 1);
+    CHECK(std::ranges::count(names, "Main") == 1);
+    CHECK(std::ranges::count(names, rig.track().name) == 0);
+    CHECK_FALSE(rig.chain.move_device(rig.utility, at(rig.track().id)).empty());
+    CHECK_FALSE(rig.chain.move_device(rig.utility, rig.target).empty()); // where it is
+
+    REQUIRE(rig.chain.move_device(rig.utility, at(audio)).empty());
+    CHECK(project.track_with(rig.utility)->id == audio);
+    CHECK(rig.chain.view().effects.empty());
+    REQUIRE(rig.session.undo());
+    CHECK(project.track_with(rig.utility)->id == rig.target.track);
 }
 
 TEST_CASE("The EQ is added with its settings and logarithmic split controls",

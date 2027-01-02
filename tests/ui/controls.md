@@ -49,6 +49,8 @@ says "None:" and why.
 | The menus File, Edit and View | The menus hold every command |
 | `New`, `Ctrl+N` | A new Project replaces the open one |
 | `Open...`, `Ctrl+O`, `Open a Project folder` | A Project is saved as a new folder, saved again and opened; What cannot be opened is refused with a message |
+| `Open Recent` in the menu *File*, with each Project and `Clear the List` | A Project is opened again from Open Recent |
+| `Template` in the menu *File*: `Save as Template`, `Forget the Template` | New Projects start like the template, until it is forgotten |
 | `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
 | `CV of This Project Stops At` in the menu *File* | The limit of CV is set in the File menu |
@@ -489,6 +491,7 @@ says "None:" and why.
 | `Show Automation of <parameter>` in the menu of a plugin | The parameter last moved in a plugin's window has its lane opened from the card |
 | An Instrument's and an Effect's `A` and `B` (`State A`, `State B`), and `Copy to the other state` in its menu | A device is switched between its states A and B, which are made the same |
 | An Effect's round switch (`Power`), and `Move left`, `Move right`, `Remove` in its menu (`Device menu`); its `Caption` and `State` | Effects are added, moved, switched off and removed |
+| `Move to` and `Rename...` in the menu of a card (`Device menu`), and a card dragged by its `Caption` onto a track; the window `Rename Device` with its `Device name` | A card is renamed, and goes to another track by its menu and by the mouse |
 | `Duplicate` in a card's menu; a card is dragged by its head | A card is dragged by its head, and copied from its menu |
 | The `Picture` of the EQ, the Filter, the Delay and the Reverb | A card has its picture when the area is tall enough |
 | A card is folded and opened (`Fold`, `Open`) | Cards are folded, and eight of them fit beside each other |
@@ -545,12 +548,19 @@ says "None:" and why.
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
 
+## Files of one's own, in a menu (`own_files_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Rename...`, and what takes one away | A preset of one's own is renamed and taken away from a card's menu; The Project and a track are tuned in the window Tuning |
+
 ## Presets (`preset_menu`)
 
 | Control | Test |
 | --- | --- |
 | The presets in the menu of `Presets`, `Save...`, `Save as Default`, `Forget the Default` | Presets are saved, loaded, added and made the default from a card |
 | `Save Preset`: `Preset name`, `Save`, `Cancel`; `Replace the preset?`: `Replace`, `Cancel` | Presets are saved, loaded, added and made the default from a card |
+| `Your Presets` in the menu of `Presets`, with `Rename...` and `Move to Trash` for each; `Rename Preset`: `Preset name`, `Rename`, `Cancel` | A preset of one's own is renamed and taken away from a card's menu |
 | `From Preset` in the menus of `+ Device` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
 | `Evenflow`: the presets that come with an effect, in both menus | The presets that come with an effect are in its menus |
 | `No presets yet` | None: a line that does nothing, where there are no presets |
@@ -773,7 +783,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings` | The Project and a track are tuned in the window Tuning |
+| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings`, `Your tunings...` with `Rename...` and `Move to Trash` for each (`Rename Tuning`: `Tuning name`) | The Project and a track are tuned in the window Tuning |
 
 ## Tempo sync (`tempo_sync_window`)
 

@@ -75,6 +75,7 @@
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/recent_projects.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/app/unsaved_projects.hpp>
@@ -422,8 +423,17 @@ public:
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
+        chain_.on_drag_away = [this](engine::DeviceId device, juce::Point<int> screen,
+                                     ChainView::DragAway what) { drag_device(device, screen, what); };
         chain_.on_copy_layer = [this](engine::LayerId layer) {
             return clipboard_.copy_layer(layer);
+        };
+        chain_.on_change_table = [this](const std::string& output, const std::string& table,
+                                        const std::optional<std::string>& name) {
+            std::string trouble = audio_.change_pitch_table(output, table, name);
+            return trouble.empty() && name
+                       ? models_.chain.follow_pitch_table(output, table, *name)
+                       : trouble;
         };
         chain_.on_tune_voices = [this](const ChainModel::Target& target) { tune_voices(target); };
         juce::Desktop::getInstance().addFocusChangeListener(this);
@@ -998,6 +1008,59 @@ public:
             }
         }
     }
+    [[nodiscard]] static bool is_over(const juce::Component& part, juce::Point<int> screen)
+    {
+        return part.isShowing() && part.getScreenBounds().contains(screen);
+    }
+    // Where something dragged would be dropped.
+    [[nodiscard]] BrowserModel::Place place_under(juce::Point<int> screen) const
+    {
+        using Place = BrowserModel::Place;
+        std::optional<Place> place;
+        if (is_over(detail_, screen)) {
+            place = Place{.kind = Place::Kind::chain};
+        } else if (is_over(timeline_, screen)) {
+            place = timeline_.place_at(screen);
+        } else if (is_over(grid_, screen)) {
+            place = grid_.place_at(screen);
+        }
+        return place.value_or(Place{});
+    }
+
+    // A card of the Chain over another track, which takes it (TRK-40).
+    void drag_device(engine::DeviceId device, juce::Point<int> screen, ChainView::DragAway what)
+    {
+        using Kind = BrowserModel::Place::Kind;
+        if (what == ChainView::DragAway::back) {
+            drag_sign_.setVisible(false);
+            return;
+        }
+        const BrowserModel::Place to = place_under(screen);
+        const auto& tracks = session_.project().tracks();
+        const bool on_track = (to.kind == Kind::slot || to.kind == Kind::track
+                               || to.kind == Kind::timeline)
+                              && to.track < tracks.size();
+        const ChainModel::Target target{
+            .project = session_.generation(),
+            .track = on_track ? tracks[to.track].id : engine::TrackId{}};
+        if (what == ChainView::DragAway::drop) {
+            drag_sign_.setVisible(false);
+            if (on_track) {
+                grid_.show_message(models_.chain.move_device(device, target));
+            }
+            return;
+        }
+        const engine::Track* const from = session_.project().track_with(device);
+        if (from == nullptr) {
+            return;
+        }
+        drag_sign_.show(utf8(device_name(*from->device(device))),
+                        utf8(on_track ? models_.chain.move_refused(device, target)
+                                      : std::string("A Device goes on a track.")),
+                        getLocalPoint(nullptr, screen));
+        drag_sign_.toFront(false);
+    }
+
     void drag_from_browser(BrowserPanel::Drag what, const BrowserModel::Item& item,
                            juce::Point<int> screen)
     {
@@ -1007,18 +1070,7 @@ public:
             return;
         }
         using Place = BrowserModel::Place;
-        const auto within = [screen](const juce::Component& part) {
-            return part.isShowing() && part.getScreenBounds().contains(screen);
-        };
-        std::optional<Place> place;
-        if (within(detail_)) {
-            place = Place{.kind = Place::Kind::chain};
-        } else if (within(timeline_)) {
-            place = timeline_.place_at(screen);
-        } else if (within(grid_)) {
-            place = grid_.place_at(screen);
-        }
-        const Place to = place.value_or(Place{});
+        const Place to = place_under(screen);
         if (what == BrowserPanel::Drag::over) {
             drag_sign_.show(utf8(item.name), utf8(browser_model_.refused(item, to)),
                             getLocalPoint(nullptr, screen));
@@ -1031,7 +1083,7 @@ public:
             } else {
                 timeline_.fileDragExit({});
             }
-        } else if (!within(browser_)) { // back where it came from is no mistake
+        } else if (!is_over(browser_, screen)) { // back where it came from is no mistake
             grid_.show_message(browser_model_.put(item, to));
         }
     }
@@ -1331,11 +1383,14 @@ private:
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
 class MenuBar final : public juce::MenuBarModel {
 public:
-    // `project_items` adds what the Project has settings for (TOOL-42).
+    // `open_items` adds other Projects to open and to start with (PRJ-57, PRJ-58), and
+    // `project_items` what the Project has settings for (TOOL-42).
     MenuBar(juce::ApplicationCommandManager& commands,
+            std::function<void(juce::PopupMenu&)> open_items,
             std::function<void(juce::PopupMenu&)> grid_items,
             std::function<void(juce::PopupMenu&)> project_items)
-        : commands_(commands), grid_items_(std::move(grid_items)),
+        : commands_(commands), open_items_(std::move(open_items)),
+          grid_items_(std::move(grid_items)),
           project_items_(std::move(project_items))
     {
         setApplicationCommandManagerToWatch(&commands_);
@@ -1451,6 +1506,7 @@ public:
         }
         menu.addCommandItem(&commands_, new_command);
         menu.addCommandItem(&commands_, open_command);
+        open_items_(menu);
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
@@ -1474,6 +1530,7 @@ public:
 
 private:
     juce::ApplicationCommandManager& commands_;
+    std::function<void(juce::PopupMenu&)> open_items_;
     std::function<void(juce::PopupMenu&)> grid_items_;
     std::function<void(juce::PopupMenu&)> project_items_;
 };
@@ -1667,6 +1724,8 @@ public:
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
         menu_ = std::make_unique<MenuBar>(commands_, [this](juce::PopupMenu& menu) {
+            add_open_items(menu);
+        }, [this](juce::PopupMenu& menu) {
             if (window_ != nullptr && window_->grid() != nullptr) {
                 window_->grid()->populate_menu(menu);
             }
@@ -1757,6 +1816,9 @@ public:
         });
         keep_crash_state();
         offer_crash_report();
+        if (has_template()) {
+            start_new();
+        }
         offer_unsaved_project();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
@@ -3221,6 +3283,60 @@ private:
         report_project_error(error);
     }
 
+    [[nodiscard]] static RecentProjects recent_projects()
+    {
+        return RecentProjects(path_of(settings_folder()));
+    }
+    // What a new Project starts as a copy of (PRJ-58).
+    [[nodiscard]] static std::filesystem::path template_folder()
+    {
+        return path_of(settings_folder().getChildFile("Template"));
+    }
+    [[nodiscard]] static bool has_template()
+    {
+        std::error_code ignored;
+        return std::filesystem::exists(
+            template_folder() / std::string(engine::project_document_name), ignored);
+    }
+
+    // Open Recent and Template in the menu File.
+    void add_open_items(juce::PopupMenu& menu)
+    {
+        juce::PopupMenu recent;
+        for (const RecentProjects::Entry& each : recent_projects().all()) {
+            recent.addItem(utf8(each.text), [this, folder = file_of(each.folder)] {
+                once_kept([this, folder] { open(folder); });
+            });
+        }
+        const bool any = recent.getNumItems() > 0;
+        if (any) {
+            recent.addSeparator();
+            recent.addItem("Clear the List", [] { recent_projects().forget_all(); });
+        }
+        menu.addSubMenu("Open Recent", recent, any);
+
+        juce::PopupMenu all;
+        all.addItem("Save as Template", [this] { save_template(); });
+        all.addItem("Forget the Template", has_template(), false, [this] {
+            std::error_code trouble;
+            std::filesystem::remove_all(template_folder(), trouble);
+            report_project_error(trouble ? "The template could not be removed: " + trouble.message()
+                                         : std::string());
+        });
+        menu.addSubMenu("Template", all);
+    }
+
+    void save_template()
+    {
+        std::string error;
+        try {
+            session_->save_template(template_folder());
+        } catch (const std::exception& problem) {
+            error = std::string("The template could not be saved: ") + problem.what();
+        }
+        report_project_error(error);
+    }
+
     // File > New, once nothing of the open Project can be lost.
     void start_new()
     {
@@ -3228,7 +3344,18 @@ private:
         std::string error;
         try {
             const juce::File folder = make_scratch_folder();
-            session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            bool started = false;
+            if (has_template()) {
+                try {
+                    session_->start_from(template_folder(), path_of(folder));
+                    started = true;
+                } catch (const std::exception& problem) {
+                    error = std::string("The template could not be opened: ") + problem.what();
+                }
+            }
+            if (!started) {
+                session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            }
             // The last one's media are of a Project given up, or saved elsewhere.
             (void)std::exchange(scratch_folder_, folder).deleteRecursively();
         } catch (const std::exception& problem) {
@@ -3306,8 +3433,12 @@ private:
             } else {
                 session_->open(path_of(folder));
             }
+            recent_projects().opened(path_of(folder));
         } catch (const std::exception& problem) {
             error = std::string("Could not open the Project: ") + problem.what();
+            if (!folder.isDirectory()) {
+                recent_projects().forget(path_of(folder));
+            }
         }
         // The opened Project, or, if it could not be opened, the one before.
         window_->show_project();
@@ -3369,6 +3500,7 @@ private:
                 keep_timeline_look(main_view()->timeline().look());
             }
             window_->show_title();
+            recent_projects().opened(session_->project().folder());
             report_project_error({});
         });
         if (!asks) {

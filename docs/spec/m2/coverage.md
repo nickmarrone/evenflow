@@ -199,6 +199,8 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | DEV-6 | `app/presets_model_test.cpp`, `ui/chain_view_test.cpp` |
 | DEV-7 | `engine/built_in_presets_test.cpp`, `app/presets_model_test.cpp`, `ui/chain_view_test.cpp` |
 | DEV-8 | `engine/preset_test.cpp`, `app/presets_model_test.cpp` |
+| DEV-9 | `engine/devices_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
+| DEV-10 | `app/presets_model_test.cpp`, `app/tuning_model_test.cpp`, `app/audio_settings_test.cpp`, `app/chain_devices_test.cpp`, `ui/chain_view_test.cpp`, `ui/tuning_test.cpp` |
 | PLG-70 | `engine/preset_test.cpp`, `app/parameter_panel_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | PLG-71 | `app/parameter_panel_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | PLG-72 | `engine/preset_test.cpp`, `app/presets_model_test.cpp` |

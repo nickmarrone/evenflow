@@ -540,6 +540,9 @@ public:
     // The same for several, in one step.
     using VoiceTable = std::pair<std::size_t, std::optional<std::string>>;
     std::string set_pitch_tables(const Target& target, const std::vector<VoiceTable>& tables);
+    // The voices of the Project that use this table of the output name it as it is called now.
+    std::string follow_pitch_table(const std::string& output, const std::string& from,
+                                   const std::string& to);
     // The device itself as the Project has it, for the tuner (TUN-1); none once it is gone.
     [[nodiscard]] std::optional<engine::PitchGateDevice> pitch_gate(const Target& target) const;
     // Gives the device this many voices, 1 to 16 (CV-10). Voices added send
@@ -615,6 +618,23 @@ public:
     std::string unstack(const Target& target, engine::DeviceId stack);
     // Puts a copy of the Effect Stack after it (STK-30, STK-31).
     std::string duplicate_stack(const Target& target, engine::DeviceId stack);
+    // What the user calls it (DEV-9), or none; and giving it another name, or none again. A
+    // Stack always has one.
+    [[nodiscard]] std::string own_name(engine::DeviceId device) const;
+    std::string rename_device(const Target& target, engine::DeviceId device,
+                              const std::string& name);
+    // Moves a Device of any track to the end of the target's chain, with all that is mapped
+    // to it (TRK-40). An Instrument takes the place of the one there.
+    std::string move_device(engine::DeviceId device, const Target& to);
+    // Why it cannot go there; empty if it can.
+    [[nodiscard]] std::string move_refused(engine::DeviceId device, const Target& to) const;
+    // The other chains that take it, those of the Layers of Stacks too, and what they are
+    // called: "Bass", "Bass, Effect Stack: Layer 1".
+    struct Elsewhere {
+        Target target;
+        std::string name;
+    };
+    [[nodiscard]] std::vector<Elsewhere> elsewhere_for(engine::DeviceId device) const;
     // Puts copies of the Devices selected after them, and selects those (PRJ-42).
     std::string duplicate_selected(const Target& target);
     // Takes the Devices selected away, as one undo step.

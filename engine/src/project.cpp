@@ -3857,6 +3857,125 @@ void Project::remove_instrument(TrackId track)
     }
 }
 
+void Project::rename_device(DeviceId device, std::string name)
+{
+    const Track* const holds = track_with(device);
+    if (holds == nullptr) {
+        throw std::out_of_range("Project: no such device");
+    }
+    std::vector<Device>& chain = chain_of(holds->id, device);
+    Device& renamed = chain[place_of(chain, device)];
+    if (name.empty() && std::holds_alternative<StackDevice>(renamed)) {
+        name = StackDevice::of(std::get<StackDevice>(renamed).role).name;
+    }
+    own_name_of(renamed) = std::move(name);
+}
+
+void Project::move_device_to(DeviceId device, TrackId track, std::optional<LayerId> layer,
+                             std::optional<DeviceId> after)
+{
+    const Track* const holds = track_with(device);
+    if (holds == nullptr) {
+        throw std::out_of_range("Project: no such device");
+    }
+    const TrackId from = holds->id;
+    Device moved = *holds->device(device);
+    // Before anything is changed: neither may be frozen.
+    std::vector<Device>& was_in = chain_of(from, device);
+    if (const std::vector<Device>& there = devices_on(track);
+        layer && find_layer(there, *layer) == nullptr) {
+        throw std::out_of_range("Project: no such Layer on the track");
+    }
+    check_place(track, moved);
+    const bool of_notes = takes_instrument_position(moved) || is_midi_effect(moved);
+    if (of_notes && layer && stack_of(*layer)->role == StackRole::effect) {
+        throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
+    }
+    // All that moves, which stays what it is.
+    RenewedIds same;
+    const std::span<const Device> alone(&moved, 1);
+    for_each_device(alone, [&same](const Device& each) {
+        same.devices.emplace_back(id_of(each), id_of(each));
+        if (const auto* const stack = std::get_if<StackDevice>(&each)) {
+            for (const Macro& macro : stack->macros) {
+                same.macros.emplace_back(macro.id, macro.id);
+            }
+            for (const Modulator& modulator : stack->modulators) {
+                same.modulators.emplace_back(modulator.id, modulator.id);
+            }
+            for (const Layer& its : stack->layers) {
+                same.layers.emplace_back(its.id, its.id);
+            }
+        }
+    });
+    if ((layer && copy_among(same.layers, *layer)) || (after && copy_among(same.devices, *after))) {
+        throw std::invalid_argument("Project: a device does not go into itself");
+    }
+    const auto chain_there = [&]() -> std::vector<Device>& {
+        return layer ? layer_in(*layer).devices : devices_on(track);
+    };
+    if (after) {
+        (void)place_of(chain_there(), *after); // throws if it is not there
+    }
+
+    was_in.erase(was_in.begin() + static_cast<std::ptrdiff_t>(place_of(was_in, device)));
+    std::vector<Device>& chain = chain_there(); // now: it may be in a Stack that stood behind
+    const std::size_t place = after ? place_of(chain, *after) + 1 : chain.size();
+    const std::size_t instrument = instrument_place(chain);
+    const bool taken = instrument_position_taken(chain);
+    if (takes_instrument_position(moved) && taken) {
+        chain[instrument] = std::move(moved);
+    } else {
+        const std::size_t at = takes_instrument_position(moved) ? instrument
+                               : is_midi_effect(moved)          ? std::min(place, instrument)
+                                                       : std::max(place, instrument + (taken ? 1U : 0U));
+        chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(at), std::move(moved));
+    }
+    if (from != track) {
+        follow_to_track(same, from, track);
+        if (from != main_track) {
+            // A clip has Clip Automation for its own track only (CLA-1).
+            for (Slot& slot : find_track(tracks_, from).slots) {
+                settle_clip_automation(slot, from);
+            }
+        }
+    }
+    make_whole();
+}
+
+void Project::follow_to_track(RenewedIds& moved, TrackId from, TrackId to)
+{
+    hear_notes_of(to, from, moved);
+    const DestinationCopies among{.devices = moved.devices,
+                                  .layers = moved.layers,
+                                  .macros = moved.macros,
+                                  .modulators = moved.modulators};
+    for (ModulationAmount& amount : contents_.amounts) {
+        if (!copied_destination(amount.destination, among)) {
+            continue;
+        }
+        if (auto* const note = std::get_if<NoteValueSource>(&amount.source)) {
+            note->track = copy_among(moved.notes, note->track).value_or(note->track);
+        } else if (auto* const launches = std::get_if<LaunchSource>(&amount.source)) {
+            launches->track = copy_among(moved.launches, launches->track).value_or(launches->track);
+        }
+    }
+    for (NotesCable& cable : contents_.notes_cables) {
+        if (auto* const track = std::get_if<TrackId>(&cable.from);
+            track != nullptr && copied_notes_input(cable.to, among)) {
+            *track = copy_among(moved.notes, *track).value_or(*track);
+        }
+    }
+    // Who takes a further output of a plugin that moved.
+    for (Track& taker : tracks_) {
+        AudioInput& input = taker.audio_input;
+        if (input.output && input.track == from && copy_among(moved.devices, input.output->device)
+            && taker.id != to && loop_of_input(taker.id, to).empty()) {
+            input.track = to;
+        }
+    }
+}
+
 void Project::move_device(TrackId track, DeviceId device, std::size_t index)
 {
     auto& devices = chain_of(track, device);

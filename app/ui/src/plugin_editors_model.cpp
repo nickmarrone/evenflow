@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/plugin_editors_model.hpp>
+#include <evenflow/app/find.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -18,7 +19,7 @@ std::string PluginEditorsModel::title_of(engine::DeviceId device) const
     const engine::Track* const track = session_.project().track_with(device);
     const auto* const plugin =
         track != nullptr ? track->device<engine::PluginDevice>(device) : nullptr;
-    return plugin != nullptr ? track->name + " – " + plugin->name : std::string();
+    return plugin != nullptr ? track->name + " – " + device_name(*track->device(device)) : std::string();
 }
 
 std::string PluginEditorsModel::open(engine::DeviceId device)

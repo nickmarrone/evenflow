@@ -471,6 +471,12 @@ public:
     }
     void name(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
     void text(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
+    void own_name(std::string_view key, const std::string& value)
+    {
+        if (!value.empty()) {
+            text(key, value);
+        }
+    }
     void parameters(std::string_view key, const std::vector<std::uint32_t>& ids, std::size_t)
     {
         if (ids.empty()) {
@@ -1573,6 +1579,7 @@ public:
             value = engine::text(object_, key);
         }
     }
+    void own_name(std::string_view key, std::string& value) const { text(key, value); }
     void parameters(std::string_view key, std::vector<std::uint32_t>& ids, std::size_t most) const
     {
         if (!has(key)) {

@@ -1429,6 +1429,23 @@ TEST_CASE("A voice uses a pitch table of its pitch output, and says when it is n
     CHECK(voice().table_found);
 }
 
+TEST_CASE("The voices that use a pitch table follow its new name", "[app][DEV-10][TUN-10]")
+{
+    Rig rig;
+    rig.ports.cv = {{"Pitch", 10.0, {"Osc"}}, {"Mod", 10.0, {"Osc"}}};
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    REQUIRE(rig.chain.set_pitch_table(target, 0, "Osc").empty());
+    const auto table = [&rig] { return rig.midi_track().pitch_gate()->voices.at(0).pitch_table; };
+
+    REQUIRE(rig.chain.follow_pitch_table("Mod", "Osc", "Other").empty());
+    CHECK(table() == "Osc"); // that of another output
+    const std::size_t steps = rig.session.history().size();
+    REQUIRE(rig.chain.follow_pitch_table("Pitch", "Osc", "Left").empty());
+    CHECK(table() == "Left");
+    CHECK(rig.session.history().size() == steps + 1);
+}
+
 TEST_CASE("The pitch and gate device has 1 to 16 voices, each with outputs of its own",
           "[app][CV-10]")
 {

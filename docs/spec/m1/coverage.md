@@ -138,6 +138,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 |---|---|
 | TRK-1 | `app/chain_devices_test.cpp`, `app/chain_model_test.cpp`, `engine/devices_test.cpp` |
 | TRK-2 | `app/chain_model_test.cpp`, `engine/devices_test.cpp`, `plugins/plugin_loading_test.cpp` |
+| TRK-40 | `engine/devices_test.cpp`, `app/chain_model_test.cpp`, `ui/chain_view_test.cpp` |
 | TRK-3 | `app/chain_model_test.cpp`, `plugins/latency_compensation_test.cpp`, `plugins/plugin_loading_test.cpp` |
 | TRK-4 | `engine/clip_playback_test.cpp`, `engine/mixer_playback_test.cpp` |
 | TRK-10 | `app/audio_settings_test.cpp`, `app/chain_devices_test.cpp`, `engine/live_midi_input_test.cpp` |
@@ -222,6 +223,8 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | PRJ-5 | `app/audio_settings_test.cpp`, `app/chain_devices_test.cpp`, `engine/project_file_test.cpp` |
 | PRJ-10 | `app/unsaved_changes_guard_test.cpp`, `engine/durable_file_test.cpp`, `engine/project_file_test.cpp` |
 | PRJ-11 | `app/project_session_test.cpp`, `app/unsaved_changes_guard_test.cpp`, `engine/project_file_test.cpp` |
+| PRJ-57 | `app/recent_projects_test.cpp`, `ui/project_files_test.cpp` |
+| PRJ-58 | `app/project_session_test.cpp`, `ui/project_files_test.cpp` |
 | PRJ-12 | `app/grid_model_test.cpp`, `app/media_relink_test.cpp`, `engine/collect_test.cpp` |
 | PRJ-13 | `app/plugin_state_session_test.cpp`, `engine/plugin_state_files_test.cpp`, `plugins/plugin_state_test.cpp` |
 | PRJ-20 | `app/project_session_test.cpp`, `app/unsaved_changes_guard_test.cpp`, `engine/autosave_test.cpp` |

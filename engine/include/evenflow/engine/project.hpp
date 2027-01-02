@@ -1738,6 +1738,16 @@ public:
     // it does not move, and no other moves before it. An index past the end is
     // the end.
     void move_device(TrackId track, DeviceId device, std::size_t index);
+    // Moves it, a Stack with all it holds, to the chain of a track or of a Layer on it: after
+    // `after`, or to the end; an Instrument takes the place of the one there. It keeps its id,
+    // and with it all that is mapped to it or from it (TRK-40); what heard the notes or the
+    // launches of the track it was on hears those of the new one, where that has them. Throws
+    // std::out_of_range for what there is not and std::invalid_argument for a place it cannot
+    // be in, itself included, changing nothing.
+    void move_device_to(DeviceId device, TrackId track, std::optional<LayerId> layer,
+                        std::optional<DeviceId> after);
+    // What the user calls it (DEV-9): empty for what it is. A Stack always has a name.
+    void rename_device(DeviceId device, std::string name);
 
     // Changes the settings of a Device of this kind: `change` is given a copy
     // to change, which then takes the Device's place in one step. Its id and
@@ -2304,6 +2314,9 @@ private:
     };
     // The copies are on `to`, if that has notes or launches; `from` is of the Project copied from.
     void hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const;
+    // What has gone with its ids to another track: what it heard of `from` it hears of `to`, and
+    // who took its further outputs still does.
+    void follow_to_track(RenewedIds& moved, TrackId from, TrackId to);
     // Gives the Device, and all that a Stack holds, new ids, which are added to `renewed`.
     void renew_ids(Device& device, RenewedIds& renewed);
     void renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed);

@@ -111,6 +111,43 @@ TEST_CASE("A Project is saved as a new folder, saved again and opened", "[ui][PR
     app.wait_value(tempo, "140.00 BPM");
 }
 
+TEST_CASE("A Project is opened again from Open Recent", "[ui][PRJ-57]")
+{
+    AppWindow app;
+    save_as(app, app.home() / "Song");
+    save_as(app, app.home() / "Other");
+    app.pick_from_menu({"File", "Open Recent", "Song"});
+    wait_title(app, "Song");
+    // One that is gone says so, and goes from the list.
+    fs::remove_all(app.home() / "Other");
+    app.pick_from_menu({"File", "Open Recent", "Other"});
+    wait_problem(app, "Could not open the Project");
+    wait_title(app, "Song");
+    app.pick_from_menu({"File", "Open Recent", "Clear the List"});
+    app.click({"menu item:File"});
+    app.wait_for({"menu:", "menu item:Open Recent"});
+    CHECK_FALSE(app.part({"menu:", "menu item:Open Recent"}).enabled);
+    app.press("escape");
+}
+
+TEST_CASE("New Projects start like the template, until it is forgotten", "[ui][PRJ-58]")
+{
+    AppWindow app;
+    app.enter(tempo, "97");
+    app.pick_from_menu({"File", "Template", "Save as Template"});
+    app.wait_until("the template is there", [&] {
+        return fs::exists(app.settings() / "Template" / "project.json");
+    });
+    app.enter(tempo, "140");
+    app.press("ctrl+n");
+    answer(app, save_question, "Don't save");
+    app.wait_value(tempo, "97.00 BPM");
+    app.pick_from_menu({"File", "Template", "Forget the Template"});
+    app.wait_until("it is gone", [&] { return !fs::exists(app.settings() / "Template"); });
+    app.press("ctrl+n");
+    app.wait_value(tempo, "120.00 BPM");
+}
+
 TEST_CASE("Cancelling a chooser leaves the Project as it is", "[ui][PRJ-1][PRJ-11]")
 {
     AppWindow app;

@@ -29,6 +29,12 @@ public:
     }
     void name(std::string_view, const std::string& text) noexcept { hold(text); }
     void text(std::string_view, const std::string& text) noexcept { hold(text); }
+    void own_name(std::string_view, const std::string& text) noexcept
+    {
+        if (!text.empty()) { // as most are
+            hold(text);
+        }
+    }
 
     template <typename Item>
     void each(std::string_view, const std::vector<Item>& items, std::size_t) noexcept

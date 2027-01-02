@@ -251,13 +251,22 @@ private:
     {
         for (const engine::Device& device : chain) {
             const auto* const stack = std::get_if<engine::StackDevice>(&device);
-            add({.kind = Found::Kind::device, .name = device_name(device),
-                 .what = stack != nullptr                 ? "Stack"
-                         : engine::is_midi_effect(device) ? "MIDI effect"
-                                                          : "Device",
-                 .where = where,
-                 .track = track,
-                 .device = engine::id_of(device)});
+            const std::string is = device_kind_name(device);
+            Found found{.kind = Found::Kind::device, .name = device_name(device),
+                        .what = stack != nullptr                 ? "Stack"
+                                : engine::is_midi_effect(device) ? "MIDI effect"
+                                                                 : "Device",
+                        .where = where,
+                        .track = track,
+                        .device = engine::id_of(device)};
+            if (found.name != is) { // one with a name of its own is found by what it is too
+                found.what = is;
+            }
+            if (const auto by_kind = wanted_.rank(is); by_kind && !wanted_.rank(found.name)) {
+                found_.push_back({*by_kind, std::move(found)});
+            } else {
+                add(std::move(found));
+            }
             if (stack != nullptr) {
                 for (const engine::Layer& layer : stack->layers) {
                     devices(layer.devices, track, joined(where, stack->name + ": " + layer.name));
@@ -300,6 +309,12 @@ std::optional<int> NameMatch::rank(std::string_view name) const
 }
 
 std::string device_name(const engine::Device& device)
+{
+    const std::string& own = engine::own_name_of(device);
+    return own.empty() ? device_kind_name(device) : own;
+}
+
+std::string device_kind_name(const engine::Device& device)
 {
     return std::visit(
         [](const auto& each) -> std::string {

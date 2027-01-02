@@ -242,6 +242,19 @@ void AudioController::keep_pitch_tables(
     save_settings();
 }
 
+std::string AudioController::change_pitch_table(const std::string& output,
+                                                const std::string& table,
+                                                const std::optional<std::string>& name)
+{
+    std::string trouble = name ? settings_.rename_pitch_table(output, table, *name)
+                               : settings_.remove_pitch_table(output, table);
+    if (trouble.empty()) {
+        apply_engine_settings(settings_);
+        save_settings();
+    }
+    return trouble;
+}
+
 std::uint64_t AudioController::output_latency_frames() const
 {
     const AudioBackend* const backend = session_.backend();

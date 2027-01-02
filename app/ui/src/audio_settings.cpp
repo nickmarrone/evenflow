@@ -432,6 +432,38 @@ bool AudioSettings::set_pitch_table(std::string_view output, const engine::Pitch
     return true;
 }
 
+std::string AudioSettings::rename_pitch_table(std::string_view output, const std::string& from,
+                                              const std::string& to)
+{
+    const auto named = [&](const std::string& name) {
+        return std::ranges::find_if(pitch_tables, [&](const PitchTableEntry& entry) {
+            return entry.device == device && entry.output == output && entry.table.name == name;
+        });
+    };
+    const auto found = named(from);
+    if (found == pitch_tables.end()) {
+        return "That pitch table is no longer there.";
+    }
+    if (from != to && named(to) != pitch_tables.end()) {
+        return "There is another pitch table \"" + to + "\" already.";
+    }
+    engine::PitchTable renamed = found->table;
+    renamed.name = to;
+    if (!engine::is_valid(renamed)) {
+        return "A pitch table cannot be called that.";
+    }
+    found->table = std::move(renamed);
+    return {};
+}
+
+std::string AudioSettings::remove_pitch_table(std::string_view output, const std::string& name)
+{
+    const auto gone = std::erase_if(pitch_tables, [&](const PitchTableEntry& entry) {
+        return entry.device == device && entry.output == output && entry.table.name == name;
+    });
+    return gone > 0 ? std::string() : "That pitch table is no longer there.";
+}
+
 std::optional<LatencyCorrection> AudioSettings::latency_correction(double rate,
                                                                    std::uint32_t frames) const
 {

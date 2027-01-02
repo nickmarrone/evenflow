@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -267,6 +268,61 @@ TEST_CASE("A new Project replaces the open one", "[app][PRJ-1][PRJ-20][TR-10][UI
     app.session.open(app.elsewhere.path() / "Song");
     CHECK(app.session.project().tempo() == Tempo::from_bpm(97.5));
     CHECK(app.session.project().tracks().size() == 2);
+}
+
+TEST_CASE("A new Project starts as a copy of the template", "[app][PRJ-58]")
+{
+    App app;
+    const fs::path like = app.elsewhere.path() / "Template";
+    const auto tone =
+        app.sources.write("tone.wav", float_wav_file(48000, {std::vector<float>(4800, 0.25f)}));
+    app.session.set_tempo(Tempo::from_bpm(97.5));
+    REQUIRE(app.session.grid().import_file(0, 0, tone).empty());
+    (void)app.session.grid().add_midi_track();
+    const fs::path first = app.session.project().folder();
+    app.session.save_template(like);
+    // The Project itself is where it was, and as unsaved.
+    CHECK(app.session.untitled());
+    CHECK(app.session.has_unsaved_changes());
+    CHECK(app.session.project().folder() == first);
+
+    const auto start = [&](const std::string& name) {
+        const fs::path folder = app.scratch.path() / name;
+        fs::create_directories(folder);
+        app.session.start_from(like, folder);
+        return folder;
+    };
+    const fs::path second = start("Second");
+    CHECK(app.session.untitled());
+    CHECK(app.session.title() == "Untitled");
+    CHECK(app.session.project().folder() == second);
+    CHECK(app.session.project().tempo() == Tempo::from_bpm(97.5));
+    CHECK(app.session.project().tracks().size() == 2);
+    CHECK(fs::exists(second / "media" / "tone.wav"));
+    CHECK_FALSE(fs::exists(second / "project.json"));
+    CHECK_FALSE(app.session.has_unsaved_changes());
+    CHECK_FALSE(app.session.undo());
+    CHECK_THROWS_AS(app.session.save(), std::logic_error);
+
+    // What is done to it is not done to the template, and another one replaces that whole.
+    app.session.set_tempo(Tempo::from_bpm(140.0));
+    app.session.save_as(app.elsewhere.path() / "Song");
+    (void)start("Third");
+    CHECK(app.session.project().tempo() == Tempo::from_bpm(97.5));
+    app.session.start_new(app.scratch.path() / "Empty");
+    app.session.save_template(like);
+    CHECK_FALSE(fs::exists(like / "media" / "tone.wav"));
+    (void)start("Fourth");
+    CHECK(app.session.project().tracks().size() == 1);
+
+    // One that cannot be read changes nothing.
+    std::ofstream(like / "project.json") << "{}";
+    const auto generation = app.session.generation();
+    const fs::path fifth = app.scratch.path() / "Fifth";
+    fs::create_directories(fifth);
+    CHECK_THROWS_AS(app.session.start_from(like, fifth), evenflow::engine::ProjectFileError);
+    CHECK(app.session.generation() == generation);
+    CHECK(fs::is_empty(fifth));
 }
 
 TEST_CASE("A Project has unsaved changes once it differs from what was last saved or opened",

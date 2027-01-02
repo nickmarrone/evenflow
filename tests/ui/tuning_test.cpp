@@ -25,7 +25,7 @@ void write_tunings(const AppWindow& window)
 
 } // namespace
 
-TEST_CASE("The Project and a track are tuned in the window Tuning", "[ui][SCL-3][SCL-6][BRW-1]")
+TEST_CASE("The Project and a track are tuned in the window Tuning", "[ui][SCL-3][SCL-6][BRW-1][DEV-10]")
 {
     AppWindow app({.prepare = write_tunings});
     add_midi_track(app);
@@ -62,6 +62,22 @@ TEST_CASE("The Project and a track are tuned in the window Tuning", "[ui][SCL-3]
     app.choose(in(track, "choice:Tuning of the track"), "The Project's");
     app.wait_value(in(track, "choice:Tuning of the track"), "The Project's");
     app.choose(in(project, "choice:Tuning of the Project"), "Equal");
+    const Path own{"window:Tuning", "Your tunings..."};
+    app.click(own);
+    app.pick({"fives", "Rename..."});
+    app.wait_for({"dialog:Rename Tuning", "Tuning name"});
+    app.enter({"dialog:Rename Tuning", "Tuning name"}, "Slendro");
+    app.wait_gone({"dialog:Rename Tuning"});
+    app.choose(in(project, "choice:Tuning of the Project"), "Slendro");
+    app.wait_value(in(project, "choice:Tuning of the Project"), "Slendro");
     app.enter({"window:Tuning", "Reference of the tunings"}, "432");
     app.wait_value({"window:Tuning", "Reference of the tunings"}, "432.0 Hz");
+    app.click(own);
+    app.pick({"Slendro", "Move to Trash"});
+    // Or it is said that the system has no trash for the test's folder.
+    const auto file = app.settings() / "Tunings" / "Slendro.scl";
+    app.wait_until("it is gone, or why not is said", [&] {
+        return !std::filesystem::exists(file)
+               || app.look().text().find("could not be moved to the trash") != std::string::npos;
+    });
 }

@@ -120,8 +120,14 @@ Preset make_preset(const Project& project, DeviceId device,
             preset.states[id].present = states(plugins.at(n++)).present;
         }
     }
-    // Whether the device itself is on is not a setting of its (DEV-3).
-    const auto switch_on = [](auto& its) { its.enabled = true; };
+    // Neither whether the device itself is on is a setting of its (DEV-3), nor what the user
+    // calls it (DEV-9).
+    const auto switch_on = [](auto& its) {
+        its.enabled = true;
+        if constexpr (requires { its.own_name; }) {
+            its.own_name.clear();
+        }
+    };
     if (std::holds_alternative<EffectDevice>(original)) {
         preset.content.change_device<EffectDevice>(track, copy, switch_on);
     } else if (std::holds_alternative<PluginDevice>(original)) {

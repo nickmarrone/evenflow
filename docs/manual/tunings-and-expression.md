@@ -8,7 +8,7 @@ Without a tuning, notes are in equal temperament with A at 440 Hz. To use anothe
 2. Beside **Tuning of the Project**, click **Load...** and choose a scale file (`.scl`). If a keyboard mapping (`.kbm`) with the same name lies beside it, Evenflow takes that too.
 3. To move everything, set the **Reference**, which is the frequency of A. A keyboard mapping brings its own.
 
-A MIDI Track can have another tuning than the Project: select it, and choose one at **Tuning of the track**. Files you have loaded are in the list for every Project, and in the [browser](browser.md).
+A MIDI Track can have another tuning than the Project: select it, and choose one at **Tuning of the track**. Files you have loaded are in the list for every Project, and in the [browser](browser.md). **Your tunings...** renames them or moves them to the trash; a Project keeps the tuning it uses.
 
 The tuning counts for notes that start from then on.
 

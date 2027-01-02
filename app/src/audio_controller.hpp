@@ -59,6 +59,9 @@ public:
 
     // Keeps pitch tables with the CV outputs they were made for (TUN-10).
     void keep_pitch_tables(const std::vector<std::pair<std::string, engine::PitchTable>>& tables);
+    // Renames one, or takes it away without a name (DEV-10). Returns why not, or nothing.
+    std::string change_pitch_table(const std::string& output, const std::string& table,
+                                   const std::optional<std::string>& name);
 
     // How late what goes out leaves the device; 0 without one.
     [[nodiscard]] std::uint64_t output_latency_frames() const;

@@ -2,6 +2,8 @@
 
 #include <evenflow/app/tuning_model.hpp>
 
+#include <evenflow/engine/preset.hpp>
+
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -221,6 +223,42 @@ std::string TuningModel::choose_equal(Of of)
 std::string TuningModel::choose_project(engine::TrackId track)
 {
     return set(track, std::nullopt);
+}
+
+fs::path TuningModel::file_of(const std::string& name, const char* ending) const
+{
+    return folder_ / engine::path_from_utf8(name + ending);
+}
+
+std::string TuningModel::rename(const std::string& from, const std::string& to)
+{
+    if (std::string refused = engine::preset_name_refused(to); !refused.empty()) {
+        return refused;
+    }
+    std::error_code failed;
+    const fs::path mapping = file_of(from, mapping_ending);
+    const bool mapped = fs::exists(mapping, failed);
+    if (mapped && from != to && fs::exists(file_of(to, mapping_ending), failed)) {
+        return "There is a keyboard mapping \"" + to + "\" already.";
+    }
+    std::string trouble = rename_own_file(file_of(from, scale_ending), file_of(to, scale_ending));
+    if (trouble.empty() && mapped) {
+        trouble = rename_own_file(mapping, file_of(to, mapping_ending));
+    }
+    ++version_;
+    return trouble;
+}
+
+std::string TuningModel::remove(const std::string& name, const Trash& trash)
+{
+    std::string trouble = remove_own_file(file_of(name, scale_ending), trash);
+    std::error_code failed;
+    if (const fs::path mapping = file_of(name, mapping_ending);
+        trouble.empty() && fs::exists(mapping, failed)) {
+        trouble = remove_own_file(mapping, trash);
+    }
+    ++version_;
+    return trouble;
 }
 
 std::string TuningModel::load(Of of, const fs::path& file)

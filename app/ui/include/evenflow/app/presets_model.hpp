@@ -3,6 +3,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/preset_use.hpp>
+#include <evenflow/app/own_files.hpp>
 #include <evenflow/engine/plugin_presets.hpp>
 #include <evenflow/engine/preset.hpp>
 
@@ -49,6 +50,9 @@ public:
 
     // Saves its settings as they are now, in place of a preset of the same name.
     std::string save(const Subject& subject, const std::string& name);
+    // Another name for one of its presets, and taking one away (DEV-10).
+    std::string rename(const Subject& subject, const std::string& from, const std::string& to);
+    std::string remove(const Subject& subject, const std::string& name, const Trash& trash);
     // Gives it the settings of a preset, as one undo step; so is one after the other with a
     // gesture (BRW-7).
     std::string load(const Subject& subject, const std::string& name, Gesture gesture = {});

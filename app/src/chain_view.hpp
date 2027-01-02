@@ -49,6 +49,11 @@ public:
     std::function<std::string(engine::LayerId)> on_copy_layer;
     // Tune voices, for the pitch and gate device of a chain (TUN-1).
     std::function<void(const ChainModel::Target&)> on_tune_voices;
+    // Another name for a pitch table of this CV output, or none to take it away (DEV-10).
+    // Returns why it did not work, or nothing.
+    std::function<std::string(const std::string& output, const std::string& table,
+                              const std::optional<std::string>& name)>
+        on_change_table;
     // Shows this Device of the selected track, in the Stack it is in, and selects it.
     void go_to(engine::DeviceId device);
     // The Layer of a Stack, opened.
@@ -91,6 +96,10 @@ public:
     // The Devices of a frozen track are shown and cannot be changed (UI-164). It must outlive
     // this.
     void show_freezing(FreezeModel& freezing) { freezing_ = &freezing; }
+
+    // A card is dragged out of the chain, to another track, dropped there, or is back.
+    enum class DragAway { over, drop, back };
+    std::function<void(engine::DeviceId, juce::Point<int> screen, DragAway)> on_drag_away;
 
 private:
     void timerCallback() override;
@@ -135,7 +144,8 @@ private:
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     PickName chosen, const TrackItems& tracks = {},
-                    const std::vector<std::string>& taken = {});
+                    const std::vector<std::string>& taken = {},
+                    const std::function<void(juce::PopupMenu&)>& last = {});
 
     void show_frozen();
 

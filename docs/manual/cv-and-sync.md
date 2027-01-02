@@ -67,7 +67,7 @@ Few oscillators follow 1 V per octave exactly. Evenflow can listen to yours, fin
 
 Space and Return always press the bright button, so your hands can stay on the oscillator. While you tune, the track is not played.
 
-The *pitch table* that comes out of this is kept with the output on this computer, and the voice uses it: **V1 table** on the card shows which. An output can have several, one for each oscillator that you connect to it. If you calibrate the output afterwards, tune again.
+The *pitch table* that comes out of this is kept with the output on this computer, and the voice uses it: **V1 table** on the card shows which. An output can have several, one for each oscillator that you connect to it. The same menu has **Your Pitch Tables**, where you rename or remove one. If you calibrate the output afterwards, tune again.
 
 **Check** in the same window plays three notes and says whether the table still fits. Oscillators drift as they get warm, all notes by the same amount: then **Move the table** puts it right without tuning again.
 

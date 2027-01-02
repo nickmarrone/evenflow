@@ -69,7 +69,9 @@ struct FindHardware {
 [[nodiscard]] std::vector<Found> find_in(const engine::Project& project, std::string_view text,
                                          const FindHardware& hardware = {});
 
-// What a Device is called: by its kind, or as its plugin or its Stack is.
+// What a Device is called: as the user named it (DEV-9), or by what it is.
 [[nodiscard]] std::string device_name(const engine::Device& device);
+// What it is: its kind, or its plugin; a Stack is called by its name.
+[[nodiscard]] std::string device_kind_name(const engine::Device& device);
 
 } // namespace evenflow::app

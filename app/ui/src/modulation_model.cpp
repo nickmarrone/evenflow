@@ -4,6 +4,7 @@
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/find.hpp>
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/plugin_parameters.hpp>
 
@@ -683,12 +684,11 @@ struct Shown<engine::PluginParameterDestination> : AsItIs {
     {
         const auto parameter = seen.plugins.parameter(moved.device, moved.parameter);
         const engine::Track* const track = seen.project.track_with(moved.device);
-        if (const auto* const plugin =
-                track != nullptr ? track->device<engine::PluginDevice>(moved.device) : nullptr) {
+        if (track != nullptr && track->device<engine::PluginDevice>(moved.device) != nullptr) {
             return track->name + ": "
                    + (parameter ? parameter->name
                                 : "Parameter " + std::to_string(moved.parameter))
-                   + " (" + plugin->name + ")";
+                   + " (" + device_name(*track->device(moved.device)) + ")";
         }
         return "?";
     }
@@ -724,9 +724,8 @@ struct Shown<engine::EffectSettingDestination> {
         if (setting == nullptr || track == nullptr) {
             return "?";
         }
-        const auto kind = track->device<engine::EffectDevice>(set.device)->effect;
         return track->name + ": " + std::string(setting->name) + " ("
-               + std::string(engine::effect_type(kind).name) + ")";
+               + device_name(*track->device(set.device)) + ")";
     }
     // Only one that is still there has a range.
     static ControlSpec control(const Seen& seen, const engine::DestinationReach& reach,

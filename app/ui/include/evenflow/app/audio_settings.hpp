@@ -277,6 +277,11 @@ struct AudioSettings {
     [[nodiscard]] std::vector<engine::PitchTable> pitch_tables_of(std::string_view output) const;
     // Stores one, replacing the one of its name. False, changing nothing, if it cannot be used.
     bool set_pitch_table(std::string_view output, const engine::PitchTable& table);
+    // Another name for one, and taking one away (DEV-10). Each returns why it did not work, or
+    // nothing.
+    std::string rename_pitch_table(std::string_view output, const std::string& from,
+                                   const std::string& to);
+    std::string remove_pitch_table(std::string_view output, const std::string& name);
     // The correction of this settings' device at that rate and buffer size, or the one that
     // comes nearest, whose own rate and size tell. Nothing for a device never measured.
     [[nodiscard]] std::optional<LatencyCorrection>

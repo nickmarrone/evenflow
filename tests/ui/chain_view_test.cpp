@@ -1522,6 +1522,37 @@ TEST_CASE("A card is dragged by its head, and copied from its menu", "[ui][UI-82
     app.wait_value({"Chain", "component:Effect 3", "Caption"}, "Delay");
 }
 
+TEST_CASE("A card is renamed, and goes to another track by its menu and by the mouse",
+          "[ui][DEV-9][TRK-40][UI-82]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "+ Track"});
+    app.pick({"Add Audio Track"});
+    app.wait_for({"Grid", "track:Audio 2"});
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Utility"});
+    const Path caption{"Chain", "component:Effect 1", "Caption"};
+    app.wait_value(caption, "Utility");
+    pick_from_card(app, "Effect 1", "Rename...");
+    app.wait_for({"dialog:Rename Device", "Device name"});
+    app.enter({"dialog:Rename Device", "Device name"}, "Warmth");
+    app.wait_value(caption, "Warmth");
+    app.keep_picture("device-renamed");
+
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Move to", "Main"});
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.press("ctrl+z");
+    app.wait_value(caption, "Warmth");
+
+    app.drag_to(caption, {"Grid", "track:Audio 2"});
+    app.wait_gone({"Chain", "component:Effect 1"});
+    app.click({"Grid", "track:Audio 2"});
+    app.wait_value(caption, "Warmth");
+}
+
 TEST_CASE("Effect Stacks are added, opened, layered and left",
           "[ui][STK-1][STK-5][UI-32][UI-84]")
 {
@@ -1975,6 +2006,43 @@ TEST_CASE("Presets are saved, loaded, added and made the default from a card",
     app.pick({"Forget the Default"});
     app.wait_until("the default is gone", [&] {
         return !std::filesystem::exists(app.settings() / "Defaults" / "utility");
+    });
+}
+
+TEST_CASE("A preset of one's own is renamed and taken away from a card's menu", "[ui][DEV-10]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Utility"});
+    const Path presets{"Chain", "component:Effect 1", "Presets"};
+    const auto all = app.settings() / "Presets" / "utility";
+    app.click(presets);
+    app.pick({"Save..."});
+    app.wait_for({"dialog:Save Preset", "Preset name"});
+    app.enter({"dialog:Save Preset", "Preset name"}, "Quiet");
+    app.wait_until("it is saved", [&] { return std::filesystem::exists(all / "Quiet"); });
+    app.wait_gone({"dialog:Save Preset"});
+
+    app.click(presets);
+    app.pick({"Your Presets", "Quiet", "Rename..."});
+    app.click({"dialog:Rename Preset", "button:Cancel"});
+    app.wait_gone({"dialog:Rename Preset"});
+    app.click(presets);
+    app.pick({"Your Presets", "Quiet", "Rename..."});
+    app.wait_for({"dialog:Rename Preset", "Preset name"});
+    app.enter({"dialog:Rename Preset", "Preset name"}, "Soft");
+    app.wait_until("it is renamed", [&] {
+        return std::filesystem::exists(all / "Soft") && !std::filesystem::exists(all / "Quiet");
+    });
+    app.wait_gone({"dialog:Rename Preset"});
+    app.click(presets);
+    app.pick({"Your Presets", "Soft", "Move to Trash"});
+    // Or it is said that the system has no trash for the test's folder.
+    app.wait_until("it is gone, or why not is said", [&] {
+        return !std::filesystem::exists(all / "Soft")
+               || app.look().text().find("could not be moved to the trash") != std::string::npos;
     });
 }
 

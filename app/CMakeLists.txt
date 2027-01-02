@@ -72,6 +72,7 @@ add_library(evenflow_app_ui
     ui/src/plugin_settings_model.cpp
     ui/src/project_editor.cpp
     ui/src/project_session.cpp
+    ui/src/recent_projects.cpp
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
     ui/src/hardware_cables.cpp
@@ -115,6 +116,7 @@ add_library(evenflow_app_ui
     ui/src/unsaved_changes_guard.cpp
     ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
+    ui/src/own_files.cpp
     ui/src/tap_tempo.cpp
     ui/src/waveform_trace.cpp
     ui/src/waveform_zoom.cpp
@@ -227,6 +229,8 @@ if(EVENFLOW_WITH_JACK)
         src/midi_effect_pictures.cpp
         src/scope_window.cpp
         src/controller_map_view.cpp
+        src/name_dialog.cpp
+        src/own_files_menu.cpp
         src/mapping_list.cpp
         src/cv_strip.cpp
         src/cv_view.cpp

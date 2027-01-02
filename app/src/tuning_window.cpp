@@ -5,6 +5,7 @@
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 #include "one_off.hpp"
+#include "own_files_menu.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -185,13 +186,32 @@ TuningPage::TuningPage(TuningModel& model) : model_(model)
         say(typed > 0.0 ? model_.set_reference(typed) : std::string());
         look();
     };
+    own_.setTooltip("Renames your tunings, or takes them away; a Project keeps those it uses");
+    own_.onClick = [this] {
+        juce::PopupMenu menu;
+        add_own_files(menu, *this,
+                      {.title = {},
+                       .one = "Tuning",
+                       .names = model_.names(),
+                       .rename = [this](const std::string& from, const std::string& to) {
+                           return model_.rename(from, to);
+                       },
+                       .remove = [this](const std::string& name) {
+                           return model_.remove(name, move_to_trash);
+                       }},
+                      [this](const std::string& said) {
+                          say(said);
+                          look();
+                      });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&own_));
+    };
     message_.setTitle("About the tunings");
     message_.setMinimumHorizontalScale(1.0F);
     message_.setJustificationType(juce::Justification::centredLeft);
     scroller_.setViewedComponent(&list_, false);
     scroller_.setScrollBarsShown(true, false);
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
-             &reference_caption_, &reference_, &scroller_, &message_}) {
+             &reference_caption_, &reference_, &own_, &scroller_, &message_}) {
         addAndMakeVisible(*part);
     }
     setSize(660, 340);
@@ -226,6 +246,7 @@ void TuningPage::timerCallback()
 void TuningPage::look()
 {
     names_ = model_.names();
+    own_.setEnabled(!names_.empty());
     const std::vector<TuningModel::Row> rows = model_.rows();
     bool same = rows.size() == rows_.size();
     for (std::size_t n = 0; same && n < rows.size(); ++n) {
@@ -279,6 +300,7 @@ void TuningPage::resized()
     auto top = area.removeFromTop(field_height);
     reference_caption_.setBounds(top.removeFromLeft(name_width));
     reference_.setBounds(top.removeFromLeft(90));
+    own_.setBounds(top.removeFromRight(120));
     area.removeFromTop(gap);
     message_.setBounds(area.removeFromBottom(field_height));
     area.removeFromBottom(gap);

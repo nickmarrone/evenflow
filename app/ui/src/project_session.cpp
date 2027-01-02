@@ -43,6 +43,15 @@ void ProjectSession::show_new(std::filesystem::path scratch_folder,
                                                      services_);
     (void)project->add_audio_track("Audio 1");
     project->set_launch_quantization(launch_quantization);
+    begin_untitled(std::move(project));
+}
+
+void ProjectSession::begin_untitled(std::unique_ptr<engine::Project> project)
+{
+    recovered_ = false;
+    migrated_from_.reset();
+    untitled_ = true;
+    saved_at_.reset();
     show(std::move(project));
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
@@ -53,11 +62,64 @@ void ProjectSession::start_new(std::filesystem::path scratch_folder,
 {
     autosaver_.unwatch();
     stop_and_rewind();
-    recovered_ = false;
-    migrated_from_.reset();
-    untitled_ = true;
-    saved_at_.reset();
     show_new(std::move(scratch_folder), launch_quantization);
+}
+
+void ProjectSession::save_template(const std::filesystem::path& folder)
+{
+    namespace fs = std::filesystem;
+    fs::path made = folder;
+    made += ".new";
+    fs::path before = folder;
+    before += ".old";
+    fs::remove_all(made);
+    engine::Project copy = *project_;
+    engine::save_project_as(copy, made, {}, plugin_states_to_save());
+    fs::remove_all(before);
+    if (fs::exists(folder)) {
+        fs::rename(folder, before);
+    }
+    fs::rename(made, folder);
+    std::error_code ignored;
+    fs::remove_all(before, ignored);
+}
+
+void ProjectSession::start_from(const std::filesystem::path& template_folder,
+                                std::filesystem::path scratch_folder)
+{
+    namespace fs = std::filesystem;
+    std::unique_ptr<engine::Project> project;
+    try {
+        // Linked where that can be, since a Project never writes into a file of its media.
+        for (const fs::directory_entry& each : fs::recursive_directory_iterator(template_folder)) {
+            const fs::path to = scratch_folder / fs::relative(each.path(), template_folder);
+            if (each.is_directory()) {
+                fs::create_directories(to);
+                continue;
+            }
+            std::error_code not_linked;
+            fs::create_hard_link(each.path(), to, not_linked);
+            if (not_linked) {
+                fs::copy_file(each.path(), to);
+            }
+        }
+        project = std::make_unique<engine::Project>(
+            engine::open_project_migrating(scratch_folder, services_).project);
+        // It was never saved: what is in the folder is no Project until then.
+        fs::remove(scratch_folder / engine::project_document_name);
+    } catch (...) {
+        project.reset(); // which may have files of it open
+        std::error_code ignored;
+        for (fs::directory_iterator each(scratch_folder, ignored), end; !ignored && each != end;
+             each.increment(ignored)) {
+            std::error_code left;
+            fs::remove_all(each->path(), left);
+        }
+        throw;
+    }
+    autosaver_.unwatch();
+    stop_and_rewind();
+    begin_untitled(std::move(project));
 }
 
 std::string ProjectSession::title() const
