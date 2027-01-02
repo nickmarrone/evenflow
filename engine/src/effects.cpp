@@ -1119,6 +1119,76 @@ constexpr std::array<EffectSetting, SaturatorSetting::count> saturator_settings{
     {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
 }};
 
+constexpr std::array<EffectSettingChoice, ClassicFilterCharacter::count> character_choices{{
+    {.word = "ladder", .name = "Ladder"},
+    {.word = "twin", .name = "Twin"},
+    {.word = "sweep", .name = "Sweep"},
+    {.word = "smooth_ladder", .name = "Smooth Ladder"},
+    {.word = "four_stage", .name = "Four Stage"},
+    {.word = "low_pass_gate", .name = "Low Pass Gate"},
+}};
+
+constexpr std::array<EffectSettingChoice, GateMode::count> gate_mode_choices{{
+    {.word = "both", .name = "Both"},
+    {.word = "low_pass", .name = "Low Pass"},
+    {.word = "level", .name = "Level"},
+}};
+
+constexpr std::array<EffectSetting, ClassicFilterSetting::count> classic_filter_settings{{
+    {.key = "character",
+     .name = "Character",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(ClassicFilterCharacter::count - 1),
+     .choices = character_choices},
+    {.key = "low_cut",
+     .name = "Low Cut",
+     .min = 20.0,
+     .max = 20000.0,
+     .initial = 20.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "low_cut_resonance", .name = "Low Cut Resonance", .max = 100.0, .unit = "%"},
+    {.key = "frequency",
+     .name = "Frequency",
+     .min = 20.0,
+     .max = 20000.0,
+     .initial = 20000.0,
+     .unit = "Hz",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "resonance", .name = "Resonance", .max = 100.0, .unit = "%"},
+    {.key = "shape", .name = "Shape", .min = -100.0, .max = 100.0, .initial = -100.0, .unit = "%"},
+    {.key = "band_pass", .name = "Band Pass", .type = EffectSetting::Type::flag},
+    {.key = "open", .name = "Open", .max = 100.0, .initial = 100.0, .unit = "%"},
+    {.key = "decay",
+     .name = "Decay",
+     .min = 20.0,
+     .max = 5000.0,
+     .initial = 250.0,
+     .unit = "ms",
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "mode",
+     .name = "Mode",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(GateMode::count - 1),
+     .choices = gate_mode_choices},
+    {.key = "drive",
+     .name = "Drive",
+     .min = -12.0,
+     .max = 36.0,
+     .initial = 0.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "bass_compensation", .name = "Bass Compensation", .max = 100.0, .unit = "%"},
+    {.key = "quality",
+     .name = "Quality",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(EffectQuality::count - 1),
+     .initial = static_cast<double>(EffectQuality::four_times),
+     .choices = quality_choices,
+     .modulated = false},
+    {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
+}};
+
 constexpr std::array<EffectSetting, DistortionSetting::count> distortion_settings{{
     {.key = "drive",
      .name = "Drive",
@@ -1418,7 +1488,7 @@ constexpr std::array<EffectSetting, HardwareEffectSetting::count> hardware_effec
 }};
 
 // In the order of EffectKind.
-constexpr std::array<EffectType, 22> types{{
+constexpr std::array<EffectType, 23> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -1467,6 +1537,10 @@ constexpr std::array<EffectType, 22> types{{
     {.kind = EffectKind::chorus, .key = "chorus", .name = "Chorus", .settings = chorus_settings},
     {.kind = EffectKind::phaser, .key = "phaser", .name = "Phaser", .settings = phaser_settings},
     {.kind = EffectKind::flanger, .key = "flanger", .name = "Flanger", .settings = flanger_settings},
+    {.kind = EffectKind::classic_filter,
+     .key = "classic_filter",
+     .name = "Classic Filter",
+     .settings = classic_filter_settings},
     {.kind = EffectKind::reverb,
      .key = "reverb",
      .name = "Reverb",
@@ -1527,6 +1601,25 @@ std::string must_be(std::string_view key)
 }
 
 } // namespace
+
+bool classic_filter_has(std::size_t character, std::size_t setting) noexcept
+{
+    using C = ClassicFilterCharacter;
+    using S = ClassicFilterSetting;
+    switch (setting) {
+    case S::low_cut:
+    case S::low_cut_resonance: return character == C::twin;
+    case S::frequency:
+    case S::resonance: return character != C::low_pass_gate;
+    case S::shape:
+    case S::band_pass: return character == C::sweep;
+    case S::open:
+    case S::decay:
+    case S::mode: return character == C::low_pass_gate;
+    case S::bass_compensation: return character == C::ladder || character == C::four_stage;
+    default: return true;
+    }
+}
 
 Scale scale_of(std::span<const double> settings) noexcept
 {

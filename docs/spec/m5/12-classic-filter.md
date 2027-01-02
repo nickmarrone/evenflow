@@ -12,7 +12,7 @@ An effect with ten filters after well-known analogue circuits, each with the set
 - **CLF-4** A character that *sings* begins to sound by itself at 90 % resonance, as the filter does ([FLT-2](../m2/06-effects.md)): only while something plays into it, and dying away once that is silent. From 50 Hz to 10 kHz it is within 1 % of *Frequency* *(proposed)*.
 - **CLF-5** *Bass Compensation*: 0–100 %, default 0, for the characters that lose bass as resonance rises. At 0 % they lose it as the originals do. At 100 % the level far below the frequency stays within 1 dB of that at resonance 0. The originals had no such control.
 - **CLF-6** The characters are matched in loudness by a fixed gain for each: with pink noise at −18 dBFS, *Frequency* at 1 kHz, resonance and drive at 0, all low passes that have a *Frequency* are within 1 dB of each other *(proposed)*. Nothing makes up for a resonance that is turned up but *Bass Compensation*.
-- **CLF-7** With a sound too quiet to saturate, the response is within 1 dB of the published circuit's, from 20 Hz to 16 kHz, for frequencies up to 10 kHz *(proposed)*.
+- **CLF-7** With a sound too quiet to saturate, the response is within 1 dB of the published circuit's, from 20 Hz to 16 kHz, for frequencies up to 10 kHz and with *Quality* at 4x, its default, or higher *(proposed)*.
 - **CLF-8** It runs at a multiple of the sample rate set by *Quality*, and has the latency that goes with it, as the saturator has ([FX-9](04-effects.md)). What aliases is at least 80 dB below a 997 Hz tone at 0 dBFS with 12 dB of drive at the default, and 60 dB for *Howl*, *Raw* and *Grit* *(proposed)*.
 - **CLF-9** No character becomes unstable or puts out a number that is none, whatever is modulated and however fast. The two sides are independent. Two renders of the same Project are the same: nothing drifts or hums by chance.
 - **CLF-10** It has no envelope or LFO of its own: Modulators do that for any Device.
@@ -23,11 +23,11 @@ Slopes are in dB per octave.
 
 | Character | Passes | Sings | Loses bass with resonance | Its settings |
 |---|---|---|---|---|
-| *Ladder* | low, 24 | yes | yes, up to 14 dB | Frequency, Resonance, Drive, Bass Compensation |
+| *Ladder* | low, 24 | yes | yes, by 14 dB at 90 % | Frequency, Resonance, Drive, Bass Compensation |
 | *Twin* | high, 6, then low, 12 | both, each by itself | no | Low Cut, Low Cut Resonance, Frequency, Resonance, Drive |
 | *Sweep* | low, notch or high, 12; or band | no | no | Frequency, Resonance, Shape, Band Pass, Drive |
 | *Smooth Ladder* | low, 24 | yes | no: the original made up for it | Frequency, Resonance, Drive |
-| *Four Stage* | low, 24 | yes | yes, up to 14 dB | Frequency, Resonance, Drive, Bass Compensation |
+| *Four Stage* | low, 24 | yes | yes, by 14 dB at 90 % | Frequency, Resonance, Drive, Bass Compensation |
 | *Low Pass Gate* | low, 6 or 12, and level | no | no | Open, Decay, Mode, Drive |
 | *Diode Ladder* | low, 24, with a soft corner | no | yes, more than *Ladder* | Frequency, Resonance, Drive, Bass Compensation |
 | *Howl* | low, band or high, 12 | yes | no | Type, Frequency, Resonance, Drive |

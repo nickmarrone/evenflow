@@ -385,6 +385,7 @@ add_executable(evenflow_tests
     engine/drum_loops.cpp
     engine/from_disk_test.cpp
     engine/modulation_effects_test.cpp
+    engine/classic_filter_test.cpp
     engine/saturator_effect_test.cpp
     engine/spsc_queue_test.cpp
     engine/transients_test.cpp

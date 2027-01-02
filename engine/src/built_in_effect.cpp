@@ -3,6 +3,7 @@
 #include <evenflow/engine/built_in_effect.hpp>
 
 #include "chorus_effect.hpp"
+#include "classic_filter_effect.hpp"
 #include "compressor_effect.hpp"
 #include "delay_effect.hpp"
 #include "distortion_effect.hpp"
@@ -51,6 +52,8 @@ std::unique_ptr<BuiltInEffect> make_built_in_effect(EffectKind kind, double samp
         return std::make_unique<ChorusEffect>(sample_rate, seed);
     case EffectKind::phaser:
         return std::make_unique<PhaserEffect>(sample_rate, seed);
+    case EffectKind::classic_filter:
+        return std::make_unique<ClassicFilterEffect>(sample_rate, settings);
     case EffectKind::flanger:
         return std::make_unique<FlangerEffect>(sample_rate, seed, settings);
     case EffectKind::reverb:

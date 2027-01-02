@@ -32,6 +32,7 @@ enum class EffectKind : std::uint8_t {
     chorus,
     phaser,
     flanger,
+    classic_filter,
     reverb,
     hardware_instrument,
     hardware_effect,
