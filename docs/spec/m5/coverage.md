@@ -293,3 +293,29 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MBC-17 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
 | PERF-28 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
 | TEST-33 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+
+## The Classic Compressor
+
+| Requirement | Checked by |
+|---|---|
+| CLC-1 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-2 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-3 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-4 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-5 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-6 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-7 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-8 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-9 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-10 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-11 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-12 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-13 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-14 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-15 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-16 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-17 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-18 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| CLC-19 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| PERF-29 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |
+| TEST-34 | Not built yet ([#652](https://github.com/nickmarrone/evenflow/issues/652)) |

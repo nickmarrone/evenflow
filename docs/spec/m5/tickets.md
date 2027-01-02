@@ -576,3 +576,17 @@ Added on 2027-01-02, and done before T41. The sound first, tested without a wind
 - [ ] The regular compressor sounds as before, to the bit
 - [ ] With nothing turned up or down the bands add up to the level of the input
 - [ ] The user has listened to it
+
+### T44
+
+**The Classic Compressor**
+
+- *Issue:* [#652](https://github.com/nickmarrone/evenflow/issues/652)
+- *Requirements:* CLC-1 to CLC-19, PERF-29, TEST-34
+- *Blocked by:* nothing
+
+Added on 2027-01-02, and done before T41. In two pull requests: what all share with *Punch*, *Smooth*, *Bus* and *Knock*, then the other three.
+
+- [ ] The regular compressor sounds as before, to the bit
+- [ ] Each character meets its row and its rules, in tests without a window
+- [ ] The user has listened to each
