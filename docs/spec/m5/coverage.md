@@ -130,7 +130,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | FRZ-3 | `engine/freeze_test.cpp` |
 | FRZ-4 | `engine/freeze_test.cpp` |
 | FRZ-5 | `engine/freeze_test.cpp`, `engine/stretch_ahead_test.cpp` |
-| FRZ-6 | `app/freezer_test.cpp` |
+| FRZ-6 | `app/freezer_test.cpp`, `engine/freeze_test.cpp`, `engine/track_routes_test.cpp` |
 | FRZ-7 | `app/freezer_test.cpp` |
 | FRZ-8 | `engine/real_time_export_test.cpp` |
 | FRZ-9 | `engine/freeze_test.cpp`, `app/freezer_test.cpp` |
