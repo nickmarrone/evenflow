@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "note_odds.hpp"
+#include "track_routes.hpp"
 
 #include <evenflow/engine/beats.hpp>
 #include <evenflow/engine/reverse.hpp>
@@ -132,26 +133,6 @@ void require_other_midi_track(const std::vector<Track>& tracks, TrackId track, T
     if (other == track || !accepts_midi_clips(find_track(tracks, other).kind)) {
         throw std::invalid_argument("Project: notes go from a MIDI Track to another one");
     }
-}
-
-// Where the sound of `track` goes on to, if it is in `group`: by its output to that
-// Group or to an Audio Track (TRK-20), and by the inputs of the Audio Tracks that take
-// it (TRK-23). Not by its Sends, which may close loops (SEND-6).
-std::vector<TrackId> ways_from(const std::vector<Track>& tracks, const Track& track,
-                               std::optional<TrackId> group)
-{
-    std::vector<TrackId> next;
-    if (track.audio_output.kind == AudioOutput::Kind::main_or_group && group) {
-        next.push_back(*group);
-    } else if (track.audio_output.kind == AudioOutput::Kind::track) {
-        next.push_back(track.audio_output.track);
-    }
-    for (const Track& other : tracks) {
-        if (other.audio_input.track == track.id) {
-            next.push_back(other.id);
-        }
-    }
-    return next;
 }
 
 // The Send of `track` to the Return `to`, const or not.
@@ -487,7 +468,7 @@ std::vector<TrackId> Project::way_between(TrackId from, TrackId to,
     for (std::size_t n = 0; n < found.size(); ++n) {
         const Track& track = find_track(tracks_, found[n].first);
         const bool is_moved = std::ranges::find(moved, track.id) != moved.end();
-        for (const TrackId next : ways_from(tracks_, track, is_moved ? into : track.group)) {
+        for (const TrackId next : sound_goes_to(tracks_, track, is_moved ? into : track.group)) {
             if (next == to) {
                 std::vector<TrackId> way{found[n].first};
                 for (std::size_t at = n; at != 0;) {
@@ -513,7 +494,7 @@ bool Project::has_loop() const
     std::vector<std::vector<std::size_t>> next(tracks_.size());
     std::vector<std::size_t> into(tracks_.size(), 0);
     for (std::size_t n = 0; n < tracks_.size(); ++n) {
-        for (const TrackId to : ways_from(tracks_, tracks_[n], tracks_[n].group)) {
+        for (const TrackId to : sound_goes_to(tracks_, tracks_[n], tracks_[n].group)) {
             const std::size_t at = position_of(to);
             next[n].push_back(at);
             ++into[at];
@@ -558,46 +539,32 @@ void Project::drop_loose_routes()
     const auto gone = [this](TrackId id) {
         return std::ranges::find(tracks_, id, &Track::id) == tracks_.end();
     };
-    const auto drop_sidechains = [&gone](std::vector<Device>& devices) {
-        for_each_device(devices, [&gone](Device& device) {
-            Sidechain* const sidechain = sidechain_of(device);
-            if (sidechain != nullptr && sidechain->source && gone(*sidechain->source)) {
-                sidechain->source.reset();
+    const auto drop = [&](Track& track) {
+        for_each_route(track, [&](RouteKind, std::optional<TrackId>& chosen) {
+            if (chosen && *chosen != main_track && gone(*chosen)) {
+                chosen.reset(); // a follower listens to its own track again, or to Main (FOL-1)
             }
         });
     };
-    // What a follower listens to: its own track or Main again (FOL-1).
-    const auto drop_followed = [&gone](std::vector<Modulator>& modulators) {
-        for (Modulator& modulator : modulators) {
-            Follower* const follower = modulator.follower();
-            if (follower != nullptr && follower->source && *follower->source != main_track
-                && gone(*follower->source)) {
-                follower->source.reset();
-            }
+    drop(main_);
+    for (Modulator& modulator : modulators_) {
+        if (Follower* const follower = modulator.follower();
+            follower != nullptr && follower->source && *follower->source != main_track
+            && gone(*follower->source)) {
+            follower->source.reset();
         }
-    };
-    const auto drop_all_followed = [&drop_followed](Track& track) {
-        for_each_modulators(track, [&drop_followed](std::vector<Modulator>& modulators,
-                                                    const auto&) { drop_followed(modulators); });
-    };
-    drop_sidechains(main_.devices);
-    drop_followed(modulators_);
-    drop_all_followed(main_);
+    }
     for (Track& track : tracks_) {
-        drop_sidechains(track.devices);
-        drop_all_followed(track);
+        const bool sent_notes = track.midi_output && track.midi_output->track;
+        drop(track);
+        if (sent_notes && !track.midi_output->track) {
+            track.midi_output.reset();
+        }
         AudioInput& input = track.audio_input;
-        if (input.track
-            && (gone(*input.track)
-                || (input.output && !is_plugin_on(*input.track, input.output->device)))) {
+        if (input.output
+            && (!input.track || !is_plugin_on(*input.track, input.output->device))) {
             input.track.reset();
             input.output.reset();
-        }
-        if (track.midi_input.track && gone(*track.midi_input.track)) {
-            track.midi_input.track.reset();
-        }
-        if (track.midi_output && track.midi_output->track && gone(*track.midi_output->track)) {
-            track.midi_output.reset();
         }
     }
     // Back to Main or its Group, one at a time, unless its sound would come back to it
@@ -1137,8 +1104,6 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
     }
     RenewedIds renewed;
     const auto& tracks = renewed.tracks;
-    std::vector<Sidechain*> listeners;
-    std::vector<std::optional<TrackId>*> followers; // their sources, likewise (FOL-1)
     for (Track& copy : copies) {
         const TrackId original = copy.id;
         copy.id = TrackId{new_id()};
@@ -1186,28 +1151,16 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
         for (Device& device : copy.devices) {
             renew_ids(device, renewed);
         }
-        // Its own track's sound, or that of one copied with it *(proposed)*.
-        for_each_device(copy.devices, [&listeners](Device& device) {
-            if (Sidechain* const sidechain = sidechain_of(device);
-                sidechain != nullptr && sidechain->source) {
-                listeners.push_back(sidechain);
-            }
-        });
         renew_ids(copy.modulators, renewed);
-        for_each_modulators(copy, [&followers](std::vector<Modulator>& modulators, const auto&) {
-            for (Modulator& modulator : modulators) {
-                if (Follower* const follower = modulator.follower();
-                    follower != nullptr && follower->source && *follower->source != main_track) {
-                    followers.push_back(&follower->source);
-                }
+    }
+    // What they listen to is its own track's sound, or that of one copied with it *(proposed)*.
+    // Their inputs and outputs are as the originals have them.
+    for (Track& copy : copies) {
+        for_each_route(copy, [&tracks](RouteKind kind, std::optional<TrackId>& chosen) {
+            if (chosen && (kind == RouteKind::sidechain || kind == RouteKind::follower)) {
+                chosen = copy_among(tracks, *chosen).value_or(*chosen);
             }
         });
-    }
-    for (Sidechain* const sidechain : listeners) {
-        sidechain->source = copy_among(tracks, *sidechain->source).value_or(*sidechain->source);
-    }
-    for (std::optional<TrackId>* const source : followers) {
-        *source = copy_among(tracks, **source).value_or(**source);
     }
     copy_amounts(renewed, from, copies);
     std::vector<TrackId> ids;

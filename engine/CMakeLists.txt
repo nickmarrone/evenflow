@@ -192,6 +192,7 @@ add_library(evenflow_engine
     src/project.cpp
     src/project_file.cpp
     src/track_notes.cpp
+    src/track_routes.cpp
     src/next_action_node.cpp
     src/reverse.cpp
     src/recorder_disk.cpp

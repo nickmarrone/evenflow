@@ -3,6 +3,7 @@
 #include <evenflow/engine/bounce.hpp>
 
 #include "rendered.hpp"
+#include "track_routes.hpp"
 
 #include <algorithm>
 #include <map>
@@ -87,7 +88,12 @@ Project as_tapped(const Project& project, TrackId id, BounceTap tap)
             }
         }
     }
-    return copy;
+    // After its strip a solo elsewhere silences it, as it does in an export (BNC-3).
+    const bool others_count = tap == BounceTap::after_strip
+                              && std::ranges::any_of(project.tracks(), [](const Track& track) {
+                                     return track.mixer.solo;
+                                 });
+    return others_count ? copy : with_what_it_hears(copy, id);
 }
 
 } // namespace

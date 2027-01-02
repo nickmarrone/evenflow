@@ -171,6 +171,53 @@ TEST_CASE("A track is rendered with the tracks that it hears, and no others", "[
         CHECK(hears(other));
         CHECK_FALSE(hears(between));
     }
+    SECTION("by its input, and the output of another to that")
+    {
+        project.set_track_input(song.track, between);
+        CHECK(hears(between));
+        CHECK_FALSE(hears(other));
+        project.set_track_output(other, AudioOutput::to_track(between));
+        CHECK(hears(other));
+    }
+    SECTION("by a Send to a Return that a sidechain listens to")
+    {
+        const TrackId back = project.add_return("Return");
+        const DeviceId compressor =
+            project.add_device(song.track, EffectDevice::of(EffectKind::compressor));
+        project.set_device(song.track, compressor, &EffectDevice::sidechain,
+                           Sidechain{.source = back});
+        project.set_send_level(other, back, -6.0);
+        CHECK(hears(back));
+        CHECK(hears(other));
+    }
+    SECTION("by notes, whichever of the two says so")
+    {
+        const TrackId keys = project.add_midi_track("Keys");
+        const TrackId taker = project.add_midi_track("Taker");
+        const TrackId sender = project.add_midi_track("Sender");
+        const TrackId apart = project.add_midi_track("Apart");
+        project.set_track_midi_input(taker, {.track = keys});
+        project.set_track_midi_output(sender, MidiOutputTarget::to_track(taker, 1));
+        (void)project.add_offset(NoteValueSource{taker}, TrackPanDestination{song.track}, 0.5);
+        CHECK(hears(taker));
+        CHECK(hears(keys));
+        CHECK(hears(sender));
+        CHECK_FALSE(hears(apart));
+    }
+    SECTION("by a cable that brings notes, but not for one that stays on its track")
+    {
+        const TrackId keys = project.add_midi_track("Keys");
+        const ModulatorId own = project.add_notes_to_cv(keys);
+        REQUIRE(project.notes_cables().size() == 1); // of the track's notes
+        CHECK_FALSE(hears(keys));
+        CHECK_FALSE(hears(other));
+        const ModulatorId module = project.add_notes_to_cv(song.track);
+        (void)project.add_notes_cable(keys, module);
+        CHECK(hears(keys));
+        CHECK_FALSE(hears(other));
+        project.move_modulator(own, std::nullopt); // where what it does may reach any
+        CHECK(hears(other));
+    }
     SECTION("all of them, once a follower is the Project's")
     {
         (void)project.add_follower(std::nullopt);
