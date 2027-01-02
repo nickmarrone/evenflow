@@ -194,11 +194,25 @@ std::string freeze_doubt(const Project& project, TrackId id)
         }
     };
     for (const Route& route : routes(project)) {
+        // Of its input nothing is heard once it is frozen (FRZ-2).
         if (route.to == id
-            && (route.kind == RouteKind::sidechain
+            && (route.kind == RouteKind::sidechain || route.kind == RouteKind::notes_cable
                 || (route.kind == RouteKind::mapping
                     && !is_of_strip(route.mapping->destination)))) {
             add(route.from);
+        }
+    }
+    // A follower brings what it listens to, once it moves something.
+    for (const ModulationAmount& amount : project.amounts()) {
+        const auto* const output = std::get_if<ModuleOutput>(&amount.source);
+        if (output == nullptr || is_of_strip(amount.destination)
+            || project.track_of(amount.destination) != id) {
+            continue;
+        }
+        if (const Follower* const follower = project.modulator(output->module).follower()) {
+            add(follower->source ? follower->source
+                                 : project.modulator_owner(output->module)
+                                       .track.value_or(main_track));
         }
     }
     std::string names;

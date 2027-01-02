@@ -8,6 +8,7 @@
 #include <evenflow/app/freezer.hpp>
 #include <evenflow/app/render_queue.hpp>
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/freeze.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -226,6 +227,70 @@ TEST_CASE("What cannot be frozen says why, and what may sound different too", "[
                            Sidechain{.source = rig.two});
     CHECK(freeze_doubt(rig.project, rig.one)
           == "It may sound different: its Devices also follow \"Two\".");
+}
+
+TEST_CASE("Whatever comes from another track and changes the Devices makes a freeze doubtful",
+          "[app][FRZ-6]")
+{
+    Rig rig;
+    Project& project = rig.project;
+    const DeviceId filter = project.add_device(rig.one, EffectDevice::of(EffectKind::filter));
+    const EffectSettingDestination cutoff{.device = filter, .setting = FilterSetting::frequency};
+    const auto names = [&] { return freeze_doubt(project, rig.one); };
+    const std::string two = "It may sound different: its Devices also follow \"Two\".";
+    const auto listen = [&](ModulatorId follower, std::optional<TrackId> to) {
+        Modulator changed = project.modulator(follower);
+        changed.follower()->source = to;
+        project.set_modulator(changed);
+    };
+    REQUIRE(names().empty());
+
+    SECTION("a mapping from a Source on another track")
+    {
+        (void)project.add_offset(project.add_lfo(rig.two), cutoff, 0.5);
+        CHECK(names() == two);
+    }
+    SECTION("a mapping within the track does not")
+    {
+        (void)project.add_offset(project.add_lfo(rig.one), cutoff, 0.5);
+        CHECK(names().empty());
+    }
+    SECTION("a follower of its own that listens to another track, once it moves something")
+    {
+        const ModulatorId follower = project.add_follower(rig.one);
+        (void)project.add_offset(follower, cutoff, 0.5);
+        CHECK(names().empty());
+        listen(follower, rig.two);
+        CHECK(names() == two);
+    }
+    SECTION("one that moves nothing, or the strip alone, does not")
+    {
+        const ModulatorId follower = project.add_follower(rig.one);
+        listen(follower, rig.two);
+        CHECK(names().empty());
+        (void)project.add_offset(follower, TrackPanDestination{rig.one}, 0.5);
+        CHECK(names().empty());
+    }
+    SECTION("a follower of the Project that moves something of the track")
+    {
+        const ModulatorId follower = project.add_follower(std::nullopt);
+        listen(follower, rig.two);
+        CHECK(names().empty());
+        (void)project.add_offset(follower, cutoff, 0.5);
+        CHECK(names() == two);
+    }
+    SECTION("notes that a cable brings to one of its modules")
+    {
+        const ModulatorId module = project.add_notes_to_cv(rig.one);
+        CHECK(names().empty());
+        (void)project.add_notes_cable(rig.keys, module);
+        CHECK(names() == "It may sound different: its Devices also follow \"Keys\".");
+    }
+    SECTION("what it takes as its input does not, as it hears nothing of that (FRZ-2)")
+    {
+        project.set_track_input(rig.one, rig.two);
+        CHECK(names().empty());
+    }
 }
 
 TEST_CASE("Clips are bounced in the background, in one step", "[app][BNC-1]")
