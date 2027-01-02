@@ -1456,7 +1456,10 @@ public:
     // Copies one in, and gives its id; that of one that is there already if they are alike but
     // for that. Throws std::invalid_argument for one that is not valid().
     GrooveId add_groove(Groove groove);
-    // Takes one away, from the clips that have it too.
+    // How many clips have it, in Slots, on the Timeline and among the takes.
+    [[nodiscard]] std::size_t clips_with_groove(GrooveId id) const;
+    // Takes one away, from the clips that have it too. Throws FrozenTrack where one of a frozen
+    // track plays with it.
     void remove_groove(GrooveId id);
     // How a clip has one, or none. Throws std::invalid_argument for a groove that is not there
     // or a use that is not valid(), and std::out_of_range if there is no such clip.
@@ -1467,8 +1470,9 @@ public:
     // Puts what the clip has where its groove has it heard, and takes the groove away (GRV-5):
     // the notes of a MIDI clip, what is random as at one time through, and the transients of a
     // stretched audio clip, as Anchors (GRV-6). Throws std::invalid_argument for a clip that
-    // has no groove, or whose transients are not known.
-    void write_groove(ClipId id);
+    // has no groove, or whose transients are not known. `heard_amount` is that of the Project
+    // where something moves it; its own without.
+    void write_groove(ClipId id, std::optional<double> heard_amount = std::nullopt);
     // A groove from the clip (GRV-2), against a grid of `step`: from the notes that play, or
     // from the transients of a stretched audio clip where they are now, which have no velocity.
     // It is not in the Project yet. Throws std::invalid_argument for a clip with nothing to
