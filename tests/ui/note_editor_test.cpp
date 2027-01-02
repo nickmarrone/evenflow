@@ -189,6 +189,29 @@ TEST_CASE("Notes are moved and copied", "[ui][MID-23][MID-25][MID-26]")
     wait_notes(app, {"D#4 at 0.75: 100 for 0.25"});
 }
 
+TEST_CASE("The start, the end and the loop are dragged over the notes", "[ui][UI-172][MID-10]")
+{
+    AppWindow app;
+    make_clip(app);
+    const int beat = app.part(notes).width / 4;
+    const auto value = [](const std::string& field) {
+        return Path{"component:Clip", "editor:" + field};
+    };
+    app.drag(in_editor("handle:Start handle"), beat, 0);
+    app.wait_value(value("Start"), "1.2");
+    app.drag(in_editor("handle:End handle"), -beat, 0);
+    app.wait_value(value("End"), "1.4");
+    app.drag(in_editor("handle:Loop end handle"), -beat, 0);
+    app.wait_value(value("Loop length"), "1 beat");
+    app.drag(in_editor("handle:Loop handle"), beat, 0);
+    app.wait_value(value("Loop start"), "1.3");
+    app.keep_picture("notes-handles");
+    app.press("ctrl+z");
+    app.wait_value(value("Loop start"), "1.2");
+    app.drag(in_editor("handle:Loop start handle"), beat / 2, 0);
+    app.wait_value(value("Loop start"), "1.2.40320");
+}
+
 TEST_CASE("Notes are duplicated, cut and pasted, also into another clip", "[ui][NOTE-12][PRJ-42]")
 {
     AppWindow app;

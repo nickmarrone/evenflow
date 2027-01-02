@@ -69,7 +69,7 @@ constexpr std::string_view roles[] = {"place", "chance", "behind", "heard", "blo
     "mark", "timeline", "time selection", "landing", "fade", "point", "hand", "handle",
     "tempo change", "time signature change", "take", "take row", "record control", "add notes",
     "waits to record", "records", "transient", "slice",
-    "step", "segment", "segment end", "keyframe", "level", "position", "hint", "start"};
+    "step", "segment", "segment end", "keyframe", "level", "position", "hint", "start", "scroll"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {

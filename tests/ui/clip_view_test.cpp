@@ -551,6 +551,63 @@ TEST_CASE("A part of the waveform is selected, and the clip cropped to it", "[ui
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "100.0 %");
 }
 
+TEST_CASE("The waveform is zoomed, scrolled and shown whole again", "[ui][UI-171]")
+{
+    AppWindow app;
+    import_tone(app);
+    const Path sight{"component:Clip", "Waveform", "scroll:Part in sight"};
+    const Path second_bar{"component:Clip", "Waveform", "time:2"};
+    const int before = app.part(second_bar).x;
+
+    // What is under the pointer stays there.
+    const Part wave = app.part(waveform);
+    app.scroll_at(waveform, {before - wave.x, 100}, 3, "ctrl");
+    app.wait_for(sight);
+    app.wait_for({"component:Clip", "Waveform", "time:2"});
+    CHECK(std::abs(app.part(second_bar).x - before) <= 1);
+    app.keep_picture("waveform-zoomed");
+    app.scroll_at(waveform, {200, 100}, 50); // to the start
+    app.wait_until(sight, "is at the start",
+                   [](const Part& part) { return part.value.starts_with("0.0 %"); });
+    app.scroll_at(waveform, {200, 100}, -50);
+    app.wait_until(sight, "is at the end",
+                   [](const Part& part) { return part.value.ends_with("100.0 %"); });
+
+    app.right_click(waveform);
+    app.pick({"Show the whole waveform"});
+    app.wait_gone(sight);
+    app.click_at(waveform, {300, 100});
+    app.press("ctrl+equal");
+    app.wait_for(sight);
+    app.press("ctrl+minus");
+    app.wait_gone(sight);
+}
+
+TEST_CASE("The start, the end and the loop are dragged over the waveform",
+          "[ui][UI-172][AUD-40][AUD-41]")
+{
+    AppWindow app;
+    import_tone(app); // eight beats in 668 points
+    const auto in_wave = [](const std::string& part) {
+        return Path{"component:Clip", "Waveform", part};
+    };
+    constexpr int beat = 668 / 8;
+    app.drag(in_wave("handle:Start handle"), 2 * beat, 0);
+    app.wait_value(in_wave("marker:Start"), "25.0 %");
+    app.wait_value(in_clip("editor:Start"), "1.3");
+    app.drag(in_wave("handle:End handle"), -beat, 0);
+    app.wait_value(in_wave("marker:End"), "87.5 %");
+    app.drag(in_wave("handle:Loop end handle"), -3 * beat, 0);
+    app.wait_value(in_wave("marker:Loop"), "25.0 % to 50.0 %");
+    app.drag(in_wave("handle:Loop handle"), 2 * beat, 0);
+    app.wait_value(in_wave("marker:Loop"), "50.0 % to 75.0 %");
+    app.drag(in_wave("handle:Loop start handle"), -beat, 0);
+    app.wait_value(in_wave("marker:Loop"), "37.5 % to 75.0 %");
+    app.keep_picture("waveform-handles");
+    app.press("ctrl+z");
+    app.wait_value(in_wave("marker:Loop"), "50.0 % to 75.0 %");
+}
+
 TEST_CASE("Transients are shown over the waveform, and added, dragged and deleted there",
           "[ui][AUD-51][AUD-53][UI-149]")
 {

@@ -66,7 +66,8 @@ juce::Rectangle<int> to_juce(const NoteEditorModel::Rect& rect)
 
 } // namespace
 
-NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
+NoteEditorView::NoteEditorView(NoteEditorModel& model, ClipModel& clips)
+    : model_(model), clips_(clips)
 {
     // Takes the focus on a click (see the class comment), but not by Tab.
     setWantsKeyboardFocus(true);
@@ -476,10 +477,32 @@ void NoteEditorView::update_toolbar()
     }
 }
 
-juce::Rectangle<int> NoteEditorView::notes_area() const
+juce::Rectangle<int> NoteEditorView::handles_area() const
 {
     return {keyboard_width, toolbar_height + ruler_height, std::max(0, getWidth() - keyboard_width),
-            std::max(0, getHeight() - toolbar_height - ruler_height - free_ - lane_height_)};
+            RegionHandles::height};
+}
+
+void NoteEditorView::place_handles()
+{
+    const auto region = clips_.region(model_.view().target);
+    if (!region) {
+        return;
+    }
+    if (handles_.place({.start = model_.x_of(region->start),
+                        .end = model_.x_of(region->end_or_limit()),
+                        .loop_start = model_.x_of(region->loop_begin()),
+                        .loop_end = model_.x_of(region->loop_begin() + region->loop_span()),
+                        .loop = region->loop})) {
+        repaint(handles_area());
+    }
+}
+
+juce::Rectangle<int> NoteEditorView::notes_area() const
+{
+    const int top = handles_area().getBottom();
+    return {keyboard_width, top, std::max(0, getWidth() - keyboard_width),
+            std::max(0, getHeight() - top - free_ - lane_height_)};
 }
 
 juce::Rectangle<int> NoteEditorView::lane_area() const
@@ -525,6 +548,7 @@ void NoteEditorView::refresh()
         heard_ = std::move(heard);
         repaint();
     }
+    place_handles();
     const auto playing = model_.playing_x();
     if (playing != playing_x_) {
         const auto notes = notes_area();
@@ -563,6 +587,7 @@ void NoteEditorView::paint(juce::Graphics& g)
     g.setColour(parts::to_juce(look::ink));
     g.drawText(selection_text_, selection_area(), juce::Justification::centredLeft, true);
     paint_ruler(g, clip);
+    handles_.paint(g, handles_area());
     paint_keys(g, clip);
     paint_notes(g, clip);
     paint_lane(g, clip);
@@ -747,7 +772,7 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
 
 void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
 {
-    const juce::Rectangle<int> strip(0, toolbar_height + ruler_height, keyboard_width,
+    const juce::Rectangle<int> strip(0, notes_area().getY(), keyboard_width,
                                      notes_area().getHeight());
     if (!clip.intersects(strip)) {
         return;
@@ -838,6 +863,7 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
                      .name = "Ruler",
                      .value = {},
                      .bounds = {notes.getX(), toolbar_height, notes.getWidth(), ruler_height}});
+    handles_.add_parts(parts, handles_area());
     parts.push_back({.role = "notes", .name = "Notes", .value = {}, .bounds = notes});
     if (!lane.isEmpty()) {
         parts.push_back({.role = "lane", .name = model_.lane() == NoteEditorModel::Lane::chance ? "Chances" : "Velocities",
@@ -922,6 +948,7 @@ void NoteEditorView::mouseDown(const juce::MouseEvent& event)
     // The focus has gone to the editor by now: see the class comment.
     const auto target = model_.view().target;
     const auto at = in_notes(event);
+    handles_.release();
     if (event.mods.isPopupMenu()) {
         if (!model_.view().shown || !notes_area().contains(event.getPosition())) {
             return;
@@ -937,6 +964,9 @@ void NoteEditorView::mouseDown(const juce::MouseEvent& event)
     if (lane_area().contains(event.getPosition())) {
         // A press that takes no handle starts no gesture; the drag then does nothing.
         apply(model_.press_lane(target, at.x, at.y, lane_area().getHeight()));
+        return;
+    }
+    if (handles_.press(clips_, target, event.getPosition(), handles_area(), model_.tick_at(at.x))) {
         return;
     }
     if (!notes_area().contains(event.getPosition())) {
@@ -958,6 +988,19 @@ void NoteEditorView::mouseDown(const juce::MouseEvent& event)
 void NoteEditorView::mouseDrag(const juce::MouseEvent& event)
 {
     const auto at = in_notes(event);
+    if (handles_.dragging()) {
+        if (event.mouseWasDraggedSinceMouseDown()) {
+            const bool free = event.mods.isAltDown() || !model_.snap();
+            std::string refused = handles_.drag(clips_, model_.tick_at(at.x), free ? 0 : model_.grid_step());
+            (void)model_.refresh();
+            place_handles();
+            repaint();
+            if (on_message) {
+                on_message(std::move(refused));
+            }
+        }
+        return;
+    }
     apply(model_.drag(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown(),
                       event.mods.isAltDown()));
 }
@@ -965,6 +1008,10 @@ void NoteEditorView::mouseDrag(const juce::MouseEvent& event)
 void NoteEditorView::mouseUp(const juce::MouseEvent& event)
 {
     const auto at = in_notes(event);
+    if (handles_.dragging()) {
+        handles_.release();
+        return;
+    }
     apply(model_.release(at.x, at.y, event.mods.isCtrlDown() || event.mods.isCommandDown(),
                          event.mods.isAltDown()));
 }
@@ -974,6 +1021,10 @@ void NoteEditorView::mouseMove(const juce::MouseEvent& event)
     const auto at = in_notes(event);
     const auto hit = notes_area().contains(event.getPosition()) ? model_.hit_at(at.x, at.y)
                                                                 : NoteEditorModel::Hit::none;
+    if (const auto edge = handles_.edge_at(event.getPosition(), handles_area())) {
+        setMouseCursor(RegionHandles::cursor_over(*edge));
+        return;
+    }
     setMouseCursor(hit == NoteEditorModel::Hit::left_edge || hit == NoteEditorModel::Hit::right_edge
                        ? juce::MouseCursor::LeftRightResizeCursor
                        : juce::MouseCursor::NormalCursor);

@@ -238,6 +238,7 @@ if(EVENFLOW_WITH_JACK)
     src/tab_head.cpp
         src/note_editor_view.cpp
         src/groove_list.cpp
+        src/region_handles.cpp
     src/groove_removal.cpp
     src/note_tabs.cpp
         src/parameter_panel.cpp

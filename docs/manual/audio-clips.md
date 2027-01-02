@@ -91,4 +91,6 @@ Transposed, each slice plays faster or slower, as in a sampler, and still starts
 | **Cut at**, **Length**, **Fill** | See [Slices](#slices) |
 | **Tempo**, **/2**, **x2**, **Fit to bars** | See [above](#the-clips-own-tempo) |
 
-Over the waveform, the light bar is the loop, and what lies outside the start and end is dimmed. You set them by typing, not by dragging.
+Over the waveform, the two flags are the start and the end, and the light bar under them is the loop. Drag a flag, an end of the bar, or the bar as a whole. They snap to the beats; hold Alt to put them anywhere. What lies outside the start and the end is dimmed.
+
+To see more detail, turn the wheel with Ctrl held, and turn it without Ctrl to scroll. The bar at the bottom says which part you see. **Show the whole waveform**, in the menu of a right-click, takes you back.

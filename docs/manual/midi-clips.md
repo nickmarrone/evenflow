@@ -31,6 +31,8 @@ Pitch goes up, time goes to the right, and the handles at the bottom are the vel
 
 **Grid step** sets the steps that notes snap to, from 1/1 to 1/64, straight or as triplets (`T`). It can also follow the zoom. **Snap** switches snapping on and off, and holding Alt ignores it for one drag. Escape during a drag puts everything back.
 
+The two flags over the notes are where the clip starts and ends, and the bar under them is what loops. Drag them to change that. To make a clip longer than it is, type its **End**.
+
 With **Preview** on, you hear notes as you add, click and move them.
 
 ### Work on many notes

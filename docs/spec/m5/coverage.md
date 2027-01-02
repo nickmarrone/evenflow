@@ -207,6 +207,8 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | UI-167 | `ui/tempo_sync_test.cpp` |
 | UI-168 | `app/edit_lock_test.cpp` |
 | UI-169 | `app/find_test.cpp`, `app/browser_model_test.cpp`, `ui/find_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-171 | `app/waveform_zoom_test.cpp`, `app/waveform_trace_test.cpp`, `app/clip_model_test.cpp`, `ui/clip_view_test.cpp` |
+| UI-172 | `app/clip_region_test.cpp`, `app/clip_model_test.cpp`, `ui/clip_view_test.cpp`, `ui/note_editor_test.cpp` |
 | UI-170 | `ui/keyboard_test.cpp`; that each control has a row in `tests/ui/controls.md` is checked with UI-66 |
 
 ## Milestone 5 acceptance

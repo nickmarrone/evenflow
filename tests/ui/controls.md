@@ -562,6 +562,8 @@ says "None:" and why.
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
 | `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
+| `Waveform`: the wheel, with Ctrl and without; Ctrl with + and -; `Show the whole waveform` | The waveform is zoomed, scrolled and shown whole again |
+| `Waveform`: `Start handle`, `End handle`, `Loop start handle`, `Loop end handle`, `Loop handle` | The start, the end and the loop are dragged over the waveform |
 | `Waveform`: dragged where no Anchor is, or Shift with the arrows; `Crop` there | A part of the waveform is selected, and the clip cropped to it |
 | `Add Anchor here`, `Set downbeat here`, `Delete Anchor` as buttons, for the place chosen | The Anchor chosen is worked on with the buttons over the waveform |
 | `Sensitivity`; `Waveform`: the marks of its transients dragged, `Add transient here`, `Delete transient` | Transients are shown over the waveform, and added, dragged and deleted there |
@@ -620,6 +622,7 @@ says "None:" and why.
 | A double-click adds a note or deletes it; Delete and Backspace | Notes are added and deleted in the note editor |
 | A click, a rectangle, Shift, Ctrl+A, Escape | Notes are selected by clicks, a rectangle and the keys |
 | Notes dragged, copied by a drag with Ctrl, and moved by the arrow keys | Notes are moved and copied |
+| `Notes`: `Start handle`, `End handle`, `Loop start handle`, `Loop end handle`, `Loop handle` | The start, the end and the loop are dragged over the notes |
 | `Cut`, `Copy`, `Paste`, `Duplicate` of notes, by the keys, the menu Edit and the menu of the notes | Notes are duplicated, cut and pasted, also into another clip |
 | `Snap`, and Alt | Snapping is ignored for one drag, or switched off |
 | A note's edges dragged | A note's edges are dragged |
