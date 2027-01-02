@@ -24,7 +24,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TR-16 | `engine/timeline_playback_test.cpp`, `engine/locate_test.cpp` |
 | TR-17 | `engine/locate_test.cpp` |
 | TR-18 | `engine/loop_range_test.cpp`, `app/timeline_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| TR-19 | `engine/loop_range_test.cpp` |
+| TR-19 | `engine/loop_range_test.cpp`, `engine/block_cuts_test.cpp` |
 | TR-20 | `engine/loop_range_test.cpp` |
 | TR-21 | `engine/timeline_playback_test.cpp` |
 | SYNC-14 | `engine/midi_clock_test.cpp`, `engine/clock_output_test.cpp` |
@@ -131,7 +131,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 |---|---|
 | TMP-1 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
 | TMP-2 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
-| TMP-3 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-3 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp`, `engine/block_cuts_test.cpp` |
 | TMP-4 | `engine/tempo_changes_test.cpp` |
 | TMP-5 | `engine/tempo_changes_test.cpp` |
 | TMP-6 | `engine/tempo_changes_test.cpp` |

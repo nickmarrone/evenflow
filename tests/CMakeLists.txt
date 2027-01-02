@@ -144,6 +144,7 @@ add_executable(evenflow_tests
     engine/autosave_test.cpp
     engine/audio_file_info_test.cpp
     engine/audio_formats_test.cpp
+    engine/block_cuts_test.cpp
     engine/clip_playback_test.cpp
     engine/clip_properties_test.cpp
     engine/clip_rate_test.cpp
