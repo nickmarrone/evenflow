@@ -36,6 +36,7 @@ add_library(evenflow_app_ui
     ui/src/sound_index.cpp
     ui/src/bouncer.cpp
     ui/src/freeze_model.cpp
+    ui/src/background_render.cpp
     ui/src/freezer.cpp
     ui/src/render_queue.cpp
     ui/src/look.cpp

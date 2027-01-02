@@ -141,6 +141,25 @@ TEST_CASE("Freezing is cancelled, by the user or an edit, and leaves nothing", "
                               [&] { rig.project.clear_timeline(rig.one, 0, bar / 2); });
         CHECK(rig.made.poll() == "The track was edited meanwhile, and is not frozen.");
     }
+    SECTION("by one of what moves its Devices")
+    {
+        const DeviceId delay = id_of(rig.project.track(rig.one).devices.front());
+        (void)rig.editor.edit("Automation", [&] {
+            rig.project.set_automation(
+                EffectSettingDestination{.device = delay, .setting = DelaySetting::feedback},
+                {{.tick = 0, .value = 0.2}});
+        });
+        CHECK(rig.made.poll() == "The track was edited meanwhile, and is not frozen.");
+    }
+    SECTION("but not by its name")
+    {
+        (void)rig.editor.edit("Rename", [&] {
+            rig.project.set_clip_name(rig.project.track(rig.one).timeline.front().id(), "Mine");
+        });
+        CHECK(rig.finish().empty());
+        CHECK(rig.frozen(rig.one));
+        return;
+    }
     SECTION("but not by one of its strip")
     {
         (void)rig.editor.edit("Volume", [&] { rig.project.set_track_volume(rig.one, -6.0); });
@@ -153,64 +172,78 @@ TEST_CASE("Freezing is cancelled, by the user or an edit, and leaves nothing", "
     CHECK(rig.files() == 0);
 }
 
-TEST_CASE("Several tracks are rendered side by side, as many as there is room for",
-          "[app][FRZ-7][PERF-24]")
-{
+namespace {
+
+// Three tracks that are rendered each into a file of its own, as long as `bars`.
+struct Three {
     TempFolder folder;
     TempFolder sources;
     Project project{folder.path(), 4};
     Engine engine; // which plays nothing, so that there is room for all
-    const auto file =
-        sources.write("Tone.wav", float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
-    std::vector<RenderQueue::Job> jobs;
     std::vector<TrackId> tracks;
     std::vector<std::filesystem::path> files;
-    for (int n = 0; n < 3; ++n) {
-        tracks.push_back(project.add_audio_track("Tone"));
-        const TimelineClip tone = project.read_audio_clip(file, false, MediaStorage::copy);
-        project.place_clip(tracks.back(), tone, 0);
-        project.place_clip(tracks.back(), tone, 600 * bar); // it goes on for twenty minutes
-    }
-    for (const TrackId track : tracks) {
-        for (FreezeJob& job : freeze_plan(project, track, {.taken = files}).jobs) {
-            files.push_back(job.part.file);
-            jobs.push_back({std::move(job.project), std::move(job.settings), track});
-        }
-    }
-    REQUIRE(jobs.size() == 3);
+    RenderQueue queue{engine};
 
-    RenderQueue queue(engine);
-    REQUIRE(queue.begin(std::move(jobs)).empty());
-    CHECK(queue.at_once() == 1);
-    CHECK(queue.rendering() == tracks[0]);
-    (void)queue.poll();
-    (void)queue.poll();
-    CHECK(queue.at_once() == std::min<std::size_t>(3, default_render_threads()));
-
-    SECTION("until all are done")
+    explicit Three(int bars)
     {
-        double before = 0.0;
-        RenderQueue::State state = RenderQueue::State::rendering;
-        while (state == RenderQueue::State::rendering) {
-            CHECK(queue.progress() >= before);
-            before = queue.progress();
-            state = queue.poll();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto file =
+            sources.write("Tone.wav", float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+        for (int n = 0; n < 3; ++n) {
+            tracks.push_back(project.add_audio_track("Tone"));
+            const TimelineClip tone = project.read_audio_clip(file, false, MediaStorage::copy);
+            project.place_clip(tracks.back(), tone, 0);
+            project.place_clip(tracks.back(), tone, (bars - 1) * bar);
         }
-        CHECK(state == RenderQueue::State::done);
-        for (std::size_t n = 0; n < tracks.size(); ++n) {
-            CHECK(queue.progress_of(tracks[n]) == 1.0);
-            CHECK(std::filesystem::exists(files[n]));
+        std::vector<RenderQueue::Job> jobs;
+        for (const TrackId track : tracks) {
+            for (FreezeJob& job : freeze_plan(project, track, {.taken = files}).jobs) {
+                files.push_back(job.part.file);
+                jobs.push_back({std::move(job.project), std::move(job.settings), track});
+            }
         }
+        REQUIRE(jobs.size() == 3);
+        REQUIRE(queue.begin(std::move(jobs)).empty());
+        CHECK(queue.at_once() == 1);
+        CHECK(queue.rendering() == tracks[0]);
     }
-    SECTION("or until they are cancelled, which leaves none of their files")
-    {
-        queue.cancel();
-        CHECK(queue.at_once() == 0);
-        CHECK_FALSE(queue.running());
-        for (const auto& each : files) {
-            CHECK_FALSE(std::filesystem::exists(each));
-        }
+};
+
+} // namespace
+
+// Half a minute: an hour of sound, as below, takes 1.3 GB of the disk.
+TEST_CASE("Several tracks are rendered until all are done", "[app][FRZ-7][PERF-24]")
+{
+    Three three(15);
+    double before = 0.0;
+    RenderQueue::State state = RenderQueue::State::rendering;
+    while (state == RenderQueue::State::rendering) {
+        CHECK(three.queue.progress() >= before);
+        before = three.queue.progress();
+        state = three.queue.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    INFO(three.queue.failure());
+    REQUIRE(state == RenderQueue::State::done);
+    for (std::size_t n = 0; n < three.tracks.size(); ++n) {
+        CHECK(three.queue.progress_of(three.tracks[n]) == 1.0);
+        CHECK(std::filesystem::exists(three.files[n]));
+    }
+}
+
+TEST_CASE("Several tracks are rendered side by side, as many as there is room for",
+          "[app][FRZ-7][PERF-24]")
+{
+    Three three(600); // twenty minutes, so that none is done yet
+    (void)three.queue.poll();
+    (void)three.queue.poll();
+    CHECK(three.queue.at_once() == std::min<std::size_t>(3, default_render_threads()));
+
+    // Cancelled, they leave none of their files.
+    three.queue.cancel();
+    CHECK(three.queue.at_once() == 0);
+    CHECK_FALSE(three.queue.running());
+    for (const auto& each : three.files) {
+        CHECK_FALSE(std::filesystem::exists(each));
     }
 }
 

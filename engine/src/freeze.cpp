@@ -83,15 +83,6 @@ AudioClip rendered_clip(const AnyClip& clip, const ClipPath& path)
     return made;
 }
 
-// Whether that is the track's strip, which goes on working when it is frozen.
-bool is_of_strip(const ModulationDestination& destination)
-{
-    return std::holds_alternative<TrackVolumeDestination>(destination)
-           || std::holds_alternative<TrackPanDestination>(destination)
-           || std::holds_alternative<TrackMuteDestination>(destination)
-           || std::holds_alternative<SendLevelDestination>(destination);
-}
-
 } // namespace
 
 bool can_play(const AnyClip& clip)
