@@ -23,6 +23,18 @@
 #define EVENFLOW_KERNEL_RESTRICT
 #endif
 
+// Before a loop whose rounds do not touch what another round writes. Without it a compiler has
+// to allow for that where it cannot see how far apart two places are, and leaves the loop as it is.
+#if defined(__clang__)
+#define EVENFLOW_KERNEL_INDEPENDENT _Pragma("clang loop vectorize(assume_safety)")
+#elif defined(__GNUC__)
+#define EVENFLOW_KERNEL_INDEPENDENT _Pragma("GCC ivdep")
+#elif defined(_MSC_VER)
+#define EVENFLOW_KERNEL_INDEPENDENT __pragma(loop(ivdep))
+#else
+#define EVENFLOW_KERNEL_INDEPENDENT
+#endif
+
 // Defines `name`, which calls the always-inlined `work` in the version for this
 // processor.
 #if EVENFLOW_KERNEL_AVX2

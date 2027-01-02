@@ -38,6 +38,8 @@ struct Result {
 
 // 64 stretched stereo Audio Tracks at 48 kHz and 128 frames (PERF-1).
 Result stretched_tracks(const Options& options, JobProgress& progress);
+// What most of their time goes into, by itself.
+Result fourier_transform(const Options& options, JobProgress& progress);
 // An LFO driving 256 Destinations (PERF-2).
 Result lfo_destinations(const Options& options, JobProgress& progress);
 // Opening a Project with 64 tracks (PERF-3).

@@ -79,6 +79,8 @@ void PhaserEffect::process(Settings settings, const ModulationTime& time, double
     }
     lfo_.begin_block(time);
     std::array<double*, 2> const sounds{left, right};
+    const bool lfo_steady = EffectLfo::steady(settings, S::lfo_waveform);
+    EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, 0);
     for (std::size_t n = 0; n < frames; ++n) {
         const std::size_t pairs = pairs_of(settings[S::stages].at(n));
         if (pairs != now_.pairs && fade_left_ == 0) {
@@ -88,7 +90,9 @@ void PhaserEffect::process(Settings settings, const ModulationTime& time, double
         }
         const double peak = std::max(std::abs(left[n]), std::abs(right[n]));
         envelope_ += (peak > envelope_ ? attack_ : release_) * (peak - envelope_);
-        const EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        if (!lfo_steady) {
+            lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        }
         const double depth = settings[S::depth].at(n);
         const std::array<double, 2> moved = lfo_.next(lfo, time, n, depth != 0.0);
         const double octaves =

@@ -7,6 +7,23 @@
 
 namespace evenflow::engine {
 
+namespace {
+
+// std::floor() of what is not below 0, which not every processor has an instruction for.
+double whole(double of) noexcept EVENFLOW_REALTIME
+{
+    return static_cast<double>(static_cast<std::int64_t>(of));
+}
+
+} // namespace
+
+// What one that is synced goes on by in a frame.
+void EffectLfo::pace(Voice& voice, const ModulationTime& time) noexcept EVENFLOW_REALTIME
+{
+    const double cycle = static_cast<double>(cycle_ticks(voice.config, time.ticks_per_bar));
+    voice.step = time.playing ? time.ticks_per_frame / cycle : 0.0;
+}
+
 void EffectLfo::start(const Config& config, const ModulationTime& time) noexcept EVENFLOW_REALTIME
 {
     current_ = {};
@@ -100,6 +117,7 @@ void EffectLfo::follow_at(Voice& voice, const ModulationTime& time,
 void EffectLfo::begin_block(const ModulationTime& time) noexcept EVENFLOW_REALTIME
 {
     const auto begin = [&](Voice& voice) noexcept EVENFLOW_REALTIME {
+        pace(voice, time);
         if (voice.config.synced) {
             // Much less than a frame, even in the longest cycle, but more than
             // rounding.
@@ -145,6 +163,7 @@ void EffectLfo::change(const Config& wanted, const ModulationTime& time,
 {
     old_ = current_;
     current_.config = wanted;
+    pace(current_, time);
     if (wanted.synced) {
         follow_at(current_, time, frame);
     }
@@ -157,34 +176,45 @@ void EffectLfo::change(const Config& wanted, const ModulationTime& time,
 void EffectLfo::advance(Voice& voice, double rate_hz,
                                  const ModulationTime& time) noexcept EVENFLOW_REALTIME
 {
-    double step = 0.0;
-    if (voice.config.synced) {
-        const double cycle = static_cast<double>(cycle_ticks(voice.config, time.ticks_per_bar));
-        step = time.playing ? time.ticks_per_frame / cycle : 0.0;
-    } else {
-        step = rate_hz * time.seconds_per_frame;
-    }
-    voice.phase += step;
-    const double ended = std::floor(voice.phase);
+    voice.phase += voice.config.synced ? voice.step : rate_hz * time.seconds_per_frame;
+    const double ended = whole(voice.phase);
     voice.phase -= ended;
     voice.cycle += static_cast<std::int64_t>(ended);
 }
 
-double EffectLfo::value(const Voice& voice, double phase_offset) const noexcept
-    EVENFLOW_REALTIME
+void EffectLfo::values(const Voice& voice, std::span<const double> offsets,
+                       std::span<double> out) const noexcept EVENFLOW_REALTIME
 {
-    const double place = voice.phase + phase_offset;
-    const double ended = std::floor(place);
-    const double wrapped = place - ended;
-    const std::uint64_t cycle =
-        static_cast<std::uint64_t>(voice.cycle + static_cast<std::int64_t>(ended));
     Lfo lfo;
     lfo.waveform =
         lfo_waveform_words[voice.config.waveform < lfo_waveform_words.size()
                                ? voice.config.waveform
                                : 0]
             .value;
-    return lfo_output(lfo, wrapped, cycle, seed_);
+    if (lfo.waveform != LfoWaveform::random) { // the same in every cycle
+        for (std::size_t n = 0; n < out.size(); ++n) {
+            const double place = voice.phase + offsets[n];
+            out[n] = place - whole(place);
+        }
+        lfo_outputs(lfo, out);
+        return;
+    }
+    for (std::size_t n = 0; n < out.size(); ++n) {
+        const double place = voice.phase + offsets[n];
+        const double ended = whole(place);
+        out[n] = lfo_output(
+            lfo, place - ended,
+            static_cast<std::uint64_t>(voice.cycle + static_cast<std::int64_t>(ended)), seed_);
+    }
+}
+
+bool EffectLfo::steady(std::span<const DestinationBlock> settings,
+                       std::size_t first) noexcept EVENFLOW_REALTIME
+{
+    return std::ranges::all_of(settings.subspan(first, 5),
+                               [](const DestinationBlock& each) noexcept EVENFLOW_REALTIME {
+                                   return each.steady;
+                               });
 }
 
 EffectLfo::At EffectLfo::read(std::span<const DestinationBlock> settings, std::size_t first,
@@ -227,13 +257,20 @@ void EffectLfo::next(const At& at, const ModulationTime& time, std::size_t n, bo
         weight = fade_.next();
     }
     const double leaving = leaving_.next();
+    std::array<double, most_places> now{};
+    std::array<double, most_places> old{};
+    if (heard) {
+        values(current_, offsets, std::span{now}.first(out.size()));
+        if (fading_) {
+            values(old_, offsets, std::span{old}.first(out.size()));
+        }
+    }
     for (std::size_t place = 0; place < out.size(); ++place) {
         double value_out = 0.0;
         if (heard) {
-            value_out = value(current_, offsets[place]);
+            value_out = now[place];
             if (fading_) {
-                const double old = value(old_, offsets[place]);
-                value_out = old + weight * (value_out - old);
+                value_out = old[place] + weight * (value_out - old[place]);
             }
             if (leaving != 0.0) {
                 value_out += leaving * (left_at_[place] - value_out);

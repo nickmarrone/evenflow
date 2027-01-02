@@ -59,8 +59,12 @@ void FlangerEffect::process(Settings settings, const ModulationTime& time, doubl
     const double per_ms = sample_rate_ * 1.0e-3;
     const double middle = std::round(dry_ms[1] * per_ms); // as late as the dry sound, exactly
     const double shortest = std::max(shortest_ms * per_ms, BetweenSamples::shortest);
+    const bool lfo_steady = EffectLfo::steady(settings, S::lfo_waveform);
+    EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, 0);
     for (std::size_t n = 0; n < frames; ++n) {
-        const EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        if (!lfo_steady) {
+            lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        }
         const double depth = settings[S::depth].at(n);
         const std::array<double, 2> moved = lfo_.next(lfo, time, n, depth != 0.0);
         const double feedback = settings[S::feedback].at(n) * 0.01;

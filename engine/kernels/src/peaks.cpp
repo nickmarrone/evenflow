@@ -56,9 +56,17 @@ void PeakFinder::nearest(const float* values, std::size_t count, std::size_t rea
         // Up to halfway to the next peak, which gets the one in the middle.
         const std::int32_t until = p + 1 < found ? (peaks_[p] + peaks_[p + 1] + 1) / 2 : end;
         const std::int32_t peak = first + peaks_[p];
-        for (; i < until; ++i) {
-            peaks[i] = peak;
-        }
+        // Most peaks get fewer than that: so many at once, which the next peak then overwrites.
+        constexpr std::int32_t together = 8;
+        do {
+            if (i + together > end) {
+                std::fill(peaks + i, peaks + until, peak);
+                break;
+            }
+            std::fill_n(peaks + i, together, peak);
+            i += together;
+        } while (i < until);
+        i = until;
     }
 }
 
