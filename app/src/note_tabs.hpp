@@ -5,6 +5,7 @@
 #include "control_cell.hpp"
 #include "named_row.hpp"
 
+#include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -31,7 +32,7 @@ public:
     enum class Page : std::uint8_t { clip, scale, groove, tools, make };
     static constexpr int tabs_height = 24;
 
-    explicit NoteTabs(NoteEditorModel& model);
+    NoteTabs(NoteEditorModel& model, ModulationModel& modulation);
 
     [[nodiscard]] Page page() const noexcept { return page_; }
     // Right of the tabs, for what an edit said.
@@ -70,10 +71,14 @@ private:
     // One of its amounts, by the drag that it is of.
     void change_groove(int engine::GrooveUse::* amount, int percent, Gesture gesture);
     void ask_grid();
+    // Which of the user's own is to go (GRV-8).
+    void ask_which_to_remove();
+    void show_amount();
     template <typename Change>
     void change_quantizing(Change&& change);
 
     Model& model_;
+    ModulationModel& modulation_;
     Page page_ = Page::clip;
     std::array<juce::TextButton, pages> tabs_;
     std::array<std::vector<juce::Component*>, pages> on_;
@@ -97,8 +102,10 @@ private:
     ControlCell random_;
     juce::TextButton write_{"Write groove"};
     ControlCell amount_;
+    juce::Label amount_now_; // while something moves it
     juce::TextButton take_{"From this clip..."};
-    std::vector<engine::Groove> grooves_; // that the list has
+    juce::TextButton remove_{"Remove one..."};
+    std::vector<GroovesModel::Choice> grooves_; // that the list has
 
     ChoiceBox to_;
     NamedRow to_row_{"To", to_};

@@ -385,7 +385,7 @@ TEST_CASE("Under Lock no note, groove, tuning, place, mapping or frozen track is
              return n.set_scale(at, engine::Scale{.root = 2, .steps = 0b101010110101});
          })},
         {"a groove",
-         of_notes([](Notes& n, const At& at) { return n.set_groove(at, n.groove_choices().at(0)); })},
+         of_notes([](Notes& n, const At& at) { return n.set_groove(at, engine::factory_grooves().at(0)); })},
         {"the tuning",
          [](Song& s) { (void)s.models->tunings.set_bend_range(s.keys, 12.0); }},
         {"a new place", [](Song& s) { (void)s.open().places.add(12 * quarter); }},

@@ -7,6 +7,8 @@
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/undo_history.hpp>
+#include <evenflow/app/grooves_model.hpp>
+#include <evenflow/app/project_models.hpp>
 #include <evenflow/engine/groove.hpp>
 
 #include <array>
@@ -67,7 +69,7 @@ public:
         std::string right;              // how long, whose, or what for
         std::vector<std::string> about; // up to two lines
         std::string key;                // for its tags; empty if it can have none
-        std::variant<Sound, OwnDevice, Plugin, Preset, engine::Groove, Scale, Media> what;
+        std::variant<Sound, OwnDevice, Plugin, Preset, GroovesModel::Choice, Scale, Media> what;
     };
 
     void show(Section section);
@@ -92,6 +94,9 @@ public:
     bool refresh(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
     // The presets, grooves and folders on disk may have changed.
     void look_again();
+
+    // Of which the user can remove some.
+    [[nodiscard]] GroovesModel& grooves() const noexcept { return models_.grooves; }
 
     [[nodiscard]] const BrowserMarks::Marks& marks(const Item& item) const;
     std::string set_favourite(const Item& item, bool on);

@@ -71,6 +71,7 @@ add_executable(evenflow_tests
     app/milestone_2_project_test.cpp
     app/milestone_3_project_test.cpp
     app/modulation_model_test.cpp
+    app/grooves_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/round_trip_test.cpp

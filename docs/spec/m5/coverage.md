@@ -49,12 +49,13 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | NOTE-10 | `engine/note_makers_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
 | NOTE-11 | `ui/note_editor_test.cpp`, `app/note_editor_model_test.cpp` |
 | GRV-1 | `engine/groove_test.cpp` |
-| GRV-2 | `engine/groove_test.cpp`, `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
+| GRV-2 | `engine/groove_test.cpp`, `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `app/grooves_model_test.cpp`, `ui/note_editor_test.cpp` |
 | GRV-3 | `engine/groove_test.cpp`, `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
-| GRV-4 | `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp` |
+| GRV-4 | `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `app/grooves_model_test.cpp`, `ui/note_editor_test.cpp` |
 | GRV-5 | `engine/groove_playback_test.cpp`, `engine/slices_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
 | GRV-6 | `engine/slices_test.cpp` |
 | GRV-7 | `engine/groove_playback_test.cpp` |
+| GRV-8 | `app/grooves_model_test.cpp`, `engine/groove_playback_test.cpp`, `ui/note_editor_test.cpp`, `ui/browser_test.cpp` |
 
 ## Tunings, and expression for single notes
 

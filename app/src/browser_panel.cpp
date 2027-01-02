@@ -2,6 +2,8 @@
 
 #include "browser_panel.hpp"
 
+#include "groove_removal.hpp"
+
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 #include "look_and_feel.hpp"
@@ -460,6 +462,20 @@ void BrowserPanel::show_menu(int row, juce::Rectangle<int> at)
             self->edit_tags();
         }
     });
+    if (const auto* const groove = std::get_if<GroovesModel::Choice>(&item.what);
+        groove != nullptr && GroovesModel::can_remove(*groove)) {
+        menu.addSeparator();
+        menu.addItem("Remove...", [self, choice = *groove] {
+            if (self != nullptr) {
+                remove_groove(*self, self->model_.grooves(), choice, [self](const std::string& said) {
+                    self->say(said);
+                    if (self->model_.refresh()) {
+                        self->show_found(false);
+                    }
+                });
+            }
+        });
+    }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(at));
 }
 

@@ -78,8 +78,9 @@ std::uint64_t mix(std::uint64_t hash, std::uint64_t value)
 
 } // namespace
 
-NoteEditorModel::NoteEditorModel(ProjectSession& session, engine::Engine& engine)
-    : session_(session), engine_(engine)
+NoteEditorModel::NoteEditorModel(ProjectSession& session, engine::Engine& engine,
+                                 GroovesModel& grooves)
+    : session_(session), engine_(engine), grooves_(grooves)
 {
     place_rows();
 }
@@ -1569,28 +1570,15 @@ void NoteEditorModel::set_fold(Fold fold)
 
 // ---- Grooves (GRV-2 to GRV-5) ------------------------------------------------------
 
-std::vector<engine::Groove> NoteEditorModel::groove_choices() const
-{
-    std::vector<engine::Groove> all = engine::factory_grooves();
-    const auto add = [&all](const std::vector<engine::Groove>& more) {
-        for (const engine::Groove& each : more) {
-            if (std::ranges::find(all, each.name, &engine::Groove::name) == all.end()) {
-                all.push_back(each);
-            }
-        }
-    };
-    if (!grooves_.empty()) {
-        add(engine::grooves_in(grooves_));
-    }
-    add(session_.project().grooves());
-    return all;
-}
-
 std::string NoteEditorModel::groove_name() const
 {
-    const engine::Groove* const its =
-        view_.groove ? session_.project().groove(view_.groove->groove) : nullptr;
+    const engine::Groove* const its = its_groove();
     return its != nullptr ? its->name : std::string();
+}
+
+const engine::Groove* NoteEditorModel::its_groove() const
+{
+    return view_.groove ? session_.project().groove(view_.groove->groove) : nullptr;
 }
 
 NoteEditorModel::Result NoteEditorModel::set_groove(const Target& target,
@@ -1619,7 +1607,7 @@ NoteEditorModel::Result NoteEditorModel::change_groove(const Target& target,
 NoteEditorModel::Result NoteEditorModel::write_groove(const Target& target)
 {
     return work_on_clip(target, "Write Groove", [&](engine::Project& project) {
-        project.write_groove(target.clip);
+        project.write_groove(target.clip, grooves_.heard_amount());
     });
 }
 
@@ -1628,7 +1616,7 @@ NoteEditorModel::Result NoteEditorModel::take_groove(const Target& target, const
     if (!usable(target)) {
         return refused("That clip is no longer in the Project.");
     }
-    if (grooves_.empty()) {
+    if (grooves_.folder().empty()) {
         return refused("There is no folder for grooves.");
     }
     // As the name of a file, on any system.
@@ -1636,9 +1624,9 @@ NoteEditorModel::Result NoteEditorModel::take_groove(const Target& target, const
     for (const char each : clip_now()->name + " " + grid_name(grid)) {
         name += std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos ? '-' : each;
     }
-    const std::vector<engine::Groove> there = groove_choices();
+    const std::vector<GroovesModel::Choice> there = grooves_.choices();
     std::string free = name;
-    for (int n = 2; std::ranges::find(there, free, &engine::Groove::name) != there.end(); ++n) {
+    for (int n = 2; std::ranges::any_of(there, [&](const auto& each) { return each.groove.name == free; }); ++n) {
         free = name + " (" + std::to_string(n) + ")";
     }
     engine::Groove taken;
@@ -1649,26 +1637,12 @@ NoteEditorModel::Result NoteEditorModel::take_groove(const Target& target, const
                        "steps of that grid.");
     }
     try {
-        engine::write_groove_file(grooves_, taken);
+        engine::write_groove_file(grooves_.folder(), taken);
+        grooves_.folder_changed();
     } catch (const std::exception& failed) {
         return refused(std::string("The groove could not be saved: ") + failed.what());
     }
     return refused("Saved as the groove \"" + free + "\".");
-}
-
-double NoteEditorModel::groove_amount() const
-{
-    return session_.project().groove_amount();
-}
-
-void NoteEditorModel::set_groove_amount(double amount, app::Gesture gesture)
-{
-    if (take_over(session_.project(), engine_, engine::GrooveAmountDestination{}, amount)) {
-        return;
-    }
-    session_.editor().edit(
-        played("Change Groove Amount"), [&] { session_.project().set_groove_amount(amount); },
-        gesture);
 }
 
 std::vector<NoteEditorModel::Rect> NoteEditorModel::heard_outlines() const
@@ -1681,13 +1655,14 @@ std::vector<NoteEditorModel::Rect> NoteEditorModel::heard_outlines() const
         return outlines;
     }
     const Tick begins = session_.project().groove_begins(view_.target.clip);
+    const double heard_amount = grooves_.heard_amount();
     for (const NoteBox& note : visible_notes()) {
         if (note.off || note.silent) {
             continue;
         }
         const double ticks =
             engine::groove_move(*groove, *view_.groove, note.start - begins, 0.0).ticks
-            * groove_amount();
+            * heard_amount;
         const Tick start = std::max(note.start + static_cast<Tick>(std::llround(ticks)), clip->start);
         if (start != note.start) {
             outlines.push_back({.x = x_of(start),

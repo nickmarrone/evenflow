@@ -125,7 +125,6 @@ public:
     void set_crossfade_curve(engine::CrossfadeCurve curve);
     // The Project's amount of groove (GRV-4), 1 as they are.
     [[nodiscard]] static ControlSpec groove_amount_control();
-    [[nodiscard]] ControlModulation groove_amount_modulation() const;
     void set_groove_amount(double amount, Gesture gesture = {});
     // Puts the track on a side of it, or off that if it is there already.
     void toggle_side(std::size_t track, engine::CrossfadeSide side);

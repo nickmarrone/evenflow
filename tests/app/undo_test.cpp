@@ -66,7 +66,8 @@ struct Rig {
     ChainModel chain{session, engine, catalog,
                      [] { return DevicePorts{{{"Pitch", 10.0}}, {"Synth"}}; }};
     ClipModel clips{session};
-    NoteEditorModel notes{session, engine};
+    GroovesModel grooves{session, engine};
+    NoteEditorModel notes{session, engine, grooves};
     ModulationModel modulation{session, engine};
 
     Rig()
