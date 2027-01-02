@@ -7,6 +7,7 @@
 
 #include "../engine/wav_writer.hpp"
 #include "../support/samples.hpp"
+#include "../support/wait.hpp"
 #include "playback_support.hpp"
 #include "plugin_state_support.hpp"
 #include "process_support.hpp"
@@ -299,6 +300,9 @@ TEST_CASE("Of plugins that play side by side only the one that crashes is named"
     }
     (void)rig.render(12 * block);
     REQUIRE(tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "crash").size() == 1);
+    // It has written that it is about to crash. Until it has, the others may be at it too.
+    (void)evenflow::test::wait_until(
+        [&] { return rig.engine.plugins().running_now() == std::vector{instruments[3]}; });
     CHECK(rig.engine.plugins().running_now() == std::vector{instruments[3]});
     REQUIRE(rig.take_in_crash());
     CHECK(rig.engine.plugins().crashed().size() == instruments.size());
