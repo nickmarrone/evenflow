@@ -1170,6 +1170,194 @@ TEST_CASE("Delete, duplicate and launch act on the selection", "[app][GRID-6][UI
     CHECK_FALSE(grid.launch_selection());
 }
 
+namespace {
+// Two MIDI Tracks beside the Audio Track, with clips "a" at the top of the first and "b" in its
+// third Slot, and "c" in the second Slot of the other.
+struct Several {
+    App app;
+    ProjectEditor editor{app.project, app.engine};
+    GridModel grid{editor, app.engine};
+    using Places = std::vector<GridModel::SlotPlace>;
+
+    Several()
+    {
+        (void)grid.add_midi_track();
+        (void)grid.add_midi_track();
+        put(1, 0, "a");
+        put(1, 2, "b");
+        put(2, 1, "c");
+    }
+    void put(std::size_t track, std::size_t scene, const std::string& name)
+    {
+        REQUIRE(grid.create_midi_clip(track, scene).empty());
+        grid.rename_clip(track, scene, name);
+    }
+    // The names in the Slots of a track, with - for an empty one.
+    [[nodiscard]] std::string names(std::size_t track) const
+    {
+        std::string all;
+        for (std::size_t scene = 0; scene < grid.scene_count(); ++scene) {
+            const auto slot = grid.slot(track, scene);
+            all += slot.filled ? slot.name : "-";
+        }
+        return all;
+    }
+    void undo() { REQUIRE(editor.undo()); }
+};
+} // namespace
+
+TEST_CASE("Several clips of the Grid are selected one by one, or from one to another",
+          "[app][UI-173]")
+{
+    using Kind = GridModel::Selection::Kind;
+    using Places = Several::Places;
+    Several rig;
+    GridModel& grid = rig.grid;
+    grid.select_slot(1, 0);
+    CHECK(grid.selected_slots() == Places{{1, 0}});
+    grid.toggle_slot(2, 1);
+    CHECK(grid.selected_slots() == Places{{1, 0}, {2, 1}});
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 2, 1}); // the one that is shown
+    CHECK(grid.selected_clip_ids().size() == 2);
+    grid.toggle_slot(2, 1);
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 1, 0});
+    grid.toggle_slot(1, 0);
+    CHECK(grid.selection().kind == Kind::none);
+
+    // The clips between, whichever corner it starts from, and not the empty Slots.
+    grid.select_slot(1, 2);
+    grid.select_slots_to(2, 0);
+    CHECK(grid.selected_slots() == Places{{1, 0}, {1, 2}, {2, 1}});
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 1, 2});
+    CHECK_FALSE(grid.is_slot_selected(2, 0));
+    CHECK(grid.slots_end() == GridModel::SlotPlace{2, 0});
+    grid.select_slots_to(1, 1);
+    CHECK(grid.selected_slots() == Places{{1, 2}});
+
+    // A press on one of them keeps the others, and on another does not.
+    CHECK(grid.select_all_clips());
+    CHECK(grid.selected_slots().size() == 3);
+    grid.pick_slot(2, 1);
+    CHECK(grid.selected_slots().size() == 3);
+    CHECK(grid.selection() == GridModel::Selection{Kind::clip, 2, 1});
+    grid.pick_slot(2, 3);
+    CHECK(grid.selected_slots().empty());
+    CHECK(grid.selection() == GridModel::Selection{Kind::empty_slot, 2, 3});
+
+    // What goes from the Grid goes from those selected.
+    (void)grid.select_all_clips();
+    grid.remove_clip(1, 0);
+    CHECK(grid.selected_slots() == Places{{1, 2}, {2, 1}});
+}
+
+TEST_CASE("Several selected clips are changed in one step", "[app][UI-173][PRJ-30]")
+{
+    using Places = Several::Places;
+    Several rig;
+    GridModel& grid = rig.grid;
+    (void)grid.select_all_clips();
+    const std::string before = project_document(rig.app.project);
+
+    SECTION("deleted")
+    {
+        CHECK(grid.delete_selection());
+        CHECK(rig.names(1) == "----");
+        CHECK(rig.names(2) == "----");
+    }
+    SECTION("duplicated, each below itself")
+    {
+        CHECK(grid.duplicate_selection());
+        CHECK(rig.names(1) == "aabb");
+        CHECK(rig.names(2) == "-cc-");
+        CHECK(grid.selected_slots() == Places{{1, 1}, {1, 3}, {2, 2}});
+    }
+    SECTION("coloured")
+    {
+        grid.set_selected_colour(evenflow::engine::Colour{1, 2, 3});
+        CHECK(grid.slot(1, 2).colour == evenflow::engine::Colour{1, 2, 3});
+        CHECK(grid.slot(2, 1).colour == evenflow::engine::Colour{1, 2, 3});
+    }
+    SECTION("launched otherwise")
+    {
+        grid.set_selected_launch_mode(evenflow::engine::LaunchMode::toggle);
+        CHECK(grid.slot(1, 0).launch_mode == evenflow::engine::LaunchMode::toggle);
+        CHECK(grid.slot(2, 1).launch_mode == evenflow::engine::LaunchMode::toggle);
+    }
+    SECTION("moved, also where one of them was")
+    {
+        rig.put(1, 1, "d");
+        grid.select_slot(1, 0);
+        grid.toggle_slot(1, 1);
+        CHECK(grid.carry_slots({1, 1}, {1, 2}, false).empty());
+        CHECK(rig.names(1) == "-ad-");
+        CHECK(grid.selected_slots() == Places{{1, 1}, {1, 2}});
+        CHECK(grid.carry_slots({1, 1}, {1, 0}, false).empty());
+        CHECK(rig.names(1) == "ad--");
+        rig.undo();
+        rig.undo();
+        rig.undo(); // the name of "d"
+    }
+    SECTION("copied beside themselves")
+    {
+        grid.select_slot(1, 0);
+        grid.toggle_slot(1, 2);
+        CHECK(grid.carry_slots({1, 2}, {2, 3}, true).empty());
+        CHECK(rig.names(1) == "a-b-");
+        CHECK(rig.names(2) == "-a-b");
+    }
+    rig.undo();
+    CHECK(project_document(rig.app.project) == before);
+}
+
+TEST_CASE("Clips that do not all fit somewhere stay where they are", "[app][UI-173]")
+{
+    Several rig;
+    GridModel& grid = rig.grid;
+    (void)grid.select_all_clips();
+    const std::string before = project_document(rig.app.project);
+    CHECK_THAT(grid.carry_slots({1, 0}, {0, 0}, false), ContainsSubstring("Audio Track"));
+    CHECK_THAT(grid.carry_slots({1, 0}, {2, 0}, false), ContainsSubstring("no Slot"));
+    CHECK_THAT(grid.carry_slots({1, 0}, {1, 2}, false), ContainsSubstring("no Slot"));
+    CHECK(project_document(rig.app.project) == before);
+    // With one that has no empty Slot below it, none is duplicated.
+    rig.put(1, 3, "e");
+    (void)grid.select_all_clips();
+    CHECK_FALSE(grid.duplicate_selection());
+}
+
+TEST_CASE("Several clips are copied as far apart as they are", "[app][UI-173][TED-19]")
+{
+    Several rig;
+    GridModel& grid = rig.grid;
+    (void)grid.select_all_clips();
+    const auto copied = grid.copied_slots();
+    REQUIRE(copied.rows.size() == 2);
+    CHECK(copied.count() == 3);
+    // On the Timeline the Scenes follow one another: a, then c, then b, each a bar long.
+    const Tick bar = 4 * ticks_per_quarter_note;
+    CHECK(copied.rows[0].clips[0].position == 0);
+    CHECK(copied.rows[1].clips[0].position == bar);
+    CHECK(copied.rows[0].clips[1].position == 2 * bar);
+
+    grid.select_slot(1, 2);
+    CHECK(grid.paste_clips(copied).empty());
+    CHECK(rig.names(1) == "a-a-b"); // with a Scene more
+    CHECK(rig.names(2) == "-c-c-");
+    CHECK(grid.selected_slots().size() == 3);
+}
+
+TEST_CASE("Several selected tracks get a colour in one step", "[app][GRP-2][PRJ-30]")
+{
+    Several rig;
+    rig.grid.select_track(1);
+    rig.grid.toggle_track(2);
+    rig.grid.set_selected_colour(evenflow::engine::Colour{1, 2, 3});
+    CHECK(rig.grid.track_colour(1) == evenflow::engine::Colour{1, 2, 3});
+    CHECK(rig.grid.track_colour(2) == evenflow::engine::Colour{1, 2, 3});
+    rig.undo();
+    CHECK_FALSE(rig.grid.track_colour(1));
+}
+
 TEST_CASE("The last track and the last Scene can be deleted and added again", "[app][GRID-6]")
 {
     App app;

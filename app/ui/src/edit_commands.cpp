@@ -25,7 +25,7 @@ bool EditCommands::time_selected() const
 bool EditCommands::slot_selected() const
 {
     return window_.part() == Part::grid && !window_.timeline_shows()
-           && open_.grid.selection().kind == Kind::clip;
+           && !open_.grid.selected_slots().empty();
 }
 
 bool EditCommands::grid_has_some() const
@@ -33,7 +33,8 @@ bool EditCommands::grid_has_some() const
     // A clip or a Scene of the Grid is out of sight in the Timeline: no key is to change it.
     const Kind kind = open_.grid.selection().kind;
     return kind == Kind::track
-           || ((kind == Kind::clip || kind == Kind::scene) && !window_.timeline_chosen());
+           || ((!open_.grid.selected_slots().empty() || kind == Kind::scene)
+               && !window_.timeline_chosen());
 }
 
 bool EditCommands::notes_selected() const
@@ -110,7 +111,8 @@ bool EditCommands::can(Edit edit) const
     case Edit::remove_unused_takes: return open_.takes.can_remove_unused(tracks());
     case Edit::loop_range:
         return window_.timeline_chosen() && open_.timeline_editor.selected_range().has_value();
-    case Edit::quantize: // both say what they are for
+    case Edit::select_all:
+    case Edit::quantize: // these say what they are for
     case Edit::arm: break;
     }
     return true;
@@ -147,6 +149,14 @@ bool EditCommands::perform(Edit edit)
             say(timeline.remove());
         } else {
             return false;
+        }
+        break;
+    case Edit::select_all:
+        if (part == Part::notes) {
+            window_.show_notes(notes_.select_all(notes_.view().target));
+        } else if (!(window_.timeline_chosen() ? timeline.select_all()
+                                               : open_.grid.select_all_clips())) {
+            say("There is no clip to select.");
         }
         break;
     case Edit::split: say(timeline.split()); break;
@@ -217,9 +227,7 @@ void EditCommands::copy()
     case Part::grid:
         if (!slot_selected()) {
             say(open_.clipboard.copy_tracks());
-        } else if (CopiedClips clips = open_.grid.copied(open_.grid.selection().track,
-                                                         open_.grid.selection().scene);
-                   !clips.rows.empty()) {
+        } else if (CopiedClips clips = open_.grid.copied_slots(); !clips.rows.empty()) {
             open_.clipboard.copy_clips(std::move(clips));
             say({});
         } else {
@@ -251,12 +259,12 @@ void EditCommands::cut()
         say(open_.timeline_editor.remove("Cut"));
         return;
     }
-    const auto slot = open_.grid.selection();
-    const bool copies = !open_.grid.copied(slot.track, slot.scene).rows.empty();
-    copy(); // or says why not, and it stays
-    if (copies) {
-        window_.remove(Part::grid);
+    if (open_.grid.copied_slots().count() < open_.grid.selected_slots().size()) {
+        say("A clip whose file is missing cannot be cut.");
+        return;
     }
+    copy();
+    window_.remove(Part::grid);
 }
 
 void EditCommands::paste()

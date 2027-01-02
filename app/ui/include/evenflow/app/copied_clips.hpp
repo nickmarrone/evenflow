@@ -18,6 +18,13 @@ struct CopiedClips {
     struct Row {
         bool midi = false;
         std::vector<engine::TimelineClip> clips{};
+        // From Slots: how many Scenes each was below the first of them all. Else they go into
+        // Slots one below the other.
+        std::vector<std::size_t> below{};
+        [[nodiscard]] std::size_t scene_of(std::size_t clip) const noexcept
+        {
+            return clip < below.size() ? below[clip] : clip;
+        }
         // The automation that goes with them (TED-17), and with a time selection (TED-15).
         struct Automation {
             engine::Tick from = 0; // counted as the clips' positions are

@@ -281,6 +281,68 @@ TEST_CASE("Tracks are grouped, dragged into a Group and out of it, and ungrouped
     wait_tracks(app, {"Audio 1", "Audio 2", "MIDI 1"});
 }
 
+TEST_CASE("Several clips are selected, dragged, coloured and deleted together", "[ui][UI-173]")
+{
+    AppWindow app;
+    app.click({"Grid", "button:+ Track"});
+    app.pick({"Add MIDI Track"});
+    const auto slot = [](const char* scene) {
+        return Path{"Grid", std::string("slot:MIDI 1, ") + scene};
+    };
+    const auto filled = [](const Part& part) { return !part.value.empty(); };
+    const auto selected = [](const Part& part) { return part.selected; };
+    for (const char* const scene : {"1", "2"}) {
+        app.click(slot(scene));
+        app.wait_until(slot(scene), "has a clip", filled);
+    }
+    app.click(slot("1"));
+    app.wait_until(slot("2"), "is not selected", [](const Part& part) { return !part.selected; });
+    app.press("ctrl+a");
+    app.wait_until(slot("2"), "is selected too", selected);
+    CHECK(app.part(slot("1")).selected);
+    app.wait_value({"component:Clip", "text:Clips selected"}, "2");
+    app.keep_picture("several-clips");
+
+    app.drag_to(slot("2"), slot("4"));
+    app.wait_until(slot("4"), "has a clip", filled);
+    app.wait_until(slot("3"), "has the other", filled);
+    CHECK(app.value(slot("1")).empty());
+    CHECK(app.part(slot("3")).selected);
+
+    app.right_click(slot("3"));
+    app.pick({"Colour", "Blue"});
+    app.wait_until("both have the colour", [&] {
+        const Part one = app.part(slot("3"));
+        return !one.colour.empty() && one.colour == app.part(slot("4")).colour;
+    });
+    app.right_click(slot("3"));
+    app.pick({"Launch mode", "Gate"});
+    app.right_click(slot("3"));
+    app.pick({"Launch quantization", "1/4"});
+    app.right_click(slot("3"));
+    app.pick({"Duplicate clips"});
+    app.wait_until(slot("5"), "has a copy", filled);
+    app.wait_until(slot("6"), "has a copy, which is selected", selected);
+    app.right_click(slot("5"));
+    app.pick({"Delete clips"});
+    app.wait_until(slot("6"), "is empty", [](const Part& part) { return part.value.empty(); });
+    CHECK(app.value(slot("5")).empty());
+    for (const char* const scene : {"4", "3"}) {
+        app.click_at(slot(scene), {60, 8});
+        app.wait_until(slot(scene), "is selected", selected);
+        app.wait_value({"component:Clip", "choice:Launch mode"}, "Gate");
+        app.wait_value({"component:Clip", "choice:Launch quantization"}, "1/4");
+    }
+    // A click on one of them leaves it alone, and Ctrl adds the other again.
+    app.click_at(slot("3"), {60, 8});
+    app.wait_until(slot("4"), "is not selected", [](const Part& part) { return !part.selected; });
+    app.click_at(slot("4"), {60, 8}, "ctrl");
+    app.wait_until(slot("4"), "is selected", selected);
+    app.press("delete");
+    app.wait_until(slot("3"), "is empty", [](const Part& part) { return part.value.empty(); });
+    CHECK(app.value(slot("4")).empty());
+}
+
 TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui][GRID-6]")
 {
     AppWindow app;

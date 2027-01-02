@@ -25,6 +25,7 @@ So you can play a song from the Timeline and take single tracks out of it to imp
 | Go to the start, or to the end of the last clip | Home, End |
 | Zoom | Ctrl with the wheel, or Ctrl++ and Ctrl+- |
 | See the whole song | **Show all** |
+| See what is selected | **View > Show Selection** |
 | Move sideways | Shift with the wheel |
 | Make a row higher | Drag its lower edge |
 | Play a part over and over | Drag the loop range in the ruler by its middle or its ends, and switch on **Loop**, or press Ctrl+Shift+L. Ctrl+Alt+L sets the range to the selection |
@@ -42,7 +43,7 @@ A copy is a clip of its own: changing it does not change the one in the Slot.
 
 | To | Do this |
 | --- | --- |
-| Select clips | Click one, Shift+click or Ctrl+click more, or drag a frame from an empty place in the upper part of a row |
+| Select clips | Click one, Shift+click or Ctrl+click more, or drag a frame from an empty place in the upper part of a row. Ctrl+A selects all. A right-click on one has a menu of what you can do with them |
 | Select time | Drag in the lower part of a row, over as many rows as you like |
 | Move | Drag. With Ctrl held, a copy moves. Alt ignores the grid |
 | Make longer or shorter | Drag an edge. A clip with a loop goes on for as long as you make it |

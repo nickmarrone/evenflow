@@ -34,6 +34,7 @@ std::optional<Edit> edit_of(CommandId id) noexcept
     case cut_command: return Edit::cut;
     case paste_command: return Edit::paste;
     case duplicate_command: return Edit::duplicate;
+    case select_all_command: return Edit::select_all;
     case delete_command: return Edit::remove;
     case split_command: return Edit::split;
     case crossfade_command: return Edit::crossfade;
@@ -126,6 +127,9 @@ bool AppCommands::can(CommandId id) const
     case show_all_command:
     case zoom_in_command:
     case zoom_out_command: return timeline;
+    case show_selection_command:
+        return timeline && shown && models->opened() != nullptr
+               && models->opened()->timeline_editor.selected_range().has_value();
     case lanes_command:
     case takes_command: return timeline && shown;
 

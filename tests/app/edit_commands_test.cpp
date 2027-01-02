@@ -175,6 +175,26 @@ TEST_CASE("The edit lock holds Cut and Paste back", "[app][PRJ-42]")
     CHECK(rig.clips() == 1);
 }
 
+TEST_CASE("Select All is for the clips in sight", "[app][UI-173][UI-20]")
+{
+    Rig rig;
+    (void)rig.project().create_midi_clip(rig.keys, 2);
+    REQUIRE(rig.edits.can(Edit::select_all));
+    REQUIRE(rig.edits.perform(Edit::select_all));
+    CHECK(rig.open.grid.selected_slots().size() == 2);
+    REQUIRE(rig.edits.perform(Edit::copy));
+    REQUIRE(rig.open.clipboard.clips() != nullptr);
+    CHECK(rig.open.clipboard.clips()->count() == 2);
+
+    rig.on_the_timeline(Part::grid);
+    REQUIRE(rig.edits.perform(Edit::select_all));
+    CHECK(rig.open.grid.selected_slots().empty());
+    CHECK(rig.open.timeline_editor.clips() == std::vector{rig.clip});
+    REQUIRE(rig.session.editor().edit("Clear", [&] { rig.project().remove_clip(rig.clip); }).empty());
+    REQUIRE(rig.edits.perform(Edit::select_all));
+    CHECK(rig.window.said == "There is no clip to select.");
+}
+
 TEST_CASE("Delete and Duplicate are for the part that was clicked last", "[app][PRJ-42]")
 {
     Rig rig;

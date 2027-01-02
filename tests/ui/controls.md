@@ -37,6 +37,8 @@ says "None:" and why.
 | `Places` in *Edit > Timeline*: `Add Place`, `Ctrl+Alt+P`; `Go to Next Place`, `Ctrl+Alt+Page Down`; `Go to Previous Place`, `Ctrl+Alt+Page Up`; `Go to Place <number>`, of the first nine | Places are added and gone to with the keys, also while it plays |
 | `Next Take`, `Ctrl+Down`; `Previous Take`, `Ctrl+Up` | The next take is put in place of a clip while the loop range goes round; Takes are chosen, named, copied and deleted with the keys and their menu |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
+| `Select All`, `Ctrl+A` | Several clips are selected, dragged, coloured and deleted together; A clip of the Timeline has a menu of its own |
+| `Show Selection`; the menu of a clip of the Timeline, with `Active` and `Colour` | A clip of the Timeline has a menu of its own |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Map Controllers` in the menu *View*, `Ctrl+Shift+M`; `Escape`, which ends it; `Mappings` | A block of pads is mapped by its corners, and Lock holds mapping back; Controllers are mapped without the mouse |
 | `Patch View` | Patch view shows the cables of one Source or of all |
@@ -182,6 +184,7 @@ says "None:" and why.
 | `Freeze`, `Unfreeze`, `Freeze again`, `Bounce...` in a track's menu | A Group is frozen, and one track of it unfrozen; Clips are bounced to a new track and in place |
 | `Cancel ` and how far freezing is, in a track's menu | None: rendering is over before a test can reach the menu; the tests of the app without its window cancel it |
 | `Bounce...` in a clip's menu | Clips are bounced to a new track and in place |
+| Slots clicked with Ctrl and Shift, `Select All`, `Ctrl+A`; several clips dragged; `Colour`, `Launch mode`, `Launch quantization`, `Duplicate clips`, `Delete clips` in their menu | Several clips are selected, dragged, coloured and deleted together |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |

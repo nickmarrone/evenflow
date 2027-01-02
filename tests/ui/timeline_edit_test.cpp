@@ -191,6 +191,38 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted",
     app.wait_gone(clip_named("Chords"));
 }
 
+TEST_CASE("A clip of the Timeline has a menu of its own", "[ui][UI-174][UI-125]")
+{
+    SongStage song({});
+    AppWindow& app = song.app;
+    const int wide = app.part(clip_named("Stabs")).width;
+    app.right_click(clip_named("Stabs"));
+    app.wait_for({"menu item:Duplicate"});
+    CHECK_FALSE(app.shows({"menu item:Delete track"}));
+    app.keep_picture("timeline-clip-menu");
+    app.pick({"Active"});
+    app.wait_until(clip_named("Stabs"), "is off", [](const Part& part) {
+        return part.value.find("off") != std::string::npos;
+    });
+    const std::string before = app.part(clip_named("Stabs")).colour;
+    app.right_click(clip_named("Stabs"));
+    app.pick({"Colour", "Blue"});
+    app.wait_until(clip_named("Stabs"), "has another colour",
+                   [&](const Part& part) { return part.colour != before; });
+    app.pick_from_menu({"View", "Show Selection"});
+    app.wait_until(clip_named("Stabs"), "is wider",
+                   [&](const Part& part) { return part.width > 2 * wide; });
+
+    app.press("ctrl+a");
+    app.pick_from_menu({"View", "Show Selection"});
+    app.wait_until(clip_named("Stabs"), "is selected with the others", is_selected);
+    app.wait_until(clip_named("Wash"), "is selected with the others", is_selected);
+    app.right_click(clip_named("Wash"));
+    app.pick({"Delete"});
+    app.wait_gone(clip_named("Stabs"));
+    app.wait_gone(clip_named("Wash"));
+}
+
 TEST_CASE("Clips are cropped, and time inserted and removed, from the Edit menu",
           "[ui][TED-8][TED-16]")
 {

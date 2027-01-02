@@ -55,6 +55,8 @@ public:
     // Those that are, if only in part, from `from` to `to` on the tracks of these rows
     // (positions in TimelineModel::rows()); with `added`, to those selected.
     void select_within(Tick from, Tick to, std::size_t row, std::size_t other_row, bool added);
+    // Every clip of the tracks. Returns false if there is none.
+    bool select_all();
     // Drops the time selection if it is nothing long. The rows of a Group have its tracks.
     void select_time(Tick from, Tick to, std::size_t row, std::size_t other_row);
     void clear_selection();

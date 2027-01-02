@@ -134,6 +134,7 @@ public:
     // The actions for what is selected, for the Edit menu and the right-click
     // menus, plus Add.
     void populate_menu(juce::PopupMenu& menu);
+    void add_items_of_several(juce::PopupMenu& menu);
     // The shortcuts' actions, on the selection (UI-20).
     void delete_selected();
     void duplicate_selected();

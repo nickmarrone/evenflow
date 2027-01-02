@@ -128,6 +128,28 @@ void TimelineEditor::select_within(Tick from, Tick to, std::size_t row, std::siz
     show_selected();
 }
 
+bool TimelineEditor::select_all()
+{
+    std::vector<ClipId> all;
+    for (const engine::Track& track : project_.tracks()) {
+        for (const TimelineClip& clip : track.timeline) {
+            all.push_back(clip.id());
+        }
+    }
+    if (all.empty()) {
+        return false;
+    }
+    time_.reset();
+    // The one that was shown stays so.
+    if (!clips().empty()) {
+        std::erase(all, clips_.back());
+        all.push_back(clips_.back());
+    }
+    clips_ = std::move(all);
+    show_selected();
+    return true;
+}
+
 void TimelineEditor::select_time(Tick from, Tick to, std::size_t row, std::size_t other_row)
 {
     clips_.clear();

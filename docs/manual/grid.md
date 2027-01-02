@@ -117,7 +117,7 @@ Click **+ Track**, at the right over the Grid, for an **Audio Track**, which pla
 | Copy it, with its clips, devices and mappings | Select it and press Ctrl+D. Or Ctrl+C, and Ctrl+V where you want it |
 | Select several | Ctrl+click their names, or Shift+click the last |
 | Delete it | Select it and press Delete |
-| Give it a colour | Right-click its name, **Colour** |
+| Give it, or several, a colour | Right-click its name, **Colour** |
 
 The menu of a right-click has all of these.
 
@@ -143,6 +143,7 @@ To make one:
 | To | Do this |
 | --- | --- |
 | Select a clip | Click its name. The tab **Clip** in the lower area shows it |
+| Select several | Ctrl+click them, or Shift+click the last; Ctrl+A for all. What you then set in the tab **Clip**, or drag, copy or delete, is done to all of them |
 | Rename it | Double-click it |
 | Move it | Drag it to another Slot. It takes the place of what was there |
 | Copy it | Drag it while holding Ctrl or Alt |
