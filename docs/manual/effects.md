@@ -83,6 +83,7 @@ Filters after well-known analogue circuits. Where the [filter](#filter) is clean
 | **Grit** | Low, band or high pass that is always a little dirty | The EDP Wasp |
 
 - **Resonance** makes *Ladder*, *Twin*, *Smooth Ladder*, *Four Stage*, *Howl* and *Raw* whistle by themselves from 90 %, in tune with the **Frequency**, for as long as something plays into them.
+- **Type** chooses what *Howl* and *Grit* let through: the lows, a band or the highs. *Raw* has the lows and a band.
 - **Peak** says where the resonance of *Diode Ladder* comes to lie: **At Frequency**, in tune like the others, or as in the **Original**, where it stays lower and the sound is darker.
 - **Bass Compensation** brings back the bass that *Ladder*, *Four Stage* and *Diode Ladder* lose. The originals had no such control.
 - **Drive** pushes the sound into the circuit, and is taken off again after it.
