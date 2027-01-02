@@ -61,7 +61,7 @@ std::string Freezer::begin(const std::vector<TrackId>& tracks)
             }
             continue;
         }
-        Part part{.before = project_.track(id), .rendered = {}};
+        Part part{.track = id, .rendered = {}};
         engine::FreezePlan plan = engine::freeze_plan(
             from, id,
             {.sample_rate = engine_.prepared() ? engine_.device_rate() : 48'000,
@@ -85,7 +85,13 @@ std::string Freezer::begin(const std::vector<TrackId>& tracks)
         return refused;
     }
     parts_ = std::move(parts);
-    song_ = project_.tempo_map();
+    std::vector<TrackId> rendered;
+    for (const Part& part : parts_) {
+        rendered.push_back(part.track);
+    }
+    // The strip goes on working, and is not in what is rendered.
+    was_ = engine::RenderedFrom(project_, std::move(rendered),
+                                engine::RenderedFrom::Tap::before_strip);
     return {};
 }
 
@@ -98,22 +104,12 @@ void Freezer::cancel()
 bool Freezer::is_waiting(TrackId track) const
 {
     return std::ranges::any_of(parts_,
-                               [track](const Part& part) { return part.before.id == track; });
+                               [track](const Part& part) { return part.track == track; });
 }
 
 bool Freezer::changed() const
 {
-    return !(song_ == project_.tempo_map())
-           || std::ranges::any_of(parts_, [this](const Part& part) {
-                  const auto now = std::ranges::find(project_.tracks(), part.before.id, &Track::id);
-                  if (now == project_.tracks().end()) {
-                      return true;
-                  }
-                  // The strip goes on working, and is not in what is rendered.
-                  return now->devices != part.before.devices || now->slots != part.before.slots
-                         || now->timeline != part.before.timeline
-                         || now->modulators != part.before.modulators;
-              });
+    return !was_.same_in(project_);
 }
 
 std::string Freezer::failed(const std::string& why)
@@ -145,10 +141,10 @@ std::string Freezer::finish()
     try {
         refused = editor_.edit("Freeze", [&] {
             for (const Part& part : parts_) {
-                if (project_.track(part.before.id).frozen) {
-                    project_.unfreeze(part.before.id);
+                if (project_.track(part.track).frozen) {
+                    project_.unfreeze(part.track);
                 }
-                project_.freeze(part.before.id, part.rendered);
+                project_.freeze(part.track, part.rendered);
             }
         });
     } catch (const std::exception& error) {

@@ -141,6 +141,25 @@ TEST_CASE("Freezing is cancelled, by the user or an edit, and leaves nothing", "
                               [&] { rig.project.clear_timeline(rig.one, 0, bar / 2); });
         CHECK(rig.made.poll() == "The track was edited meanwhile, and is not frozen.");
     }
+    SECTION("by one of what moves its Devices")
+    {
+        const DeviceId delay = id_of(rig.project.track(rig.one).devices.front());
+        (void)rig.editor.edit("Automation", [&] {
+            rig.project.set_automation(
+                EffectSettingDestination{.device = delay, .setting = DelaySetting::feedback},
+                {{.tick = 0, .value = 0.2}});
+        });
+        CHECK(rig.made.poll() == "The track was edited meanwhile, and is not frozen.");
+    }
+    SECTION("but not by its name")
+    {
+        (void)rig.editor.edit("Rename", [&] {
+            rig.project.set_clip_name(rig.project.track(rig.one).timeline.front().id(), "Mine");
+        });
+        CHECK(rig.finish().empty());
+        CHECK(rig.frozen(rig.one));
+        return;
+    }
     SECTION("but not by one of its strip")
     {
         (void)rig.editor.edit("Volume", [&] { rig.project.set_track_volume(rig.one, -6.0); });

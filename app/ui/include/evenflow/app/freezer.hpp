@@ -5,6 +5,7 @@
 #include <evenflow/app/render_queue.hpp>
 
 #include <evenflow/engine/freeze.hpp>
+#include <evenflow/engine/rendered_from.hpp>
 
 #include <string>
 #include <vector>
@@ -49,7 +50,7 @@ public:
 
 private:
     struct Part {
-        engine::Track before; // the track as it was
+        engine::TrackId track{};
         std::vector<engine::RenderedPart> rendered;
     };
 
@@ -61,7 +62,7 @@ private:
     engine::Project& project_;
     engine::Engine& engine_;
     std::vector<Part> parts_; // none while there is nothing to do
-    engine::TempoMap song_;   // as it was
+    engine::RenderedFrom was_;
     RenderQueue queue_;
 };
 

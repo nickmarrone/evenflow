@@ -5,6 +5,7 @@
 #include <evenflow/app/render_queue.hpp>
 
 #include <evenflow/engine/bounce.hpp>
+#include <evenflow/engine/rendered_from.hpp>
 
 #include <string>
 #include <vector>
@@ -47,8 +48,7 @@ private:
     engine::Engine& engine_;
     engine::BounceSettings settings_;
     std::vector<engine::BouncedPart> parts_; // none while there is nothing to do
-    std::vector<engine::Track> before_;      // the tracks they are on
-    engine::TempoMap song_;                  // as it was
+    engine::RenderedFrom was_;
     std::vector<engine::ClipId> made_;
     RenderQueue queue_;
 };
