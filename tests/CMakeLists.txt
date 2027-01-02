@@ -14,6 +14,7 @@ endif()
 # One runner for all unit tests. Add new test files to this list.
 add_executable(evenflow_tests
     app/audio_session_test.cpp
+    app/app_commands_test.cpp
     app/app_preferences_test.cpp
     app/audio_settings_test.cpp
     app/chain_devices_test.cpp

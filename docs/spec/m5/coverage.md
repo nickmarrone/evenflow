@@ -16,14 +16,14 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-6 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp` |
 | MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`, `app/controller_map_model_test.cpp` |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
-| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp` |
+| MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`, `app/app_commands_test.cpp` |
 | MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
 | MAP-11 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-12 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | GRID-80 | `engine/pad_mapping_test.cpp`, `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
 | GRID-81 | `engine/pad_mapping_test.cpp`, `ui/clip_view_test.cpp` |
 | GRID-82 | `engine/pad_mapping_test.cpp` |
-| MAP-13 | `app/controller_answers_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `ui/settings_window_test.cpp` |
+| MAP-13 | `app/controller_answers_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `ui/settings_window_test.cpp`, `app/app_commands_test.cpp` |
 | MAP-14 | `app/controller_answers_test.cpp` |
 | CUE-1 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp` |
 | CUE-2 | `engine/cue_playback_test.cpp` |

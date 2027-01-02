@@ -74,7 +74,7 @@ void ControllerAnswers::send(const engine::Project& project, const GridModel& gr
         }
         for (const CommandMappings::Entry& entry : commands.entries()) {
             const CommandMapping& mapping = entry.mapping;
-            if (is_for(mapping.port) && find_command_of(mapping.command)->is_switch) {
+            if (is_for(mapping.port) && find_command_of(mapping.command)->has_state) {
                 for (const engine::MidiMessage& message :
                      engine::messages_at(mapping.control, is_on(mapping.command) ? 1.0 : 0.0)) {
                     add(message, false);

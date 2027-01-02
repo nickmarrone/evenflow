@@ -50,6 +50,7 @@
 #include "track_text.hpp"
 #endif
 
+#include <evenflow/app/app_commands.hpp>
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/clipboard.hpp>
@@ -151,7 +152,7 @@ public:
         : choices_(choices), keep_choices_(std::move(keep_choices)), models_(models),
           keys_(keys), session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
-          perform_model_(open.perform), timeline_model_(open.timeline), places_(open.places),
+          perform_model_(open.perform), places_(open.places),
           timeline_editor_(open.timeline_editor),
           consolidator_(open.consolidator), freezing_(open.freezing), grid_tracks_(open.grid),
           transport_bar_(models.engine, session_, open.grid, menus),
@@ -873,12 +874,7 @@ public:
     {
         timeline_editor_.set_automation_follows(session_.automation_follows());
     }
-    void switch_loop() { timeline_model_.set_loops(!timeline_model_.loops()); }
-    void go_to_end() { timeline_model_.locate(timeline_model_.end()); }
-    void go_to_start() { timeline_model_.locate(0); }
     void back_to_timeline() { grid_.selected_back_to_timeline(); }
-    [[nodiscard]] bool can_release() const { return modulation_model_.holds_any(); }
-    void release_all() { modulation_model_.release_all(); }
     // Often, while the clips are rendered.
     void poll_consolidating()
     {
@@ -1030,7 +1026,6 @@ public:
 
     // Finds something by its name (UI-77).
     void find() { find_.open(); }
-    [[nodiscard]] PlacesModel& places() { return places_; }
     void add_place() { grid_.show_message(places_.add_here()); }
     void go_to(const Found& to)
     {
@@ -1266,7 +1261,6 @@ private:
     ModulationModel& modulation_model_;
     LanesModel& lanes_model_;
     PerformModel& perform_model_;
-    TimelineModel& timeline_model_;
     PlacesModel& places_;
     TimelineEditor& timeline_editor_;
     Consolidator& consolidator_;
@@ -1575,7 +1569,9 @@ std::string system_text()
         .toStdString();
 }
 
-class Application final : public juce::JUCEApplication, private juce::Timer {
+class Application final : public juce::JUCEApplication,
+                          private CommandWindow,
+                          private juce::Timer {
 public:
     const juce::String getApplicationName() override { return application_name; }
     const juce::String getApplicationVersion() override
@@ -1788,20 +1784,6 @@ public:
     }
 
     // The keys of the Timeline (UI-137).
-    static void on_timeline(juce::CommandID id, MainView& view)
-    {
-        switch (id) {
-        case to_start_command: view.go_to_start(); break;
-        case to_end_command: view.go_to_end(); break;
-        case loop_command: view.switch_loop(); break;
-        case back_command: view.back_to_timeline(); break;
-        case release_command: view.release_all(); break;
-        case lanes_command: view.timeline().switch_lanes(); break;
-        case takes_command: view.timeline().switch_takes(); break;
-        default: break;
-        }
-    }
-
     // ---- The menus (ApplicationCommandTarget) -------------------------------
 
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
@@ -1814,18 +1796,24 @@ public:
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
     {
+        describe_command(id, info);
+        if (const auto known = static_cast<CommandId>(id); find_command_of(known) != nullptr) {
+            const CommandState state = app_commands_.state(known);
+            info.setActive(state.can);
+            // That it plays is seen in the transport bar; the menu has no tick for it.
+            info.setTicked(known != play_stop_command && state.on.value_or(false));
+        }
+    }
+    // What it is called, and its keys.
+    void describe_command(juce::CommandID id, juce::ApplicationCommandInfo& info)
+    {
         const auto command = juce::ModifierKeys::commandModifier;
-        // A clip or a Scene of the Grid is out of sight in the Timeline: no key is to launch it.
-        using Kind = GridModel::Selection::Kind;
-        const auto kind = session_ ? session_->grid().selection().kind : Kind::none;
-        const bool unseen = choices_.timeline && kind != Kind::track && kind != Kind::main;
         if (id >= first_place_command && id <= last_place_command) {
             const auto number = juce::String(id - first_place_command + 1);
             info.setInfo("Go to Place " + number,
                          "Goes to place " + number
                              + " along the Timeline, on the next boundary while it plays",
                          "Edit", 0);
-            info.setActive(main_view() != nullptr);
             return;
         }
         switch (id) {
@@ -1857,17 +1845,14 @@ public:
                          "Lists the files in the Project's media folder that nothing uses, and "
                          "moves those you tick to the trash",
                          "File", 0);
-            info.setActive(session_ != nullptr);
             break;
         case tuning_command:
             info.setInfo("Tuning...",
                          "The tuning of the Project and of its MIDI Tracks", "File", 0);
-            info.setActive(session_ != nullptr);
             break;
         case tempo_sync_command:
             info.setInfo("Tempo sync...",
                          "Shares the tempo and the beat with others on the network", "File", 0);
-            info.setActive(session_ != nullptr);
             break;
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
@@ -1888,7 +1873,6 @@ public:
             info.setInfo(step.empty() ? juce::String("Undo") : "Undo " + juce::String(step),
                          "Takes back the last change to the Project", "Edit", 0);
             info.addDefaultKeypress('z', command);
-            info.setActive(session_ && session_->history().can_undo());
             break;
         }
         case redo_command: {
@@ -1899,45 +1883,37 @@ public:
 #ifndef JUCE_MAC
             info.addDefaultKeypress('y', command);
 #endif
-            info.setActive(session_ && session_->history().can_redo());
             break;
         }
         case history_command:
             info.setInfo("History...", "Lists the steps of the undo history, to jump to any of them",
                          "Edit", 0);
-            info.setActive(session_ != nullptr);
             break;
         case plugin_windows_command: {
             const bool hides = models_ != nullptr && models_->editors.any_shown();
             info.setInfo(hides ? "Hide Plugin Windows" : "Show Plugin Windows",
                          "Hides all the plugins' own windows, or shows them again", "View", 0);
             info.addDefaultKeypress('e', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(models_ != nullptr && models_->editors.any_open());
             break;
         }
         case find_command:
             info.setInfo("Find...", "Finds a track, Scene, clip or device by its name", "Edit", 0);
             info.addDefaultKeypress('f', command);
-            info.setActive(main_view() != nullptr);
             break;
         case browser_command:
             info.setInfo("Browser",
                          "Opens or closes the browser: sounds, Devices, plugins, presets and grooves",
                          "View", 0);
             info.addDefaultKeypress('b', command | juce::ModifierKeys::altModifier);
-            info.setTicked(main_view() != nullptr && main_view()->browser_open());
-            info.setActive(main_view() != nullptr);
             break;
         case fill_command:
             info.setInfo("Fill Window with Lower Area",
                          "Makes the lower area fill the window, or brings the Grid back", "View", 0);
             info.addDefaultKeypress('l', command);
-            info.setTicked(choices_.lower_fills);
             break;
         case scope_command:
             info.setInfo("Scope", "Shows CV over time, in a window of its own", "View", 0);
             info.addDefaultKeypress('o', command | juce::ModifierKeys::shiftModifier);
-            info.setTicked(main_view() != nullptr && main_view()->scope_shows());
             break;
         case perform_command:
         case build_command: {
@@ -1945,18 +1921,15 @@ public:
             info.setInfo(perform ? "Perform" : "Build",
                          perform ? "Large, for playing live" : "Everything, for making tracks",
                          "View", 0);
-            info.setTicked((choices_.layout == WindowLayout::perform) == perform);
             break;
         }
         case timeline_command:
             info.setInfo("Timeline", "Shows the Timeline in place of the Grid, or the Grid again",
                          "View", 0);
             info.addDefaultKeypress('t', command);
-            info.setTicked(choices_.timeline);
             break;
         case show_all_command:
             info.setInfo("Show Whole Timeline", "Zooms so that all of it is in sight", "View", 0);
-            info.setActive(choices_.timeline && !choices_.lower_fills);
             break;
         case zoom_in_command:
         case zoom_out_command: {
@@ -1969,33 +1942,24 @@ public:
             } else {
                 info.addDefaultKeypress('-', command);
             }
-            info.setActive(choices_.timeline && !choices_.lower_fills);
             break;
         }
         case patch_view_command:
             info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
-            info.setTicked(choices_.patch_view);
             break;
         case map_controllers_command:
             info.setInfo("Map Controllers",
                          "Joins the knobs and pads of controllers to what they are to move", "View", 0);
             info.addDefaultKeypress('m', command | juce::ModifierKeys::shiftModifier);
-            info.setTicked(main_view() != nullptr && main_view()->maps_controllers());
-            info.setActive(session_ != nullptr);
             break;
         case lock_command:
             info.setInfo("Lock", "Holds back edits by accident; playing goes on", "View", 0);
-            info.setTicked(session_ && session_->edit_lock().on());
-            info.setActive(session_ != nullptr);
             break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
             // While it is down it must be heard going up, whatever is selected by then.
             info.flags |= juce::ApplicationCommandInfo::wantsKeyUpDownCallbacks;
-            info.setActive(session_
-                           && ((session_->grid().can_launch_selection() && !unseen)
-                               || session_->grid().launch_is_pressed()));
             break;
         case record_scene_command:
             info.setInfo("Record Scene",
@@ -2004,13 +1968,11 @@ public:
                          "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey,
                                     command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr && !unseen && session_->grid().can_record_scene());
             break;
         case record_below_command:
             info.setInfo("Record into the Next Empty Slot",
                          "Records below the last clip of the selected tracks that are armed",
                          "Edit", 0);
-            info.setActive(session_ != nullptr && session_->inputs().armed_count() > 0);
             break;
         case keep_command:
             info.setInfo("Keep What Was Played",
@@ -2018,55 +1980,43 @@ public:
                          "not recorded",
                          "Edit", 0);
             info.addDefaultKeypress('k', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr && session_->kept().remembers());
             break;
         case stop_all_command:
             info.setInfo("Stop All Clips",
                          "Stops every track's clip on the next boundary; the Transport runs on",
                          "Edit", 0);
             info.addDefaultKeypress('.', command);
-            info.setActive(session_ != nullptr);
             break;
         case all_back_command:
             info.setInfo("All Back to Timeline",
                          "Brings all tracks back from the Grid to their Timeline", "Edit", 0);
             info.addDefaultKeypress('b', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
             break;
         case record_command:
             info.setInfo("Record", "Writes what the Grid plays, and moves of controls, into the Timeline",
                          "Edit", 0);
             info.addDefaultKeypress('r', command);
-            info.setTicked(session_ != nullptr
-                           && session_->recorder().state() != RecordModel::State::off);
-            info.setActive(session_ != nullptr);
             break;
         case punch_command:
             info.setInfo("Punch", "Records only what lies inside the loop range", "Edit", 0);
             info.addDefaultKeypress('p', command | juce::ModifierKeys::shiftModifier);
-            info.setTicked(session_ != nullptr && session_->recorder().settings().punches);
-            info.setActive(session_ != nullptr);
             break;
         case arm_command:
             info.setInfo("Arm", "Arms the selected tracks for recording, or disarms them", "Edit", 0);
             info.addDefaultKeypress('j', command);
-            info.setActive(main_view() != nullptr);
             break;
         case quantize_command:
             info.setInfo("Quantize",
                          "Moves the transients of the clip in the Clip tab to the grid", "Edit", 0);
             info.addDefaultKeypress('u', command);
-            info.setActive(main_view() != nullptr);
             break;
         case to_start_command:
             info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::homeKey, 0);
-            info.setActive(main_view() != nullptr);
             break;
         case add_place_command:
             info.setInfo("Add Place", "Adds a place to the Timeline at the position", "Edit", 0);
             info.addDefaultKeypress('p', command | juce::ModifierKeys::altModifier);
-            info.setActive(main_view() != nullptr);
             break;
         case next_place_command:
             info.setInfo("Go to Next Place",
@@ -2074,7 +2024,6 @@ public:
                          "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::pageDownKey,
                                     command | juce::ModifierKeys::altModifier);
-            info.setActive(main_view() != nullptr);
             break;
         case previous_place_command:
             info.setInfo("Go to Previous Place",
@@ -2082,30 +2031,24 @@ public:
                          "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::pageUpKey,
                                     command | juce::ModifierKeys::altModifier);
-            info.setActive(main_view() != nullptr);
             break;
         case to_end_command:
             info.setInfo("Go to End", "Goes to the end of the last clip of the Timeline", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::endKey, 0);
-            info.setActive(main_view() != nullptr);
             break;
         case loop_command:
             info.setInfo("Loop", "Plays the loop range round and round", "Edit", 0);
             info.addDefaultKeypress('l', command | juce::ModifierKeys::shiftModifier);
-            info.setTicked(main_view() != nullptr && session_->project().loops());
-            info.setActive(main_view() != nullptr);
             break;
         case loop_selection_command:
             info.setInfo("Loop Range to Selection",
                          "Sets the loop range to the time or the clips selected", "Edit", 0);
             info.addDefaultKeypress('l', command | juce::ModifierKeys::altModifier);
-            info.setActive(can(Edit::loop_range));
             break;
         case back_command:
             info.setInfo("Back to Timeline",
                          "Brings the selected tracks back from the Grid to their Timeline", "Edit", 0);
             info.addDefaultKeypress('b', command);
-            info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
             break;
         case release_command:
             info.setInfo("Release All",
@@ -2113,17 +2056,14 @@ public:
                          "automation",
                          "Edit", 0);
             info.addDefaultKeypress('r', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(main_view() != nullptr && main_view()->can_release());
             break;
         case lanes_command:
             info.setInfo("Lanes", "Shows the lanes of the selected tracks, or hides them", "Edit", 0);
             info.addDefaultKeypress('a', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
             break;
         case takes_command:
             info.setInfo("Show Takes", "Shows the takes of the selected tracks, or hides them", "Edit", 0);
             info.addDefaultKeypress('t', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
             break;
         case next_take_command:
         case previous_take_command: {
@@ -2137,37 +2077,31 @@ public:
             } else {
                 info.addDefaultKeypress(juce::KeyPress::upKey, command);
             }
-            info.setActive(can(next ? Edit::next_take : Edit::previous_take));
             break;
         }
         case delete_unused_takes_command:
             info.setInfo("Delete Unused Takes",
                          "Deletes the takes of the selected tracks of which nothing is used",
                          "Edit", 0);
-            info.setActive(can(Edit::remove_unused_takes));
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
                          "Silences everything at once: clips, notes, effects and plugins", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::spaceKey,
                                     command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr);
             break;
         case cancel_launches_command:
             info.setInfo("Cancel Pending Launches",
                          "Drops every launch and stop that has not happened yet", "Edit", 0);
             info.addDefaultKeypress('.', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr);
             break;
         case next_scene_command:
             info.setInfo("Next Scene", "Selects the Scene below", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::pageDownKey, command);
-            info.setActive(session_ != nullptr && !choices_.timeline);
             break;
         case previous_scene_command:
             info.setInfo("Previous Scene", "Selects the Scene above", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::pageUpKey, command);
-            info.setActive(session_ != nullptr && !choices_.timeline);
             break;
         case nudge_back_command:
             info.setInfo("Nudge Clip Back",
@@ -2175,7 +2109,6 @@ public:
                          "quantization",
                          "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::leftKey, command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr && session_->grid().can_nudge());
             break;
         case nudge_forward_command:
             info.setInfo("Nudge Clip Forward",
@@ -2183,19 +2116,16 @@ public:
                          "quantization",
                          "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::rightKey, command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ != nullptr && session_->grid().can_nudge());
             break;
         case duplicate_command:
             info.setInfo("Duplicate",
                          "Duplicates the selected clip, tracks, Scene, devices or CV module",
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
-            info.setActive(can(Edit::duplicate));
             break;
         case cut_command:
             info.setInfo("Cut", "Takes the selected clips away, for Paste", "Edit", 0);
             info.addDefaultKeypress('x', command);
-            info.setActive(typing_in() != nullptr || can(Edit::cut));
             break;
         case split_command:
             info.setInfo("Split",
@@ -2203,28 +2133,24 @@ public:
                          "time selection at its ends",
                          "Edit", 0);
             info.addDefaultKeypress('k', command);
-            info.setActive(can(Edit::split));
             break;
         case crossfade_command:
             info.setInfo("Crossfade",
                          "Gives the selected audio clips that touch a crossfade, or a clip and "
                          "the next; takes it away if they have one",
                          "Edit", 0);
-            info.setActive(can(Edit::crossfade));
             break;
         case reverse_command:
             info.setInfo("Reverse",
                          "Plays the selected audio clips of the Timeline backwards, or forwards "
                          "again",
                          "Edit", 0);
-            info.setActive(can(Edit::reverse));
             break;
         case dismiss_gaps_command:
             info.setInfo("Dismiss Dropout Marks",
                          "Takes the marks from the selected clips that say where the audio device "
                          "lost some of a recording",
                          "Edit", 0);
-            info.setActive(can(Edit::dismiss_dropout_marks));
             break;
         case consolidate_command:
             info.setInfo("Consolidate",
@@ -2232,14 +2158,12 @@ public:
                          "track, or of what is in a time selection",
                          "Edit", 0);
             info.addDefaultKeypress('m', command);
-            info.setActive(can(Edit::consolidate));
             break;
         case take_tempo_command:
             info.setInfo("Take the Tempo from This Clip",
                          "Writes tempo changes over the length of the selected audio clip of the "
                          "Timeline, so that it plays at its own speed",
                          "Edit", 0);
-            info.setActive(can(Edit::take_tempo));
             break;
         case crop_command:
             info.setInfo("Crop",
@@ -2247,7 +2171,6 @@ public:
                          "selected in it",
                          "Edit", 0);
             info.addDefaultKeypress('x', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(can(Edit::crop));
             break;
         case insert_time_command:
             info.setInfo("Insert Time",
@@ -2255,32 +2178,27 @@ public:
                          "Timeline",
                          "Edit", 0);
             info.addDefaultKeypress('i', command);
-            info.setActive(can(Edit::insert_time));
             break;
         case remove_time_command:
             info.setInfo("Remove Time",
                          "Takes the time selected out of all tracks of the Timeline", "Edit", 0);
             info.addDefaultKeypress('i', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(can(Edit::remove_time));
             break;
         case automation_follows_command:
             info.setInfo("Automation Follows Clips",
                          "Clips that are moved, copied or duplicated take the automation of their "
                          "track along",
                          "Edit", 0);
-            info.setTicked(preferences_.automation_follows_clips);
             break;
         case copy_command:
             info.setInfo("Copy", "Copies the selected clips, tracks, devices or CV module", "Edit", 0);
             info.addDefaultKeypress('c', command);
-            info.setActive(typing_in() != nullptr || can(Edit::copy));
             break;
         case paste_command: {
             const std::string what = main_view() != nullptr ? main_view()->edits().pastes() : "";
             info.setInfo("Paste" + juce::String(what.empty() ? "" : " " + what),
                          "Pastes what was copied last", "Edit", 0);
             info.addDefaultKeypress('v', command);
-            info.setActive(typing_in() != nullptr || !what.empty());
             break;
         }
         case delete_command:
@@ -2288,17 +2206,14 @@ public:
                          "Deletes the selected clip, tracks, Scene, devices or CV module", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
-            info.setActive(can(Edit::remove));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
             info.addDefaultKeypress('g', command);
-            info.setActive(session_ && session_->grid().can_group());
             break;
         case ungroup_command:
             info.setInfo("Ungroup", "Removes the selected Group and keeps its tracks", "Edit", 0);
             info.addDefaultKeypress('g', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(session_ && session_->grid().can_ungroup());
             break;
         default:
             JUCEApplication::getCommandInfo(id, info);
@@ -2308,19 +2223,13 @@ public:
 
     bool perform(const InvocationInfo& info) override
     {
-        // Nothing is played or edited while an export runs (EXP-12); not even from its window.
-        if (export_ && export_->running()) {
+        const auto id = static_cast<CommandId>(info.commandID);
+        if (app_commands_.run(id) == AppCommands::Done::here) {
+            commands_.commandStatusChanged();
             return true;
         }
-        if (const auto edit = edit_of(info.commandID)) {
+        if (const auto edit = edit_of(id)) {
             return perform_edit(*edit, info);
-        }
-        if (info.commandID >= first_place_command && info.commandID <= last_place_command) {
-            if (MainView* const view = main_view()) {
-                (void)view->places().go_to_number(
-                    static_cast<std::size_t>(info.commandID - first_place_command));
-            }
-            return true;
         }
         // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
@@ -2363,14 +2272,6 @@ public:
             return true;
         case tempo_sync_command:
             show_tempo_sync();
-            return true;
-        case play_stop_command:
-            if (const engine::TransportState state = engine_.transport().state();
-                state.playing || state.count_in > 0) {
-                (void)engine_.transport().stop();
-            } else {
-                (void)engine_.transport().play();
-            }
             return true;
         case settings_command:
             show_settings();
@@ -2451,82 +2352,27 @@ public:
                 commands_.commandStatusChanged();
             }
             return true;
-        case lock_command:
-            session_->edit_lock().set(!session_->edit_lock().on());
-            commands_.commandStatusChanged();
-            return true;
         case automation_follows_command: {
             AppPreferences changed = preferences_;
             changed.automation_follows_clips = !changed.automation_follows_clips;
             change_preferences(changed);
             return true;
         }
-        case all_back_command:
-            if (session_ != nullptr) {
-                session_->grid().all_back_to_timeline();
-            }
-            return true;
-        case keep_command:
-            session_->kept().keep();
-            return true;
-        case record_command:
-            if (session_ != nullptr) {
-                session_->recorder().toggle();
-            }
-            return true;
-        case punch_command:
-            if (session_ != nullptr) {
-                session_->recorder().set_punches(!session_->recorder().settings().punches);
-            }
-            return true;
         case add_place_command:
             if (MainView* const view = main_view()) {
                 view->add_place();
             }
             return true;
-        case next_place_command:
-        case previous_place_command:
+        case back_command:
             if (MainView* const view = main_view()) {
-                (void)(info.commandID == next_place_command ? view->places().go_to_next()
-                                                            : view->places().go_to_previous());
+                view->back_to_timeline();
             }
             return true;
-        case to_start_command:
-        case to_end_command:
-        case loop_command:
-        case back_command:
-        case release_command:
         case lanes_command:
         case takes_command:
             if (MainView* const view = main_view()) {
-                on_timeline(info.commandID, *view);
-            }
-            return true;
-        case stop_all_command:
-            if (session_ != nullptr) {
-                session_->grid().stop_all();
-            }
-            return true;
-        case stop_all_sound_command:
-            if (session_ != nullptr) {
-                session_->grid().stop_all_sound();
-            }
-            return true;
-        case next_scene_command:
-        case previous_scene_command:
-            if (session_ != nullptr) {
-                session_->grid().select_next_scene(info.commandID == previous_scene_command);
-            }
-            return true;
-        case cancel_launches_command:
-            if (session_ != nullptr) {
-                session_->grid().cancel_launches();
-            }
-            return true;
-        case nudge_back_command:
-        case nudge_forward_command:
-            if (session_ != nullptr) {
-                session_->grid().nudge_playing(info.commandID == nudge_back_command ? -1 : 1);
+                info.commandID == lanes_command ? view->timeline().switch_lanes()
+                                                : view->timeline().switch_takes();
             }
             return true;
         case launch_command:
@@ -2541,6 +2387,27 @@ public:
     }
 
 private:
+    // ---- What the commands ask (CommandWindow) ------------------------------
+
+    [[nodiscard]] ProjectSession* session() const override { return session_.get(); }
+    [[nodiscard]] ProjectModels* models() const override { return models_.get(); }
+    [[nodiscard]] const EditCommands* edits() const override
+    {
+        return main_view() != nullptr ? &main_view()->edits() : nullptr;
+    }
+    [[nodiscard]] const FrameChoices& choices() const override { return choices_; }
+    [[nodiscard]] const AppPreferences& preferences() const override { return preferences_; }
+    [[nodiscard]] bool exporting() const override { return export_ && export_->running(); }
+    [[nodiscard]] bool typing() const override { return typing_in() != nullptr; }
+    [[nodiscard]] bool browser_shows() const override
+    {
+        return main_view() != nullptr && main_view()->browser_open();
+    }
+    [[nodiscard]] bool scope_shows() const override
+    {
+        return main_view() != nullptr && main_view()->scope_shows();
+    }
+
     // PLG-30. The Grid says if a plugin does not answer.
     void hide_or_show_plugin_windows()
     {
@@ -2764,9 +2631,7 @@ private:
         session_->grid().follow_pads();
         const auto presses = engine_.take_control_presses();
         const auto is_on = [this](CommandId id) {
-            juce::ApplicationCommandInfo info(id);
-            getCommandInfo(id, info);
-            return (info.flags & juce::ApplicationCommandInfo::isTicked) != 0;
+            return app_commands_.state(id).on.value_or(false);
         };
         answers_.send(session_->project(), session_->grid(), command_mappings_, is_on,
                       midi_ports_->settings());
@@ -3019,38 +2884,6 @@ private:
     static juce::TextEditor* typing_in()
     {
         return dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent());
-    }
-
-    // The commands for what is selected, which EditCommands knows.
-    static std::optional<Edit> edit_of(juce::CommandID id)
-    {
-        switch (id) {
-        case copy_command: return Edit::copy;
-        case cut_command: return Edit::cut;
-        case paste_command: return Edit::paste;
-        case duplicate_command: return Edit::duplicate;
-        case delete_command: return Edit::remove;
-        case split_command: return Edit::split;
-        case crossfade_command: return Edit::crossfade;
-        case reverse_command: return Edit::reverse;
-        case dismiss_gaps_command: return Edit::dismiss_dropout_marks;
-        case consolidate_command: return Edit::consolidate;
-        case take_tempo_command: return Edit::take_tempo;
-        case crop_command: return Edit::crop;
-        case insert_time_command: return Edit::insert_time;
-        case remove_time_command: return Edit::remove_time;
-        case quantize_command: return Edit::quantize;
-        case next_take_command: return Edit::next_take;
-        case previous_take_command: return Edit::previous_take;
-        case delete_unused_takes_command: return Edit::remove_unused_takes;
-        case arm_command: return Edit::arm;
-        case loop_selection_command: return Edit::loop_range;
-        default: return std::nullopt;
-        }
-    }
-    [[nodiscard]] bool can(Edit edit) const
-    {
-        return main_view() != nullptr && main_view()->edits().can(edit);
     }
 
     // Copy, Cut and Paste are the text field's own while one is typed in.
@@ -3505,6 +3338,7 @@ private:
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;
     FrameChoices choices_; // of the window
+    AppCommands app_commands_{engine_, *this};
     TimelineViews timeline_views_;
     std::unique_ptr<UnsavedChangesGuard> guard_;
     // The scan for plugins and the chain area's model, which refer to the

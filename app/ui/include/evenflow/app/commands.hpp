@@ -97,6 +97,8 @@ struct Command {
     std::string_view word;
     // It switches something on and off, which a button can follow.
     bool is_switch = false;
+    // It is on or off, which a button can show (MAP-13): each switch, and those of which one is on.
+    bool has_state = is_switch;
 };
 
 // Every one of them.
