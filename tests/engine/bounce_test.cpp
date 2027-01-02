@@ -183,6 +183,52 @@ TEST_CASE("Without its tail a bounce ends where the clip did, and before the eff
     CHECK(difference(bounced, song.played(96'000, song.track)) < below_90_db);
 }
 
+TEST_CASE("A bounce is rendered with the tracks that it hears, and is the same file as with all",
+          "[engine][BNC-2][BNC-3]")
+{
+    Bounced song;
+    Project& project = song.project;
+    const TrackId heard = project.add_audio_track("Heard");
+    const TrackId apart = project.add_audio_track("Apart");
+    project.place_clip(heard, song.clip, bar / 2);
+    project.place_clip(apart, song.clip, 0);
+    const DeviceId compressor =
+        project.add_device(song.track, EffectDevice::of(EffectKind::compressor));
+    project.set_device(song.track, compressor, &EffectDevice::sidechain, Sidechain{.source = heard});
+    const BounceTap tap =
+        GENERATE(BounceTap::before_effects, BounceTap::after_effects, BounceTap::after_strip);
+    const bool solo = GENERATE(false, true);
+    project.set_track_solo(apart, solo);
+
+    BounceSettings settings{.tap = tap, .as_one = true};
+    settings.most_tail = 0.5;
+    BounceJob job = bounce_plan(project, {.spans = {{song.track, 0, bar}}, .in_slots = {}}, settings).at(0);
+    const auto has = [&job](TrackId track) {
+        return std::ranges::count(job.project.tracks(), track, &Track::id) != 0;
+    };
+    CHECK(has(heard) == (tap != BounceTap::before_effects || has(apart)));
+    // A solo elsewhere silences what is taken after the strip, so there it has to be known.
+    CHECK(has(apart) == (solo && tap == BounceTap::after_strip));
+
+    const auto rendered = [&](const Project& from, const char* name) {
+        ExportSettings render = job.settings;
+        render.files.front().path = song.folder.path() / name;
+        TimelineExport made(from, render);
+        wait_for(made);
+        REQUIRE(made.state() == TimelineExport::State::done);
+        return bytes_of(song.folder.path() / name);
+    };
+    Project all = project;
+    if (tap == BounceTap::before_effects) {
+        for (const Device& device : project.track(song.track).devices) {
+            all.remove_device(song.track, id_of(device));
+        }
+    }
+    const std::string alone = rendered(job.project, "alone.wav");
+    CHECK(alone == rendered(all, "all.wav"));
+    CHECK(alone.size() > 48'000);
+}
+
 TEST_CASE("The loop of a bounced Slot has no seam", "[engine][BNC-4][acceptance][scenario-74]")
 {
     Bounced song;
