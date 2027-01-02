@@ -168,6 +168,7 @@ std::optional<bool> AppCommands::is_on(CommandId id) const
     ProjectModels* const models = window_.models();
     const FrameChoices& choices = window_.choices();
     switch (id) {
+    case play_stop_command: return plays(engine_);
     case record_command:
         return session != nullptr && session->recorder().state() != RecordModel::State::off;
     case punch_command: return session != nullptr && session->recorder().settings().punches;

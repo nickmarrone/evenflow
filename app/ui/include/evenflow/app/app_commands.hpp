@@ -42,7 +42,7 @@ protected:
 
 struct CommandState {
     bool can = true; // be chosen now
-    // Of one that is on or off.
+    // Of a command with Command::has_state: whether it is on.
     std::optional<bool> on{};
 };
 

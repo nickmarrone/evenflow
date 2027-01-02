@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What each command stands at and does, whatever asks for it: a menu, a key or a button of a
-// controller (MAP-9), with a window that only notes what it is asked.
+// controller (MAP-9, MAP-13), with a window that only notes what it is asked.
 
 #include "recording_bench.hpp"
 
 #include <evenflow/app/app_commands.hpp>
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/command_mappings.hpp>
+#include <evenflow/app/controller_answers.hpp>
 #include <evenflow/app/project_models.hpp>
 #include <evenflow/app/window_frame.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -89,11 +93,22 @@ struct Rig {
 
 } // namespace
 
+TEST_CASE("Every command that has a state says whether it is on, and no other does",
+          "[app][MAP-9][MAP-13]")
+{
+    Rig rig;
+    for (const Command& command : all_commands()) {
+        INFO(command.word);
+        CHECK(rig.commands.state(command.id).on.has_value() == command.has_state);
+        CHECK((command.has_state || !command.is_switch));
+    }
+}
+
 TEST_CASE("A switch is on once its command was done, and off after the next", "[app][MAP-9]")
 {
     Rig rig;
     for (const CommandId id :
-         {punch_command, loop_command, lock_command}) {
+         {play_stop_command, punch_command, loop_command, lock_command}) {
         INFO(find_command_of(id)->word);
         REQUIRE_FALSE(rig.on(id));
         rig.run(id);
@@ -108,7 +123,17 @@ TEST_CASE("A switch is on once its command was done, and off after the next", "[
     CHECK_FALSE(rig.on(record_command));
 }
 
-TEST_CASE("What only the window knows is asked of it", "[app][MAP-9]")
+TEST_CASE("Play / Stop is on for as long as the Transport plays, whatever started it", "[app][MAP-13]")
+{
+    Rig rig;
+    REQUIRE(rig.bench.engine.transport().play());
+    rig.bench.run(480);
+    CHECK(rig.on(play_stop_command));
+    rig.run(play_stop_command);
+    CHECK_FALSE(rig.bench.engine.transport().state().playing);
+}
+
+TEST_CASE("What only the window knows is asked of it", "[app][MAP-9][MAP-13]")
 {
     Rig rig;
     FakeWindow& window = rig.window;
@@ -137,6 +162,42 @@ TEST_CASE("What only the window knows is asked of it", "[app][MAP-9]")
                                timeline_command, copy_command, launch_command, find_command}) {
         CHECK(rig.commands.run(id) == AppCommands::Done::by_the_window);
     }
+}
+
+TEST_CASE("The buttons of a controller show whether Play / Stop, Perform and Build are on",
+          "[app][MAP-13]")
+{
+    Rig rig;
+    CommandMappings mappings;
+    std::uint8_t note = 36;
+    for (const CommandId id : {play_stop_command, perform_command, build_command, undo_command}) {
+        REQUIRE(mappings.add({.port = "Desk",
+                              .control = {.kind = ControlKind::note, .number = note++},
+                              .command = id}).empty());
+    }
+    MidiPortSettings ports;
+    REQUIRE(ports.set_choice(PortDirection::output, "Desk", {.remote = true}));
+    evenflow::test::set_midi_outputs(rig.bench.engine, {{"Desk"}});
+    ControllerAnswers answers(rig.bench.engine);
+    std::size_t read = 0;
+    // What each was told last, as the window has them told many times a second.
+    std::map<int, int> lit;
+    const auto tell = [&] {
+        answers.send(rig.bench.project(), rig.bench.session->grid(), mappings,
+                     [&](CommandId id) { return rig.commands.state(id).on.value_or(false); },
+                     ports);
+        rig.bench.run(960);
+        const auto& events = rig.bench.device->midi_events(0);
+        for (; read < events.size(); ++read) {
+            lit[events[read].message.data1] = events[read].message.data2;
+        }
+    };
+    tell();
+    CHECK(lit == std::map<int, int>{{36, 0}, {37, 0}, {38, 127}});
+    rig.run(play_stop_command);
+    rig.window.choices_now.layout = WindowLayout::perform;
+    tell();
+    CHECK(lit == std::map<int, int>{{36, 127}, {37, 127}, {38, 0}});
 }
 
 TEST_CASE("A switch that follows its button is on for as long as that is down", "[app][MAP-9]")

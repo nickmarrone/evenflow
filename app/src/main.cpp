@@ -1800,7 +1800,8 @@ public:
         if (const auto known = static_cast<CommandId>(id); find_command_of(known) != nullptr) {
             const CommandState state = app_commands_.state(known);
             info.setActive(state.can);
-            info.setTicked(state.on.value_or(false));
+            // That it plays is seen in the transport bar; the menu has no tick for it.
+            info.setTicked(known != play_stop_command && state.on.value_or(false));
         }
     }
     // What it is called, and its keys.
