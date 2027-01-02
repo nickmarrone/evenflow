@@ -385,15 +385,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
 
     played_ = transport.playing();
-    std::optional<Tick> stops_by_hand = stop_at_;
-    if (presses.stops && transport.playing()) {
-        const Tick tick = tick_from(transport, *presses.stops);
-        if (tick >= transport.end_tick()) {
-            transport_.stop_at_once(); // with the next block
-        } else if (!stops_by_hand || tick < *stops_by_hand) {
-            stops_by_hand = tick;
-        }
-    }
+    const std::optional<std::uint32_t> stops =
+        transport.playing() ? presses.stops : std::nullopt;
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -460,7 +453,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     for (int n = 0; n < max_turns;) {
         const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
         const std::optional<Tick> change = next_change(transport);
-        std::optional<Tick> stops_at = stops_by_hand;
+        std::optional<Tick> stops_at = stop_at_;
+        if (stops && transport.playing()) {
+            // Its tick in this part: in the one before, time may have run otherwise.
+            const Tick tick = tick_from(transport, *stops > from ? *stops - from : 0);
+            stops_at = stops_at ? std::min(*stops_at, tick) : tick;
+        }
         if (current != nullptr && stops_at_places_.load(std::memory_order_relaxed)) {
             const auto stop = current->next_stop(transport_.came_from());
             if (stop && (!stops_at || *stop < *stops_at)) {
@@ -490,7 +488,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         // place of the end's.
         if (const auto& loop = transport.loop();
             loop && transport.playing() && transport.contains(loop->end)
-            && (!turn || turn->tick >= loop->end) && (!change || *change >= loop->end)) {
+            && (!turn || turn->tick >= loop->end) && (!change || *change >= loop->end)
+            && (!stops_at || *stops_at >= loop->end)) {
             const bool sounds = transport.sample_offset(loop->end) > 0;
             transport = transport_.end_before(transport, loop->end);
             if (sounds) {
@@ -563,6 +562,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         if (tells) {
             begun = turn;
         }
+    }
+    if (stops && transport.playing()) {
+        transport_.stop_at_once(); // after the block's last tick: with the next
     }
     render();
     preparing_.left -= block.frames;

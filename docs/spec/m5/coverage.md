@@ -17,7 +17,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | MAP-7 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`, `app/controller_map_model_test.cpp` |
 | MAP-8 | `engine/pick_up_test.cpp`, `engine/controller_playback_test.cpp`. `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-9 | `engine/control_trigger_test.cpp`, `app/command_mappings_test.cpp`, `app/grid_model_test.cpp`, `ui/recording_test.cpp`, `app/app_commands_test.cpp` |
-| MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp` |
+| MAP-10 | `engine/controller_playback_test.cpp`, `engine/cv_control_test.cpp`, `engine/control_trigger_test.cpp`, `engine/block_cuts_test.cpp` |
 | MAP-11 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-12 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | GRID-80 | `engine/pad_mapping_test.cpp`, `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
@@ -165,9 +165,9 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | SYNC-22 | `engine/shared_beat_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
 | SYNC-23 | `app/tempo_sync_model_test.cpp`, `engine/tempo_sync_test.cpp`, `ui/tempo_sync_test.cpp` |
 | TLN-14 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
-| TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp` |
+| TLN-15 | `engine/places_test.cpp`, `ui/place_flags_test.cpp`, `engine/block_cuts_test.cpp` |
 | TLN-16 | `app/places_model_test.cpp`, `app/export_model_test.cpp`, `ui/place_flags_test.cpp` |
-| TLN-17 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp` |
+| TLN-17 | `engine/places_test.cpp`, `app/places_model_test.cpp`, `ui/place_flags_test.cpp`, `engine/block_cuts_test.cpp` |
 | REC-40 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
 | REC-41 | `app/voltage_model_test.cpp`, `ui/cv_view_test.cpp` |
 | REC-42 | `engine/recorded_voltage_test.cpp`, `app/voltage_model_test.cpp`, `ui/chain_view_test.cpp` |
