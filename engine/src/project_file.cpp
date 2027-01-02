@@ -4375,9 +4375,10 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
         // The files that a clip has loaded. They must be copied, even if a
         // clip that is offline names them too (AUD-50).
         std::set<fs::path> needed;
-        for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
-            if (!clip.offline()) {
-                needed.insert(clip.file);
+        for_each_media_file(project.tracks(), [&](const fs::path& file, const auto& sound,
+                                                  MediaUse use) {
+            if (sound && use == MediaUse::clip) {
+                needed.insert(file);
             }
         });
         const auto bring = [&](const fs::path& file) {
@@ -4426,10 +4427,8 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 fs::remove(to, ignored_error);
             }
         };
-        for_each_audio_clip(project.tracks(),
-                            [&bring](const AudioClip& clip) { bring(clip.file); });
-        // What was rendered of a frozen track: one that is missing is made again (FRZ-9).
-        std::ranges::for_each(project.frozen_files(), bring);
+        for_each_media_file(project.tracks(), [&bring](const fs::path& file, const auto&,
+                                                       MediaUse) { bring(file); });
         for (const fs::path& media_folder : media_folders) {
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);

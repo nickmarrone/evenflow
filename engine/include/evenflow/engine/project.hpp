@@ -41,7 +41,6 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <set>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -750,6 +749,43 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
+// Calls `visit` with each file that this clip is heard from, the std::shared_ptr to its sound,
+// null while it is offline, and how it is used.
+enum class MediaUse : std::uint8_t {
+    clip,     // the clip is made of it: without it the clip is offline (AUD-50)
+    rendered, // rendered of it while its track is frozen: if it is lost it is made again (FRZ-9)
+};
+template <typename SomeClip, typename Visit>
+void for_each_media_file_of(SomeClip& clip, Visit&& visit)
+{
+    if (clip.empty()) {
+        return;
+    }
+    if (auto* const audio = clip.audio()) {
+        visit(audio->file, audio->audio, MediaUse::clip);
+    }
+    if (auto& frozen = clip->frozen) {
+        visit(frozen->file, frozen->audio, MediaUse::rendered);
+    }
+}
+
+// The same for every clip of the tracks, in Slots, on the Timeline and in takes. Whoever wants the
+// files of a Project goes through this, and through for_each_audio_clip() only for clips.
+template <typename Tracks, typename Visit>
+void for_each_media_file(Tracks& tracks, Visit&& visit)
+{
+    const auto of_row = [&visit](auto& row) {
+        for (auto& placed : row) {
+            for_each_media_file_of(placed.clip, visit);
+        }
+    };
+    for (auto& track : tracks) {
+        of_row(track.slots);
+        of_row(track.timeline);
+        std::ranges::for_each(track.takes, of_row);
+    }
+}
+
 // Calls `visit` with each audio clip of the tracks, in Slots, on the Timeline and in takes:
 // track by track, its Slots first.
 template <typename Tracks, typename Visit>
@@ -888,26 +924,18 @@ public:
     {
         return tempo_map_.signatures().front().signature;
     }
-    // Calls `visit` with the file of each audio clip, takes too.
+    // As the function of that name does for tracks.
     template <typename Visit> void for_each_media_file(Visit&& visit) const
     {
         for (const std::shared_ptr<const TrackPart>& track : tracks_) {
             for (const std::shared_ptr<const Slot>& slot : track->slots) {
-                if (slot != nullptr && slot->clip.audio()) {
-                    visit(slot->clip.audio()->file);
-                }
-                if (slot != nullptr && !slot->empty() && slot->clip->frozen) {
-                    visit(slot->clip->frozen->file);
+                if (slot != nullptr) {
+                    for_each_media_file_of(slot->clip, visit);
                 }
             }
             for (const auto* const clips : {&track->timeline, &track->takes}) {
                 for (const std::shared_ptr<const TimelineClip>& clip : *clips) {
-                    if (clip->clip.audio()) {
-                        visit(clip->clip.audio()->file);
-                    }
-                    if (clip->clip->frozen) {
-                        visit(clip->clip->frozen->file);
-                    }
+                    for_each_media_file_of(clip->clip, visit);
                 }
             }
         }
@@ -1678,8 +1706,6 @@ public:
     // Of the frozen tracks, those with a clip whose rendered file is missing or cannot be read:
     // they are silent there until it is made again (FRZ-9).
     [[nodiscard]] std::vector<TrackId> tracks_to_freeze_again() const;
-    // The files of what was rendered of the frozen tracks, each once.
-    [[nodiscard]] std::set<std::filesystem::path> frozen_files() const;
     [[nodiscard]] bool any_frozen() const noexcept;
     // The document as the engine plays it: a frozen track is an Audio Track without Devices or
     // an input, whose clips are the rendered ones, and nothing refers to what it lacks.

@@ -102,17 +102,18 @@ std::vector<engine::MediaCopies::File>
 ProjectSession::files_to_save_as(const std::filesystem::path& folder) const
 {
     std::set<std::filesystem::path> files; // relative to the Project folder
-    engine::for_each_audio_clip(project_->tracks(), [&files](const engine::AudioClip& clip) {
-        if (!clip.offline() && !clip.file.is_absolute()) {
-            files.insert(clip.file);
-        }
-    });
-    for (const std::filesystem::path& file : project_->frozen_files()) {
-        std::error_code missing; // which is made again (FRZ-9)
-        if (std::filesystem::is_regular_file(project_->folder() / file, missing)) {
-            files.insert(file);
-        }
-    }
+    engine::for_each_media_file(
+        project_->tracks(),
+        [&](const std::filesystem::path& file, const auto& sound, engine::MediaUse use) {
+            std::error_code missing; // which is made again (FRZ-9)
+            const bool there =
+                use == engine::MediaUse::rendered
+                    ? std::filesystem::is_regular_file(project_->folder() / file, missing)
+                    : sound != nullptr && !file.is_absolute();
+            if (there) {
+                files.insert(file);
+            }
+        });
     for (const engine::ListedRecording& each : unsaved_files()) {
         files.insert(each.file);
     }
@@ -331,9 +332,9 @@ ProjectSession::listed_in(const std::filesystem::path& folder)
 void ProjectSession::sort_out(std::vector<engine::ListedRecording> listed)
 {
     std::set<std::filesystem::path> named;
-    engine::for_each_audio_clip(project_->tracks(), [&named](const engine::AudioClip& clip) {
-        named.insert(clip.file);
-    });
+    engine::for_each_media_file(project_->tracks(),
+                                [&named](const std::filesystem::path& file, const auto&,
+                                         engine::MediaUse) { named.insert(file); });
     for (engine::ListedRecording& each : listed) {
         (named.contains(each.file) ? restored_ : found_).push_back(std::move(each));
     }
