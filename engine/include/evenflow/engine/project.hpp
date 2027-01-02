@@ -1910,7 +1910,8 @@ public:
     // every clip that names it, in the order they first appear.
     [[nodiscard]] std::vector<OfflineMedia> offline_media() const;
     // Clips whose sound is played from the disk and could not be read any more are offline
-    // from now on (DSK-7). Whether there were any.
+    // from now on (DSK-7), and frozen tracks that played it have to be frozen again (FRZ-9).
+    // Whether there were any.
     bool let_go_of_unreadable();
 
     // Opens sound files as those of its clips are: from the disk if they are long (DSK-1). May

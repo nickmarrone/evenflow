@@ -5,6 +5,9 @@
 #include "timeline_rig.hpp"
 #include "finished_export.hpp"
 
+#include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/disk_sound.hpp>
 #include <evenflow/engine/freeze.hpp>
 #include <evenflow/engine/project_file.hpp>
 #include <evenflow/engine/unused_media.hpp>
@@ -20,6 +23,7 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
+using evenflow::test::TempFolder;
 using evenflow::test::wait_for;
 
 namespace {
@@ -305,13 +309,64 @@ TEST_CASE("A frozen track is there again from the file, and its sound is made ag
     CHECK(loudest(song.played(0, 96'000, false)) == 0.0F);
 }
 
+// Whether this program has what was rendered of a track open there. The two names of a file that
+// is in both folders are told apart. Only Linux says so.
+bool frozen_files_open_in(const std::filesystem::path& project)
+{
+    const std::string there =
+        std::filesystem::canonical(project / "media" / "frozen").generic_string() + "/";
+    std::error_code none;
+    for (const auto& file : std::filesystem::directory_iterator("/proc/self/fd", none)) {
+        if (std::filesystem::read_symlink(file, none).generic_string().starts_with(there)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST_CASE("After Save As a frozen track is read from the new folder, and waits for a new freeze if "
+          "that cannot be read",
+          "[engine][FRZ-9][PRJ-10][DSK-7]")
+{
+    Frozen song;
+    song.freeze();
+    save_project(song.project);
+    TempFolder cached;
+    song.project = open_project(song.project.folder(),
+                                {.cache = std::make_shared<DecodeCache>(cached.path()),
+                                 .from_disk = {.reader = std::make_shared<DiskReader>(),
+                                               .longer_than = 0.5}});
+    const bool can_tell = std::filesystem::exists("/proc/self/fd");
+    REQUIRE((!can_tell || frozen_files_open_in(song.project.folder())));
+    const std::filesystem::path before = song.project.folder();
+    TempFolder elsewhere;
+    save_project_as(song.project, elsewhere.path() / "Copy");
+    const FrozenSound sound = *song.project.track(song.track).timeline.front().clip->frozen;
+    REQUIRE(sound.audio);
+    REQUIRE(sound.audio->disk() != nullptr);
+    CHECK((!can_tell || frozen_files_open_in(song.project.folder())));
+    CHECK_FALSE(frozen_files_open_in(before));
+
+    // Another program cuts it short.
+    std::filesystem::resize_file(song.project.folder() / sound.file, 100);
+    CHECK_THROWS_AS(sound.audio->disk()->hold_now(20'000, 20'001), AudioFileError);
+    CHECK(song.project.tracks_to_freeze_again().empty());
+    CHECK(song.project.let_go_of_unreadable());
+    CHECK(song.project.tracks_to_freeze_again() == std::vector{song.track});
+}
+
 TEST_CASE("What was rendered of a frozen track goes along when the Project is saved elsewhere",
           "[engine][FRZ-9][PRJ-55]")
 {
     Frozen song;
     song.freeze();
     const RenderedChannels before = song.played(0, 96'000, false);
-    const auto files = song.project.frozen_files();
+    std::vector<std::filesystem::path> files;
+    for_each_media_file(song.project.tracks(), [&](const auto& file, const auto&, MediaUse use) {
+        if (use == MediaUse::rendered) {
+            files.push_back(file);
+        }
+    });
     REQUIRE_FALSE(files.empty());
     evenflow::test::TempFolder elsewhere;
     save_project_as(song.project, elsewhere.path() / "Copy");
