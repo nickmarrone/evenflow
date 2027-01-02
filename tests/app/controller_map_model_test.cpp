@@ -267,9 +267,9 @@ TEST_CASE("Lock holds back mapping, but not what is mapped", "[app][MAP-12][UI-1
     CHECK(rig.project.controller_mappings()[0].pick_up == PickUpMode::jump);
     rig.engine.update(rig.project);
     rig.device.step(960);
-    (void)rig.engine.take_control_moves();
+    (void)rig.engine.controllers().take_moves();
     (void)rig.turn(21, 90);
-    CHECK(rig.engine.take_control_moves().size() == 1);
+    CHECK(rig.engine.controllers().take_moves().size() == 1);
 }
 
 TEST_CASE("A knob that waits says where it stands and which way to turn it", "[app][MAP-8]")
@@ -282,7 +282,7 @@ TEST_CASE("A knob that waits says where it stands and which way to turn it", "[a
     rig.engine.update(rig.project);
     rig.device.step(960);
     REQUIRE(rig.turn(21, 12).empty());
-    (void)rig.engine.take_control_moves();
+    (void)rig.engine.controllers().take_moves();
     const auto stands = rig.map.waits_at(pan);
     REQUIRE(stands);
     CHECK(*stands < rig.open.modulation.control(pan)->value);

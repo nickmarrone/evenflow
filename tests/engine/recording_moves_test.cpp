@@ -92,18 +92,18 @@ TEST_CASE("A control that nothing drives is recorded from its first move to its 
     rig.play(0);
     rig.run(bar_frames);
     REQUIRE(rig.engine.recorder().state().now);
-    rig.engine.take_over(volume, -20.0);
+    rig.engine.controllers().take_over(volume, -20.0);
     rig.run(bar_frames / 2);
-    CHECK(rig.engine.held(volume) != nullptr);
+    CHECK(rig.engine.controllers().held(volume) != nullptr);
     REQUIRE(rig.engine.driven_base(volume));
     CHECK(std::abs(*rig.engine.driven_base(volume) + 20.0) < 0.01);
     rig.engine.update(rig.project); // an edit leaves it held
     rig.run(bar_frames / 2);
-    rig.engine.take_over(volume, -10.0);
+    rig.engine.controllers().take_over(volume, -10.0);
     rig.run(bar_frames);
-    rig.engine.release(volume);
+    rig.engine.controllers().release(volume);
     rig.run(bar_frames);
-    CHECK(rig.engine.held(volume) == nullptr);
+    CHECK(rig.engine.controllers().held(volume) == nullptr);
     CHECK_FALSE(rig.engine.driven_base(volume)); // its own value counts again
 
     const Project after = rig.finish();
@@ -125,7 +125,7 @@ TEST_CASE("A control is recorded on past a jump, and what is not of the performa
     const ModulationDestination pan = TrackPanDestination{rig.track};
     rig.play(0);
     rig.run(bar_frames / 2);
-    rig.engine.take_over(pan, 0.5);
+    rig.engine.controllers().take_over(pan, 0.5);
     rig.run(bar_frames / 2);
     REQUIRE(rig.engine.transport().locate(8 * bar));
     rig.run(bar_frames);
@@ -134,9 +134,9 @@ TEST_CASE("A control is recorded on past a jump, and what is not of the performa
     CHECK(std::abs(rig.value_at(after, pan, 4 * bar)) < 1.0e-6);
     // It is held still, now against the Lane.
     rig.engine.update(after);
-    CHECK(rig.engine.held(pan) != nullptr);
+    CHECK(rig.engine.controllers().held(pan) != nullptr);
     rig.engine.update(rig.project);
-    CHECK(rig.engine.held(pan) == nullptr);
+    CHECK(rig.engine.controllers().held(pan) == nullptr);
 }
 
 TEST_CASE("The Clip Automation that was heard is written into the Lanes, pass by pass",
@@ -152,7 +152,7 @@ TEST_CASE("The Clip Automation that was heard is written into the Lanes, pass by
     rig.run(bar_frames / 2);
     REQUIRE(rig.engine.launch_clip(rig.track, clip)); // at 1 bar
     rig.run(2 * bar_frames);
-    rig.engine.take_over(pan, 0.25); // at 2.5 bars, and a hand goes before it
+    rig.engine.controllers().take_over(pan, 0.25); // at 2.5 bars, and a hand goes before it
     rig.run(bar_frames);
     const Project after = rig.finish();
     CHECK(std::abs(rig.value_at(after, pan, bar / 2)) < 1.0e-6);
@@ -255,7 +255,7 @@ TEST_CASE("Acceptance scenario 32: a performance becomes a song",
         if (n % 2'500 > 1'000) { // the hand moves for a while, then rests
             const double at = static_cast<double>(n % 2'500 - 1'000) / 1'500.0;
             const double travel = 0.5 + 0.4 * std::sin(2.0 * std::numbers::pi * at);
-            rig.engine.take_over(cutoff, range.setting_at(travel));
+            rig.engine.controllers().take_over(cutoff, range.setting_at(travel));
         }
         rig.run(441);
         look(rig.engine, heard);

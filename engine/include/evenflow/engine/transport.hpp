@@ -9,6 +9,7 @@
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <optional>
@@ -107,6 +108,13 @@ public:
     [[nodiscard]] std::uint32_t sample_offset(Tick t) const noexcept
     {
         return static_cast<std::uint32_t>(rate_.samples_until(start_, t));
+    }
+    // The first tick of this block from that frame on, less than a millisecond later; the one
+    // after the block if it has no more.
+    [[nodiscard]] Tick tick_from(std::uint32_t frame) const noexcept
+    {
+        const TickPosition there = rate_.advance(start_, frame);
+        return std::max(first_tick(), there.tick + (there.fraction > 0 ? 1 : 0));
     }
 
 private:

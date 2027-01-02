@@ -101,6 +101,7 @@
 #include <evenflow/engine/voltage_delay.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
+#include "controller_tables.hpp"
 #include "chain.hpp"
 #include "clip_player.hpp"
 #include "device_input.hpp"
@@ -858,85 +859,6 @@ struct HardwareNode {
     std::vector<double> sum_right;
 };
 
-// A control that moves a parameter (MAP-1), on a port that is there and has Remote on.
-struct ControllerNode {
-    ControllerMapping mapping{};
-    DestinationValues::Index place = 0; // of its Destination, in its own graph
-    std::size_t port = 0;
-    DestinationRange range{};
-    double from = 0.0; // the travel at its ends
-    double to = 1.0;
-    // Where it was last put, by which of all the moves; 0 if by none.
-    double value = 0.0;
-    std::uint64_t number = 0;
-    bool layered = false; // something else drove the parameter then
-    ControlReader reader{};
-    PickUp pick_up{};
-    std::optional<double> waits_at{}; // where the control stands, in the units of `value`
-    // What the UI thread knows.
-    bool told = true;
-    bool wait_told = true;
-    // Where the control last said that it is, and for how many seconds it has said nothing.
-    std::optional<double> heard{};
-    double quiet = 0.0;
-    bool busy = true; // one of RenderGraph::busy_controllers()
-
-    // What it has gone through, for the same control in the next graph.
-    void take_over_from(const ControllerNode& old) noexcept EVENFLOW_REALTIME
-    {
-        value = old.value;
-        number = old.number;
-        layered = old.layered;
-        told = old.told;
-        if (mapping.control == old.mapping.control && mapping.port == old.mapping.port) {
-            reader = old.reader;
-            heard = old.heard;
-            quiet = old.quiet;
-            if (from == old.from && to == old.to) {
-                pick_up = old.pick_up;
-                waits_at = old.waits_at;
-                wait_told = old.wait_told;
-            }
-        }
-    }
-};
-
-// A button that triggers a command, on a port that is there and has Remote on.
-struct TriggerNode {
-    ControlTrigger trigger{};
-    std::size_t port = 0;
-    bool down = false;
-};
-
-// Pads that launch, on a port that is there and has Remote on.
-struct PadNode {
-    struct Target {
-        enum class Kind : std::uint8_t { none, empty, clip, group };
-        Kind kind = Kind::none;
-        TrackId track{};
-        ClipId clip{};
-    };
-    PadMapping mapping{};
-    std::size_t port = 0;
-    std::vector<SceneId> scenes;
-    // Of every Scene, those of as many tracks as the block has across; none for Scenes.
-    std::vector<Target> targets;
-    // For each pad that is down, the clip it holds, wherever the block is by then.
-    struct Held {
-        TrackId track{};
-        ClipId clip{};
-    };
-    std::vector<std::optional<Held>> held;
-};
-
-// For the UI thread: where the parameter of a control is between the ends that it has for that,
-// from 0 to 1, and what the control last said; below 0 if that is not known.
-struct ControllerPlace {
-    std::atomic<double> stands{-1.0};
-    std::atomic<double> heard{-1.0};
-    std::atomic<bool> moves{false}; // the control does, or did just now
-};
-
 class RenderGraph {
 public:
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
@@ -1258,50 +1180,9 @@ public:
     {
         return destinations_.layered(destination);
     }
-    [[nodiscard]] std::span<TriggerNode> triggers() noexcept EVENFLOW_REALTIME
-    {
-        return triggers_;
-    }
-    // One for each of controllers(), in their order.
-    // The number of the last move of any control to the Destination at `place`, which one of
-    // them moves.
-    void keep_move(DestinationValues::Index place, std::uint64_t number) noexcept
-        EVENFLOW_REALTIME
-    {
-        last_moves_[place] = std::max(last_moves_[place], number);
-    }
-    [[nodiscard]] std::uint64_t last_move(const ModulationDestination& destination) const noexcept
-        EVENFLOW_REALTIME
-    {
-        const DestinationValues::Index place = destinations_.place_of(destination);
-        return place < last_moves_.size() ? last_moves_[place] : 0;
-    }
-    // Those of them that said something lately or have something to tell, by their places. Of a
-    // thousand controls few are, and a block looks at no more than these. They are all busy at
-    // first. There is room for each once.
-    [[nodiscard]] std::vector<std::size_t>& busy_controllers() noexcept EVENFLOW_REALTIME
-    {
-        return busy_controllers_;
-    }
-    // The one of the calm ones to look at next.
-    [[nodiscard]] std::size_t& next_calm_controller() noexcept EVENFLOW_REALTIME
-    {
-        return next_calm_controller_;
-    }
-    [[nodiscard]] std::span<ControllerPlace> controller_places() noexcept EVENFLOW_REALTIME
-    {
-        return controller_places_;
-    }
-    [[nodiscard]] std::span<PadNode> pads() noexcept EVENFLOW_REALTIME { return pads_; }
-    [[nodiscard]] std::span<ControllerNode> controllers() noexcept EVENFLOW_REALTIME
+    [[nodiscard]] ControllerTables& controllers() noexcept EVENFLOW_REALTIME
     {
         return controllers_;
-    }
-    // Places in controllers(), in their order, of those that this message can be for.
-    [[nodiscard]] std::span<const std::size_t>
-    controllers_hearing(const MidiMessage& message) const noexcept EVENFLOW_REALTIME
-    {
-        return controllers_by_number_[message.data1 % controllers_by_number_.size()];
     }
     // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
     [[nodiscard]] std::optional<double>
@@ -1599,15 +1480,7 @@ private:
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
-    std::vector<ControllerNode> controllers_;
-    std::vector<ControllerPlace> controller_places_;
-    std::vector<std::size_t> busy_controllers_;
-    std::vector<std::uint64_t> last_moves_; // by the places of their Destinations
-    std::size_t next_calm_controller_ = 0;
-    // For each first byte of a message.
-    std::array<std::vector<std::size_t>, 128> controllers_by_number_;
-    std::vector<TriggerNode> triggers_;
-    std::vector<PadNode> pads_;
+    ControllerTables controllers_;
     std::vector<std::uint8_t> midi_inputs_mpe_; // whether each is set to MPE, the same
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     ClockSource clock_source_;

@@ -165,7 +165,7 @@ TEST_CASE("A Project with everything of milestone 3 in it is saved, undone, and 
         REQUIRE(engine.launch_clip(song.notes, song.phrase));
         run(24'000);
         REQUIRE(session.recorder().state() == RecordModel::State::records);
-        engine.take_over(TrackPanDestination{song.notes}, 0.7);
+        engine.controllers().take_over(TrackPanDestination{song.notes}, 0.7);
         run(72'000);
         now += 120s;
         session.poll_autosave();

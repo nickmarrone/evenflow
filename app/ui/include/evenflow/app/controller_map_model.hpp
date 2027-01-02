@@ -155,11 +155,11 @@ private:
         Gesture gesture{};
     };
     std::string picked(Picked what);
-    std::string hear(const engine::Engine::HeardControl& heard);
-    std::string map(const engine::Engine::HeardControl& heard,
+    std::string hear(const engine::Controllers::Heard& heard);
+    std::string map(const engine::Controllers::Heard& heard,
                     const engine::ControlMessages& control);
     std::string map_block(const std::string& port, const engine::ControlMessages& last);
-    void learn(const engine::Engine::HeardControl& heard);
+    void learn(const engine::Controllers::Heard& heard);
     std::string set_end(const Id& id, const std::string& typed, bool low);
     std::string change(engine::ControllerMappingId id, const char* name,
                        const std::function<std::string(engine::ControllerMapping&)>& how,

@@ -588,7 +588,7 @@ TEST_CASE("Against the automation: a volume is taken over in a fade, and held un
     REQUIRE(engine.transport().play());
     play(48'000);
     REQUIRE(engine.driven_base(level));
-    engine.take_over(level, -3.0);
+    engine.controllers().take_over(level, -3.0);
     play(48'000);
     CHECK(engine.driven_base(level) == Approx(-3.0));
     REQUIRE(engine.launch_clip(other, phrase));
@@ -598,11 +598,11 @@ TEST_CASE("Against the automation: a volume is taken over in a fade, and held un
     CHECK(engine.driven_base(level) == Approx(-3.0));
     REQUIRE(engine.transport().play());
     play(48'000);
-    CHECK(engine.held_controls().size() == 1);
+    CHECK(engine.controllers().all_held().size() == 1);
     CHECK(engine.driven_base(level) == Approx(-3.0));
     engine.release_all();
     play(48'000);
-    CHECK(engine.held_controls().empty());
+    CHECK(engine.controllers().all_held().empty());
     REQUIRE(engine.driven_base(level));
     CHECK(*engine.driven_base(level) < -3.0);
     CHECK(project_document(project) == document);

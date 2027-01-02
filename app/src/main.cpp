@@ -2629,7 +2629,7 @@ private:
     void follow_presses()
     {
         session_->grid().follow_pads();
-        const auto presses = engine_.take_control_presses();
+        const auto presses = engine_.controllers().take_presses();
         const auto is_on = [this](CommandId id) {
             return app_commands_.state(id).on.value_or(false);
         };

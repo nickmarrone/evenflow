@@ -131,7 +131,7 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and is taken ov
               == ControlModulation{.destination = other});
         CHECK_FALSE(control_modulation(every.project, engine, other).any());
         CHECK_FALSE(evenflow::app::take_over(every.project, engine, other, 0.0));
-        CHECK(engine.held_controls().empty());
+        CHECK(engine.controllers().all_held().empty());
     }
 
     SECTION("a Range mapping sets each, and each says so alike")
@@ -156,7 +156,7 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and is taken ov
             CHECK(held.held);
             CHECK(held.shown(7.0) == 0.25);
             REQUIRE(held.destination);
-            engine.release(*held.destination);
+            engine.controllers().release(*held.destination);
             CHECK_FALSE(control_modulation(every.project, engine, destination).held);
         }
     }

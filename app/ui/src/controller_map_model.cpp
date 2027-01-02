@@ -134,8 +134,8 @@ void ControllerMapModel::start()
     block_.reset();
     made_.reset();
     last_.reset();
-    engine_.hear_controls(true);
-    (void)engine_.take_heard_controls();
+    engine_.controllers().hear(true);
+    (void)engine_.controllers().take_heard();
     modulation_.pick_with(
         [this](const engine::ModulationDestination& destination) { return pick(destination); });
 }
@@ -149,7 +149,7 @@ void ControllerMapModel::end()
     picked_.reset();
     block_.reset();
     made_.reset();
-    engine_.hear_controls(false);
+    engine_.controllers().hear(false);
     modulation_.pick_with({});
 }
 
@@ -218,7 +218,7 @@ std::string ControllerMapModel::follow()
     if (!on_) {
         return said;
     }
-    for (const engine::Engine::HeardControl& heard : engine_.take_heard_controls()) {
+    for (const engine::Controllers::Heard& heard : engine_.controllers().take_heard()) {
         if (std::string one = hear(heard); !one.empty()) {
             said = std::move(one);
         }
@@ -226,7 +226,7 @@ std::string ControllerMapModel::follow()
     return said;
 }
 
-std::string ControllerMapModel::hear(const engine::Engine::HeardControl& heard)
+std::string ControllerMapModel::hear(const engine::Controllers::Heard& heard)
 {
     const auto control = control_in(heard.message);
     if (!control) {
@@ -254,7 +254,7 @@ std::string ControllerMapModel::hear(const engine::Engine::HeardControl& heard)
     return {};
 }
 
-std::string ControllerMapModel::map(const engine::Engine::HeardControl& heard,
+std::string ControllerMapModel::map(const engine::Controllers::Heard& heard,
                                     const ControlMessages& control)
 {
     const Picked what = *std::exchange(picked_, std::nullopt);
@@ -354,7 +354,7 @@ std::string ControllerMapModel::map_block(const std::string& port, const Control
     return session_.editor().edit("Map Pads", [&] { project.add_pad_mapping(pads); });
 }
 
-void ControllerMapModel::learn(const engine::Engine::HeardControl& heard)
+void ControllerMapModel::learn(const engine::Controllers::Heard& heard)
 {
     if (!made_ || heard.port != made_->port || !heard.message.is_control_change()
         || made_->control.kind != ControlKind::control_change
@@ -550,7 +550,7 @@ std::string ControllerMapModel::pads_text(const PadMapping& pads) const
 
 std::string ControllerMapModel::waiting_text(const ControllerMapping& mapping) const
 {
-    for (const engine::WaitingControl& each : engine_.waiting_controls()) {
+    for (const engine::WaitingControl& each : engine_.controllers().waiting()) {
         if (each.mapping != mapping.id) {
             continue;
         }
@@ -728,9 +728,9 @@ std::string ControllerMapModel::set_mode(const Id& id, Mode mode)
         } else if (!changed.scene) { // from where it is now
             const bool there = std::ranges::any_of(
                 project.scenes(), [this](const engine::Scene& each) {
-                    return each.id == engine_.selected_scene();
+                    return each.id == engine_.controllers().selected_scene();
                 });
-            changed.scene = there ? engine_.selected_scene() : project.scenes().front().id;
+            changed.scene = there ? engine_.controllers().selected_scene() : project.scenes().front().id;
         }
         if (changed == *found) {
             return {};
@@ -809,7 +809,7 @@ std::optional<int> ControllerMapModel::pad_of(const Slot& slot) const
         }
         const auto column =
             place(project.tracks(), slot.track) - place(project.tracks(), *each.track);
-        const auto from = place(project.scenes(), each.scene.value_or(engine_.selected_scene()));
+        const auto from = place(project.scenes(), each.scene.value_or(engine_.controllers().selected_scene()));
         const auto row = place(project.scenes(), slot.scene)
                          - (from == std::ssize(project.scenes()) ? 0 : from);
         if (column >= 0 && column < each.across && row >= 0 && row < each.down) {
@@ -827,7 +827,7 @@ std::string ControllerMapModel::mark_of(engine::SceneId scene) const
         if (each.track) {
             continue;
         }
-        auto from = std::ranges::find(scenes, each.scene.value_or(engine_.selected_scene()),
+        auto from = std::ranges::find(scenes, each.scene.value_or(engine_.controllers().selected_scene()),
                                       &engine::Scene::id);
         if (from == scenes.end()) {
             from = scenes.begin();
@@ -856,7 +856,7 @@ std::string ControllerMapModel::mark_of(CommandId command) const
 std::optional<double>
 ControllerMapModel::waits_at(const engine::ModulationDestination& destination) const
 {
-    for (const engine::WaitingControl& each : engine_.waiting_controls()) {
+    for (const engine::WaitingControl& each : engine_.controllers().waiting()) {
         if (each.destination == destination) {
             return modulation_.control_value(destination, each.at);
         }

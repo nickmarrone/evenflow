@@ -66,7 +66,7 @@ struct Desk {
         const auto begin = std::chrono::steady_clock::now();
         device.step(block_frames);
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - begin;
-        moves += engine.take_control_moves().size(); // as the window does
+        moves += engine.controllers().take_moves().size(); // as the window does
         return took.count();
     }
 

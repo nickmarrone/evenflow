@@ -83,7 +83,7 @@ void ControllerAnswers::send(const engine::Project& project, const GridModel& gr
         }
         for (const engine::ControllerMapping& mapping : project.controller_mappings()) {
             const auto place = mapping.answers && is_for(mapping.port)
-                                   ? engine_.control_place(mapping.id)
+                                   ? engine_.controllers().place(mapping.id)
                                    : std::nullopt;
             if (!place) {
                 continue;

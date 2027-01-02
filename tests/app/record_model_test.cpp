@@ -202,7 +202,7 @@ TEST_CASE("A control moved while it records is taken over, and is no edit", "[ap
     const std::size_t steps = rig.session.history().position();
     (void)mixer.set_volume_db(column, -20.0);
     CHECK(rig.session.history().position() == steps);
-    CHECK(rig.engine.held(volume) != nullptr);
+    CHECK(rig.engine.controllers().held(volume) != nullptr);
     rig.run(48'000);
     rig.record().toggle();
     rig.run();
@@ -213,7 +213,7 @@ TEST_CASE("A control moved while it records is taken over, and is no edit", "[ap
     CHECK(result->message == "Recorded into the Timeline: Keys, 0:01.");
     // Without a recording, moving one that nothing drives is an edit.
     CHECK(rig.session.undo());
-    rig.engine.release(volume);
+    rig.engine.controllers().release(volume);
     (void)mixer.set_volume_db(column, -15.0);
     CHECK(rig.project().track(rig.track).mixer.volume_db == -15.0);
 }

@@ -266,8 +266,8 @@ TEST_CASE("A knob turned in a plugin's own window is recorded, and stays as it w
     session.follow = [&](const DevicePluginEdit& made) { editor.follow_plugin_edit(made); };
     REQUIRE(session.render_until([&] { return session.took(Edit::end); }));
     const double last = engine_value(format, tp::param_gain, -24.0);
-    REQUIRE(session.engine.held(gain) != nullptr);
-    CHECK(session.engine.held(gain)->value == Approx(last));
+    REQUIRE(session.engine.controllers().held(gain) != nullptr);
+    CHECK(session.engine.controllers().held(gain)->value == Approx(last));
     CHECK(session.value(tp::param_gain) == Approx(own));
     CHECK(editor.history().position() == 0);
 

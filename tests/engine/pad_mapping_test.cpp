@@ -350,7 +350,7 @@ TEST_CASE("A block of pads launches a block of Slots, from the selected Scene if
     }
     SECTION("where the selection is")
     {
-        rig.engine.set_selected_scene(rig.scene(1));
+        rig.engine.controllers().set_selected_scene(rig.scene(1));
     }
     rig.project.add_pad_mapping(block);
     rig.go();
@@ -371,7 +371,7 @@ TEST_CASE("A pad lets go of the clip it pressed, wherever its block is by then a
     rig.press(36, 1'000);
     rig.run_to(5'000);
     CHECK(rig.engine.playback(rig.first).clip == rig.clip(rig.first, 0));
-    rig.engine.set_selected_scene(rig.scene(2));
+    rig.engine.controllers().set_selected_scene(rig.scene(2));
     rig.project.rename_scene(0, "Other");
     rig.engine.update(rig.project);
     rig.let_go(36, 6'000);
@@ -394,8 +394,8 @@ TEST_CASE("A pad launches a Scene, and tells the window", "[engine][GRID-82]")
     for (const std::size_t channel : {std::size_t{0}, std::size_t{1}}) {
         CHECK(rig.heard.sound[channel][1'100] == Catch::Approx(0.5 * 64.0 / 127.0));
     }
-    CHECK(rig.engine.take_pad_presses() == std::vector<PadPress>{{.track = {}, .scene = rig.scene(1)}});
-    CHECK(rig.engine.take_pad_presses().empty());
+    CHECK(rig.engine.controllers().take_pad_presses() == std::vector<PadPress>{{.track = {}, .scene = rig.scene(1)}});
+    CHECK(rig.engine.controllers().take_pad_presses().empty());
 }
 
 TEST_CASE("An empty Slot's pad is left to the window, and is not played", "[engine][GRID-80][MAP-2]")
@@ -410,7 +410,7 @@ TEST_CASE("An empty Slot's pad is left to the window, and is not played", "[engi
     rig.let_go(36, 2'000);
     rig.press(37, 3'000);
     rig.run_to(5'000);
-    CHECK(rig.engine.take_pad_presses()
+    CHECK(rig.engine.controllers().take_pad_presses()
           == std::vector<PadPress>{{.track = rig.notes, .scene = rig.scene(0)}});
     CHECK_FALSE(rig.engine.transport().state().playing);
     REQUIRE(rig.device.midi_events(0).size() == 1);

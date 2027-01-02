@@ -135,9 +135,9 @@ void GraphBuilder::add_ports()
         const auto port =
             std::ranges::find(device_.midi_inputs, trigger.port, &MidiInputPort::name);
         if (port != device_.midi_inputs.end() && port->remote) {
-            graph_.triggers_.push_back(
-                {.trigger = trigger,
-                 .port = static_cast<std::size_t>(port - device_.midi_inputs.begin())});
+            graph_.controllers_.add(TriggerNode{
+                .trigger = trigger,
+                .port = static_cast<std::size_t>(port - device_.midi_inputs.begin())});
         }
     }
     add_pads();
@@ -188,7 +188,7 @@ void GraphBuilder::add_pads()
                 }
             }
         }
-        graph_.pads_.push_back(std::move(node));
+        graph_.controllers_.add(std::move(node));
     }
 }
 

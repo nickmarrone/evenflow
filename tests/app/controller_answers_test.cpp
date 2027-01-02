@@ -190,7 +190,7 @@ TEST_CASE("A fader goes along with its parameter, and gets no answer while it is
         CHECK(desk.told().empty());
     }
     // The document takes the value over, as the window does.
-    for (const engine::ControlMove& move : desk.engine.take_control_moves()) {
+    for (const engine::ControlMove& move : desk.engine.controllers().take_moves()) {
         desk.project.set_track_pan(desk.track, move.value);
     }
     desk.engine.update(desk.project);

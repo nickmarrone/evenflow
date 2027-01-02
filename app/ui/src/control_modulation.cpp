@@ -68,7 +68,7 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
                                      const engine::ModulationDestination& destination)
 {
     const engine::DestinationAmounts amounts = project.amounts_to(destination);
-    const engine::HeldControl* const held = engine.held(destination);
+    const engine::HeldControl* const held = engine.controllers().held(destination);
     const std::optional<double> automated =
         !amounts.range && is_automated(project, destination)
             ? held != nullptr ? std::optional(held->value) : engine.driven_base(destination)
@@ -127,10 +127,10 @@ bool take_over(const engine::Project& project, engine::Engine& engine,
     // While a performance is recorded any is taken over, and its own value stays (REC-4).
     const bool drives = engine.recorder().state().now || project.amounts_to(destination).range
                         || (is_automated(project, destination)
-                            && (engine.held(destination) != nullptr
+                            && (engine.controllers().held(destination) != nullptr
                                 || engine.driven_base(destination).has_value()));
     if (drives) {
-        engine.take_over(destination, value);
+        engine.controllers().take_over(destination, value);
     }
     return drives;
 }
