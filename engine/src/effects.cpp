@@ -1126,6 +1126,21 @@ constexpr std::array<EffectSettingChoice, ClassicFilterCharacter::count> charact
     {.word = "smooth_ladder", .name = "Smooth Ladder"},
     {.word = "four_stage", .name = "Four Stage"},
     {.word = "low_pass_gate", .name = "Low Pass Gate"},
+    {.word = "diode_ladder", .name = "Diode Ladder"},
+    {.word = "howl", .name = "Howl"},
+    {.word = "raw", .name = "Raw"},
+    {.word = "grit", .name = "Grit"},
+}};
+
+constexpr std::array<EffectSettingChoice, FilterPass::count> pass_choices{{
+    {.word = "low", .name = "Low Pass"},
+    {.word = "band", .name = "Band Pass"},
+    {.word = "high", .name = "High Pass"},
+}};
+
+constexpr std::array<EffectSettingChoice, DiodePeak::count> diode_peak_choices{{
+    {.word = "at_frequency", .name = "At Frequency"},
+    {.word = "original", .name = "Original"},
 }};
 
 constexpr std::array<EffectSettingChoice, GateMode::count> gate_mode_choices{{
@@ -1140,6 +1155,16 @@ constexpr std::array<EffectSetting, ClassicFilterSetting::count> classic_filter_
      .type = EffectSetting::Type::list,
      .max = static_cast<double>(ClassicFilterCharacter::count - 1),
      .choices = character_choices},
+    {.key = "type",
+     .name = "Type",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(FilterPass::count - 1),
+     .choices = pass_choices},
+    {.key = "raw_type",
+     .name = "Type",
+     .type = EffectSetting::Type::list,
+     .max = 1.0,
+     .choices = std::span(pass_choices).first<2>()},
     {.key = "low_cut",
      .name = "Low Cut",
      .min = 20.0,
@@ -1156,6 +1181,11 @@ constexpr std::array<EffectSetting, ClassicFilterSetting::count> classic_filter_
      .unit = "Hz",
      .curve = EffectSetting::Curve::logarithmic},
     {.key = "resonance", .name = "Resonance", .max = 100.0, .unit = "%"},
+    {.key = "peak",
+     .name = "Peak",
+     .type = EffectSetting::Type::list,
+     .max = static_cast<double>(DiodePeak::count - 1),
+     .choices = diode_peak_choices},
     {.key = "shape", .name = "Shape", .min = -100.0, .max = 100.0, .initial = -100.0, .unit = "%"},
     {.key = "band_pass", .name = "Band Pass", .type = EffectSetting::Type::flag},
     {.key = "open", .name = "Open", .max = 100.0, .initial = 100.0, .unit = "%"},
@@ -1607,6 +1637,9 @@ bool classic_filter_has(std::size_t character, std::size_t setting) noexcept
     using C = ClassicFilterCharacter;
     using S = ClassicFilterSetting;
     switch (setting) {
+    case S::type: return character == C::howl || character == C::grit;
+    case S::raw_type: return character == C::raw;
+    case S::peak: return character == C::diode_ladder;
     case S::low_cut:
     case S::low_cut_resonance: return character == C::twin;
     case S::frequency:
@@ -1616,7 +1649,8 @@ bool classic_filter_has(std::size_t character, std::size_t setting) noexcept
     case S::open:
     case S::decay:
     case S::mode: return character == C::low_pass_gate;
-    case S::bass_compensation: return character == C::ladder || character == C::four_stage;
+    case S::bass_compensation:
+        return character == C::ladder || character == C::four_stage || character == C::diode_ladder;
     default: return true;
     }
 }

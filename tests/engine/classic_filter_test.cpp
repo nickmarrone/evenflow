@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the Classic Filter does to the sound (CLF-1 to CLF-16), measured by itself and held
+// What the Classic Filter does to the sound (CLF-1 to CLF-20), measured by itself and held
 // against the circuits that its characters are after.
 
 #include "effect_measurements.hpp"
@@ -94,15 +94,39 @@ std::vector<double> quiet_gains(MeasuredEffect& effect, const std::vector<double
     return gains;
 }
 
-// The circuits, where 1 is the filter's frequency.
-std::complex<double> circuit(std::size_t character, std::complex<double> u, double resonance)
+// The circuits at `at` Hz, for a filter whose frequency is `hz`.
+std::complex<double> circuit(std::size_t character, double at, double hz, double resonance)
 {
+    const std::complex<double> u(0.0, at / hz);
     const double back = resonance / 90.0;
     switch (character) {
     case C::ladder:
     case C::four_stage: return 1.0 / (std::pow(1.0 + u, 4) + 4.0 * back);
     case C::smooth_ladder: return (1.0 + 4.0 * back) / (std::pow(1.0 + u, 4) + 4.0 * back);
-    case C::twin: return 1.0 / (u * u + (2.0 - 2.0 * back) * u + 1.0);
+    case C::twin:
+    case C::howl:
+    case C::raw: return 1.0 / (u * u + (2.0 - 2.0 * back) * u + 1.0);
+    case C::diode_ladder: {
+        // T. Stinchcombe's four poles, whose peak is at 1.1636 with the most feedback.
+        const std::complex<double> v = 1.1636 * u;
+        return 1.0
+               / (v * v * v * v + std::pow(2.0, 2.75) * v * v * v
+                  + 10.0 * std::numbers::sqrt2 * v * v + std::pow(2.0, 3.25) * v + 1.0
+                  + 0.16 * resonance);
+    }
+    case C::grit: {
+        // L. Koeper and others, DAFx 2022, with the values of their table 1, in kOhm.
+        const double turned = 0.01 * resonance;
+        const double sum = 50.0 + 1100.0 + 1.0;
+        const double wiper = 50.0 * turned + 1.0;
+        const std::complex<double> c(0.0, 2.0 * std::numbers::pi * hz * 0.22e-3);
+        const std::complex<double> fed =
+            (27.0 * (1.0 - turned) * 50.0 * 1100.0 * c + 27.0 * sum)
+            / ((wiper * (1.0 - turned) * 50.0 + 51.0 * 27.0) * 1100.0 * c
+               + (wiper + 27.0) * sum - wiper * wiper);
+        const double damping = fed.real() + 27.0e3 * 100.0e-12 * 2.0 * std::numbers::pi * hz;
+        return 1.0 / (u * u + damping * u + 1.0);
+    }
     default: {
         const double q = std::numbers::sqrt2 / 2.0
                          * std::pow(15.0 * std::numbers::sqrt2, resonance * 0.01);
@@ -112,8 +136,10 @@ std::complex<double> circuit(std::size_t character, std::complex<double> u, doub
 }
 
 constexpr std::size_t with_frequency[] = {C::ladder, C::twin, C::sweep, C::smooth_ladder,
-                                          C::four_stage};
-constexpr std::size_t singers[] = {C::ladder, C::twin, C::smooth_ladder, C::four_stage};
+                                          C::four_stage, C::diode_ladder, C::howl,
+                                          C::raw, C::grit};
+constexpr std::size_t singers[] = {C::ladder, C::twin, C::smooth_ladder, C::four_stage,
+                                   C::howl, C::raw};
 
 } // namespace
 
@@ -127,7 +153,11 @@ TEST_CASE("A character of the Classic Filter has the settings of its own and no 
         {S::frequency, S::resonance, S::shape, S::band_pass},
         {S::frequency, S::resonance},
         {S::frequency, S::resonance, S::bass_compensation},
-        {S::open, S::decay, S::mode}};
+        {S::open, S::decay, S::mode},
+        {S::frequency, S::resonance, S::peak, S::bass_compensation},
+        {S::type, S::frequency, S::resonance},
+        {S::raw_type, S::frequency, S::resonance},
+        {S::type, S::frequency, S::resonance}};
     REQUIRE(own.size() == C::count);
     for (std::size_t character = 0; character < C::count; ++character) {
         for (std::size_t setting = 0; setting < S::count; ++setting) {
@@ -140,13 +170,14 @@ TEST_CASE("A character of the Classic Filter has the settings of its own and no 
 }
 
 TEST_CASE("A quiet sound goes through each character as through its circuit",
-          "[engine][CLF-3][CLF-7][CLF-11][CLF-12][CLF-13][CLF-14][CLF-15]")
+          "[engine][CLF-3][CLF-7][CLF-11][CLF-12][CLF-13][CLF-14][CLF-15]"
+          "[CLF-17][CLF-18][CLF-19][CLF-20]")
 {
     for (const std::size_t character : with_frequency) {
         // Its fixed gain (CLF-6), from where nothing is taken away.
         MeasuredEffect open = filter(character, 2000.0);
-        const double fixed = quiet_gain(open, 100.0) / std::abs(circuit(character, {0.0, 0.05}, 0.0));
-        CHECK(std::abs(decibels(fixed)) < 2.0);
+        const double fixed = quiet_gain(open, 100.0) / std::abs(circuit(character, 100.0, 2000.0, 0.0));
+        CHECK(std::abs(decibels(fixed)) < (character == C::diode_ladder ? 6.5 : 2.0));
         for (const double hz : {200.0, 1000.0, 10000.0}) {
             for (const double resonance : {0.0, 50.0, 80.0}) {
                 MeasuredEffect effect = filter(character, hz, resonance);
@@ -156,7 +187,7 @@ TEST_CASE("A quiet sound goes through each character as through its circuit",
                 for (std::size_t n = 0; n < frequencies.size(); ++n) {
                     const double at = frequencies[n];
                     const double wanted =
-                        fixed * std::abs(circuit(character, {0.0, at / hz}, resonance));
+                        fixed * std::abs(circuit(character, at, hz, resonance));
                     if (decibels(wanted) < -70.0) {
                         continue;
                     }
@@ -205,7 +236,8 @@ TEST_CASE("The characters with resonance to spare sing in tune, as long as somet
     }
     // At 85 % none does, and Sweep never.
     for (const auto& [character, resonance] :
-         {std::pair{C::ladder, 85.0}, {C::twin, 85.0}, {C::four_stage, 85.0}, {C::sweep, 100.0}}) {
+         {std::pair{C::ladder, 85.0}, {C::twin, 85.0}, {C::four_stage, 85.0}, {C::howl, 85.0}, {C::raw, 85.0},
+          {C::sweep, 100.0}, {C::diode_ladder, 100.0}, {C::grit, 100.0}}) {
         MeasuredEffect effect = filter(character, 440.0, resonance);
         std::vector<double> in = noise(7, 2 * 48000, 1.0e-3);
         CHECK(peak(end_of(effect.run(same(in)).left, 24000)) < 0.02);
@@ -213,9 +245,10 @@ TEST_CASE("The characters with resonance to spare sing in tune, as long as somet
 }
 
 TEST_CASE("Bass that a ladder loses with its resonance comes back with Bass Compensation",
-          "[engine][CLF-5][CLF-14]")
+          "[engine][CLF-5][CLF-14][CLF-17]")
 {
-    for (const std::size_t character : {C::ladder, C::four_stage}) {
+    for (const auto& [character, lost] :
+         {std::pair{C::ladder, -13.9}, {C::four_stage, -13.9}, {C::diode_ladder, -23.6}}) {
         INFO("character " << character);
         const auto bass = [&](double resonance, double compensation) {
             MeasuredEffect effect = filter(character, 2000.0, resonance);
@@ -223,7 +256,7 @@ TEST_CASE("Bass that a ladder loses with its resonance comes back with Bass Comp
             return decibels(quiet_gain(effect, 40.0));
         };
         const double flat = bass(0.0, 0.0);
-        CHECK(bass(89.0, 0.0) - flat == Approx(-13.9).margin(0.5));
+        CHECK(bass(89.0, 0.0) - flat == Approx(lost).margin(0.5));
         for (const double resonance : {30.0, 60.0, 89.0}) {
             CHECK(std::abs(bass(resonance, 100.0) - flat) < 1.0);
         }
@@ -269,6 +302,12 @@ TEST_CASE("The characters are as loud as each other with pink noise", "[engine][
         least = std::min(least, loud);
         most = std::max(most, loud);
     }
+    // The Diode Ladder's peak where the original has it changes nothing of that.
+    MeasuredEffect original = filter(C::diode_ladder, 1000.0);
+    original.set(S::peak, static_cast<double>(DiodePeak::original));
+    const double loud = decibels(level(original.run(same(pink)).left));
+    least = std::min(least, loud);
+    most = std::max(most, loud);
     CHECK(most - least < 1.0);
 }
 
@@ -373,6 +412,78 @@ TEST_CASE("Sweep goes from low pass over notch to high pass, or takes the band",
     CHECK(gain(0.0, true, 10000.0) < -15.0);
 }
 
+TEST_CASE("The peak of the Diode Ladder is at its frequency with full resonance, or where the "
+          "original has it",
+          "[engine][CLF-17]")
+{
+    const auto peak_at = [](double hz, double resonance, std::size_t peak = DiodePeak::at_frequency) {
+        MeasuredEffect effect = filter(C::diode_ladder, hz, resonance);
+        effect.set(S::peak, static_cast<double>(peak));
+        std::vector<double> frequencies;
+        for (double share = 0.5; share < 1.2; share += 0.005) {
+            frequencies.push_back(share * hz);
+        }
+        const std::vector<double> gains = quiet_gains(effect, frequencies);
+        return frequencies[static_cast<std::size_t>(std::ranges::max_element(gains) - gains.begin())]
+               / hz;
+    };
+    for (const double hz : {200.0, 1000.0, 8000.0}) {
+        INFO(hz << " Hz");
+        CHECK(peak_at(hz, 100.0) == Approx(1.0).margin(0.01));
+        CHECK(peak_at(hz, 70.0) == Approx(0.87).margin(0.015));
+        CHECK(peak_at(hz, 100.0, DiodePeak::original) == Approx(0.69).margin(0.01));
+    }
+}
+
+TEST_CASE("Howl, Raw and Grit let through the low, the band or the high",
+          "[engine][CLF-18][CLF-19][CLF-20]")
+{
+    const auto gain = [](std::size_t character, std::size_t pass, double hz) {
+        MeasuredEffect effect = filter(character, 1000.0);
+        effect.set(character == C::raw ? S::raw_type : S::type, static_cast<double>(pass));
+        return decibels(quiet_gain(effect, hz));
+    };
+    for (const std::size_t character : {C::howl, C::raw, C::grit}) {
+        INFO("character " << character);
+        CHECK(gain(character, FilterPass::low, 8000.0) < -34.0);
+        const double middle = gain(character, FilterPass::band, 1000.0);
+        CHECK(middle == Approx(0.0).margin(2.0));
+        CHECK(gain(character, FilterPass::band, 50.0)
+              == Approx(gain(character, FilterPass::band, 100.0) - 6.0).margin(0.5));
+        CHECK(gain(character, FilterPass::band, 16000.0) < middle - 17.0);
+    }
+    for (const std::size_t character : {C::howl, C::grit}) {
+        CHECK(gain(character, FilterPass::high, 125.0) < -34.0);
+        CHECK(gain(character, FilterPass::high, 10000.0) == Approx(0.0).margin(2.0));
+    }
+}
+
+TEST_CASE("What is loud moves Howl, is too fast for Raw, and is uneven in Grit",
+          "[engine][CLF-18][CLF-19][CLF-20]")
+{
+    const auto harmonics = [](std::size_t character, double hz, double frequency, double amplitude) {
+        MeasuredEffect effect = filter(character, frequency);
+        const auto out = end_of(effect.run(same(sine(hz, rate, 48000, amplitude))).left, 24000);
+        double sum = 0.0;
+        for (const double sample : out) {
+            sum += sample;
+        }
+        CHECK(std::abs(sum) / 24000.0 < 0.01 * amplitude); // about the middle
+        const double first = tone(out, hz, rate).amplitude;
+        return std::array{first / amplitude, tone(out, 2.0 * hz, rate).amplitude / first,
+                          tone(out, 3.0 * hz, rate).amplitude / first};
+    };
+    // Louder is more open.
+    CHECK(harmonics(C::howl, 2000.0, 1000.0, 2.0)[0]
+          > 1.3 * harmonics(C::howl, 2000.0, 1000.0, 0.01)[0]);
+    // Loud highs come to a triangle: less of them, and a ninth as much at three times as high.
+    CHECK(harmonics(C::raw, 2000.0, 1000.0, 8.0)[0]
+          < 0.7 * harmonics(C::raw, 2000.0, 1000.0, 0.01)[0]);
+    // Uneven, and not only when it is loud.
+    CHECK(harmonics(C::grit, 200.0, 2000.0, 0.25)[1] > 0.005);
+    CHECK(harmonics(C::grit, 200.0, 2000.0, 1.0)[1] > 0.03);
+}
+
 TEST_CASE("The Low Pass Gate shuts, opens in 10 ms and closes as long as its Decay says",
           "[engine][CLF-16]")
 {
@@ -435,6 +546,6 @@ TEST_CASE("What aliases in the Classic Filter is far below the sound", "[engine]
             }
         }
         INFO("character " << character << ": " << decibels(most / sound) << " dB");
-        CHECK(decibels(most / sound) < -80.0);
+        CHECK(decibels(most / sound) < (character >= C::howl ? -60.0 : -80.0));
     }
 }

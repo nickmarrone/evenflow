@@ -263,12 +263,12 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | CLF-14 | `engine/classic_filter_test.cpp` |
 | CLF-15 | `engine/classic_filter_test.cpp` |
 | CLF-16 | `engine/classic_filter_test.cpp` |
-| CLF-17 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
-| CLF-18 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
-| CLF-19 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
-| CLF-20 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
+| CLF-17 | `engine/classic_filter_test.cpp` |
+| CLF-18 | `engine/classic_filter_test.cpp` |
+| CLF-19 | `engine/classic_filter_test.cpp` |
+| CLF-20 | `engine/classic_filter_test.cpp` |
 | PERF-27 | The benchmark `classic-filter` |
-| TEST-32 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
+| TEST-32 | A person: [Listening to the Classic Filter](../../hardware/listening-to-the-classic-filter.md) |
 
 ## The Multiband Compressor
 

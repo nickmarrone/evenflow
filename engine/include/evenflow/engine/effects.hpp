@@ -317,20 +317,23 @@ struct SaturatorSetting {
 // of them.
 struct ClassicFilterSetting {
     static constexpr std::size_t character = 0; // ClassicFilterCharacter
-    static constexpr std::size_t low_cut = 1;   // Hz
-    static constexpr std::size_t low_cut_resonance = 2; // percent
-    static constexpr std::size_t frequency = 3; // Hz
-    static constexpr std::size_t resonance = 4; // percent
-    static constexpr std::size_t shape = 5;     // percent: low pass, notch in the middle, high pass
-    static constexpr std::size_t band_pass = 6;
-    static constexpr std::size_t open = 7;  // percent
-    static constexpr std::size_t decay = 8; // ms
-    static constexpr std::size_t mode = 9;  // GateMode
-    static constexpr std::size_t drive = 10; // dB
-    static constexpr std::size_t bass_compensation = 11; // percent
-    static constexpr std::size_t quality = 12; // EffectQuality
-    static constexpr std::size_t mix = 13;     // percent
-    static constexpr std::size_t count = 14;
+    static constexpr std::size_t type = 1;      // FilterPass
+    static constexpr std::size_t raw_type = 2;  // the same, for Raw, which has no high pass
+    static constexpr std::size_t low_cut = 3;   // Hz
+    static constexpr std::size_t low_cut_resonance = 4; // percent
+    static constexpr std::size_t frequency = 5; // Hz
+    static constexpr std::size_t resonance = 6; // percent
+    static constexpr std::size_t peak = 7;      // DiodePeak
+    static constexpr std::size_t shape = 8;     // percent: low pass, notch in the middle, high pass
+    static constexpr std::size_t band_pass = 9;
+    static constexpr std::size_t open = 10;  // percent
+    static constexpr std::size_t decay = 11; // ms
+    static constexpr std::size_t mode = 12;  // GateMode
+    static constexpr std::size_t drive = 13; // dB
+    static constexpr std::size_t bass_compensation = 14; // percent
+    static constexpr std::size_t quality = 15; // EffectQuality
+    static constexpr std::size_t mix = 16;     // percent
+    static constexpr std::size_t count = 17;
 };
 struct ClassicFilterCharacter {
     static constexpr std::size_t ladder = 0;
@@ -339,7 +342,24 @@ struct ClassicFilterCharacter {
     static constexpr std::size_t smooth_ladder = 3;
     static constexpr std::size_t four_stage = 4;
     static constexpr std::size_t low_pass_gate = 5;
-    static constexpr std::size_t count = 6;
+    static constexpr std::size_t diode_ladder = 6;
+    static constexpr std::size_t howl = 7;
+    static constexpr std::size_t raw = 8;
+    static constexpr std::size_t grit = 9;
+    static constexpr std::size_t count = 10;
+};
+// Where the resonance of Diode Ladder lies: at the frequency, or below it as in the original.
+struct DiodePeak {
+    static constexpr std::size_t at_frequency = 0;
+    static constexpr std::size_t original = 1;
+    static constexpr std::size_t count = 2;
+};
+// What Howl, Raw and Grit let through.
+struct FilterPass {
+    static constexpr std::size_t low = 0;
+    static constexpr std::size_t band = 1;
+    static constexpr std::size_t high = 2;
+    static constexpr std::size_t count = 3;
 };
 // What the Low Pass Gate moves (CLF-16).
 struct GateMode {
