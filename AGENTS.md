@@ -57,7 +57,7 @@ Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the
 - `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-26).
 - `tests/test_plugins/`: test-only CLAP and VST3 plugins (recorder instrument, recorder effect, latent effect, instrument with several outputs, crash-on-command), written against the CLAP headers and VST3 SDK and built only with the tests, plus the glue that loads them. A plugin writes what it receives to the file named by `EVENFLOW_TEST_PLUGIN_LOG`; the format is documented in `tests/test_plugins/common/recorder_log.hpp`. Plugin tests carry the tags `[test_plugins]` and `[TEST-5]`.
 - `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's pinned version and licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (the CTest `third-party.notices` fails if a submodule is missing there); wire it up in `cmake/ThirdParty.cmake`.
-- `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.
+- `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec. `docs/bug-reports/`: faults of other projects that we found, written up for them.
 
 ## Code conventions
 
