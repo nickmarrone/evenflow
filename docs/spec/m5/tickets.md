@@ -548,3 +548,17 @@ The scenarios as tests, the hardware and listening checks, the manual, and `PROD
 
 - [ ] No row of the coverage list says *Not built yet*
 - [ ] The user has played a set with a controller and the modular
+
+### T42
+
+**The Classic Filter**
+
+- *Issue:* [#648](https://github.com/nickmarrone/evenflow/issues/648)
+- *Requirements:* CLF-1 to CLF-20, PERF-27, TEST-32
+- *Blocked by:* nothing
+
+Added on 2027-01-01, and done before T41. In two pull requests: what all share with the first six characters, then the other four.
+
+- [ ] The regular filter sounds as before, to the bit
+- [ ] Each character meets its row and its rules, in tests without a window
+- [ ] The user has listened to each

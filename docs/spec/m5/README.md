@@ -19,6 +19,7 @@ Knobs and pads that play Evenflow, a cue output and a crossfader; tools for note
 | [Project and performance](09-project-and-performance.md) | PRJ-54 on, PERF-21 on |
 | [The window](10-window.md) | UI-158 on |
 | [Acceptance](11-acceptance.md) | TEST-26 on, scenarios 64 on |
+| [The Classic Filter](12-classic-filter.md), added on 2027-01-01 | CLF, PERF-27, TEST-32 |
 
 Beside them: the [open points](open-points.md), a [split into tickets](tickets.md) and the [coverage list](coverage.md).
 

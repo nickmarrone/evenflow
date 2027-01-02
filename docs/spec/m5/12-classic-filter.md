@@ -2,7 +2,7 @@
 
 An effect with ten filters after well-known analogue circuits, each with the settings that belong to it. It stands beside the [filter](../m2/06-effects.md#filter), which stays as it is: one is clean and does everything, the other has character.
 
-[What built-in effects share](../m2/06-effects.md#what-they-share) holds for it too: every setting but *Quality* is a Destination, it has *Mix*, states and presets, and its panel shows its curve. Its methods come from the published literature [below](#where-the-methods-come-from). Values marked *(proposed)* may still change once they can be heard.
+[What built-in effects share](../m2/06-effects.md#what-they-share) holds for it too: every setting but *Quality* is a Destination, it has *Mix*, states and presets, and its panel shows its curve. Its methods come from the published literature [below](#where-the-methods-come-from). The user settled its names and what it has on 2027-01-01. Values marked *(proposed)* may still change once they can be heard.
 
 ## What all ten share
 
@@ -13,7 +13,7 @@ An effect with ten filters after well-known analogue circuits, each with the set
 - **CLF-5** *Bass Compensation*: 0–100 %, default 0, for the characters that lose bass as resonance rises. At 0 % they lose it as the originals do. At 100 % the level far below the frequency stays within 1 dB of that at resonance 0. The originals had no such control.
 - **CLF-6** The characters are matched in loudness by a fixed gain for each: with pink noise at −18 dBFS, *Frequency* at 1 kHz, resonance and drive at 0, all low passes that have a *Frequency* are within 1 dB of each other *(proposed)*. Nothing makes up for a resonance that is turned up but *Bass Compensation*.
 - **CLF-7** With a sound too quiet to saturate, the response is within 1 dB of the published circuit's, from 20 Hz to 16 kHz, for frequencies up to 10 kHz *(proposed)*.
-- **CLF-8** It runs at a multiple of the sample rate set by *Quality*, and has the latency that goes with it, as the saturator has ([FX-9](../m5/04-effects.md)). What aliases is at least 80 dB below a 997 Hz tone at 0 dBFS with 12 dB of drive at the default, and 60 dB for *Howl*, *Raw* and *Grit* *(proposed)*.
+- **CLF-8** It runs at a multiple of the sample rate set by *Quality*, and has the latency that goes with it, as the saturator has ([FX-9](04-effects.md)). What aliases is at least 80 dB below a 997 Hz tone at 0 dBFS with 12 dB of drive at the default, and 60 dB for *Howl*, *Raw* and *Grit* *(proposed)*.
 - **CLF-9** No character becomes unstable or puts out a number that is none, whatever is modulated and however fast. The two sides are independent. Two renders of the same Project are the same: nothing drifts or hums by chance.
 - **CLF-10** It has no envelope or LFO of its own: Modulators do that for any Device.
 
@@ -52,11 +52,9 @@ Slopes are in dB per octave.
 
 It is built in two parts: the first six characters of the table with all that they share, then the other four.
 
-## Open points
+## Open point
 
-1. **The names** *Twin*, *Sweep*, *Smooth Ladder*, *Four Stage*, *Howl*, *Raw* and *Grit*. They say what one sees or hears, and none is another maker's. *Recommended:* as they are.
-2. **Resonance for the *Low Pass Gate*.** Some later versions of the circuit have it; the first did not. *Recommended:* leave it out.
-3. **The milestone.** This file puts the effect in [milestone 6](../roadmap.md), before 1.0. *Recommended:* there, as it touches nothing else.
+- **Resonance for the *Low Pass Gate*.** Some later versions of the circuit have it; the first did not. *Recommended:* leave it out.
 
 ## Where the methods come from
 
