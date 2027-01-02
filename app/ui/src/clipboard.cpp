@@ -167,17 +167,17 @@ void Clipboard::for_each_media_file(
     if (held_ == nullptr) {
         return;
     }
+    const auto add = [&visit](const std::filesystem::path& file, const auto&, engine::MediaUse) {
+        visit(file);
+    };
     if (const auto* const clips = std::get_if<CopiedClips>(&held_->what)) {
         for (const CopiedClips::Row& row : clips->rows) {
             for (const engine::TimelineClip& clip : row.clips) {
-                if (clip.clip.audio()) {
-                    visit(clip.clip.audio()->file);
-                }
+                engine::for_each_media_file_of(clip.clip, add);
             }
         }
     }
-    engine::for_each_audio_clip(held_->from.tracks(),
-                                [&visit](const engine::AudioClip& clip) { visit(clip.file); });
+    engine::for_each_media_file(held_->from.tracks(), add);
 }
 
 } // namespace evenflow::app

@@ -4295,9 +4295,10 @@ std::size_t Project::collect_media()
 
 void Project::read_from_own_files()
 {
-    for_each_audio_clip(tracks_, [this](const AudioClip& clip) {
-        if (clip.audio) {
-            read_from(*clip.audio, folder_ / clip.file);
+    for_each_media_file(tracks_, [this](const std::filesystem::path& file, const auto& sound,
+                                        MediaUse) {
+        if (sound) {
+            read_from(*sound, folder_ / file);
         }
     });
 }
@@ -6228,6 +6229,14 @@ bool Project::let_go_of_unreadable()
         clip.overview.reset();
         clip.found_transients.reset();
         any = true;
+    });
+    // What was rendered of a frozen track is made again (FRZ-9).
+    for_each_media_file(tracks_, [&any](const std::filesystem::path&, auto& sound, MediaUse use) {
+        if (use == MediaUse::rendered && sound && sound->disk() != nullptr
+            && sound->disk()->source()->given_up()) {
+            sound.reset();
+            any = true;
+        }
     });
     return any;
 }

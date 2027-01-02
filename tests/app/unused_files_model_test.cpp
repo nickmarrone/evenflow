@@ -114,6 +114,30 @@ TEST_CASE("A file is offered once nothing uses it, neither Undo nor a take nor w
     CHECK(rig.offered().empty());
 }
 
+TEST_CASE("What is copied from a frozen track keeps the file that was rendered of it", "[app][PRJ-51][FRZ-9]")
+{
+    Rig rig;
+    Project& project = rig.bench.project();
+    const ClipId placed = rig.clip("kick.wav", 0);
+    const std::filesystem::path file = rig.folder() / "media" / "frozen" / "kick 1.wav";
+    std::filesystem::create_directories(file.parent_path());
+    write_file(file, float_wav_file(48'000, {std::vector<float>(1'000, 0.25F)}));
+    ClipId in_slot{};
+    REQUIRE(rig.bench.session->editor().edit("Freeze", [&] {
+        in_slot = project.put_in_slot(rig.bench.song, 0, project.as_on_timeline(placed));
+        project.freeze(rig.bench.song, {{.file = file, .in_slot = in_slot, .length = beat}});
+    }).empty());
+    const auto track = static_cast<std::size_t>(
+        std::ranges::find(project.tracks(), rig.bench.song, &Track::id) - project.tracks().begin());
+    Clipboard& clipboard = rig.models.opened()->clipboard;
+    clipboard.copy_clips(rig.bench.session->grid().copied(track, 0));
+    std::vector<std::filesystem::path> kept;
+    clipboard.for_each_media_file(
+        [&kept](const std::filesystem::path& each) { kept.push_back(each); });
+    CHECK(std::ranges::count(kept, std::filesystem::path("media/frozen/kick 1.wav")) > 0);
+    CHECK(std::ranges::count(kept, std::filesystem::path("media/kick.wav")) > 0);
+}
+
 TEST_CASE("The saved document and the recovery copy keep their files", "[app][PRJ-51]")
 {
     Rig rig;
