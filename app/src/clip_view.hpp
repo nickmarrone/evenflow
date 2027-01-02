@@ -4,6 +4,7 @@
 #include "choice_box.hpp"
 #include "clip_curves.hpp"
 #include "control_cell.hpp"
+#include "groove_list.hpp"
 #include "named_row.hpp"
 #include "next_action_editor.hpp"
 #include "note_editor_view.hpp"
@@ -198,6 +199,8 @@ private:
     void add_list(ChoiceBox& list, const juce::String& title, const juce::String& tooltip,
                   const juce::StringArray& items,
                   std::function<std::string(const ClipModel::Target&, std::size_t)> choose);
+    // Which grid the groove of this clip is taken against.
+    void ask_groove_grid();
     void add_cell(ControlCell& cell, const juce::String& title, const juce::String& tooltip,
                   std::function<std::string(const ClipModel::Target&, double, Gesture)> set);
     void show_text(TextField& field, const std::string& text);
@@ -258,6 +261,12 @@ private:
     NamedRow cut_at_row_{"Cut at", cut_at_};
     TextField slice_length_{"Length"};
     juce::ToggleButton fill_{"Fill"};
+    // And what moves them (GRV-6).
+    GrooveList groove_;
+    ControlCell groove_timing_;
+    ControlCell groove_first_;
+    ControlCell groove_random_;
+    juce::TextButton write_groove_{"Write groove"};
     juce::TextButton halve_{"/2"};
     juce::TextButton double_{"x2"};
     juce::TextButton fit_{"Fit to bars"};
@@ -297,6 +306,7 @@ private:
     // How Quantize is set stays so from clip to clip.
     juce::TextButton quantize_{"Quantize"};
     ChoiceBox quantize_step_;
+    juce::TextButton take_groove_{"Groove from this..."};
     TypingLabel quantize_strength_;
     double strength_ = 1.0;
     ControlCell sensitivity_{"Sensitivity", ClipModel::sensitivity_control()};

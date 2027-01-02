@@ -60,11 +60,11 @@ A groove moves notes a little off the grid, and makes some louder than others. C
 
 - **Timing** and **Velocity** say how strongly it works. **Quantize first** straightens the notes before, and **Random** loosens them.
 - The notes stay where they are, and outlines show where you hear them. **Write groove** moves them there for good.
-- **From this clip...** makes a groove of a clip that feels right, from its notes or from the hits in an audio clip.
+- **From this clip...** makes a groove of the notes of a clip that feels right.
 - **Groove amount** works on the timing of the whole Project. It can be mapped and automated as any other control.
 - **Remove one...** takes away a groove of your own, as does a right-click on it in the browser. Clips that play with it then play without, and Evenflow first says how many they are.
 
-An audio clip follows a groove while it plays if its Stretch mode is *Slices*. In the other modes, use **Write groove**.
+An audio clip follows a groove while it plays if its Stretch mode is *Slices*. **Groove** is then among its settings, with the same amounts, and **Write groove** puts Anchors where you hear its slices. **Groove from this...**, over the waveform, or in *Slices* under the groove's settings, makes a groove from the hits of any audio clip.
 
 ## Length and loop
 

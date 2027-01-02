@@ -3,6 +3,7 @@
 
 #include "choice_box.hpp"
 #include "control_cell.hpp"
+#include "groove_list.hpp"
 #include "named_row.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
@@ -95,7 +96,7 @@ private:
     juce::TextButton step_up_{"Step up"};
     juce::TextButton step_down_{"Step down"};
 
-    ChoiceBox groove_;
+    GrooveList groove_;
     ControlCell timing_;
     ControlCell groove_velocity_;
     ControlCell first_;
@@ -105,7 +106,6 @@ private:
     juce::Label amount_now_; // while something moves it
     juce::TextButton take_{"From this clip..."};
     juce::TextButton remove_{"Remove one..."};
-    std::vector<GroovesModel::Choice> grooves_; // that the list has
 
     ChoiceBox to_;
     NamedRow to_row_{"To", to_};

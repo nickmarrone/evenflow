@@ -47,8 +47,8 @@ ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,
                              ChainModel::PortsSource ports)
     : session(of), engine(with), catalog(plugins),
       chain(session, engine, catalog, std::move(ports)), editors(session, engine.plugins()),
-      presets(session, engine, chain, settings_folder), clips(session), relink(session),
-      grooves(session, engine), notes(session, engine, grooves), tunings(session, engine, settings_folder / "Tunings"),
+      presets(session, engine, chain, settings_folder), grooves(session, engine),
+      clips(session, grooves), relink(session), notes(session, engine, grooves), tunings(session, engine, settings_folder / "Tunings"),
       tempo_sync(session, engine)
 {
     grooves.set_folder(settings_folder / "Grooves");
