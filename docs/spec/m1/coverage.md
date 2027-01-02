@@ -228,7 +228,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | PRJ-21 | `app/project_session_test.cpp`, `app/unsaved_changes_guard_test.cpp`, `engine/autosave_test.cpp` |
 | PRJ-22 | `app/plugin_crash_test.cpp`, `app/plugin_state_session_test.cpp`, `app/project_session_test.cpp` |
 | PRJ-30 | `app/project_editor_test.cpp`, `app/undo_history_test.cpp`, `app/undo_test.cpp`, `engine/project_contents_test.cpp` |
-| PRJ-31 | `app/history_model_test.cpp`, `app/undo_test.cpp`, `engine/project_snapshot_test.cpp` |
+| PRJ-31 | `app/history_model_test.cpp`, `app/undo_test.cpp`, `engine/project_snapshot_test.cpp`, `engine/project_contents_test.cpp` |
 | PRJ-32 | `app/history_model_test.cpp`, `app/undo_history_test.cpp` |
 
 ## [Modulation and the LFO](09-modulation.md)

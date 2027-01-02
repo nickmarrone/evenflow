@@ -6619,12 +6619,18 @@ std::size_t bytes_of(const ProjectContents& contents, const ProjectContents& oth
         return ((all.capacity() * sizeof(all.front())) + ...);
     };
     std::size_t bytes = of_all(scenes, modulators, amounts, controller_mappings, pad_mappings,
-                               notes_cables, lanes)
+                               notes_cables, lanes, grooves, places)
                         + tempo_map.tempos().size() * sizeof(TempoChange)
                         + tempo_map.signatures().size() * sizeof(SignatureChange)
                         + bytes_of(main) - sizeof(Track); // in the contents themselves
     for (const Scene& scene : scenes) {
         bytes += bytes_of(scene.name);
+    }
+    for (const Groove& groove : grooves) {
+        bytes += bytes_of(groove.name) + groove.steps.capacity() * sizeof(Groove::Step);
+    }
+    for (const Place& place : places) {
+        bytes += bytes_of(place.name);
     }
     for (const AutomationLane& lane : lanes) {
         if (std::ranges::find(other.lanes, lane.shared_points(), &AutomationLane::shared_points)
@@ -6642,9 +6648,6 @@ std::size_t bytes_of(const ProjectContents& contents, const ProjectContents& oth
     (void)scale;
     (void)next_actions;
     (void)next_id;
-    // Not counted:
-    (void)grooves;
-    (void)places;
     return bytes;
 }
 

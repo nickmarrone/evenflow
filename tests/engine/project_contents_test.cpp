@@ -130,3 +130,25 @@ TEST_CASE("Each field of the document is undone, told apart and saved", "[engine
     CHECK(song.project.snapshot() == after);
     CHECK(project_document(song.project) == changed);
 }
+
+TEST_CASE("The memory of an undo step counts all that it holds", "[engine][PRJ-31]")
+{
+    Song song;
+    const ProjectSnapshot before = song.project.snapshot();
+    const std::size_t outline = song.project.snapshot(&before).bytes_beyond(before);
+    const std::size_t many = 1'000;
+    std::size_t least = 0;
+    SECTION("grooves")
+    {
+        (void)song.project.add_groove({.name = "Long", .steps = std::vector<Groove::Step>(many)});
+        least = many * sizeof(Groove::Step);
+    }
+    SECTION("places")
+    {
+        for (std::size_t n = 0; n < many; ++n) {
+            (void)song.project.add_place(static_cast<Tick>(n) * ticks_per_quarter_note, "Place");
+        }
+        least = many * sizeof(Place);
+    }
+    CHECK(song.project.snapshot(&before).bytes_beyond(before) >= outline + least);
+}
