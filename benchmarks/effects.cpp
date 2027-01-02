@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -50,7 +51,7 @@ engine::EffectDevice working_compressor()
 namespace {
 
 struct Case {
-    const char* name;
+    std::string_view name;
     engine::EffectDevice device;
     double target; // % of one core
 };
@@ -134,6 +135,24 @@ Result later_effects(const Options& options, JobProgress& progress)
     auto distortion = EffectDevice::of(EffectKind::distortion);
     distortion.values[engine::DistortionSetting::quality] = engine::EffectQuality::eight_times;
     add("distortion at eight times the rate", distortion, 4.0);
+    return cost_of_each(cases, options, progress);
+}
+
+// PERF-27: each character at its default settings.
+Result classic_filter(const Options& options, JobProgress& progress)
+{
+    using Setting = engine::ClassicFilterSetting;
+    const auto& characters = engine::effect_type(engine::EffectKind::classic_filter)
+                                 .settings[Setting::character]
+                                 .choices;
+    std::vector<Case> cases;
+    for (std::size_t character = 0; character < characters.size(); ++character) {
+        Case& made = cases.emplace_back();
+        made.name = characters[character].name;
+        made.device = engine::EffectDevice::of(engine::EffectKind::classic_filter);
+        made.device.values[Setting::character] = static_cast<double>(character);
+        made.target = 3.0;
+    }
     return cost_of_each(cases, options, progress);
 }
 

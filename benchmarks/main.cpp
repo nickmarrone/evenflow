@@ -55,6 +55,7 @@ constexpr Benchmark benchmarks[] = {
     {"expressive-notes", "PERF-23", expressive_notes},
     {"freezing", "PERF-24", freezing},
     {"browser-list", "PERF-25", browser_list},
+    {"classic-filter", "PERF-27", classic_filter},
 };
 
 int usage(std::ostream& out)
