@@ -56,7 +56,7 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 ## Level and shape
 
 - **TOOL-8** *Attenuverter*: a mixer that can turn over what goes into it, of 1 to 8 channels, 4 to begin with *(proposed)*. Each channel has an input, a *level* with an input for CV, an output, and a switch: *+* only mixes, with a level from 0 to 100 %, and *±* also turns over, from −100 to +100 %. A new channel is at *+* and 100 % *(proposed)*. The mix has an *offset* from −10 to +10 V *(proposed)*.
-- **TOOL-9** Beside the outputs of its channels, the Attenuverter has an output *Mix*, as the VCA does: the sum of the channels. One whose own output is patched is not in it, so that it can be used by itself *(proposed)*. The list of modules also offers an *Inverter*, which is an Attenuverter of one channel at −100 %.
+- **TOOL-9** Beside the outputs of its channels, the Attenuverter has an output *Mix*, as the VCA does: the sum of the channels. One whose own output is patched is not in it, so that it can be used by itself *(proposed)*.
 - **TOOL-37** *VCA*: 1 to 8 channels, 4 to begin with *(proposed)*, and *Mix* (TOOL-9). Each channel has an input, an output and a *level* that says how much gets through, from 0 to 100 %, with an input for CV. How far that opens the channel, or closes it, is the strength of its cable. *Response*, of each channel, is one of:
   - *Linear* (default): at half the level, half gets through;
   - *Exponential*: the level goes evenly in decibels over 60 dB, and to nothing at 0, so that it opens late and closes fast;

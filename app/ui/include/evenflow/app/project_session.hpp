@@ -10,6 +10,7 @@
 #include <evenflow/app/kept_model.hpp>
 #include <evenflow/app/slot_notes.hpp>
 #include <evenflow/app/slot_recorder.hpp>
+#include <evenflow/app/tap_tempo.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/media_copies.hpp>
 #include <evenflow/engine/autosave.hpp>
@@ -159,6 +160,9 @@ public:
     // The tempo (TR-4), which the Transport plays at once; the edits of one
     // drag, passed with its Gesture, are one undo step.
     void set_tempo(engine::Tempo tempo, Gesture gesture = {});
+    // A tap at so many seconds, of a clock that taps one after the other share (MAP-16): from
+    // the second one on it sets the tempo. Returns why it cannot.
+    std::string tap_tempo(double seconds);
     // The time signature (TR-5), handed to the engine. Throws
     // std::invalid_argument, changing nothing, unless it is valid.
     void set_time_signature(engine::TimeSignature signature);
@@ -353,6 +357,7 @@ private:
     std::uint64_t generation_ = 0;
     std::optional<engine::PluginParameterDestination> touched_;
     std::uint64_t touches_ = 0;
+    TapTempo taps_;
     Clock clock_;
     // The document as last saved or opened, which changes are measured from.
     std::string saved_document_;

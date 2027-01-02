@@ -54,6 +54,7 @@ public:
     struct Run {
         CommandId command{};
         bool down = true;
+        double seconds = 0.0; // of its press (ControlPress)
         friend bool operator==(const Run&, const Run&) = default;
     };
     [[nodiscard]] std::vector<Run> runs(std::span<const engine::ControlPress> presses,

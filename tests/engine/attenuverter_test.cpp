@@ -34,7 +34,7 @@ TEST_CASE("An Attenuverter turns down, turns over and moves what comes in",
         double mix;
     };
     constexpr std::array<Row, 9> table{{{3.0, 1.0, 0.0, 3.0, 3.0},
-                                        {3.0, -1.0, 0.0, -3.0, -3.0}, // an Inverter
+                                        {3.0, -1.0, 0.0, -3.0, -3.0}, // turned over
                                         {3.0, 0.5, 0.0, 1.5, 1.5},
                                         {-4.0, -0.25, 0.0, 1.0, 1.0},
                                         {3.0, 0.0, 0.0, 0.0, 0.0},

@@ -17,7 +17,8 @@ OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& en
                  [&chain](const std::optional<std::string>& output) {
                      return chain.cv_span_volts(output);
                  }),
-      controllers(session, engine, modulation), lanes(session, engine, modulation), curves(session, lanes),
+      switches(session, engine, chain),
+      controllers(session, engine, modulation, switches), lanes(session, engine, modulation), curves(session, lanes),
       perform(session, engine, mixer, chain, modulation), timeline(session.editor(), engine, grid),
       timeline_editor(session.editor(), grid, timeline),
       takes(session.editor(), engine, grid, timeline, timeline_editor),

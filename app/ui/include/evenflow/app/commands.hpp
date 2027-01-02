@@ -25,6 +25,7 @@ enum CommandId : int {
     to_end_command,
     loop_command,
     loop_selection_command,
+    tap_command,
     back_command,
     release_command,
     lanes_command,

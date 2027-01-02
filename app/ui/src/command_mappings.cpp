@@ -105,7 +105,7 @@ CommandMappings::runs(std::span<const engine::ControlPress> presses,
     std::vector<Run> all;
     for (const engine::ControlPress& press : presses) {
         const auto found = std::ranges::find(entries_, press.trigger, &Entry::id);
-        if (found == entries_.end()) {
+        if (press.mapping || found == entries_.end()) { // the Project's own, or gone
             continue;
         }
         const CommandId command = found->mapping.command;
@@ -113,16 +113,16 @@ CommandMappings::runs(std::span<const engine::ControlPress> presses,
             continue; // it has
         }
         if (command == launch_command) { // a clip can sound for as long as it is held
-            all.push_back({command, press.down});
+            all.push_back({command, press.down, press.seconds});
         } else if (!found->mapping.follows) {
             if (press.down) {
-                all.push_back({command});
+                all.push_back({.command = command, .seconds = press.seconds});
             }
         } else {
             // What was asked for before in these presses counts as done.
             const bool turned = std::ranges::count(all, command, &Run::command) % 2 != 0;
             if ((is_on(command) != turned) != press.down) {
-                all.push_back({command});
+                all.push_back({.command = command, .seconds = press.seconds});
             }
         }
     }

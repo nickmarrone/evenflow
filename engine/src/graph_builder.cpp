@@ -131,14 +131,23 @@ void GraphBuilder::add_ports()
         graph_.midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }
-    for (const ControlTrigger& trigger : device_.triggers) {
+    const auto add_button = [this](TriggerNode node) {
         const auto port =
-            std::ranges::find(device_.midi_inputs, trigger.port, &MidiInputPort::name);
+            std::ranges::find(device_.midi_inputs, node.trigger.port, &MidiInputPort::name);
         if (port != device_.midi_inputs.end() && port->remote) {
-            graph_.controllers_.add(TriggerNode{
-                .trigger = trigger,
-                .port = static_cast<std::size_t>(port - device_.midi_inputs.begin())});
+            node.port = static_cast<std::size_t>(port - device_.midi_inputs.begin());
+            graph_.controllers_.add(std::move(node));
         }
+    };
+    for (const ControlTrigger& trigger : device_.triggers) {
+        add_button({.trigger = trigger});
+    }
+    for (const SwitchMapping& mapping : project_.switch_mappings()) {
+        add_button({.trigger = {.port = mapping.port,
+                                .control = mapping.control,
+                                .follows = mapping.follows},
+                    .mapping = mapping.id,
+                    .passes_on = mapping.passes_on});
     }
     add_pads();
     for (std::size_t n = 0; n < device_.hardware_outputs.size(); ++n) {

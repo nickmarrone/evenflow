@@ -1292,9 +1292,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     const evenflow::test::TempFolder folder;
     Project project(folder.path(), 0);
     const ModulatorId lfo = project.add_lfo();
-    const ModulatorId inverter = project.add_attenuverter({}, true);
+    (void)project.add_attenuverter();
     const ModulatorId id = project.add_attenuverter();
-    CHECK(project.modulator(inverter).attenuverter()->channels.front().level == -1.0);
     CHECK(project.modulator(id).name == "Project ATT 2");
     CHECK(project.tag_of(ModuleOutput(id)) == "A2");
 

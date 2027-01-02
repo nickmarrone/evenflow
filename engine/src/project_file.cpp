@@ -821,6 +821,13 @@ void add_control(Value& entry, const ControlMessages& control)
         entry.add("channel", Value::integer(*control.channel));
     }
 }
+constexpr std::array<std::pair<SwitchTarget::Kind, std::string_view>, 5> switch_words{{
+    {SwitchTarget::Kind::solo, "solo"},
+    {SwitchTarget::Kind::arm, "arm"},
+    {SwitchTarget::Kind::cue, "cue"},
+    {SwitchTarget::Kind::stop, "stop"},
+    {SwitchTarget::Kind::device, "device"},
+}};
 constexpr std::array<std::pair<PickUpMode, std::string_view>, 3> pick_up_words{{
     {PickUpMode::wait, "wait"},
     {PickUpMode::jump, "jump"},
@@ -2104,6 +2111,12 @@ struct ProjectFileAccess {
         if (root.find("pad_mappings") != nullptr) {
             for (const Value& mapping : array(root, "pad_mappings")) {
                 project.contents_.pad_mappings.push_back(read_pad_mapping(mapping, project, ids));
+            }
+        }
+        if (root.find("switch_mappings") != nullptr) {
+            for (const Value& mapping : array(root, "switch_mappings")) {
+                project.contents_.switch_mappings.push_back(
+                    read_switch_mapping(mapping, project, ids));
             }
         }
         if (root.find("notes_cables") != nullptr) {
@@ -3467,6 +3480,35 @@ private:
         return mapping;
     }
 
+    static SwitchMapping read_switch_mapping(const Value& value, const Project& project, Ids& ids)
+    {
+        SwitchMapping mapping;
+        mapping.id = SwitchMappingId{ids.take(value)};
+        mapping.port = text(value, "port");
+        mapping.control = read_control(value);
+        const std::string word = text(value, "switch");
+        const auto kind = std::ranges::find(switch_words, word,
+                                            &std::pair<SwitchTarget::Kind, std::string_view>::second);
+        if (kind == switch_words.end()) {
+            invalid(member(value, "switch"), "there is no such switch");
+        }
+        mapping.target.kind = kind->first;
+        if (mapping.target.kind == SwitchTarget::Kind::device) {
+            mapping.target.device = DeviceId{whole_number(value, "device")};
+        } else {
+            mapping.target.track = TrackId{whole_number(value, "track")};
+        }
+        mapping.follows = value.find("follows") != nullptr && boolean(value, "follows");
+        mapping.passes_on = value.find("passes_on") != nullptr && boolean(value, "passes_on");
+        mapping.answers = value.find("answers") == nullptr || boolean(value, "answers");
+        try {
+            project.check(mapping);
+        } catch (const std::logic_error& refused) {
+            invalid(value, refused.what());
+        }
+        return mapping;
+    }
+
     static ControllerMapping read_controller_mapping(const Value& value, const Project& project,
                                                      Ids& ids)
     {
@@ -4134,6 +4176,31 @@ std::string project_document(const Project& project)
             }
             entry.add("across", Value::integer(static_cast<std::uint64_t>(mapping.across)));
             entry.add("down", Value::integer(static_cast<std::uint64_t>(mapping.down)));
+            if (mapping.passes_on) {
+                entry.add("passes_on", Value::boolean(true));
+            }
+            if (!mapping.answers) {
+                entry.add("answers", Value::boolean(false));
+            }
+        }
+    }
+    // The buttons that switch tracks and Devices, one to a line.
+    if (!project.switch_mappings().empty()) {
+        Value& mappings = root.add("switch_mappings", Value::array());
+        for (const SwitchMapping& mapping : project.switch_mappings()) {
+            Value& entry = mappings.push(Value::object(true));
+            entry.add("id", id_value(mapping.id));
+            entry.add("port", Value::string(mapping.port));
+            add_control(entry, mapping.control);
+            entry.add("switch", Value::string(word_of(switch_words, mapping.target.kind)));
+            if (mapping.target.kind == SwitchTarget::Kind::device) {
+                entry.add("device", id_value(mapping.target.device));
+            } else {
+                entry.add("track", id_value(mapping.target.track));
+            }
+            if (mapping.follows) {
+                entry.add("follows", Value::boolean(true));
+            }
             if (mapping.passes_on) {
                 entry.add("passes_on", Value::boolean(true));
             }

@@ -34,12 +34,12 @@ std::size_t field_count()
 {
     const ProjectContents contents;
     const auto& [scenes, main, modulators, amounts, controller_mappings, pad_mappings,
-                 notes_cables, lanes, tempo_map, loop_range, crossfader, grooves, groove_amount,
+                 switch_mappings, notes_cables, lanes, tempo_map, loop_range, crossfader, grooves, groove_amount,
                  tuning, places, launch_quantization, cv_limit, scale, next_actions, next_id] =
         contents;
     return std::tuple_size_v<decltype(std::tie(
-        scenes, main, modulators, amounts, controller_mappings, pad_mappings, notes_cables, lanes,
-        tempo_map, loop_range, crossfader, grooves, groove_amount, tuning, places,
+        scenes, main, modulators, amounts, controller_mappings, pad_mappings, switch_mappings,
+        notes_cables, lanes, tempo_map, loop_range, crossfader, grooves, groove_amount, tuning, places,
         launch_quantization, cv_limit, scale, next_actions, next_id))>;
 }
 
@@ -67,6 +67,11 @@ const std::vector<Change>& changes()
              (void)song.project.add_controller_mapping(mapping);
          }},
         {"pad_mappings", [](Song& song) { (void)song.project.add_pad_mapping({.port = "Desk"}); }},
+        {"switch_mappings",
+         [](Song& song) {
+             (void)song.project.add_switch_mapping(
+                 {.port = "Desk", .target = {.track = song.track}});
+         }},
         {"notes_cables",
          [](Song& song) {
              const ModulatorId module = song.project.add_notes_to_cv(song.other);

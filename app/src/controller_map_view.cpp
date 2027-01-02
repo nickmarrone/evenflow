@@ -33,12 +33,13 @@ constexpr int from_at = 540;
 constexpr int to_at = 614;
 constexpr int mode_at = 688;
 constexpr int kept_at = 822;
-constexpr int now_at = 902;
-constexpr int least_width = 1080;
+constexpr int passes_at = 902;
+constexpr int now_at = 982;
+constexpr int least_width = 1160;
 constexpr std::array columns{
     std::pair{control_at, "Control"}, std::pair{port_at, "Port"},     std::pair{moves_at, "Moves"},
     std::pair{from_at, "From"},       std::pair{to_at, "to"},         std::pair{mode_at, "Mode"},
-    std::pair{kept_at, "Kept in"},    std::pair{now_at, "Now"}};
+    std::pair{kept_at, "Kept in"},    std::pair{passes_at, "Also plays"}, std::pair{now_at, "Now"}};
 
 } // namespace
 
@@ -88,6 +89,10 @@ public:
             }
         };
         addAndMakeVisible(mode_);
+        passes_.setTooltip("Its messages reach the tracks as well");
+        passes_.onClick = [this] { done_(model_.set_passes_on(id_, passes_.getToggleState())); };
+        keep_focus_away(passes_);
+        addChildComponent(passes_);
         remove_.setTooltip("Removes this mapping");
         remove_.onClick = [this] { done_(model_.remove(id_)); };
         addAndMakeVisible(remove_);
@@ -125,6 +130,9 @@ public:
         mode_.setTitle(name + " mode");
         mode_.setVisible(modes_.size() > 1);
         (void)mode_.offer(names, chosen);
+        passes_.setTitle(name + " also plays");
+        passes_.setVisible(row.passes_on.has_value());
+        passes_.setToggleState(row.passes_on.value_or(false), juce::dontSendNotification);
         remove_.setTitle("Remove " + name);
     }
 
@@ -139,7 +147,8 @@ public:
         place(from_, from_at, to_at);
         place(to_, to_at, mode_at);
         place(mode_, mode_at, kept_at);
-        place(kept_, kept_at, now_at);
+        place(kept_, kept_at, passes_at);
+        place(passes_, passes_at, now_at);
         place(now_, now_at, getWidth() - 34);
         remove_.setBounds(getWidth() - 34, 2, 26, row_height - 5);
     }
@@ -170,6 +179,7 @@ private:
     juce::TextEditor from_;
     juce::TextEditor to_;
     ChoiceBox mode_;
+    juce::ToggleButton passes_;
     RemoveButton remove_;
 };
 
@@ -270,9 +280,27 @@ ControllerMapView::ControllerMapView(ControllerMapModel& model)
         }
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&command_));
     };
+    switch_.setTooltip("Maps a button to a switch of a track or a Device, such as Solo");
+    switch_.onClick = [this] {
+        juce::PopupMenu menu;
+        for (const ControllerSwitches::Owner& owner : model_.switches()) {
+            juce::PopupMenu of;
+            for (const ControllerSwitches::Switch& each : owner.switches) {
+                of.addItem(utf8(each.name),
+                           [self = juce::Component::SafePointer<ControllerMapView>(this),
+                            target = each.target] {
+                               if (self != nullptr) {
+                                   self->say(self->model_.pick(target));
+                               }
+                           });
+            }
+            menu.addSubMenu(utf8(owner.name), of);
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&switch_));
+    };
     done_.setTooltip("Ends mapping (Esc)");
     done_.onClick = [this] { model_.end(); };
-    for (juce::TextButton* const button : {&block_, &command_, &done_}) {
+    for (juce::TextButton* const button : {&block_, &switch_, &command_, &done_}) {
         keep_focus_away(*button);
         addAndMakeVisible(button);
     }
@@ -342,6 +370,8 @@ void ControllerMapView::resized()
     done_.setBounds(help.removeFromBottom(24));
     help.removeFromBottom(gap);
     command_.setBounds(help.removeFromBottom(24));
+    help.removeFromBottom(gap);
+    switch_.setBounds(help.removeFromBottom(24));
     help.removeFromBottom(gap);
     block_.setBounds(help.removeFromBottom(24));
     prompt_.setBounds(help.removeFromTop(56));

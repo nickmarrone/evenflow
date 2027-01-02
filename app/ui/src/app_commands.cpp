@@ -115,6 +115,7 @@ bool AppCommands::can(CommandId id) const
     case to_start_command:
     case to_end_command:
     case loop_command:
+    case tap_command:
     case add_place_command:
     case next_place_command:
     case previous_place_command: return shown;

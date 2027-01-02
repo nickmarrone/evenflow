@@ -272,6 +272,85 @@ TEST_CASE("Mappings of pads are saved, undone, and go with what they launch",
     CHECK(project.pad_mappings().empty());
 }
 
+TEST_CASE("Mappings of switches are saved, undone, and go with what they switch",
+          "[engine][MAP-15][MAP-4][MAP-11][PRJ-3]")
+{
+    using Kind = SwitchTarget::Kind;
+    Rig rig;
+    Project& project = rig.project;
+    const TrackId back = project.add_return("Return");
+    const DeviceId effect = project.add_device(rig.second, EffectDevice{});
+    const DeviceId gate = project.add_device(rig.notes, PitchGateDevice{}); // has no switch
+    const ControlMessages button{.number = 20};
+    const auto add = [&](SwitchTarget target) {
+        return project.add_switch_mapping({.port = "Pads", .control = button, .target = target});
+    };
+    const SwitchMappingId solo = add({.kind = Kind::solo, .track = rig.first});
+    (void)add({.kind = Kind::arm, .track = rig.first});
+    (void)add({.kind = Kind::cue, .track = back});
+    (void)add({.kind = Kind::stop, .track = rig.second});
+    (void)add({.kind = Kind::device, .device = effect});
+    CHECK_THROWS_AS(add({.kind = Kind::device, .device = gate}), std::out_of_range);
+    CHECK_THROWS_AS(add({.kind = Kind::arm, .track = back}), std::out_of_range);
+    CHECK_THROWS_AS(add({.kind = Kind::stop, .track = back}), std::out_of_range);
+    CHECK_THROWS_AS(add({.kind = Kind::device, .device = DeviceId{99'999}}), std::out_of_range);
+    CHECK_THROWS_AS(
+        project.add_switch_mapping({.port = "", .control = button, .target = {.track = rig.first}}),
+        std::invalid_argument); // no port
+    CHECK_THROWS_AS(project.add_switch_mapping({.port = "Pads",
+                                                .control = button,
+                                                .target = {.kind = Kind::stop, .track = rig.first},
+                                                .follows = true}),
+                    std::invalid_argument);
+    SwitchMapping changed = project.switch_mappings()[0];
+    changed.follows = true;
+    changed.passes_on = true;
+    project.set_switch_mapping(changed);
+
+    const Project opened = read_project_document(project_document(project), rig.folder.path());
+    CHECK(opened.switch_mappings() == project.switch_mappings());
+    CHECK(opened.switch_mappings().size() == 5);
+
+    const ProjectSnapshot before = project.snapshot();
+    project.remove_device(rig.second, effect);
+    CHECK(project.switch_mappings().size() == 4);
+    project.remove_track(rig.first);
+    CHECK(project.switch_mappings().size() == 2);
+    project.restore(before);
+    CHECK(project.switch_mappings().size() == 5);
+    project.remove_switch_mapping(solo);
+    CHECK_THROWS_AS(project.remove_switch_mapping(solo), std::out_of_range);
+}
+
+TEST_CASE("A press of a mapped switch is told with its time, and passed on only if it is to be",
+          "[engine][MAP-15][MAP-2]")
+{
+    Rig rig;
+    rig.project.set_track_midi_input(
+        rig.notes, MidiInputSource{.port = "Pads", .monitor = InputMonitor::on});
+    const bool passes_on = GENERATE(false, true);
+    const SwitchMappingId id =
+        rig.project.add_switch_mapping({.port = "Pads",
+                                        .control = {.kind = ControlKind::note, .number = 50},
+                                        .target = {.track = rig.first},
+                                        .passes_on = passes_on});
+    rig.go();
+    const std::uint64_t at = rig.device.frames_run() + 100;
+    rig.device.send_midi(0, at, MidiMessage::note_on(0, 50, 100));
+    rig.device.send_midi(0, at + 48'000, MidiMessage::note_off(0, 50, 0));
+    rig.device.step(50'000);
+    const auto presses = rig.engine.controllers().take_presses();
+    REQUIRE(presses.size() == 2);
+    CHECK(presses[0].mapping == id);
+    CHECK(presses[0].down);
+    CHECK_FALSE(presses[1].down);
+    CHECK(presses[1].seconds - presses[0].seconds == Catch::Approx(1.0).margin(1e-6));
+    const auto& sent = rig.device.midi_events(0);
+    CHECK(std::ranges::any_of(sent, [](const auto& event) {
+              return event.message.is_note_on() && event.message.data1 == 50;
+          }) == passes_on);
+}
+
 TEST_CASE("A pad launches its clip on the boundary's sample", "[engine][GRID-80][GRID-31]")
 {
     Rig rig;

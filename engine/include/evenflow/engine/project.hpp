@@ -907,6 +907,7 @@ struct ProjectContents {
     std::vector<ModulationAmount> amounts{};
     std::vector<ControllerMapping> controller_mappings{};
     std::vector<PadMapping> pad_mappings{};
+    std::vector<SwitchMapping> switch_mappings{};
     std::vector<NotesCable> notes_cables{};
     std::vector<AutomationLane> lanes{};
     TempoMap tempo_map{};
@@ -1991,8 +1992,8 @@ public:
     // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
     // It drifts, synced, a 1/2 note a step (RND-2), and the transport starts it.
     ModulatorId add_random(ModulatorOwner owner = {});
-    // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
-    ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
+    // With one channel at 100 % (TOOL-9).
+    ModulatorId add_attenuverter(ModulatorOwner owner = {});
     // One of any kind, with these settings, as those above add theirs. On a MIDI Track, one that
     // notes start has a copy for each voice (VOX-1); Clip Modulation only goes on an Audio or
     // MIDI Track (CLM-1).
@@ -2133,6 +2134,20 @@ public:
     PadMappingId add_pad_mapping(PadMapping mapping);
     void set_pad_mapping(const PadMapping& mapping);
     void remove_pad_mapping(PadMappingId mapping);
+
+    // The buttons that switch tracks and Devices (MAP-15), in the order they were mapped.
+    [[nodiscard]] const std::vector<SwitchMapping>& switch_mappings() const noexcept
+    {
+        return contents_.switch_mappings;
+    }
+    // Whether it is in the Project and can be switched so: only an Audio or a MIDI Track is
+    // armed, a Return has nothing to stop, and Main none of these.
+    [[nodiscard]] bool has(const SwitchTarget& target) const noexcept;
+    // Adds it, with an id of its own. Throws std::out_of_range where has() is false, and
+    // std::invalid_argument for what refusal() says. It goes with its target (MAP-11).
+    SwitchMappingId add_switch_mapping(SwitchMapping mapping);
+    void set_switch_mapping(const SwitchMapping& mapping);
+    void remove_switch_mapping(SwitchMappingId mapping);
 
     // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
     // a module that says so.
@@ -2347,6 +2362,7 @@ private:
     // then those that moved these; and the Lanes whose Destination has gone.
     [[nodiscard]] ControllerMapping checked(ControllerMapping mapping) const;
     void check(const PadMapping& mapping) const;
+    void check(const SwitchMapping& mapping) const;
     // Before the tracks from `from` up to `end`, or the Scene, go: see add_pad_mapping().
     void leave_tracks(std::size_t from, std::size_t end);
     void leave_scene(std::size_t scene);

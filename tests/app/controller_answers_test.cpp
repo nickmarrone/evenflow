@@ -81,7 +81,8 @@ struct Desk {
     Messages told()
     {
         device.clear_midi_events();
-        answers.send(project, grid, commands, [this](CommandId) { return on; }, settings);
+        answers.send(project, grid, commands, [this](CommandId) { return on; },
+                     [this](const engine::SwitchTarget&) { return on; }, settings);
         run(0.02);
         Messages all;
         for (const auto& event : device.midi_events(1)) {
@@ -226,10 +227,28 @@ TEST_CASE("A button is told whether its switch is on, and an output of another n
     REQUIRE(desk.settings.set_choice(PortDirection::output, "Synth", {.remote = true}));
     desk.device.clear_midi_events();
     desk.answers.send(desk.project, desk.grid, desk.commands, [](CommandId) { return true; },
-                      desk.settings);
+                      [](const engine::SwitchTarget&) { return true; }, desk.settings);
     desk.run(0.02);
     REQUIRE(desk.device.midi_events(0).size() == 1);
     CHECK(desk.device.midi_events(0)[0].message == MidiMessage::control_change(0, 20, 127));
+}
+
+TEST_CASE("A button is told whether the switch of a track is on", "[app][MAP-13][MAP-15]")
+{
+    using Kind = engine::SwitchTarget::Kind;
+    Desk desk;
+    for (const auto& [kind, number] : {std::pair{Kind::solo, 30}, std::pair{Kind::stop, 31}}) {
+        desk.project.add_switch_mapping(
+            {.port = "Desk",
+             .control = {.kind = ControlKind::note, .number = static_cast<std::uint8_t>(number),
+                         .channel = 10},
+             .target = {.kind = kind, .track = desk.track}});
+    }
+    desk.engine.update(desk.project);
+    desk.run(0.1);
+    CHECK(desk.told() == Messages{Desk::pad(30, 0)}); // a track's stop is nothing that is on
+    desk.on = true;
+    CHECK(desk.told() == Messages{Desk::pad(30, 127)});
 }
 
 TEST_CASE("A control is told where it is in its own kind of message", "[engine][MAP-13]")

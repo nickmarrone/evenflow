@@ -229,6 +229,50 @@ TEST_CASE("Pads are mapped to a Slot, a Scene and a block of Slots", "[app][MAP-
     CHECK(rig.project.pad_mappings().size() == 2);
 }
 
+TEST_CASE("A button is mapped to a switch of a track, which can follow it and pass it on",
+          "[app][MAP-15][MAP-2][MAP-11]")
+{
+    using Kind = SwitchTarget::Kind;
+    Rig rig;
+    rig.map.start();
+    REQUIRE(rig.map.pick(SwitchTarget{.kind = Kind::solo, .track = rig.track}).empty());
+    CHECK(rig.press(40).empty());
+    REQUIRE(rig.project.switch_mappings().size() == 1);
+    CHECK(rig.project.switch_mappings()[0].control.kind == ControlKind::note);
+    CHECK_THAT(rig.map.moves_already(), ContainsSubstring("Solo"));
+
+    auto rows = rig.map.rows();
+    REQUIRE(rows.size() == 1);
+    CHECK_THAT(rows[0].moves, ContainsSubstring(": Solo"));
+    CHECK(rows[0].mode == Mode::press);
+    CHECK(rows[0].modes == std::vector{Mode::press, Mode::follow});
+    CHECK(rows[0].passes_on == false);
+    CHECK(rig.map.set_mode(rows[0].id, Mode::follow).empty());
+    CHECK(rig.map.set_passes_on(rows[0].id, true).empty());
+    CHECK(rig.project.switch_mappings()[0].follows);
+    CHECK(rig.project.switch_mappings()[0].passes_on);
+    REQUIRE(rig.session.undo());
+    CHECK_FALSE(rig.project.switch_mappings()[0].passes_on);
+
+    REQUIRE(rig.map.pick(SwitchTarget{.kind = Kind::stop, .track = rig.track}).empty());
+    CHECK(rig.press(41).empty());
+    rows = rig.map.rows();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].modes == std::vector{Mode::press});
+    CHECK(rig.map.remove(rows[0].id).empty());
+    CHECK(rig.project.switch_mappings().size() == 1);
+    CHECK_FALSE(rig.map.remove(rows[0].id).empty()); // it is gone
+    CHECK_FALSE(rig.map.pick(SwitchTarget{.track = TrackId{99'999}}).empty());
+
+    // A knob's messages too can go on to the tracks.
+    REQUIRE(rig.open.modulation.click(rig.volume).empty());
+    CHECK(rig.turn(21, 60).empty());
+    const auto all = rig.map.rows();
+    CHECK(all[0].passes_on == false);
+    CHECK(rig.map.set_passes_on(all[0].id, true).empty());
+    CHECK(rig.project.controller_mappings()[0].passes_on);
+}
+
 TEST_CASE("A button is mapped to a command, which the computer keeps", "[app][MAP-3][MAP-4]")
 {
     Rig rig;

@@ -27,6 +27,7 @@ std::uint8_t answer_for(GridModel::PadState state, const PadAnswers& answers)
 void ControllerAnswers::send(const engine::Project& project, const GridModel& grid,
                              const CommandMappings& commands,
                              const std::function<bool(CommandId)>& is_on,
+                             const std::function<bool(const engine::SwitchTarget&)>& is_switched,
                              const MidiPortSettings& settings)
 {
     const engine::DeviceConnections& device = engine_.connections();
@@ -77,6 +78,15 @@ void ControllerAnswers::send(const engine::Project& project, const GridModel& gr
             if (is_for(mapping.port) && find_command_of(mapping.command)->has_state) {
                 for (const engine::MidiMessage& message :
                      engine::messages_at(mapping.control, is_on(mapping.command) ? 1.0 : 0.0)) {
+                    add(message, false);
+                }
+            }
+        }
+        for (const engine::SwitchMapping& mapping : project.switch_mappings()) {
+            if (mapping.answers && is_for(mapping.port)
+                && mapping.target.kind != engine::SwitchTarget::Kind::stop) {
+                for (const engine::MidiMessage& message :
+                     engine::messages_at(mapping.control, is_switched(mapping.target) ? 1.0 : 0.0)) {
                     add(message, false);
                 }
             }

@@ -3,12 +3,14 @@
 // A MIDI controller for tests (TEST-26): test_controller <input port> <step>...
 // A JACK client that joins itself to the port and then does its steps: a message as three
 // numbers, such as 176,64,127, or a time to wait in milliseconds, such as 500ms. After the
-// last it stays, as a controller does, until the test kills it.
+// last it stays, as a controller does, until the test kills it. A step such as @/a/file has it
+// do the steps in that file, one to a line, and those that the test adds to it later.
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -46,6 +48,42 @@ void wait(int milliseconds)
     std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
 }
 
+void take(Controller& controller, const std::string& step)
+{
+    if (step.ends_with("ms")) {
+        wait(std::atoi(step.c_str()));
+        return;
+    }
+    std::istringstream numbers(step);
+    std::uint32_t message = 0;
+    std::string number;
+    for (unsigned shift = 0; shift < 24 && std::getline(numbers, number, ','); shift += 8) {
+        message |= (static_cast<std::uint32_t>(std::atoi(number.c_str())) & 0xFFU) << shift;
+    }
+    controller.next = message;
+    while (controller.next != 0) {
+        wait(2);
+    }
+}
+
+[[noreturn]] void follow(Controller& controller, const std::string& path)
+{
+    std::string rest; // of a line that is still being written
+    for (std::streamoff read = 0;;) {
+        std::ifstream file(path, std::ios::binary);
+        file.seekg(read);
+        for (char each = 0; file.get(each); ++read) {
+            if (each != '\n') {
+                rest += each;
+                continue;
+            }
+            take(controller, rest);
+            rest.clear();
+        }
+        wait(5);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -76,20 +114,10 @@ int main(int argc, char** argv)
     wait(200); // the server takes a moment until it carries the first message
     for (int n = 2; n < argc; ++n) {
         const std::string step = argv[n];
-        if (step.ends_with("ms")) {
-            wait(std::atoi(step.c_str()));
-            continue;
+        if (step.starts_with('@')) {
+            follow(controller, step.substr(1));
         }
-        std::istringstream numbers(step);
-        std::uint32_t message = 0;
-        std::string number;
-        for (unsigned shift = 0; shift < 24 && std::getline(numbers, number, ','); shift += 8) {
-            message |= (static_cast<std::uint32_t>(std::atoi(number.c_str())) & 0xFFU) << shift;
-        }
-        controller.next = message;
-        while (controller.next != 0) {
-            wait(2);
-        }
+        take(controller, step);
     }
     for (;;) {
         wait(1000);

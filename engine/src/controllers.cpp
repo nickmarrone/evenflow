@@ -145,11 +145,14 @@ void Controllers::apply(const TransportBlock& block, std::uint32_t frames, LiveM
         }
     }
     midi.take_out([&](const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME {
-        bool mapped = std::ranges::any_of(
-            triggers, [&event](const TriggerNode& node) noexcept EVENFLOW_REALTIME {
-                return node.port == event.port && node.trigger.pressed(event.message);
-            });
+        bool mapped = false;
         bool passes_on = false;
+        for (const TriggerNode& node : triggers) {
+            if (node.port == event.port && node.trigger.pressed(event.message)) {
+                mapped = true;
+                passes_on = passes_on || node.passes_on;
+            }
+        }
         for (const PadNode& node : tables.pads_) {
             if (node.port == event.port && node.mapping.hit(event.message)) {
                 mapped = true;
@@ -400,6 +403,11 @@ std::vector<PadPress> Controllers::take_pad_presses()
 Controllers::Presses Controllers::hear_buttons(const AudioBlock& block, bool runs) noexcept EVENFLOW_REALTIME
 {
     Presses heard;
+    struct Passes { // after the block
+        double& seconds;
+        double length;
+        ~Passes() { seconds += length; }
+    } const passes{seconds_, block.frames / rate_};
     RenderGraph* const current = graphs_.playing();
     if (current == nullptr) {
         return heard;
@@ -410,7 +418,10 @@ Controllers::Presses Controllers::hear_buttons(const AudioBlock& block, bool run
         }
         const ControlTrigger& trigger = node.trigger;
         const auto act = [&](bool down, std::uint32_t frame) noexcept EVENFLOW_REALTIME {
-            (void)presses_.try_push({.trigger = trigger.id, .down = down});
+            (void)presses_.try_push({.trigger = trigger.id,
+                                     .down = down,
+                                     .mapping = node.mapping,
+                                     .seconds = seconds_ + frame / rate_});
             if (trigger.does == ControlTrigger::Does::stop_all_sound && down) {
                 heard.silences = true;
             }

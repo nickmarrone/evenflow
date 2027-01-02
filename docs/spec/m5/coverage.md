@@ -9,7 +9,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | Requirement | Checked by |
 |---|---|
 | MAP-1 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp`, `app/midi_port_settings_test.cpp`; the switch in `ui/settings_window_test.cpp` |
-| MAP-2 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp` |
+| MAP-2 | `engine/controller_mapping_test.cpp`, `engine/controller_playback_test.cpp`, `engine/pad_mapping_test.cpp`, `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-3 | `app/controller_map_model_test.cpp`, `ui/controller_map_test.cpp` |
 | MAP-4 | `engine/controller_mapping_test.cpp`, `app/command_mappings_test.cpp`, `ui/recording_test.cpp` |
 | MAP-5 | `engine/controller_playback_test.cpp`, `app/perform_model_test.cpp` |
@@ -25,6 +25,8 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | GRID-82 | `engine/pad_mapping_test.cpp` |
 | MAP-13 | `app/controller_answers_test.cpp`, `app/midi_port_settings_test.cpp`, `app/midi_port_settings_model_test.cpp`, `ui/settings_window_test.cpp`, `app/app_commands_test.cpp` |
 | MAP-14 | `app/controller_answers_test.cpp` |
+| MAP-15 | `engine/pad_mapping_test.cpp`, `app/controller_switches_test.cpp`, `app/controller_map_model_test.cpp`, `app/controller_answers_test.cpp`, `ui/controller_map_test.cpp` |
+| MAP-16 | `app/tap_tempo_test.cpp`, `app/controller_switches_test.cpp`, `ui/controller_map_test.cpp` |
 | CUE-1 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp` |
 | CUE-2 | `engine/cue_playback_test.cpp` |
 | CUE-3 | `engine/cue_playback_test.cpp`, `app/audio_settings_test.cpp`; the browser's preview in `engine/sound_preview_test.cpp` |

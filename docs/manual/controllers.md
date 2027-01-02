@@ -25,13 +25,16 @@ A mapping belongs to the Project. If the controller is missing, its mappings are
 | **From**, **To** | The part of the way that the knob covers. Put the larger value first to turn it upside down |
 | **Mode** | What happens when the knob stands elsewhere than the control. *Wait* does nothing until the knob passes the value. *Jump* sets it at once. *Scale* moves it a little on each side, so that both reach the ends together |
 | **Steps** | For a knob without ends. Evenflow finds out from the first turns which of the three usual kinds it is. Choose another if the control moves the wrong way |
+| **Also plays** | Lets what the control sends reach the tracks as well, so that a pad can switch something and play a note |
 | **Kept in** | *Project*, or *Computer* for commands, which then count in every Project |
 
 While a control waits for its knob, a thin mark shows where the knob stands.
 
 Moving a control by a knob is the same as moving it with the mouse: it takes over from automation or a Range, and is [recorded](timeline.md#record-a-performance) with the rest.
 
-**Map a command...** gives a button a command, such as Play, *Stop all sound* or *Tap*.
+**Map a command...** gives a button a command, such as Play, *Stop all sound* or *Tap Tempo*.
+
+**Map a switch...** gives a button **Solo**, **Arm**, **Cue** or the stop of a track, or the switch of a device. Choose *While down* as its **Mode** if it is to be on only while you hold the button.
 
 ## Play clips from pads
 

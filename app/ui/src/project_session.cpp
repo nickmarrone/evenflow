@@ -651,6 +651,17 @@ void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
         played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture);
 }
 
+std::string ProjectSession::tap_tempo(double seconds)
+{
+    if (engine_.follows_clock()) {
+        return "The tempo is that of the MIDI input with Sync on.";
+    }
+    if (const auto tempo = taps_.tap(seconds)) {
+        set_tempo(*tempo, taps_.gesture());
+    }
+    return {};
+}
+
 void ProjectSession::set_time_signature(engine::TimeSignature signature)
 {
     if (project_->tempo_map().changes_signature()) {
