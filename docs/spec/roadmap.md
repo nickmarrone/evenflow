@@ -64,6 +64,7 @@ Detailed in [m5/](m5/README.md).
 
 ## Milestone 6: release 1.0
 
+- The [Classic Filter](m6/01-classic-filter.md): ten filters after well-known analogue circuits.
 - Releases for Linux, Windows and macOS; AU plugins.
 - User documentation, installers, update checks.
 
