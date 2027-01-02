@@ -404,19 +404,6 @@ void Chain::set(const Track& track) noexcept
     }
 }
 
-const EffectType* Chain::effect_type_of(DeviceId device) const noexcept
-{
-    // Not changed: the same search finds it.
-    const EffectNode* const effect = const_cast<Chain*>(this)->effect_node(device);
-    return effect != nullptr ? effect->type : nullptr;
-}
-
-std::optional<EffectReading> Chain::take_reading(DeviceId device) noexcept
-{
-    EffectNode* const effect = effect_node(device);
-    return effect != nullptr ? effect->take_reading() : std::nullopt;
-}
-
 EffectNode* Chain::effect_node(DeviceId device) noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {

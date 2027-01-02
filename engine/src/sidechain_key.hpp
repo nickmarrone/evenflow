@@ -50,7 +50,6 @@ public:
     // It hears silence over a block in which the effect plays none: the cuts take
     // it in too.
     void skip(std::size_t frames) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME;
     void reset() noexcept EVENFLOW_REALTIME;
 
 private:

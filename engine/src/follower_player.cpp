@@ -95,13 +95,6 @@ double FollowerPlayer::next(double left, double right) noexcept EVENFLOW_REALTIM
     return output_;
 }
 
-void FollowerPlayer::skip(std::size_t frames) noexcept EVENFLOW_REALTIME
-{
-    for (std::size_t n = 0; n < frames; ++n) {
-        (void)next(0.0, 0.0);
-    }
-}
-
 void FollowerPlayer::take_over_from(const FollowerPlayer& previous) noexcept EVENFLOW_REALTIME
 {
     const Follower kept = follower_;

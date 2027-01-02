@@ -186,23 +186,6 @@ double random_value(std::uint64_t series, std::uint64_t place) noexcept EVENFLOW
     return static_cast<double>(bits >> 11U) * 0x1.0p-52 - 1.0;
 }
 
-void lfo_outputs(const Lfo& lfo, std::span<double> phases) noexcept EVENFLOW_REALTIME
-{
-    if (lfo.waveform == LfoWaveform::sine && lfo.steps < Lfo::min_steps) {
-        const double first = 0.5 + 0.5 * lfo.shape;
-        for (double& place : phases) {
-            place = triangle(place, first);
-        }
-        for (double& place : phases) {
-            place = sine_of(place);
-        }
-        return;
-    }
-    for (double& place : phases) {
-        place = waveform_output(lfo, place, 0, 0);
-    }
-}
-
 double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle, std::uint64_t seed) noexcept
     EVENFLOW_REALTIME
 {

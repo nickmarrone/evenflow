@@ -207,12 +207,6 @@ public:
     };
     // Null if it has no such Device.
     [[nodiscard]] DeviceLevel* level_of(DeviceId device) noexcept EVENFLOW_REALTIME;
-    // The kind of one of its effects that come with Evenflow; null if it has none
-    // with that id.
-    [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
-    // What an effect of Evenflow's own publishes for its panel since the last
-    // call, if it has one with that id and it has a reading.
-    [[nodiscard]] std::optional<EffectReading> take_reading(DeviceId device) noexcept;
     // Its effect of Evenflow's own with that id; null if it has none.
     [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept EVENFLOW_REALTIME;
 

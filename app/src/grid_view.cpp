@@ -1032,11 +1032,6 @@ int GridView::view_width() const
     return plan_.tracks_width + 2 * layout::track_gap;
 }
 
-juce::Colour GridView::colour_of(const engine::Colour& colour)
-{
-    return {colour.red, colour.green, colour.blue};
-}
-
 juce::Rectangle<int> GridView::slot_bounds(std::size_t column, std::size_t scene) const
 {
     return {columns_.x(column), layout::row_y(scene, sizes_.slot_height), columns_.width(column),

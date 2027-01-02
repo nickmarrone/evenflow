@@ -71,8 +71,6 @@ public:
     // empty string, or the message of link(); the choice stays listed if it was
     // refused, so another candidate can be picked.
     std::string choose(std::size_t index, std::size_t candidate);
-    // Gives up on choice `index`: its clips stay offline.
-    void leave(std::size_t index);
 
     // The files the last search found nothing for, as the clips name them.
     [[nodiscard]] const std::vector<std::filesystem::path>& not_found() const noexcept

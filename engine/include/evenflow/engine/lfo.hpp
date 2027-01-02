@@ -181,14 +181,6 @@ struct Lfo {
         return times_ten || rate_hz > max_rate_hz;
     }
 
-    // Whether the two have the same output at the same place.
-    [[nodiscard]] bool same_waveform(const Lfo& other) const noexcept EVENFLOW_REALTIME
-    {
-        return waveform == other.waveform && shape == other.shape && steps == other.steps
-               && jitter == other.jitter && smooth == other.smooth
-               && phase_degrees == other.phase_degrees;
-    }
-
     [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static constexpr std::size_t output_count() noexcept
     {
@@ -221,10 +213,6 @@ void check_settings(const Lfo& lfo);
 // the same cycles. `seed` picks the series of random values: its Modulator's id.
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,
                                 std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
-
-// The outputs at many places, put where these were: for a waveform that is the same in
-// every cycle, so neither random nor with jitter.
-void lfo_outputs(const Lfo& lfo, std::span<double> phases) noexcept EVENFLOW_REALTIME;
 
 // A value from -1 to +1 that goes by its place in its series only, though it looks
 // like chance: a random LFO's, a step sequencer's (SEQ-6).
