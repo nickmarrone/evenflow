@@ -191,13 +191,13 @@ TEST_CASE("Acceptance scenario 64: a knob is picked up, recorded and played back
     double before = 400.0;
     for (int at = 127; at >= 0; --at) {
         stage.turn(knob, static_cast<std::uint8_t>(at));
-        if (const HeldControl* const held = bench.engine.held(cutoff)) {
+        if (const HeldControl* const held = bench.engine.controllers().held(cutoff)) {
             CHECK(octaves(held->value, before) < 0.1); // never a jump
             before = held->value;
             put.emplace_back(bench.engine.transport().state().tick, held->value);
         } else {
             CHECK(put.empty());
-            CHECK(bench.engine.waiting_controls().size() == 1);
+            CHECK(bench.engine.controllers().waiting().size() == 1);
         }
     }
     REQUIRE(put.size() > 20);
@@ -220,7 +220,7 @@ TEST_CASE("Acceptance scenario 64: a knob is picked up, recorded and played back
         }
         CHECK(nearest < 0.02);
     }
-    bench.engine.release(cutoff); // the knob holds it until then (MOD-26)
+    bench.engine.controllers().release(cutoff); // the knob holds it until then (MOD-26)
     bench.run(48'000);              // and it goes back in its time (MOD-25)
     REQUIRE(bench.engine.transport().locate(put[10].first));
     REQUIRE(bench.engine.transport().play());
@@ -310,7 +310,7 @@ TEST_CASE("Acceptance scenario 65: pads launch a block of Slots and light up, an
             bench.session->grid().follow_pads();
             const auto is_on = [&](CommandId) { return false; };
             for (const CommandMappings::Run& each :
-                 commands.runs(bench.engine.take_control_presses(), is_on)) {
+                 commands.runs(bench.engine.controllers().take_presses(), is_on)) {
                 CHECK(each.command == record_command);
                 bench.record().toggle();
             }

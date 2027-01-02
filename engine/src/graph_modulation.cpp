@@ -123,6 +123,7 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
     for (const ModulationDestination& destination : from_.by_hand) {
         graph_.destinations_.set_by_hand(destination);
     }
+    std::vector<ControllerNode> controllers;
     for (const ControllerMapping& mapping : project_.controller_mappings()) {
         const auto port =
             std::ranges::find(device_.midi_inputs, mapping.port, &MidiInputPort::name);
@@ -133,7 +134,7 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
         const auto travel = [&range](double end) {
             return std::clamp(range->travel_of_setting(end), 0.0, 1.0);
         };
-        graph_.controllers_.push_back(
+        controllers.push_back(
             {.mapping = mapping,
              .place = graph_.destinations_.place_of(mapping.destination),
              .port = static_cast<std::size_t>(port - device_.midi_inputs.begin()),
@@ -141,20 +142,7 @@ void GraphBuilder::connect_amounts(const std::vector<ModulationAmount>& to_cv_ou
              .from = travel(mapping.minimum),
              .to = travel(mapping.maximum)});
     }
-    graph_.controller_places_ = std::vector<ControllerPlace>(graph_.controllers_.size());
-    for (const ControllerNode& node : graph_.controllers_) {
-        graph_.last_moves_.resize(std::max(graph_.last_moves_.size(), node.place + 1));
-    }
-    graph_.busy_controllers_.resize(graph_.controllers_.size());
-    std::iota(graph_.busy_controllers_.begin(), graph_.busy_controllers_.end(), std::size_t{0});
-    for (std::size_t n = 0; n < graph_.controllers_.size(); ++n) {
-        const ControlMessages& control = graph_.controllers_[n].mapping.control;
-        for (std::size_t number = 0; number < graph_.controllers_by_number_.size(); ++number) {
-            if (control.can_start_with(number)) {
-                graph_.controllers_by_number_[number].push_back(n);
-            }
-        }
-    }
+    graph_.controllers_.add(controllers);
 }
 
 // Only the Macros that are mapped: the others move nothing and are moved by nothing.

@@ -24,6 +24,8 @@ add_library(evenflow_engine
     src/freeze.cpp
     src/controller_curve.cpp
     src/controller_mapping.cpp
+    src/controller_tables.cpp
+    src/controllers.cpp
     src/pick_up.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp

@@ -2676,36 +2676,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     click_delay_.take_over_from(previous.click_delay_);
     set_bases(); // it goes on from where they are now
     destinations_.take_over_from(previous.destinations_);
-    for (TriggerNode& node : triggers_) {
-        for (const TriggerNode& old : previous.triggers_) {
-            if (old.trigger == node.trigger) {
-                node.down = old.down;
-            }
-        }
-    }
-    for (PadNode& node : pads_) {
-        for (PadNode& old : previous.pads_) {
-            if (old.mapping.id == node.mapping.id && old.held.size() == node.held.size()) {
-                std::ranges::copy(old.held, node.held.begin());
-            }
-        }
-    }
-    // Mostly the same ones in the same order, so each search starts after the one found last.
-    for (std::size_t next = 0; ControllerNode& node : controllers_) {
-        const std::size_t count = previous.controllers_.size();
-        for (std::size_t n = 0; n < count; ++n) {
-            const std::size_t place = (next + n) % count;
-            const ControllerNode& old = previous.controllers_[place];
-            if (old.mapping.id == node.mapping.id) {
-                if (old.mapping.destination == node.mapping.destination) {
-                    node.take_over_from(old);
-                    keep_move(node.place, node.number);
-                }
-                next = place + 1;
-                break;
-            }
-        }
-    }
+    controllers_.take_over_from(previous.controllers_);
     for (const auto& heard : heard_notes_) {
         const auto old = std::ranges::find_if(previous.heard_notes_, [&heard](const auto& each) {
             return each->input == heard->input;

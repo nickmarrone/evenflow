@@ -87,19 +87,19 @@ TEST_CASE("A knob says where it puts the parameter it is mapped to",
 {
     Rig rig;
     rig.turn(127);
-    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, 0.0}});
-    CHECK(rig.engine.take_control_moves().empty()); // each once
+    CHECK(rig.engine.controllers().take_moves() == std::vector{ControlMove{rig.volume, 0.0}});
+    CHECK(rig.engine.controllers().take_moves().empty()); // each once
     // Only where it is now counts.
     rig.turn(20);
     rig.turn(0);
-    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, -60.0}});
+    CHECK(rig.engine.controllers().take_moves() == std::vector{ControlMove{rig.volume, -60.0}});
 }
 
 TEST_CASE("A port moves nothing without Remote", "[engine][MAP-1][SYNC-4]")
 {
     Rig rig(false);
     rig.turn(127);
-    CHECK(rig.engine.take_control_moves().empty());
+    CHECK(rig.engine.controllers().take_moves().empty());
     CHECK(rig.device.midi_events(0).size() == 1); // and is played as ever
 }
 
@@ -131,13 +131,13 @@ TEST_CASE("A knob takes over from a lane, and is released", "[engine][MAP-5][MOD
     REQUIRE(rig.engine.driven_base(rig.volume) == Catch::Approx(-20.0));
 
     rig.turn(127);
-    (void)rig.engine.take_control_moves();
-    REQUIRE(rig.engine.held(rig.volume) != nullptr);
-    CHECK(rig.engine.held(rig.volume)->value == 0.0);
+    (void)rig.engine.controllers().take_moves();
+    REQUIRE(rig.engine.controllers().held(rig.volume) != nullptr);
+    CHECK(rig.engine.controllers().held(rig.volume)->value == 0.0);
     rig.device.step(4'800);
     CHECK(rig.engine.driven_base(rig.volume) == Catch::Approx(0.0).margin(0.01));
 
-    rig.engine.release(rig.volume);
+    rig.engine.controllers().release(rig.volume);
     rig.device.step(4'800);
     CHECK(rig.engine.driven_base(rig.volume) == Catch::Approx(-20.0));
 }
@@ -148,15 +148,15 @@ TEST_CASE("A knob is heard at once, and lets go once the Base Value is where it 
     Rig rig;
     rig.turn(127);
     CHECK(rig.engine.driven_base(rig.volume) == Catch::Approx(0.0).margin(0.01));
-    const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+    const std::vector<ControlMove> moves = rig.engine.controllers().take_moves();
     REQUIRE(moves.size() == 1);
-    CHECK(rig.engine.held(rig.volume) == nullptr);
+    CHECK(rig.engine.controllers().held(rig.volume) == nullptr);
     rig.project.set_track_volume(rig.track, moves[0].value);
     rig.engine.update_mixer(rig.project);
 
     SECTION("and it stands")
     {
-        CHECK(rig.engine.take_control_moves().empty());
+        CHECK(rig.engine.controllers().take_moves().empty());
         rig.device.step(4'800);
         CHECK_FALSE(rig.engine.driven_base(rig.volume)); // the control's own again
     }
@@ -165,7 +165,7 @@ TEST_CASE("A knob is heard at once, and lets go once the Base Value is where it 
         rig.device.send_midi(0, rig.device.frames_run(),
                              MidiMessage::control_change(0, knob, 0));
         rig.device.step(4 * block_frames);
-        CHECK(rig.engine.take_control_moves()
+        CHECK(rig.engine.controllers().take_moves()
               == std::vector{ControlMove{rig.volume, -60.0}});
         rig.device.step(4'800);
         CHECK(rig.engine.driven_base(rig.volume) == Catch::Approx(-60.0).margin(0.01));
@@ -179,9 +179,9 @@ TEST_CASE("What a knob does is recorded into a lane", "[engine][MAP-5][REC-1]")
     rig.engine.transport().play();
     rig.device.step(4 * block_frames);
     rig.turn(127);
-    CHECK(rig.engine.take_control_moves().empty()); // its own value stays (REC-4)
-    REQUIRE(rig.engine.held(rig.volume) != nullptr);
-    CHECK(rig.engine.held(rig.volume)->alone);
+    CHECK(rig.engine.controllers().take_moves().empty()); // its own value stays (REC-4)
+    REQUIRE(rig.engine.controllers().held(rig.volume) != nullptr);
+    CHECK(rig.engine.controllers().held(rig.volume)->alone);
     std::vector<double> recorded;
     while (const auto event = rig.engine.recorder().take_event()) {
         if (event->kind == RecordedEvent::Kind::moves && event->destination == rig.volume) {
@@ -197,36 +197,36 @@ TEST_CASE("A knob waits until it passes the value, and says where it stands",
     Rig rig;
     rig.change([](ControllerMapping& mapping) { mapping.pick_up = PickUpMode::wait; });
     rig.turn(0); // the volume is at 0 dB, the other end
-    CHECK(rig.engine.take_control_moves().empty());
-    CHECK(rig.engine.waiting_controls()
+    CHECK(rig.engine.controllers().take_moves().empty());
+    CHECK(rig.engine.controllers().waiting()
           == std::vector{WaitingControl{rig.mapping, rig.volume, -60.0}});
     CHECK(rig.device.midi_events(0).empty()); // it is mapped all the same
     rig.turn(100);
-    CHECK(rig.engine.take_control_moves().empty());
-    REQUIRE(rig.engine.waiting_controls().size() == 1);
-    CHECK(rig.engine.waiting_controls()[0].at > -60.0);
+    CHECK(rig.engine.controllers().take_moves().empty());
+    REQUIRE(rig.engine.controllers().waiting().size() == 1);
+    CHECK(rig.engine.controllers().waiting()[0].at > -60.0);
     rig.turn(127);
-    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, 0.0}});
-    CHECK(rig.engine.waiting_controls().empty());
+    CHECK(rig.engine.controllers().take_moves() == std::vector{ControlMove{rig.volume, 0.0}});
+    CHECK(rig.engine.controllers().waiting().empty());
     // It has it, and keeps it over an edit.
     rig.project.rename_track(rig.track, "Strings");
     rig.engine.update(rig.project);
     rig.turn(60);
-    const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+    const std::vector<ControlMove> moves = rig.engine.controllers().take_moves();
     REQUIRE(moves.size() == 1);
     CHECK(moves[0].value < -1.0);
 
     // Until something else moves the volume.
     rig.project.set_track_volume(rig.track, -50.0);
     rig.engine.update_mixer(rig.project);
-    CHECK(rig.engine.take_control_moves().empty()); // the knob lets go
+    CHECK(rig.engine.controllers().take_moves().empty()); // the knob lets go
     rig.device.step(9'600);
     rig.turn(61);
-    CHECK(rig.engine.take_control_moves().empty());
-    CHECK(rig.engine.waiting_controls().size() == 1);
+    CHECK(rig.engine.controllers().take_moves().empty());
+    CHECK(rig.engine.controllers().waiting().size() == 1);
     // Nor does one wait in another mode.
     rig.change([](ControllerMapping& mapping) { mapping.pick_up = PickUpMode::jump; });
-    CHECK(rig.engine.waiting_controls().empty());
+    CHECK(rig.engine.controllers().waiting().empty());
 }
 
 TEST_CASE("A lane that runs is picked up without a jump", "[engine][MAP-6]")
@@ -240,8 +240,8 @@ TEST_CASE("A lane that runs is picked up without a jump", "[engine][MAP-6]")
     double before = -20.0;
     for (int at = 0; at < 128; ++at) {
         rig.turn(static_cast<std::uint8_t>(at));
-        (void)rig.engine.take_control_moves();
-        if (const HeldControl* const held = rig.engine.held(rig.volume)) {
+        (void)rig.engine.controllers().take_moves();
+        if (const HeldControl* const held = rig.engine.controllers().held(rig.volume)) {
             CHECK(std::abs(held->value - before) < 3.0);
             before = held->value;
         }
@@ -261,7 +261,7 @@ TEST_CASE("A knob without ends moves the value on by steps", "[engine][MAP-7]")
         mapping.step = 0.05;
     });
     const auto moved = [&rig] {
-        const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+        const std::vector<ControlMove> moves = rig.engine.controllers().take_moves();
         return moves.empty() ? 99.0 : moves[0].value;
     };
     rig.turn(1);
@@ -283,15 +283,15 @@ TEST_CASE("A control of 14 bits moves in small steps", "[engine][MAP-2][TEST-26]
     });
     rig.turn(127, 1);
     rig.turn(127, 33);
-    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, 0.0}});
+    CHECK(rig.engine.controllers().take_moves() == std::vector{ControlMove{rig.volume, 0.0}});
     rig.turn(126, 33);
-    const std::vector<ControlMove> moves = rig.engine.take_control_moves();
+    const std::vector<ControlMove> moves = rig.engine.controllers().take_moves();
     REQUIRE(moves.size() == 1);
     CHECK(moves[0].value < 0.0);
     CHECK(moves[0].value > -0.1);
     // The upper half alone, once the lower one has not come.
     rig.turn(0, 1);
     rig.device.step(480);
-    CHECK(rig.engine.take_control_moves() == std::vector{ControlMove{rig.volume, -60.0}});
+    CHECK(rig.engine.controllers().take_moves() == std::vector{ControlMove{rig.volume, -60.0}});
     CHECK(rig.device.midi_events(0).empty());
 }

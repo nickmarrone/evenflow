@@ -2308,7 +2308,7 @@ std::string ModulationModel::click_plugin_parameter(engine::DeviceId device,
 
 void ModulationModel::release(const engine::ModulationDestination& destination)
 {
-    engine_.release(destination);
+    engine_.controllers().release(destination);
 }
 
 void ModulationModel::release_all()
@@ -2319,7 +2319,7 @@ void ModulationModel::release_all()
 bool ModulationModel::holds_any() const
 {
     const engine::TransportState transport = engine_.transport().state();
-    return !engine_.held_controls().empty() || transport.tempo_held
+    return !engine_.controllers().all_held().empty() || transport.tempo_held
            || transport.time_signature_held;
 }
 

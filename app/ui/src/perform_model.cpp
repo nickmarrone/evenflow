@@ -290,7 +290,7 @@ void PerformModel::follow_controllers(std::chrono::steady_clock::time_point now)
     if (session_.editor().holds_something()) {
         return;
     }
-    for (const engine::ControlMove& move : engine_.take_control_moves()) {
+    for (const engine::ControlMove& move : engine_.controllers().take_moves()) {
         if (!turn_ || now - turned_ > turn_pause) {
             turn_ = Gesture::start();
         }

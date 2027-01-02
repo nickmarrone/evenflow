@@ -87,17 +87,17 @@ TEST_CASE("A button is told when it is pressed and let go, and is not played", "
                                                    .number = 5}}});
     rig.press(36);
     rig.let_go(36);
-    CHECK(rig.engine.take_control_presses()
+    CHECK(rig.engine.controllers().take_presses()
           == std::vector<ControlPress>{{7, true}, {7, false}});
-    CHECK(rig.engine.take_control_presses().empty());
+    CHECK(rig.engine.controllers().take_presses().empty());
     // A pedal is down from half way on, and told once.
     for (const std::uint8_t to : std::vector<std::uint8_t>{10, 70, 127, 90, 63, 0}) {
         rig.send(MidiMessage::control_change(0, 64, to));
     }
-    CHECK(rig.engine.take_control_presses()
+    CHECK(rig.engine.controllers().take_presses()
           == std::vector<ControlPress>{{8, true}, {8, false}});
     rig.send(MidiMessage{0xC0, 5, 0});
-    CHECK(rig.engine.take_control_presses()
+    CHECK(rig.engine.controllers().take_presses()
           == std::vector<ControlPress>{{9, true}, {9, false}});
     CHECK(rig.device.midi_events(0).empty());
     rig.press(37); // which triggers nothing
@@ -109,7 +109,7 @@ TEST_CASE("A port triggers nothing without Remote", "[engine][MAP-1][MAP-9]")
     Rig rig({pad(1, 36, Does::play_or_stop)}, false);
     rig.press(36);
     CHECK_FALSE(rig.plays());
-    CHECK(rig.engine.take_control_presses().empty());
+    CHECK(rig.engine.controllers().take_presses().empty());
 }
 
 TEST_CASE("A button plays and stops", "[engine][MAP-9]")

@@ -1922,9 +1922,9 @@ void GridModel::follow_pads()
     const Selection now = selection();
     if ((now.kind == Kind::scene || now.kind == Kind::clip || now.kind == Kind::empty_slot)
         && now.scene < scene_count()) {
-        engine_.set_selected_scene(scene_id(now.scene));
+        engine_.controllers().set_selected_scene(scene_id(now.scene));
     }
-    for (const engine::PadPress& press : engine_.take_pad_presses()) {
+    for (const engine::PadPress& press : engine_.controllers().take_pad_presses()) {
         const auto& scenes = project_.scenes();
         const auto& tracks = project_.tracks();
         const auto row = std::ranges::find(scenes, press.scene, &engine::Scene::id);
@@ -1992,7 +1992,7 @@ GridModel::pad_states(const engine::PadMapping& mapping) const
     std::vector<std::optional<PadState>> states(across * static_cast<std::size_t>(mapping.down));
     const auto& scenes = project_.scenes();
     const auto& tracks = project_.tracks();
-    const auto from = std::ranges::find(scenes, mapping.scene.value_or(engine_.selected_scene()),
+    const auto from = std::ranges::find(scenes, mapping.scene.value_or(engine_.controllers().selected_scene()),
                                         &engine::Scene::id);
     const std::size_t row =
         from != scenes.end() ? static_cast<std::size_t>(from - scenes.begin()) : 0;

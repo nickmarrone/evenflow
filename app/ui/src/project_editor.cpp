@@ -278,11 +278,11 @@ void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
     // Moved while a performance is recorded, it is that, and no edit (REC-4).
     const engine::PluginParameterDestination moved{made.device, parameter};
     if (engine_.recorder().state().now && project_.has(moved)) {
-        if (engine_.held(moved) == nullptr) {
+        if (engine_.controllers().held(moved) == nullptr) {
             hand.own.erase(parameter);
         }
         const double own = hand.own.try_emplace(parameter, made.before).first->second;
-        engine_.take_over(moved, made.edit.value);
+        engine_.controllers().take_over(moved, made.edit.value);
         (void)engine_.plugins().set_parameter(made.device, parameter, own);
         return;
     }

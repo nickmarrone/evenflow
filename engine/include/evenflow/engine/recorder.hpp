@@ -184,6 +184,7 @@ public:
     static constexpr int seconds_ahead = 10;
 
 private:
+    friend class Controllers;
     friend class Engine;
     explicit Recorder(Engine& engine);
 
