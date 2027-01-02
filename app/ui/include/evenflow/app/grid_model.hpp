@@ -238,6 +238,9 @@ public:
     // The clip of a Slot, to paste elsewhere (TED-19): none for an empty Slot, or for a clip
     // whose length is not known, as its file is missing.
     [[nodiscard]] CopiedClips copied(std::size_t track, std::size_t scene) const;
+    // All the clips of Slots that are selected, as far apart as they are; those whose file is
+    // missing are left out.
+    [[nodiscard]] CopiedClips copied_slots() const;
     // Puts clips into the Slots from that one on: those of one track below each other, and
     // the next track's on the next track of their kind. Selects the first. Returns why not.
     std::string put_clips(const CopiedClips& clips, std::size_t track, std::size_t scene);
@@ -426,6 +429,35 @@ public:
     void select_next_scene(bool back = false);
     // Selects the Slot, and its clip if it holds one.
     void select_slot(std::size_t track, std::size_t scene);
+    struct SlotPlace {
+        std::size_t track = 0;
+        std::size_t scene = 0;
+        friend auto operator<=>(const SlotPlace&, const SlotPlace&) noexcept = default;
+    };
+    // Several clips can be selected too (UI-173), with a Slot that is the one selection() gives:
+    // whose clip the Clip tab shows. Adds the Slot to those selected, as that one, or takes it
+    // from them.
+    void toggle_slot(std::size_t track, std::size_t scene);
+    // Selects the clips in the rectangle from that Slot up to this one, and no others.
+    void select_slots_to(std::size_t track, std::size_t scene);
+    // That place: where the next step with Shift goes on from.
+    [[nodiscard]] SlotPlace slots_end() const;
+    // Makes a Slot that is selected that one, and keeps the others; selects any other alone.
+    void pick_slot(std::size_t track, std::size_t scene);
+    // Every clip of the tracks that are shown. Returns false if there is none.
+    bool select_all_clips();
+    // The Slots that are selected and hold a clip, by track and then from the top.
+    [[nodiscard]] std::vector<SlotPlace> selected_slots() const;
+    [[nodiscard]] bool is_slot_selected(std::size_t track, std::size_t scene) const;
+    // The clips selected, of Slots or of the Timeline: what a setting of one of them is set for.
+    [[nodiscard]] std::vector<engine::ClipId> selected_clip_ids() const;
+    // Each a step of all that are selected, which are clips of Slots, or for a colour tracks too.
+    void set_selected_colour(std::optional<engine::Colour> colour);
+    void set_selected_launch_mode(engine::LaunchMode mode);
+    void set_selected_launch_quantization(std::optional<engine::LaunchQuantization> quantization);
+    // Moves or copies them, each as far as the one from `from` to `to`, over columns that are
+    // shown, and selects them there. Returns why not, and then none has moved.
+    std::string carry_slots(SlotPlace from, SlotPlace to, bool copy);
     // Selects Main (MIX-7), which none of the edits below change.
     void select_main() noexcept;
     void clear_selection() noexcept;
@@ -452,12 +484,12 @@ public:
     // if there are none.
     bool ungroup_selection();
     [[nodiscard]] bool can_ungroup() const;
-    // Deletes the selected clip, tracks or Scene (the selection is then none).
+    // Deletes the selected clips, tracks or Scene (the selection is then none).
     // Returns false if nothing of the Grid is selected.
     bool delete_selection();
-    // Duplicates the selected clip (into the next empty Slot below it: false
+    // Duplicates the selected clips (each into the next empty Slot below it: false
     // with nothing changed if there is none), tracks or Scene, and selects the
-    // copies of tracks or a Scene. Returns false if nothing was duplicated.
+    // copies. Returns false if nothing was duplicated.
     bool duplicate_selection();
     // ---- Recording into Slots (GRID-72 to GRID-79), which the session's SlotRecorder does.
     void set_slot_recorder(SlotRecorder* slots, SlotNotes* notes) noexcept
@@ -608,6 +640,12 @@ private:
     std::uint64_t selections_ = 0;
     engine::TrackId selected_track_{};
     std::vector<engine::ClipId> timeline_clips_;
+    // With Target::slot: the Slots selected besides selected_track_ and selected_scene_.
+    std::vector<std::pair<engine::TrackId, engine::SceneId>> more_slots_;
+    std::optional<std::pair<engine::TrackId, engine::SceneId>> slots_end_;
+    void select_slots(const std::vector<SlotPlace>& slots, SlotPlace shown);
+    std::string carry_each(const std::vector<std::pair<SlotPlace, SlotPlace>>& ways, bool copy);
+    bool duplicate_slots(const std::vector<SlotPlace>& slots);
     // What a drag of the track moves.
     [[nodiscard]] std::vector<engine::TrackId> dragged_with(std::size_t track) const;
     std::vector<engine::TrackId> selected_tracks_; // in no order, with selected_track_

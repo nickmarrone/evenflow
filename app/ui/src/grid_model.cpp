@@ -617,6 +617,44 @@ CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
     return copied;
 }
 
+CopiedClips GridModel::copied_slots() const
+{
+    const std::vector<SlotPlace> slots = selected_slots();
+    CopiedClips all{.grooves = project_.grooves()};
+    std::size_t top = scene_count();
+    for (const SlotPlace& slot : slots) {
+        top = std::min(top, slot.scene);
+    }
+    // On the Timeline the Scenes follow one another, each as long as the longest clip in it.
+    engine::Tick at = 0;
+    for (std::size_t scene = top; scene < scene_count(); ++scene) {
+        engine::Tick next = at;
+        for (const SlotPlace& slot : slots) {
+            if (slot.scene != scene) {
+                continue;
+            }
+            CopiedClips one = copied(slot.track, scene);
+            if (one.rows.empty()) {
+                continue;
+            }
+            CopiedClips::Row& from = one.rows.front();
+            from.clips.front().position = at;
+            next = std::max(next, from.clips.front().end(project_.tempo_map()));
+            auto row = std::ranges::find(all.rows, from.track, &CopiedClips::Row::track);
+            if (row == all.rows.end()) {
+                row = std::ranges::find_if(all.rows, [&](const CopiedClips::Row& other) {
+                    return *track_position(other.track) > slot.track;
+                });
+                row = all.rows.insert(row, {.midi = from.midi, .track = from.track});
+            }
+            row->clips.push_back(std::move(from.clips.front()));
+            row->below.push_back(scene - top);
+        }
+        at = next;
+    }
+    return all;
+}
+
 std::size_t GridModel::take_automation(const CopiedClips::Row& row,
                                        const engine::TimelineClip& clip, engine::ClipId put,
                                        engine::TrackId track)
@@ -663,7 +701,7 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
     }
     for (std::size_t n = 0; n < onto.size(); ++n) {
         for (std::size_t each = 0; each < clips.rows[n].clips.size(); ++each) {
-            if (std::string why = why_not_there(*track_position(onto[n]), scene + each);
+            if (std::string why = why_not_there(*track_position(onto[n]), scene + clips.rows[n].scene_of(each));
                 !why.empty()) {
                 return why;
             }
@@ -671,15 +709,18 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
     }
     std::size_t placed = 0;
     std::size_t behind = 0;
+    std::vector<SlotPlace> pasted;
     if (!onto.empty()) {
         std::string refused = editor_.edit("Paste Clip", [&] {
             for (std::size_t n = 0; n < onto.size(); ++n) {
-                std::size_t at = scene;
-                for (const engine::TimelineClip& clip : clips.rows[n].clips) {
+                for (std::size_t each = 0; each < clips.rows[n].clips.size(); ++each) {
+                    const engine::TimelineClip& clip = clips.rows[n].clips[each];
+                    const std::size_t at = scene + clips.rows[n].scene_of(each);
                     while (project_.scene_count() <= at) {
                         (void)project_.add_scene();
                     }
-                    const engine::ClipId put = project_.put_in_slot(onto[n], at++, clip);
+                    const engine::ClipId put = project_.put_in_slot(onto[n], at, clip);
+                    pasted.push_back({*track_position(onto[n]), at});
                     bring_groove(project_, put, clips.grooves);
                     behind += automation_in(clip) - project_.clip_automation(put).size();
                     behind += take_automation(clips.rows[n], clip, put, onto[n]);
@@ -690,8 +731,8 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
         if (!refused.empty()) {
             return refused;
         }
-        if (placed > 0) {
-            select_slot(*track_position(onto.front()), scene);
+        if (!pasted.empty()) {
+            select_slots(pasted, pasted.front());
         }
     }
     if (editor_.holds_back()) {
@@ -1264,42 +1305,88 @@ std::size_t automation_at(const engine::Project& project, std::size_t track, std
 std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
-    if (std::string why = why_not_there(to_track, to_scene); !why.empty()) {
-        return why;
-    }
-    const std::size_t had = automation_at(project_, from_track, from_scene);
-    try {
-        return editor_.edit("Move Clip", [&] {
-            project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
-            remark_ = left_behind(had - automation_at(project_, to_track, to_scene));
-        });
-    } catch (const engine::IncompatibleSlot&) {
-        return wrong_track(project_.tracks().at(to_track).kind);
-    }
+    return carry_each({{{from_track, from_scene}, {to_track, to_scene}}}, false);
 }
 
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
-    if (std::string why = why_not_there(to_track, to_scene); !why.empty()) {
-        return why;
+    return carry_each({{{from_track, from_scene}, {to_track, to_scene}}}, true);
+}
+
+std::string GridModel::carry_each(const std::vector<std::pair<SlotPlace, SlotPlace>>& ways,
+                                  bool copy)
+{
+    for (const auto& [from, to] : ways) {
+        if (std::string why = why_not_there(to.track, to.scene); !why.empty()) {
+            return why;
+        }
+        const engine::TrackKind kind = project_.tracks().at(to.track).kind;
+        const bool midi = project_.tracks().at(from.track).slots.at(from.scene).clip.is_midi();
+        if (kind != (midi ? engine::TrackKind::midi : engine::TrackKind::audio)) {
+            return wrong_track(kind);
+        }
     }
-    const bool midi = project_.tracks().at(from_track).slots.at(from_scene).clip.is_midi();
-    const std::size_t had = automation_at(project_, from_track, from_scene);
-    try {
-        return editor_.edit("Copy Clip", [&] {
-            if (midi) {
-                (void)project_.copy_midi_clip(track_id(from_track), from_scene,
-                                              track_id(to_track), to_scene);
-            } else {
-                (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track),
-                                         to_scene);
+    std::size_t behind = 0;
+    std::string refused = editor_.edit(
+        std::string(copy ? "Copy Clip" : "Move Clip") + (ways.size() > 1 ? "s" : ""), [&] {
+            for (const auto& [from, to] : ways) {
+                const std::size_t had = automation_at(project_, from.track, from.scene);
+                if (!copy) {
+                    project_.move_clip(track_id(from.track), from.scene, track_id(to.track),
+                                       to.scene);
+                } else if (is_midi_track(from.track)) {
+                    (void)project_.copy_midi_clip(track_id(from.track), from.scene,
+                                                  track_id(to.track), to.scene);
+                } else {
+                    (void)project_.copy_clip(track_id(from.track), from.scene,
+                                             track_id(to.track), to.scene);
+                }
+                behind += had - automation_at(project_, to.track, to.scene);
             }
-            remark_ = left_behind(had - automation_at(project_, to_track, to_scene));
         });
-    } catch (const engine::IncompatibleSlot&) {
-        return wrong_track(project_.tracks().at(to_track).kind);
+    if (refused.empty()) {
+        remark_ = left_behind(behind);
     }
+    return refused;
+}
+
+std::string GridModel::carry_slots(SlotPlace from, SlotPlace to, bool copy)
+{
+    std::vector<SlotPlace> slots = selected_slots();
+    if (std::ranges::find(slots, from) == slots.end()) {
+        slots = {from};
+    }
+    const std::vector<std::size_t> shown = shown_tracks();
+    const auto column = [&shown](std::size_t track) {
+        return std::ranges::find(shown, track) - shown.begin();
+    };
+    const auto right = column(to.track) - column(from.track);
+    const auto down = static_cast<std::ptrdiff_t>(to.scene) - static_cast<std::ptrdiff_t>(from.scene);
+    if (right == 0 && down == 0) {
+        return {};
+    }
+    std::vector<std::pair<SlotPlace, SlotPlace>> ways;
+    std::vector<SlotPlace> there;
+    for (const SlotPlace& slot : slots) {
+        const auto at = column(slot.track) + right;
+        const auto scene = static_cast<std::ptrdiff_t>(slot.scene) + down;
+        if (at < 0 || at >= std::ssize(shown) || scene < 0 || scene >= static_cast<std::ptrdiff_t>(scene_count())) {
+            return "There is no Slot there for each of the clips.";
+        }
+        there.push_back({shown[static_cast<std::size_t>(at)], static_cast<std::size_t>(scene)});
+        ways.emplace_back(slot, there.back());
+    }
+    if (right > 0 || (right == 0 && down > 0)) {
+        std::ranges::reverse(ways); // so that none goes where one of them still is
+    }
+    if (std::string refused = carry_each(ways, copy); !refused.empty()) {
+        return refused;
+    }
+    if (!editor_.holds_back()) {
+        select_slots(there, to);
+    }
+    return {};
 }
 
 void GridModel::select_track(std::size_t track)
@@ -1472,6 +1559,167 @@ void GridModel::select_slot(std::size_t track, std::size_t scene)
     select(Target::slot);
 }
 
+void GridModel::select_slots(const std::vector<SlotPlace>& slots, SlotPlace shown)
+{
+    select_slot(shown.track, shown.scene); // which lets go of the others
+    for (const SlotPlace& slot : slots) {
+        if (slot != shown) {
+            more_slots_.emplace_back(track_id(slot.track), scene_id(slot.scene));
+        }
+    }
+}
+
+void GridModel::toggle_slot(std::size_t track, std::size_t scene)
+{
+    std::vector<SlotPlace> slots = selected_slots();
+    const SlotPlace one{track, scene};
+    if (std::erase(slots, one) == 0) {
+        select_slots(slots, one);
+    } else if (slots.empty()) {
+        select(Target::none);
+    } else {
+        const Selection now = selection();
+        const SlotPlace shown{now.track, now.scene};
+        select_slots(slots, shown == one ? slots.back() : shown);
+    }
+}
+
+void GridModel::select_slots_to(std::size_t track, std::size_t scene)
+{
+    const Selection from = selection();
+    if (from.kind != Selection::Kind::clip && from.kind != Selection::Kind::empty_slot) {
+        select_slot(track, scene);
+        return;
+    }
+    std::vector<SlotPlace> slots;
+    for (const std::size_t n : shown_tracks()) {
+        if (n < std::min(from.track, track) || n > std::max(from.track, track)) {
+            continue;
+        }
+        for (std::size_t at = std::min(from.scene, scene); at <= std::max(from.scene, scene); ++at) {
+            if (holds_clip(n, at)) {
+                slots.push_back({n, at});
+            }
+        }
+    }
+    select_slots(slots, {from.track, from.scene});
+    slots_end_ = {track_id(track), scene_id(scene)};
+}
+
+GridModel::SlotPlace GridModel::slots_end() const
+{
+    const Selection now = selection();
+    const auto track = slots_end_ ? track_position(slots_end_->first) : std::nullopt;
+    const auto scene = slots_end_ ? scene_position(slots_end_->second) : std::nullopt;
+    return track && scene ? SlotPlace{*track, *scene} : SlotPlace{now.track, now.scene};
+}
+
+void GridModel::pick_slot(std::size_t track, std::size_t scene)
+{
+    select_slots(is_slot_selected(track, scene) ? selected_slots() : std::vector<SlotPlace>{},
+                 {track, scene});
+}
+
+bool GridModel::select_all_clips()
+{
+    std::vector<SlotPlace> slots;
+    for (const std::size_t track : shown_tracks()) {
+        for (std::size_t scene = 0; scene < scene_count(); ++scene) {
+            if (holds_clip(track, scene)) {
+                slots.push_back({track, scene});
+            }
+        }
+    }
+    if (slots.empty()) {
+        return false;
+    }
+    const Selection now = selection();
+    const SlotPlace shown{now.track, now.scene};
+    select_slots(slots, now.kind == Selection::Kind::clip ? shown : slots.front());
+    return true;
+}
+
+std::vector<GridModel::SlotPlace> GridModel::selected_slots() const
+{
+    std::vector<SlotPlace> slots;
+    if (target_ != Target::slot) {
+        return slots;
+    }
+    const auto add = [&](engine::TrackId track, engine::SceneId scene) {
+        const auto at = track_position(track);
+        const auto row = scene_position(scene);
+        if (at && row && holds_clip(*at, *row)) {
+            slots.push_back({*at, *row});
+        }
+    };
+    add(selected_track_, selected_scene_);
+    for (const auto& [track, scene] : more_slots_) {
+        add(track, scene);
+    }
+    std::ranges::sort(slots);
+    return slots;
+}
+
+bool GridModel::is_slot_selected(std::size_t track, std::size_t scene) const
+{
+    const Selection now = selection();
+    return ((now.kind == Selection::Kind::clip || now.kind == Selection::Kind::empty_slot)
+            && now.track == track && now.scene == scene)
+           || std::ranges::binary_search(selected_slots(), SlotPlace{track, scene});
+}
+
+std::vector<engine::ClipId> GridModel::selected_clip_ids() const
+{
+    std::vector<engine::ClipId> clips;
+    for (const SlotPlace& slot : selected_slots()) {
+        clips.push_back(*clip_in(slot.track, slot.scene));
+    }
+    if (target_ == Target::track) {
+        std::ranges::copy_if(timeline_clips_, std::back_inserter(clips), [this](engine::ClipId id) {
+            const auto there = project_.find_clip(id);
+            return there && there->timeline != nullptr;
+        });
+    }
+    return clips;
+}
+
+void GridModel::set_selected_colour(std::optional<engine::Colour> colour)
+{
+    if (const std::vector<engine::TrackId> tracks = selected_track_ids(); !tracks.empty()) {
+        editor_.edit(tracks.size() > 1 ? "Change Track Colours" : "Change Track Colour", [&] {
+            for (const engine::TrackId track : tracks) {
+                project_.set_track_colour(track, colour);
+            }
+        });
+        return;
+    }
+    const std::vector<engine::ClipId> clips = selected_clip_ids();
+    editor_.edit(clips.size() > 1 ? "Change Clip Colours" : "Change Clip Colour", [&] {
+        for (const engine::ClipId clip : clips) {
+            project_.set_clip_colour(clip, colour);
+        }
+    });
+}
+
+void GridModel::set_selected_launch_mode(engine::LaunchMode mode)
+{
+    editor_.edit("Change Launch Mode", [&] {
+        for (const engine::ClipId clip : selected_clip_ids()) {
+            project_.set_clip_launch_mode(clip, mode);
+        }
+    });
+}
+
+void GridModel::set_selected_launch_quantization(
+    std::optional<engine::LaunchQuantization> quantization)
+{
+    editor_.edit("Change Clip Launch Quantization", [&] {
+        for (const engine::ClipId clip : selected_clip_ids()) {
+            project_.set_clip_launch_quantization(clip, quantization);
+        }
+    });
+}
+
 void GridModel::select_main() noexcept
 {
     select(Target::main);
@@ -1486,6 +1734,8 @@ void GridModel::select(Target target) noexcept
 {
     target_ = target;
     timeline_clips_.clear();
+    more_slots_.clear();
+    slots_end_.reset();
     ++selections_;
     engine_.set_selected_track(target == Target::track || target == Target::slot
                                    ? std::optional(selected_track_)
@@ -1536,9 +1786,16 @@ bool GridModel::delete_selection()
         remove_scene(selected.scene);
         break;
     case Selection::Kind::clip:
-        remove_clip(selected.track, selected.scene);
-        return true; // the Slot stays selected
-    case Selection::Kind::empty_slot:
+    case Selection::Kind::empty_slot: // several can be selected from an empty one
+        if (const std::vector<SlotPlace> slots = selected_slots(); !slots.empty()) {
+            editor_.edit(slots.size() > 1 ? "Delete Clips" : "Delete Clip", [&] {
+                for (const SlotPlace& slot : slots) {
+                    project_.remove_clip(track_id(slot.track), slot.scene);
+                }
+            });
+            return true; // the Slot stays selected
+        }
+        return false;
     case Selection::Kind::main:
     case Selection::Kind::none:
         return false;
@@ -1557,20 +1814,51 @@ bool GridModel::duplicate_selection()
     case Selection::Kind::scene:
         select_scene(duplicate_scene(selected.scene));
         return true;
-    case Selection::Kind::clip: {
-        const auto copy = duplicate_clip(selected.track, selected.scene);
-        if (!copy) {
-            return false;
-        }
-        select_slot(selected.track, *copy);
-        return true;
-    }
+    case Selection::Kind::clip:
     case Selection::Kind::empty_slot:
+        return duplicate_slots(selected_slots());
     case Selection::Kind::main:
     case Selection::Kind::none:
         return false;
     }
     return false;
+}
+
+bool GridModel::duplicate_slots(const std::vector<SlotPlace>& slots)
+{
+    // Those of a track keep their order, below what is there.
+    std::vector<std::pair<SlotPlace, SlotPlace>> ways;
+    std::vector<SlotPlace> copies;
+    for (const SlotPlace& slot : slots) {
+        const auto& all = project_.tracks().at(slot.track).slots;
+        for (std::size_t below = slot.scene + 1; below < all.size(); ++below) {
+            const SlotPlace to{slot.track, below};
+            if (all[below].empty() && why_not_there(slot.track, below).empty()
+                && std::ranges::find(copies, to) == copies.end()) {
+                ways.emplace_back(slot, to);
+                copies.push_back(to);
+                break;
+            }
+        }
+    }
+    if (ways.empty() || ways.size() < slots.size()) {
+        return false;
+    }
+    editor_.edit(ways.size() > 1 ? "Duplicate Clips" : "Duplicate Clip", [&] {
+        for (const auto& [from, to] : ways) {
+            if (is_midi_track(from.track)) {
+                (void)project_.copy_midi_clip(track_id(from.track), from.scene, track_id(to.track),
+                                              to.scene);
+            } else {
+                (void)project_.copy_clip(track_id(from.track), from.scene, track_id(to.track),
+                                         to.scene);
+            }
+        }
+    });
+    if (!editor_.holds_back()) {
+        select_slots(copies, copies.front());
+    }
+    return true;
 }
 
 bool GridModel::launch_selection()

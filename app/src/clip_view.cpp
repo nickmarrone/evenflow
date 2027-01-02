@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "clip_view.hpp"
+
+#include "colour_menu.hpp"
 #include "one_off.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
@@ -1646,7 +1648,11 @@ void ClipView::paint(juce::Graphics& g)
                    juce::Justification::centredLeft, true);
     };
     if (shows_own_page()) {
-        heading("Clip", name_.row);
+        if (view_.selected > 1) {
+            heading((juce::String(view_.selected) + " clips").toRawUTF8(), name_.row);
+        } else {
+            heading("Clip", name_.row);
+        }
         heading("Plays", start_.row);
         view_.on_timeline ? heading("On the Timeline", place_.row)
                           : heading("Launch", launch_mode_row_);
@@ -1716,6 +1722,12 @@ std::vector<PaintedPart> ClipView::painted_parts() const
                  .bounds = getLocalBounds()}};
     }
     std::vector<PaintedPart> told;
+    if (view_.selected > 1 && shows_own_page()) {
+        told.push_back({.role = "text",
+                        .name = "Clips selected",
+                        .value = juce::String(view_.selected),
+                        .bounds = name_.row.getBounds()});
+    }
     if (!view_.midi && !view_.offline) {
         told.push_back(
             {.role = "text", .name = "Place chosen", .value = chosen_text(), .bounds = chosen_area()});
@@ -1740,6 +1752,26 @@ std::vector<PaintedPart> ClipView::painted_parts() const
 void ClipView::show_menu(juce::PopupMenu& menu, juce::Component& under)
 {
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
+}
+
+void ClipView::add_shared_items(juce::PopupMenu& menu)
+{
+    // As it is now: the selection may be newer than what is shown.
+    const ClipModel::View now = model_.view();
+    if (!now.shown) {
+        return;
+    }
+    juce::Component::SafePointer<ClipView> self(this);
+    add_colour_menu(menu, now.colour, [self, target = now.target](auto colour) {
+        if (self != nullptr) {
+            self->done(self->model_.set_colour(target, colour));
+        }
+    });
+    menu.addItem("Active", true, now.active, [self, target = now.target, active = now.active] {
+        if (self != nullptr) {
+            self->done(self->model_.set_active(target, !active));
+        }
+    });
 }
 
 void ClipView::show_colours()

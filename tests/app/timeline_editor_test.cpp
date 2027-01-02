@@ -130,6 +130,25 @@ TEST_CASE("Clips are selected one by one, up to one, and within a span", "[app][
     CHECK_FALSE(edits.anything_selected());
 }
 
+TEST_CASE("All clips of the Timeline are selected, and the one that was shown stays so",
+          "[app][UI-174][UI-20]")
+{
+    Rig rig;
+    CHECK_FALSE(rig.edits.select_all());
+    const ClipId a = rig.put(rig.keys, 0);
+    const ClipId b = rig.put(rig.bass, 2 * bar);
+    rig.ready();
+    rig.edits.select(a);
+    CHECK(rig.edits.select_all());
+    CHECK(rig.edits.clips() == std::vector{b, a});
+    CHECK(rig.grid.selected_clip() == a);
+    CHECK(rig.grid.selected_clip_ids().size() == 2);
+    const auto range = rig.edits.selected_range();
+    REQUIRE(range);
+    CHECK(range->start == 0);
+    CHECK(range->end == 4 * bar);
+}
+
 TEST_CASE("A move keeps the offset from the grid, and is drawn to edges", "[app][TED-2][TED-3]")
 {
     Rig rig;

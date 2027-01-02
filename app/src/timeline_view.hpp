@@ -99,6 +99,7 @@ public:
 
     // The whole Timeline at once (UI-125).
     void show_all();
+    void show_selection();
     void zoom(double factor);
     // Brings the place into sight and selects its flag.
     void go_to_place(engine::PlaceId place);
@@ -139,6 +140,7 @@ public:
     // selected by then. The window sets them.
     std::function<void(const std::string&)> on_message;
     std::function<void()> on_track_menu;
+    std::function<void()> on_clip_menu; // on a clip, which is selected then
     // It must outlive this.
     void show_freezing(const FreezeModel& freezing) { freezing_ = &freezing; }
     std::function<void(engine::TrackId)> on_fold;

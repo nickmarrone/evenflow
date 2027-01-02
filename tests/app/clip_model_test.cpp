@@ -487,6 +487,40 @@ TEST_CASE("The gain slider runs from silence to +24 dB", "[app][AUD-42][UI-21]")
     CHECK(rig.audio().gain_db == 24.0);
 }
 
+TEST_CASE("A setting goes to all the clips that are selected and can have it", "[app][UI-173]")
+{
+    Rig rig;
+    GridModel& grid = rig.session.grid();
+    REQUIRE(grid.duplicate_clip(0, 0) == 1);
+    (void)rig.select_audio();
+    REQUIRE(grid.select_all_clips()); // the two audio clips and the MIDI clip
+    const auto target = rig.clips.view().target;
+    CHECK(rig.clips.view().selected == 3);
+    const auto copy = [&]() -> const AudioClip& {
+        return *rig.session.project().tracks().at(0).slots.at(1).clip.audio();
+    };
+    const std::size_t steps = rig.session.history().position();
+
+    CHECK(rig.clips.set_active(target, false).empty());
+    CHECK_FALSE(rig.audio().active);
+    CHECK_FALSE(copy().active);
+    CHECK_FALSE(rig.midi().active);
+    CHECK(rig.session.history().position() == steps + 1);
+    // The MIDI clip has no gain, and is left as it is.
+    CHECK(rig.clips.set_gain_db(target, -6.0).empty());
+    CHECK(rig.audio().gain_db == -6.0);
+    CHECK(copy().gain_db == -6.0);
+    // Its name is its own.
+    CHECK(rig.clips.set_name(target, "Kick").empty());
+    CHECK(rig.audio().name == "Kick");
+    CHECK(copy().name != "Kick");
+    // What was begun for a clip that is not selected any more goes to that one alone.
+    grid.select_slot(0, 1);
+    CHECK(rig.clips.set_gain_db(target, -9.0).empty());
+    CHECK(rig.audio().gain_db == -9.0);
+    CHECK(copy().gain_db == -6.0);
+}
+
 TEST_CASE("An edit lands on the clip it was begun for, or nowhere", "[app][UI-4]")
 {
     Rig rig;

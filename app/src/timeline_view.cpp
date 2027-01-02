@@ -972,7 +972,14 @@ public:
                 owner_.edits_.select(*place.clip);
                 repaint();
             }
-            owner_.select(track, event.mods);
+            if (place.clip) {
+                owner_.select(track, {});
+                if (owner_.on_clip_menu) {
+                    owner_.on_clip_menu();
+                }
+            } else {
+                owner_.select(track, event.mods);
+            }
             return;
         }
         hold_ = Hold::pressed;
@@ -2586,6 +2593,13 @@ void TimelineView::show_all()
 {
     const Tick least = 4 * now_.signature.ticks_per_bar();
     set_sight(layout::showing(0, std::max(model_.end(), least), time_width()), true);
+}
+
+void TimelineView::show_selection()
+{
+    if (const auto range = edits_.selected_range()) {
+        set_sight(layout::showing(range->start, range->end, time_width()), true);
+    }
 }
 
 void TimelineView::zoom(double factor)

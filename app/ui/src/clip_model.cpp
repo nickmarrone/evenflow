@@ -333,6 +333,7 @@ ClipModel::View ClipModel::view() const
         view.target.clip = clip.id;
     };
     view.shown = true;
+    view.selected = session_.grid().selected_clip_ids().size();
     view.midi = place.midi != nullptr;
     view.target.project = session_.generation();
     if (view.midi) {
@@ -475,6 +476,30 @@ std::string ClipModel::edit(const Target& target, EditName name, Make&& make, Ge
         // was missed, so that it is a message and not the end of the app.
         return could_not;
     }
+}
+
+template <class Make>
+std::string ClipModel::edit_each(const Target& target, EditName name, Make&& make, Gesture gesture,
+                                 Delivery delivery)
+{
+    return edit(
+        target, std::move(name),
+        [&](const Place& place) -> std::string {
+            if (std::string refused = make(place); !refused.empty()) {
+                return refused;
+            }
+            const std::vector<engine::ClipId> all = session_.grid().selected_clip_ids();
+            if (std::ranges::find(all, target.clip) == all.end()) {
+                return {};
+            }
+            for (const engine::ClipId id : all) {
+                if (const auto other = session_.project().find_clip(id); other && id != target.clip) {
+                    (void)make(*other); // one that cannot have it is left as it is
+                }
+            }
+            return {};
+        },
+        gesture, delivery);
 }
 
 std::string ClipModel::set_position(const Target& target, Field field, const std::string& text)
@@ -759,7 +784,7 @@ std::string ClipModel::set_crossfade_shape(const Target& target, engine::Crossfa
 
 std::string ClipModel::set_loop(const Target& target, bool loop)
 {
-    return edit(target, loop ? "Turn Loop On" : "Turn Loop Off", [&](const Place& place) -> std::string {
+    return edit_each(target, loop ? "Turn Loop On" : "Turn Loop Off", [&](const Place& place) -> std::string {
         if (place.audio != nullptr && place.audio->offline()) {
             return offline_message;
         }
@@ -911,7 +936,7 @@ std::string ClipModel::set_name(const Target& target, const std::string& name)
 
 std::string ClipModel::set_colour(const Target& target, std::optional<engine::Colour> colour)
 {
-    return edit(target, "Change Clip Colour", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Clip Colour", [&](const Place& place) -> std::string {
         session_.project().set_clip_colour(place.id(), colour);
         return {};
     });
@@ -919,7 +944,7 @@ std::string ClipModel::set_colour(const Target& target, std::optional<engine::Co
 
 std::string ClipModel::set_active(const Target& target, bool active)
 {
-    return edit(target, active ? "Activate Clip" : "Deactivate Clip", [&](const Place& place) -> std::string {
+    return edit_each(target, active ? "Activate Clip" : "Deactivate Clip", [&](const Place& place) -> std::string {
         session_.project().set_clip_active(place.id(), active);
         return {};
     });
@@ -927,7 +952,7 @@ std::string ClipModel::set_active(const Target& target, bool active)
 
 std::string ClipModel::set_legato(const Target& target, bool legato)
 {
-    return edit(target, "Change Legato", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Legato", [&](const Place& place) -> std::string {
         session_.project().set_clip_legato(place.id(), legato);
         return {};
     });
@@ -939,7 +964,7 @@ std::string ClipModel::set_velocity_to_volume(const Target& target, const std::s
     if (!typed) {
         return "Velocity to volume is from 0 to 100 %.";
     }
-    return edit(target, "Change Velocity to Volume", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Velocity to Volume", [&](const Place& place) -> std::string {
         session_.project().set_clip_velocity_to_volume(place.id(),
                                                        std::clamp(*typed / 100.0, 0.0, 1.0));
         return {};
@@ -949,7 +974,7 @@ std::string ClipModel::set_velocity_to_volume(const Target& target, const std::s
 std::string ClipModel::set_next_action(const Target& target, const engine::NextAction& action,
                                        Gesture gesture)
 {
-    return edit(
+    return edit_each(
         target, "Change Next Action",
         [&](const Place& place) -> std::string {
             session_.project().set_clip_next_action(place.id(), action);
@@ -960,7 +985,7 @@ std::string ClipModel::set_next_action(const Target& target, const engine::NextA
 
 std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode mode)
 {
-    return edit(target, "Change Launch Mode", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Launch Mode", [&](const Place& place) -> std::string {
         session_.project().set_clip_launch_mode(place.id(), mode);
         return {};
     });
@@ -969,7 +994,7 @@ std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode 
 std::string ClipModel::set_launch_quantization(
     const Target& target, std::optional<engine::LaunchQuantization> quantization)
 {
-    return edit(target, "Change Clip Launch Quantization", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Clip Launch Quantization", [&](const Place& place) -> std::string {
         session_.project().set_clip_launch_quantization(place.id(), quantization);
         return {};
     });
@@ -978,7 +1003,7 @@ std::string ClipModel::set_launch_quantization(
 std::string ClipModel::set_time_signature(const Target& target,
                                           std::optional<engine::TimeSignature> signature)
 {
-    return edit(target, "Change Clip Time Signature", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Clip Time Signature", [&](const Place& place) -> std::string {
         session_.project().set_clip_time_signature(place.id(), signature);
         return {};
     });
@@ -990,7 +1015,7 @@ const char* const not_audio = "Only an audio clip has that.";
 
 std::string ClipModel::set_declick(const Target& target, bool declick)
 {
-    return edit(target, declick ? "Turn Declick On" : "Turn Declick Off", [&](const Place& place) -> std::string {
+    return edit_each(target, declick ? "Turn Declick On" : "Turn Declick Off", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
         }
@@ -1001,7 +1026,7 @@ std::string ClipModel::set_declick(const Target& target, bool declick)
 
 std::string ClipModel::set_reversed(const Target& target, bool reversed)
 {
-    return edit(target, "Reverse Clip", [&](const Place& place) -> std::string {
+    return edit_each(target, "Reverse Clip", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
         }
@@ -1017,7 +1042,7 @@ std::string ClipModel::set_reversed(const Target& target, bool reversed)
 
 std::string ClipModel::set_stretch(const Target& target, bool stretch)
 {
-    return edit(target, stretch ? "Turn Stretch On" : "Turn Stretch Off", [&](const Place& place) -> std::string {
+    return edit_each(target, stretch ? "Turn Stretch On" : "Turn Stretch Off", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
         }
@@ -1031,7 +1056,7 @@ std::string ClipModel::set_stretch(const Target& target, bool stretch)
 
 std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMode mode)
 {
-    return edit(target, "Change Stretch Mode", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Stretch Mode", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
         }
@@ -1043,7 +1068,7 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
 std::string ClipModel::edit_slices(const Target& target,
                                    const std::function<void(engine::SliceSettings&)>& change)
 {
-    return edit(target, "Change Slices", [&](const Place& place) -> std::string {
+    return edit_each(target, "Change Slices", [&](const Place& place) -> std::string {
         if (place.audio == nullptr) {
             return not_audio;
         }
@@ -1097,7 +1122,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
 {
     semitones = std::clamp(semitones, -engine::AudioClip::max_transpose,
                            engine::AudioClip::max_transpose);
-    return edit(
+    return edit_each(
         target, "Change Transpose",
         [&](const Place& place) -> std::string {
             if (place.audio == nullptr) {
@@ -1119,7 +1144,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
     }
     cents = std::clamp(cents, -engine::AudioClip::max_detune_cents,
                        engine::AudioClip::max_detune_cents);
-    return edit(
+    return edit_each(
         target, "Change Detune",
         [&](const Place& place) -> std::string {
             if (place.audio == nullptr) {
@@ -1136,7 +1161,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
 
 std::string ClipModel::set_preserve_formants(const Target& target, bool preserve)
 {
-    return edit(target, preserve ? "Preserve Formants" : "Do Not Preserve Formants",
+    return edit_each(target, preserve ? "Preserve Formants" : "Do Not Preserve Formants",
                 [&](const Place& place) -> std::string {
                     if (place.audio == nullptr) {
                         return not_audio;
@@ -1151,7 +1176,7 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
     if (!(gain_db <= engine::AudioClip::max_gain_db)) {
         gain_db = engine::AudioClip::max_gain_db; // NaN too
     }
-    return edit(
+    return edit_each(
         target, "Change Clip Gain",
         [&](const Place& place) -> std::string {
             if (place.audio == nullptr) {
@@ -1631,7 +1656,7 @@ const engine::Groove* ClipModel::its_groove() const
 template <class Make>
 std::string ClipModel::edit_groove(const Target& target, EditName name, Make&& make, Gesture gesture)
 {
-    return edit(
+    return edit_each(
         target, std::move(name),
         [&](const Place& place) -> std::string {
             if (place.audio == nullptr || place.audio->stretch_mode != engine::StretchMode::slices) {
@@ -1651,7 +1676,7 @@ std::string ClipModel::set_groove(const Target& target, const std::optional<engi
             use = place.audio->groove.value_or(engine::GrooveUse{});
             use->groove = project.add_groove(*groove);
         }
-        project.set_clip_groove(target.clip, use);
+        project.set_clip_groove(place.id(), use);
         return {};
     });
 }
@@ -1661,8 +1686,8 @@ std::string ClipModel::change_groove(const Target& target, const engine::GrooveU
 {
     return edit_groove(
         target, "Change Groove Amounts",
-        [&](const Place&) -> std::string {
-            session_.project().set_clip_groove(target.clip, use);
+        [&](const Place& place) -> std::string {
+            session_.project().set_clip_groove(place.id(), use);
             return {};
         },
         gesture);
@@ -1674,7 +1699,7 @@ std::string ClipModel::write_groove(const Target& target)
         if (place.audio->offline()) {
             return offline_message;
         }
-        session_.project().write_groove(target.clip, grooves_.heard_amount());
+        session_.project().write_groove(place.id(), grooves_.heard_amount());
         return {};
     });
 }

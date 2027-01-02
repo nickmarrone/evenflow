@@ -279,6 +279,7 @@ public:
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         timeline_.on_copy = [this] { edits_.copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
+        timeline_.on_clip_menu = [this] { show_clip_menu(); };
         grid_.show_freezing(freezing_);
         timeline_.show_freezing(freezing_);
         mixer_.show_freezing(freezing_);
@@ -872,6 +873,10 @@ public:
     {
         clip_.set_notes_edit_items(std::move(add));
     }
+    void set_clip_edit_items(std::function<void(juce::PopupMenu&)> add)
+    {
+        clip_items_ = std::move(add);
+    }
     // They are in the Clip tab, and not on the notes.
     [[nodiscard]] bool keys_on_clip_settings() const { return part() == Part::clip; }
 
@@ -1120,6 +1125,16 @@ private:
     }
 
     // ---- What the commands of the Edit menu ask (EditWindow) ------------------
+    // For the clips of the Timeline that are selected.
+    void show_clip_menu()
+    {
+        juce::PopupMenu menu;
+        if (clip_items_) {
+            clip_items_(menu);
+        }
+        clip_.add_shared_items(menu);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&timeline_).withMousePosition());
+    }
     [[nodiscard]] Part part() const override
     {
         // globalFocusChanged() comes some time after the focus moved, and a key may come
@@ -1284,6 +1299,7 @@ private:
     ModulationView modulation_;
     CvView cv_;
     ClipView clip_;
+    std::function<void(juce::PopupMenu&)> clip_items_;
     SceneView scene_;
     PerformView perform_;
     ControllerMapModel& controllers_;
@@ -1354,6 +1370,7 @@ public:
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, delete_command);
+            menu.addCommandItem(&commands_, select_all_command);
             // Of their own, so that the menu is not taller than the screen of a laptop.
             juce::PopupMenu timeline;
             timeline.addCommandItem(&commands_, split_command);
@@ -1419,6 +1436,7 @@ public:
             menu.addSeparator();
             menu.addCommandItem(&commands_, timeline_command);
             menu.addCommandItem(&commands_, show_all_command);
+            menu.addCommandItem(&commands_, show_selection_command);
             menu.addCommandItem(&commands_, zoom_in_command);
             menu.addCommandItem(&commands_, zoom_out_command);
             menu.addSeparator();
@@ -1513,6 +1531,18 @@ public:
                                      show_settings_, choices_, keep_choices_,
                                      looks_),
                         false);
+        view()->set_clip_edit_items([this](juce::PopupMenu& menu) {
+            const auto add = [&](std::initializer_list<CommandId> commands) {
+                for (const CommandId command : commands) {
+                    menu.addCommandItem(&commands_, command);
+                }
+                menu.addSeparator();
+            };
+            add({cut_command, copy_command, paste_command, duplicate_command, delete_command});
+            add({split_command, crossfade_command, reverse_command, consolidate_command,
+                 take_tempo_command, dismiss_gaps_command});
+            add({loop_selection_command, show_selection_command});
+        });
         view()->set_notes_edit_items([this](juce::PopupMenu& menu) {
             for (const int command : {cut_command, copy_command, paste_command, duplicate_command}) {
                 menu.addCommandItem(&commands_, command);
@@ -1946,6 +1976,9 @@ public:
         case show_all_command:
             info.setInfo("Show Whole Timeline", "Zooms so that all of it is in sight", "View", 0);
             break;
+        case show_selection_command:
+            info.setInfo("Show Selection", "Zooms to what is selected on the Timeline", "View", 0);
+            break;
         case zoom_in_command:
         case zoom_out_command: {
             const bool in = id == zoom_in_command;
@@ -2138,6 +2171,11 @@ public:
                          "module",
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
+            break;
+        case select_all_command:
+            info.setInfo("Select All", "Selects every clip, or every note of the clip that is open",
+                         "Edit", 0);
+            info.addDefaultKeypress('a', command);
             break;
         case cut_command:
             info.setInfo("Cut", "Takes the selected clips or notes away, for Paste", "Edit", 0);
@@ -2346,12 +2384,15 @@ public:
             }
             return true;
         case show_all_command:
+        case show_selection_command:
         case zoom_in_command:
         case zoom_out_command:
             if (main_view() != nullptr) {
                 TimelineView& timeline = main_view()->timeline();
                 if (info.commandID == show_all_command) {
                     timeline.show_all();
+                } else if (info.commandID == show_selection_command) {
+                    timeline.show_selection();
                 } else {
                     timeline.zoom(info.commandID == zoom_in_command ? 1.5 : 1.0 / 1.5);
                 }

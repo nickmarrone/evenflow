@@ -62,6 +62,8 @@ public:
         return &editor_ == &other || editor_.isParentOf(&other);
     }
     void show_notes(const NoteEditorModel::Result& done) { editor_.show(done); }
+    // What a menu of the clips that are selected offers of their settings.
+    void add_shared_items(juce::PopupMenu& menu);
     void set_notes_edit_items(std::function<void(juce::PopupMenu&)> add)
     {
         editor_.on_edit_items = std::move(add);

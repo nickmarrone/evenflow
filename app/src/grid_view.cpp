@@ -522,7 +522,9 @@ public:
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
         paint_ghost(g, point, colour_or(slot.colour, parts::to_juce(look::muted)),
-                    (drag.copy ? "+ " : "") + juce::String(slot.name));
+                    (drag.copy ? "+ " : "")
+                        + (drag.clips.count() > 1 ? juce::String(drag.clips.count()) + " clips"
+                                                  : utf8(slot.name)));
     }
 
     void paint_ghost(juce::Graphics& g, juce::Point<int> at, juce::Colour colour,
@@ -563,6 +565,7 @@ public:
         const auto selection = model.selection();
         const bool slot_selected =
             selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
+        const auto several = model.selected_slots();
         std::vector<PaintedPart> parts;
         const auto columns = owner_.columns();
         for (std::size_t column = 0; column < columns.size(); ++column) {
@@ -599,7 +602,8 @@ public:
                 part.on = slot.playing;
                 part.pending = slot.pending;
                 part.selected =
-                    slot_selected && selection.track == track && selection.scene == scene;
+                    (slot_selected && selection.track == track && selection.scene == scene)
+                    || std::ranges::binary_search(several, GridModel::SlotPlace{track, scene});
                 parts.push_back(part);
                 if (owner_.maps()) {
                     if (const auto pad = owner_.controllers_->pad_of(
@@ -679,12 +683,35 @@ public:
             return;
         }
         GridModel& model = owner_.model_;
-        model.select_slot(cell->track, cell->scene);
-        owner_.repaint();
         if (event.mods.isPopupMenu()) {
+            model.pick_slot(cell->track, cell->scene);
+            owner_.repaint();
             owner_.show_selection_menu();
             return;
         }
+        if (event.mods.isCommandDown() || event.mods.isShiftDown()) {
+            // Ctrl held for a drag copies, so a click with it counts when the button comes up.
+            toggles_ = event.mods.isCommandDown();
+            if (!toggles_) {
+                model.select_slots_to(cell->track, cell->scene);
+            }
+            if (model.holds_clip(cell->track, cell->scene)) {
+                owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
+                                             model.scene_id(cell->scene));
+            }
+            owner_.repaint();
+            return;
+        }
+        // Several that are selected may be dragged: one is selected alone when the button comes up.
+        pressed_among_several_ = model.selected_slots().size() > 1
+                                 && model.is_slot_selected(cell->track, cell->scene)
+                                 && !on_launch_zone(*cell, event.x);
+        if (pressed_among_several_) {
+            model.pick_slot(cell->track, cell->scene);
+        } else {
+            model.select_slot(cell->track, cell->scene);
+        }
+        owner_.repaint();
         if (owner_.pick_selected()) {
             return;
         }
@@ -729,10 +756,16 @@ public:
         }
         if (!owner_.drag_.active) {
             beginDragAutoRepeat(40); // so that resting over the switch is seen
+            toggles_ = false;
             const auto track = owner_.model_.track_position(owner_.drag_.track);
             const auto scene = owner_.model_.scene_position(owner_.drag_.scene);
             if (track && scene) {
-                owner_.drag_.clips = owner_.model_.copied(*track, *scene);
+                if (!owner_.model_.is_slot_selected(*track, *scene)) {
+                    owner_.model_.select_slot(*track, *scene); // it goes alone
+                }
+                owner_.drag_.clips = owner_.model_.selected_slots().size() > 1
+                                         ? owner_.model_.copied_slots()
+                                         : owner_.model_.copied(*track, *scene);
             }
         }
         owner_.drag_.active = true;
@@ -750,9 +783,15 @@ public:
             if (!carries(Carry::drop, event)) {
                 owner_.finish_drag(event.getPosition());
             }
+        } else if (const auto cell = owner_.cell_at(event.getMouseDownPosition()); cell && toggles_) {
+            owner_.model_.toggle_slot(cell->track, cell->scene);
+        } else if (cell && pressed_among_several_) {
+            owner_.model_.select_slot(cell->track, cell->scene);
         }
+        toggles_ = false;
+        pressed_among_several_ = false;
         owner_.end_drag();
-        repaint();
+        owner_.repaint();
     }
 
     void mouseDoubleClick(const juce::MouseEvent& event) override
@@ -781,6 +820,8 @@ private:
         return bounds && x - bounds->getX() < launch_zone;
     }
 
+    bool toggles_ = false; // pressed with Ctrl, and not dragged yet
+    bool pressed_among_several_ = false;
     GridView& owner_;
 };
 
@@ -1689,6 +1730,7 @@ std::vector<GridView::SeenSlot> GridView::visible_slots() const
     const auto sight = body_->getLocalArea(&body_clip_, body_clip_.getLocalBounds());
     const auto selection = model_.selection();
     const bool slot_selected = selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
+    const auto several = model_.selected_slots();
     const auto columns = this->columns();
     for (std::size_t column = 0; column < columns.size(); ++column) {
         for (std::size_t scene = 0; scene < scenes_shown(); ++scene) {
@@ -1698,8 +1740,10 @@ std::vector<GridView::SeenSlot> GridView::visible_slots() const
             }
             SeenSlot one{bounds, model_.is_group(columns[column]),
                          model_.slot(columns[column], scene),
-                         slot_selected && selection.track == columns[column]
-                             && selection.scene == scene};
+                         (slot_selected && selection.track == columns[column]
+                          && selection.scene == scene)
+                             || std::ranges::binary_search(
+                                 several, GridModel::SlotPlace{columns[column], scene})};
             one.mappable = maps();
             if (one.mappable) {
                 one.pad = controllers_->pad_of(
@@ -1817,12 +1861,8 @@ void GridView::finish_drag(juce::Point<int> point)
             break;
         }
         const std::string problem =
-            drag.copy ? model_.copy_clip(*track, *scene, target->track, target->scene)
-                      : model_.move_clip(*track, *scene, target->track, target->scene);
+            model_.carry_slots({*track, *scene}, {target->track, target->scene}, drag.copy);
         show_message(problem.empty() ? model_.take_remark() : problem);
-        if (problem.empty()) {
-            model_.select_slot(target->track, target->scene);
-        }
         break;
     }
     case Drag::Kind::from_timeline: // carry() does it
@@ -1991,6 +2031,50 @@ void GridView::show_selection_menu()
     menu.showMenuAsync(options);
 }
 
+// What can be done with all the clips that are selected.
+void GridView::add_items_of_several(juce::PopupMenu& menu)
+{
+    juce::Component::SafePointer<GridView> self(this);
+    const auto with_model = [self](auto action) {
+        return [self, action] {
+            if (self != nullptr) {
+                action(self->model_);
+                self->edited();
+            }
+        };
+    };
+    add_colour_menu(menu, std::nullopt, [with_model](auto colour) {
+        with_model([colour](GridModel& model) { model.set_selected_colour(colour); })();
+    });
+    juce::PopupMenu modes;
+    for (const engine::LaunchMode mode : launch_mode_choices) {
+        modes.addItem(juce::String(launch_mode_name(mode)), with_model([mode](GridModel& model) {
+                          model.set_selected_launch_mode(mode);
+                      }));
+    }
+    menu.addSubMenu("Launch mode", modes);
+    juce::PopupMenu quantization;
+    const auto add = [&](const juce::String& name, std::optional<engine::LaunchQuantization> choice) {
+        quantization.addItem(name, with_model([choice](GridModel& model) {
+                                 model.set_selected_launch_quantization(choice);
+                             }));
+    };
+    add("Global (" + launch_quantization_name(model_.launch_quantization()) + ")", std::nullopt);
+    for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
+        add(launch_quantization_name(choice), choice);
+    }
+    menu.addSubMenu("Launch quantization", quantization);
+    const auto with_view = [self](void (GridView::*action)()) {
+        return [self, action] {
+            if (self != nullptr) {
+                (self.getComponent()->*action)();
+            }
+        };
+    };
+    menu.addItem("Duplicate clips", with_view(&GridView::duplicate_selected));
+    menu.addItem("Delete clips", with_view(&GridView::delete_selected));
+}
+
 void GridView::populate_menu(juce::PopupMenu& menu)
 {
     using Kind = GridModel::Selection::Kind;
@@ -2076,6 +2160,12 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         }
         menu.addSeparator();
         if (model_.selected_tracks().size() > 1) {
+            add_colour_menu(menu, model_.track_colour(selected.track), [self](auto colour) {
+                if (self != nullptr) {
+                    self->model_.set_selected_colour(colour);
+                    self->edited();
+                }
+            });
             menu.addItem("Duplicate tracks", with_selection(&GridView::duplicate_selected));
             menu.addItem("Delete tracks", with_selection(&GridView::delete_selected));
             break;
@@ -2184,6 +2274,10 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         const engine::SceneId scene = model_.scene_id(selected.scene);
         const bool filled = selected.kind == Kind::clip;
         const bool midi = model_.is_midi_track(selected.track);
+        if (model_.selected_slots().size() > 1) {
+            add_items_of_several(menu);
+            break;
+        }
         const auto add_launch = [&] {
             menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.model_.launch(cell.track, cell.scene);
@@ -2360,7 +2454,9 @@ void GridView::duplicate_selected()
             reveal_scene(after.scene);
         }
     } else if (before.kind == GridModel::Selection::Kind::clip) {
-        show_message("There is no empty Slot below this clip to copy it into.");
+        show_message(model_.selected_slots().size() > 1
+                         ? "There is not an empty Slot below each of these clips to copy it into."
+                         : "There is no empty Slot below this clip to copy it into.");
     }
     edited();
 }
@@ -2472,14 +2568,18 @@ void GridView::focusLost(FocusChangeType)
 std::optional<PaintedPart> GridView::selected_part() const
 {
     const auto selection = model_.selection();
-    // Of several tracks it is the one whose chain is shown.
-    const juce::String track = selection.kind == GridModel::Selection::Kind::track
-                                   ? utf8(model_.track_name(selection.track))
-                                   : juce::String();
+    // Of several tracks it is the one whose chain is shown, and of several clips the one shown.
+    using Kind = GridModel::Selection::Kind;
+    const juce::String name =
+        selection.kind == Kind::track ? utf8(model_.track_name(selection.track))
+        : selection.kind == Kind::clip || selection.kind == Kind::empty_slot
+            ? utf8(model_.track_name(selection.track)) + ", "
+                  + utf8(model_.scene_label(selection.scene))
+            : juce::String();
     std::optional<PaintedPart> found;
     const auto look_in = [&](const juce::Component& in, const PaintsParts& painter) {
         for (PaintedPart part : painter.painted_parts()) {
-            if (!part.selected || (found && (track.isEmpty() || part.name != track))) {
+            if (!part.selected || (found && (name.isEmpty() || part.name != name))) {
                 continue;
             }
             part.bounds = getLocalArea(&in, part.bounds)
@@ -2587,9 +2687,23 @@ void GridView::go_by(juce::Point<int> way, bool extend)
         }
         break;
     case Kind::clip:
-    case Kind::empty_slot:
-        to_slot(place_of(slots, now.track) + way.x, static_cast<int>(now.scene) + way.y);
+    case Kind::empty_slot: {
+        if (!extend) {
+            to_slot(place_of(slots, now.track) + way.x, static_cast<int>(now.scene) + way.y);
+            break;
+        }
+        const auto end = model_.slots_end();
+        const int column = place_of(slots, end.track) + way.x;
+        const int scene = static_cast<int>(end.scene) + way.y;
+        if (column >= 0 && column < static_cast<int>(slots.size()) && scene >= 0
+            && scene < static_cast<int>(scenes)) {
+            const std::size_t track = slots[static_cast<std::size_t>(column)];
+            model_.select_slots_to(track, static_cast<std::size_t>(scene));
+            reveal_track(track);
+            reveal_scene(static_cast<std::size_t>(scene));
+        }
         break;
+    }
     }
 }
 
@@ -2617,11 +2731,10 @@ void GridView::move_by(juce::Point<int> way)
             return;
         }
         const std::size_t track = all[static_cast<std::size_t>(column)];
-        const std::string problem = model_.move_clip(now.track, now.scene, track,
-                                                     static_cast<std::size_t>(scene));
+        const std::string problem = model_.carry_slots(
+            {now.track, now.scene}, {track, static_cast<std::size_t>(scene)}, false);
         show_message(problem.empty() ? model_.take_remark() : problem);
         if (problem.empty()) {
-            model_.select_slot(track, static_cast<std::size_t>(scene));
             reveal_track(track);
             reveal_scene(static_cast<std::size_t>(scene));
         }

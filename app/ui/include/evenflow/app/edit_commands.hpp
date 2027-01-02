@@ -25,6 +25,7 @@ enum class Edit : std::uint8_t {
     cut,
     paste,
     duplicate,
+    select_all, // the notes, or every clip of the Grid or the Timeline
     remove,
     split,
     crossfade,

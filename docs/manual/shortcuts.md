@@ -15,6 +15,7 @@
 | Ctrl+Shift+. | Cancel the launches and stops that wait |
 | Ctrl+C, Ctrl+V | Copy and paste tracks, devices, Layers or a Modulator |
 | Ctrl+D | Duplicate what is selected |
+| Ctrl+A | Select every clip, or every note while the notes have the keys |
 | Ctrl+G, Ctrl+Shift+G | Group the selected tracks, or ungroup a Group |
 | Delete, Backspace | Delete the selected clip, track, Scene or notes, or the devices or the CV module selected in the lower area |
 | Ctrl+N | New Project |
@@ -136,6 +137,7 @@ Every control has a name, and says its value and its state. On Windows and macOS
 | Click a triangle | Launch the clip or the Scene |
 | Click a name | Select |
 | Ctrl+click or Shift+click a track's name | Select several |
+| Ctrl+click or Shift+click a clip | Select several |
 | Drop a track on the middle of a Group's name | Put it into the Group |
 | Click the square of an empty Slot, or beside a track's name | Stop the track |
 | Double-click a name | Rename |

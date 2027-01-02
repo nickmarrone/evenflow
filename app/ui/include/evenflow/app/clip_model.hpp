@@ -50,6 +50,9 @@ namespace evenflow::app {
 // clip's id and the Project's generation, and the edit finds the clip by them
 // when it is made, doing nothing, and saying so, if it is gone.
 //
+// With several clips selected (UI-173) the settings that they can share go to all of them: not
+// the name, positions, Anchors, Transients and notes, which are the one clip's that is shown.
+//
 // A clip whose media is missing (AUD-50) keeps every setting. Its name,
 // colour, gain, launch quantization, time signature, declick, Active switch
 // and pitch settings can be edited; what needs the file (its region, loop,
@@ -94,6 +97,7 @@ public:
         // False when no clip is selected.
         bool shown = false;
         Target target;
+        std::size_t selected = 1; // with the others that are selected (UI-173)
         bool midi = false;
         std::string name;
         std::optional<engine::Colour> colour; // the clip's own
@@ -403,6 +407,11 @@ private:
     template <class Make>
     std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
+    // The same on all the clips that are selected, if it is one of them: a setting that they can
+    // share. What this clip refuses is refused; another that cannot have it is left as it is.
+    template <class Make>
+    std::string edit_each(const Target& target, EditName name, Make&& make, Gesture gesture = {},
+                          Delivery delivery = {});
     // The edit of the groove of a clip in Slices.
     template <class Make>
     std::string edit_groove(const Target& target, EditName name, Make&& make,
