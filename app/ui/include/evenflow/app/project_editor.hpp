@@ -24,38 +24,33 @@ class Project;
 
 namespace evenflow::app {
 
-// What of an edit the engine needs, and how soon.
+// How soon the engine gets an edit that it needs a new graph for, which takes time. The engine
+// says which do (Engine::update_in_place()): the others, such as of a fader, it takes at once.
 class Delivery {
 public:
-    // The whole Project, compiled at once.
+    // At once.
     constexpr Delivery() noexcept = default;
     // For a drag, whose every step would compile the Project: at most once every
     // `interval`. poll() delivers the last of it.
     [[nodiscard]] static constexpr Delivery every(std::chrono::milliseconds interval) noexcept
     {
-        return {Reach::document, interval, false};
+        return {interval, false};
     }
     // For a drag whose values cost more still: once no edit has come for
     // `interval`.
     [[nodiscard]] static constexpr Delivery once_still(std::chrono::milliseconds interval) noexcept
     {
-        return {Reach::document, interval, true};
+        return {interval, true};
     }
-    // Only a mixer control moved: the graph in play takes its value (RT-2).
-    [[nodiscard]] static constexpr Delivery mixer() noexcept { return {Reach::mixer, {}, false}; }
-    // Only the tempo changed: the Transport takes it.
-    [[nodiscard]] static constexpr Delivery tempo() noexcept { return {Reach::tempo, {}, false}; }
 
 private:
     friend class ProjectEditor;
-    enum class Reach { document, mixer, tempo };
 
-    constexpr Delivery(Reach reach, std::chrono::milliseconds interval, bool settle) noexcept
-        : reach_(reach), interval_(interval), settle_(settle)
+    constexpr Delivery(std::chrono::milliseconds interval, bool settle) noexcept
+        : interval_(interval), settle_(settle)
     {
     }
 
-    Reach reach_ = Reach::document;
     std::chrono::milliseconds interval_{0};
     bool settle_ = false;
 };
@@ -232,6 +227,7 @@ private:
     engine::Project& project_;
     engine::Engine& engine_;
     UndoHistory history_;
+    engine::ProjectSnapshot document_; // as the last edit left it, recorded or not yet
     EngineHandOver hand_over_;
     const EditLock* lock_ = nullptr;
     std::vector<std::pair<const void*, Heard>> heard_;

@@ -111,6 +111,9 @@ public:
     // touching nothing, if it has not changed since.
     bool revert();
 
+    // The document as it was at the current step.
+    [[nodiscard]] const engine::ProjectSnapshot& now() const { return at(position_); }
+
     // The steps, oldest first, and how many of them are done: undo takes back
     // step position() - 1, redo does step position().
     [[nodiscard]] std::size_t size() const noexcept { return steps_.size(); }

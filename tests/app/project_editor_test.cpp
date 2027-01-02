@@ -216,12 +216,10 @@ TEST_CASE("A mixer move and a tempo change reach the engine without a new graph"
 {
     Rig rig;
     rig.editor.edit(
-        "Change Volume", [&] { rig.project.set_track_volume(rig.track, -9.0); }, {},
-        Delivery::mixer());
+        "Change Volume", [&] { rig.project.set_track_volume(rig.track, -9.0); });
     CHECK(rig.heard_db() == Approx(-9.0).margin(0.01));
     rig.editor.edit(
-        "Change Tempo", [&] { rig.project.set_tempo(Tempo::from_bpm(90.0)); }, {},
-        Delivery::tempo());
+        "Change Tempo", [&] { rig.project.set_tempo(Tempo::from_bpm(90.0)); });
     CHECK(rig.heard_tempo() == Tempo::from_bpm(90.0));
     CHECK(rig.editor.history().size() == 2);
 
@@ -230,4 +228,19 @@ TEST_CASE("A mixer move and a tempo change reach the engine without a new graph"
     CHECK_FALSE(rig.project.tempo() == Tempo::from_bpm(90.0));
     REQUIRE(rig.editor.undo());
     CHECK(rig.heard_db() == Approx(0.0).margin(0.01));
+}
+
+TEST_CASE("A control moved in the middle of a drag takes along what waits", "[app][PRJ-30][RT-2]")
+{
+    Rig rig;
+    const auto every = Delivery::every(250ms);
+    rig.set_gain(-1.0, Gesture::start(), every);
+    rig.set_gain(-2.0, Gesture::start(), every); // waits
+    CHECK(rig.heard_db() == Approx(-1.0).margin(0.01));
+    rig.editor.edit("Change Volume", [&] { rig.project.set_track_volume(rig.track, -9.0); });
+    CHECK(rig.heard_db() == Approx(-11.0).margin(0.01));
+    // And then no longer needs a graph, however often it may have one.
+    rig.editor.edit(
+        "Change Volume", [&] { rig.project.set_track_volume(rig.track, -3.0); }, {}, every);
+    CHECK(rig.heard_db() == Approx(-5.0).margin(0.01));
 }

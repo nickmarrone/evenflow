@@ -561,7 +561,7 @@ void ProjectSession::set_from_disk_if_longer_than(int seconds)
 void ProjectSession::let_go_of_unreadable()
 {
     if (project_->let_go_of_unreadable()) {
-        engine_.update(*project_);
+        engine_.update(*project_, project_->snapshot());
     }
 }
 
@@ -610,7 +610,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     engine_.recorder().disarm_all(); // its tracks may have the ids of others (TRK-38)
     engine_.listen_to_sidechain({}); // its devices have the ids of other ones
     engine_.plugins().set_state_folders(state_folders());
-    engine_.update(*project_);
+    engine_.update(*project_, project_->snapshot());
     (void)engine_.back_to_timeline(); // its tracks may have the ids of others (GRID-60)
     engine_.update_tempo(*project_); // also where a Scene of the other one set another
     while (engine_.take_scene_change()) {
@@ -648,7 +648,7 @@ void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
         return;
     }
     editor_->edit(
-        played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
+        played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture);
 }
 
 void ProjectSession::set_time_signature(engine::TimeSignature signature)

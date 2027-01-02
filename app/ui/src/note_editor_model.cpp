@@ -1668,7 +1668,7 @@ void NoteEditorModel::set_groove_amount(double amount, app::Gesture gesture)
     }
     session_.editor().edit(
         played("Change Groove Amount"), [&] { session_.project().set_groove_amount(amount); },
-        gesture, Delivery::mixer());
+        gesture);
 }
 
 std::vector<NoteEditorModel::Rect> NoteEditorModel::heard_outlines() const

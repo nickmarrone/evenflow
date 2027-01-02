@@ -14,6 +14,7 @@ ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, C
     : project_(project),
       engine_(engine),
       history_(project),
+      document_(history_.now()),
       hand_over_([this] { update_engine(); },
                  clock ? clock : Clock([] { return std::chrono::steady_clock::now(); })),
       lock_(lock),
@@ -35,6 +36,7 @@ std::string ProjectEditor::commit(EditName name, const std::function<std::string
         }
         std::optional<engine::ProjectSnapshot> after = history_.unrecorded();
         if (after) {
+            document_ = *after;
             deliver(delivery);
             history_.add(std::move(name.text), gesture, std::move(*after));
         }
@@ -51,6 +53,7 @@ std::string ProjectEditor::commit(EditName name, const std::function<std::string
 void ProjectEditor::take_back()
 {
     if (history_.revert()) {
+        document_ = history_.now();
         // The engine may have been given the edit, or part of it.
         hand_over_.later();
         engine_.update_tempo(project_);
@@ -68,28 +71,21 @@ void ProjectEditor::update_engine()
             heard.change(*other);
         }
     }
-    engine_.update(other ? *other : project_);
+    engine_.update(other ? *other : project_, document_);
 }
 
 void ProjectEditor::follow_scenes()
 {
     while (const std::optional<engine::SceneChange> change = engine_.take_scene_change()) {
         history_.set_unrecorded(change->tempo, change->time_signature);
+        document_ = history_.now();
     }
 }
 
 void ProjectEditor::deliver(Delivery delivery)
 {
-    switch (delivery.reach_) {
-    case Delivery::Reach::document:
+    if (!engine_.update_in_place(project_, document_)) {
         hand_over_.soon(delivery.interval_, delivery.settle_);
-        break;
-    case Delivery::Reach::mixer:
-        engine_.update_mixer(project_);
-        break;
-    case Delivery::Reach::tempo:
-        engine_.update_tempo(project_);
-        break;
     }
 }
 
@@ -136,6 +132,7 @@ void ProjectEditor::restored()
 {
     // One new render graph, as for any edit: what both documents hold keeps
     // its ids, so it plays on; plugins load and unload as the graph says.
+    document_ = history_.now();
     engine_.update_tempo(project_);
     engine::PluginHost& plugins = engine_.plugins();
     // A state is best put back while the plugin is in the other one, which may be before
