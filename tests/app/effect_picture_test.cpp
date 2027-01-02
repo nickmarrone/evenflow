@@ -53,6 +53,30 @@ TEST_CASE("The filter's picture is its response", "[app][FX-8][UI-81]")
     CHECK(still.words.starts_with("Loudest at "));
 }
 
+TEST_CASE("The Classic Filter's picture is the response of its character", "[app][CLF-1][UI-81]")
+{
+    using S = evenflow::engine::ClassicFilterSetting;
+    using C = evenflow::engine::ClassicFilterCharacter;
+    std::vector<double> values = values_of(EffectKind::classic_filter);
+    values[S::frequency] = 1000.0;
+    const std::array<double, 3> at{100.0, 1000.0, 4000.0};
+    const auto levels = [&](std::size_t character) {
+        values[S::character] = static_cast<double>(character);
+        return effect_response_db(EffectKind::classic_filter, values, at);
+    };
+    CHECK(levels(C::ladder)[2] - levels(C::ladder)[0] < -40.0);
+    CHECK(levels(C::twin)[2] - levels(C::twin)[0] > -30.0);
+    // Open, and with no frequency of its own.
+    CHECK(levels(C::low_pass_gate)[2] - levels(C::low_pass_gate)[0] > -3.0);
+
+    values[S::character] = static_cast<double>(C::ladder);
+    const Tempo tempo = Tempo::from_bpm(120.0);
+    const EffectPicture still = effect_picture(EffectKind::classic_filter, values, tempo);
+    values[S::drive] = 24.0;
+    CHECK(effect_picture(EffectKind::classic_filter, values, tempo).curve == still.curve);
+    CHECK(still.words.starts_with("Loudest at "));
+}
+
 TEST_CASE("The EQ's picture has its curve and its splits", "[app][FX-8][UI-81]")
 {
     std::vector<double> values = values_of(EffectKind::eq);

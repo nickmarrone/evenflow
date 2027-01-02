@@ -63,6 +63,27 @@ A low pass, high pass, band pass or notch. A new one is a low pass that is fully
 
 It can move by itself. **Envelope** opens or, below 0, closes it by how loud the sound is. **LFO** moves it up and down; with **Stereo Phase** the two sides move apart.
 
+## Classic Filter
+
+![The Classic Filter](pictures/effect-classic-filter.png)
+
+Filters after well-known analogue circuits. Where the [filter](#filter) is clean and does everything, each of these has a sound of its own. **Character** chooses one, and the card shows the settings that it has. What you set for one comes back when you return to it.
+
+| Character | What it does | After |
+| --- | --- | --- |
+| **Ladder** | A low pass that is round and fat, and loses bass as the **Resonance** rises | The Moog transistor ladder |
+| **Twin** | A high pass (**Low Cut**) and a low pass, each with its own resonance, which screams when driven | The Korg MS-20 |
+| **Sweep** | **Shape** goes from low pass over notch to high pass without a step; **Band Pass** takes what is between. Never whistles | The Oberheim SEM |
+| **Smooth Ladder** | A clean ladder that keeps its bass | The ARP 2600 |
+| **Four Stage** | A low pass that is smooth and a little nasal, and loses bass as the **Resonance** rises | Filters with transconductance amplifiers, as in Roland's synthesizers |
+| **Low Pass Gate** | Closes the highs and the level together, and dies away as wood does | The Buchla 292 |
+
+- **Resonance** makes *Ladder*, *Twin*, *Smooth Ladder* and *Four Stage* whistle by themselves from 90 %, in tune with the **Frequency**, for as long as something plays into them.
+- **Bass Compensation** brings back the bass that *Ladder* and *Four Stage* lose. The originals had no such control.
+- **Drive** pushes the sound into the circuit, and is taken off again after it.
+- The *Low Pass Gate* is played by mapping something to **Open**, such as a gate, an envelope or a [CV module](cv-modules.md): set **Open** to 0 and a short gate gives a plucked sound. **Decay** is how long it takes to close, fast at first and then ever slower. With **Mode** it takes only the highs, or only the level.
+- **Quality** says how clean the highs stay, as in the [saturator](#saturator).
+
 ## Delay
 
 ![The delay](pictures/effect-delay.png)

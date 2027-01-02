@@ -371,6 +371,9 @@ ChainModel::settings_shown(engine::EffectKind kind, const std::vector<EffectSett
             using S = engine::VelocitySetting;
             return n == S::mode || (n == S::value) == on(S::mode);
         }
+        case Kind::classic_filter:
+            return engine::classic_filter_has(
+                static_cast<std::size_t>(value(engine::ClassicFilterSetting::character)), n);
         default: return true;
         }
     };

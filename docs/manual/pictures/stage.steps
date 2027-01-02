@@ -18,6 +18,13 @@ pick Limiter
 set Chain > Effect 2 settings > slider:Gain = 12
 pause 2500
 picture effect-limiter.png of Chain > component:Effect 2
+click Chain > component:Effect 2 > Power
+click Chain > + Device
+pick Classic Filter
+set Chain > Effect 3 settings > slider:Frequency = 900
+set Chain > Effect 3 settings > slider:Resonance = 70
+pause 900
+picture effect-classic-filter.png of Chain > component:Effect 3
 press space
 
 click Grid > button:+ Track

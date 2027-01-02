@@ -351,7 +351,21 @@ std::vector<LanesModel::Destination> LanesModel::all_of(TrackId id) const
                 if constexpr (std::is_same_v<Kind, engine::EffectDevice>) {
                     const auto settings = engine::effect_type(each.effect).settings;
                     for (std::size_t n = 0; n < settings.size(); ++n) {
-                        add(engine::EffectSettingDestination{each.id, n});
+                        // What another character has rests (CLF-2): only a lane that it has
+                        // already is still offered.
+                        const engine::EffectSettingDestination setting{each.id, n};
+                        const bool rests =
+                            each.effect == engine::EffectKind::classic_filter
+                            && !engine::classic_filter_has(
+                                static_cast<std::size_t>(
+                                    each.values[engine::ClassicFilterSetting::character]),
+                                n);
+                        if (!rests
+                            || std::ranges::find(project.lanes(), Destination(setting),
+                                                 &engine::AutomationLane::destination)
+                                   != project.lanes().end()) {
+                            add(setting);
+                        }
                     }
                 } else if constexpr (std::is_same_v<Kind, engine::PluginDevice>) {
                     for (const auto& parameter : engine_.plugins().parameters(each.id)) {

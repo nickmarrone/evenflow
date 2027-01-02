@@ -762,6 +762,51 @@ TEST_CASE("The saturator is set from its card, and shows its curve",
     app.keep_picture("saturator");
 }
 
+TEST_CASE("The Classic Filter is set from its card, which goes by its character",
+          "[ui][CLF-1][CLF-2][UI-81]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Show the chain"});
+    app.click({"Fill the window"});
+    const auto of = [](const std::string& control) {
+        return Path{"Chain", "component:Effect 1 settings", control};
+    };
+    app.click({"Chain", "+ Device"});
+    app.pick({"Classic Filter"});
+    app.wait_value(of("choice:Character"), "Ladder");
+    app.set(of("slider:Frequency"), "800");
+    app.set(of("slider:Resonance"), "70");
+    app.set(of("slider:Drive"), "6");
+    app.set(of("slider:Bass Compensation"), "50");
+    app.wait_until({"Chain", "component:Picture", "text:Shown"}, "has its resonance",
+                   [](const Part& part) { return part.value.starts_with("Loudest at "); });
+    app.keep_picture("classic-filter");
+
+    app.choose(of("choice:Character"), "Twin");
+    app.set(of("slider:Low Cut"), "100");
+    app.set(of("slider:Low Cut Resonance"), "40");
+    app.wait_value(of("slider:Resonance"), "70%"); // as it was
+    app.wait_gone(of("slider:Bass Compensation"));
+
+    app.choose(of("choice:Character"), "Sweep");
+    app.set(of("slider:Shape"), "0");
+    app.click(of("toggle:Band Pass"));
+    app.wait_gone(of("slider:Low Cut"));
+
+    app.choose(of("choice:Character"), "Low Pass Gate");
+    app.set(of("slider:Open"), "60");
+    app.set(of("slider:Decay"), "400");
+    app.choose(of("choice:Mode"), "Level");
+    app.choose(of("choice:Quality"), "8x");
+    app.set(of("slider:Mix"), "80");
+    app.wait_gone(of("slider:Frequency"));
+
+    app.choose(of("choice:Character"), "Ladder");
+    app.wait_value(of("slider:Bass Compensation"), "50%");
+}
+
 TEST_CASE("The distortion is set from its card", "[ui][DST-1][DST-2][DST-3][UI-163]")
 {
     AppWindow app;
