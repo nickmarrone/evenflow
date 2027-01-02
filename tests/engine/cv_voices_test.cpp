@@ -29,15 +29,21 @@ namespace {
 
 constexpr std::size_t block = 480;
 
-// Each voice's note into what goes from 0 to 10 V in 10 ms and back in 20, and the one followed.
+// Each voice's note into an envelope, which goes from 0 to 10 V in 10 ms and back in 20 if
+// nothing else is said, and the one followed.
 struct Voices {
+    Envelope envelope;
     std::array<CvVoiceNote*, NoteVoices::count> notes{};
     std::array<CvEnvelope*, NoteVoices::count> envelopes{};
     CvFollowedVoice* followed = nullptr;
     std::unique_ptr<CvGraph> graph;
     NoteVoices voices{7};
 
-    Voices()
+    Voices() : Voices(Envelope{.attack_s = 0.01, .decay_s = 0.0, .release_s = 0.02,
+                               .sustain = 1.0, .release_curve = 0.0})
+    {
+    }
+    explicit Voices(const Envelope& shape) : envelope(shape)
     {
         graph = build();
         for (std::size_t n = 0; n < NoteVoices::count; ++n) {
@@ -47,8 +53,6 @@ struct Voices {
     std::unique_ptr<CvGraph> build()
     {
         Built built;
-        const Envelope envelope{.attack_s = 0.01, .decay_s = 0.0, .release_s = 0.02,
-                                .sustain = 1.0, .release_curve = 0.0};
         followed = &built.add<CvFollowedVoice>({}, cv_unipolar);
         for (std::size_t n = 0; n < NoteVoices::count; ++n) {
             notes[n] = &built.add<CvVoiceNote>({}, n);
@@ -251,4 +255,40 @@ TEST_CASE("What follows the most recent note is what that note's voice gives, ho
         REQUIRE(worst < 1e-9);
     }
     CHECK(changes > 300);
+}
+
+TEST_CASE("A voice that moved unheard for long is followed from the frame on which a note takes it",
+          "[engine][cv][VOX-4][VOX-8]")
+{
+    // Slow enough to be moving all the time: of what it gives meanwhile not all is kept. And
+    // bent, so that no piece of it goes on as the one before.
+    Voices all(Envelope{.attack_s = 0.05, .decay_s = 10.0, .release_s = 0.05, .sustain = 0.1,
+                        .attack_curve = 0.5, .decay_curve = 0.5});
+    for (std::uint8_t key = 0; key < NoteVoices::count; ++key) {
+        (void)all.voices.note_on(1, key, 100, 0);
+    }
+    (void)all.runs();
+    for (std::uint32_t turn = 0; turn < 150; ++turn) {
+        CAPTURE(turn);
+        // For a different time in each turn, about as long as what is kept.
+        for (std::uint32_t n = 0; n < 6 + turn % 5; ++n) {
+            (void)all.runs();
+        }
+        const std::uint32_t frame = turn * 37 % 400;
+        const auto key = static_cast<std::uint8_t>((NoteVoices::count + turn) % 128);
+        const auto taken = all.voices.note_on(1, key, 100, frame);
+        REQUIRE(taken);
+        const std::size_t envelope = 2U + 2U * taken->voice;
+        REQUIRE(all.of(envelope).back() > 1.0); // it sounds
+        for (int n = 0; n < 2; ++n) {
+            (void)all.runs();
+            const std::vector<double> out = all.of(0, CvFollowedVoice::at_once);
+            const std::vector<double> voice = all.of(envelope);
+            double worst = 0.0;
+            for (std::size_t at = n == 0 ? frame : 0; at < block; ++at) {
+                worst = std::max(worst, std::abs(out[at] - voice[at]));
+            }
+            CHECK(worst < 1e-9);
+        }
+    }
 }
