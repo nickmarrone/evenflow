@@ -214,6 +214,7 @@ add_library(evenflow_engine
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp
+    src/classic_filter_effect.cpp
     src/saturator_effect.cpp
     src/shaper.cpp
     src/swept_delay.cpp

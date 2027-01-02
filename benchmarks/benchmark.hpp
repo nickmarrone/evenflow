@@ -79,6 +79,8 @@ Result cv_modules(const Options& options, JobProgress& progress);
 Result controller_mappings(const Options& options, JobProgress& progress);
 // One of each effect of milestone 5 (PERF-22).
 Result later_effects(const Options& options, JobProgress& progress);
+// Each character of the Classic Filter (PERF-27).
+Result classic_filter(const Options& options, JobProgress& progress);
 // 32 MIDI Tracks with MIDI effects, a groove and notes that bend (PERF-23).
 Result expressive_notes(const Options& options, JobProgress& progress);
 // The tracks of PERF-4 are frozen while they play (PERF-24).

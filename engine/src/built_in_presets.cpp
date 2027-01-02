@@ -271,6 +271,40 @@ constexpr std::array saturator_presets{
     BuiltInPreset{"Folded", folded},
 };
 
+// ---- Classic Filter -----------------------------------------------------------
+
+constexpr std::array round_bass{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::ladder},
+    Value{ClassicFilterSetting::frequency, 400.0},
+    Value{ClassicFilterSetting::resonance, 35.0},
+    Value{ClassicFilterSetting::drive, 6.0},
+    Value{ClassicFilterSetting::bass_compensation, 50.0},
+};
+constexpr std::array screaming{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::twin},
+    Value{ClassicFilterSetting::low_cut, 120.0},
+    Value{ClassicFilterSetting::frequency, 1200.0},
+    Value{ClassicFilterSetting::resonance, 85.0},
+    Value{ClassicFilterSetting::drive, 18.0},
+};
+constexpr std::array open_notch{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::sweep},
+    Value{ClassicFilterSetting::frequency, 1000.0},
+    Value{ClassicFilterSetting::resonance, 30.0},
+    Value{ClassicFilterSetting::shape, 0.0},
+};
+// Not shut, or nothing is heard until something is mapped to Open.
+constexpr std::array half_open_gate{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::low_pass_gate},
+    Value{ClassicFilterSetting::open, 45.0},
+};
+constexpr std::array classic_filter_presets{
+    BuiltInPreset{"Round Bass", round_bass},
+    BuiltInPreset{"Screaming", screaming},
+    BuiltInPreset{"Open Notch", open_notch},
+    BuiltInPreset{"Half Open Gate", half_open_gate},
+};
+
 // ---- Distortion ---------------------------------------------------------------
 
 constexpr std::array crunch{
@@ -548,6 +582,8 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
         return gate_presets;
     case EffectKind::saturator:
         return saturator_presets;
+    case EffectKind::classic_filter:
+        return classic_filter_presets;
     case EffectKind::distortion:
         return distortion_presets;
     case EffectKind::chorus:

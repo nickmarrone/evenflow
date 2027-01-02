@@ -10,6 +10,10 @@
 #include <cmath>
 #include <cstddef>
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
 namespace evenflow::engine {
 
 class Both {
@@ -34,6 +38,13 @@ public:
     friend Both operator-(Both a, Both b) noexcept EVENFLOW_REALTIME { return Both(a.sides_ - b.sides_); }
     friend Both operator*(Both a, Both b) noexcept EVENFLOW_REALTIME { return Both(a.sides_ * b.sides_); }
     friend Both operator/(Both a, Both b) noexcept EVENFLOW_REALTIME { return Both(a.sides_ / b.sides_); }
+#if defined(__SSE2__)
+    // Of what is not below 0.
+    friend Both root(Both a) noexcept EVENFLOW_REALTIME
+    {
+        return Both(reinterpret_cast<Sides>(_mm_sqrt_pd(reinterpret_cast<__m128d>(a.sides_))));
+    }
+#endif
 
 private:
     using Sides = double __attribute__((vector_size(16)));
@@ -52,6 +63,13 @@ private:
 public:
     Both& operator+=(Both other) noexcept EVENFLOW_REALTIME { return *this = *this + other; }
 };
+
+#if !defined(__SSE2__) || !(defined(__GNUC__) || defined(__clang__))
+[[nodiscard]] inline Both root(Both a) noexcept EVENFLOW_REALTIME
+{
+    return {std::sqrt(a[0]), std::sqrt(a[1])};
+}
+#endif
 
 // The louder side.
 [[nodiscard]] inline double loudest(double sample) noexcept EVENFLOW_REALTIME

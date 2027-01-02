@@ -155,6 +155,30 @@ TEST_CASE("Every parameter of a track is offered, those with automation first", 
     (void)lfo;
 }
 
+TEST_CASE("A lane is offered for what the Classic Filter's character has, or had one already",
+          "[app][CLF-1][CLF-2]")
+{
+    Rig rig;
+    using S = evenflow::engine::ClassicFilterSetting;
+    const DeviceId filter =
+        rig.project().add_device(rig.bass, EffectDevice::of(EffectKind::classic_filter));
+    const auto offered = [&](std::size_t setting) {
+        const ModulationDestination wanted = evenflow::engine::EffectSettingDestination{filter, setting};
+        const auto offers = rig.lanes.offers(rig.bass);
+        return std::ranges::find(offers, wanted, &LanesModel::Offer::destination) != offers.end();
+    };
+    CHECK(offered(S::frequency));
+    CHECK_FALSE(offered(S::open));
+    rig.project().set_automation(evenflow::engine::EffectSettingDestination{filter, S::frequency},
+                                 {{.tick = 0, .value = 1000.0}});
+    rig.project().set_effect_setting(
+        rig.bass, filter, S::character,
+        static_cast<double>(evenflow::engine::ClassicFilterCharacter::low_pass_gate));
+    CHECK(offered(S::open));
+    CHECK(offered(S::frequency));
+    CHECK_FALSE(offered(S::resonance));
+}
+
 TEST_CASE("A lane says whether it counts, rests, is held or is driven", "[app][UI-126][AUT-8][AUT-9]")
 {
     Rig rig;

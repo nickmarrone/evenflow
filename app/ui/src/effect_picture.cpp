@@ -357,7 +357,8 @@ EffectPicture flanger_picture(std::span<const double> values)
 
 bool has_effect_picture(EffectKind kind) noexcept
 {
-    return kind == EffectKind::eq || kind == EffectKind::filter || kind == EffectKind::delay
+    return kind == EffectKind::eq || kind == EffectKind::filter
+           || kind == EffectKind::classic_filter || kind == EffectKind::delay
            || kind == EffectKind::reverb || kind == EffectKind::saturator
            || kind == EffectKind::distortion || kind == EffectKind::chorus
            || kind == EffectKind::phaser || kind == EffectKind::flanger;
@@ -418,6 +419,11 @@ EffectPicture effect_picture(EffectKind kind, std::span<const double> values, en
                                         FilterSetting::lfo}) {
             at_rest[moves] = 0.0;
         }
+        return response_picture(kind, at_rest, -48.0, 36.0);
+    }
+    case EffectKind::classic_filter: {
+        std::vector<double> at_rest(values.begin(), values.end());
+        at_rest[engine::ClassicFilterSetting::drive] = 0.0;
         return response_picture(kind, at_rest, -48.0, 36.0);
     }
     case EffectKind::delay:

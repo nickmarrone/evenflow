@@ -704,6 +704,42 @@ TEST_CASE("MIDI effects are added before the Instrument, with one or without", "
     CHECK(rig.chain.view().midi_input.source.before_effects);
 }
 
+TEST_CASE("The card of the Classic Filter shows the settings of its character", "[app][CLF-1][CLF-2]")
+{
+    using namespace evenflow::engine;
+    using S = ClassicFilterSetting;
+    UtilityRig rig;
+    const auto track = rig.target;
+    REQUIRE(rig.chain.add_effect(track, EffectKind::classic_filter).empty());
+    const auto effect = [&] {
+        const auto effects = rig.chain.view().effects;
+        return *std::ranges::find(effects, EffectKind::classic_filter, &ChainModel::EffectView::kind);
+    };
+    const auto shown = [&] {
+        std::vector<std::string> names;
+        const auto view = effect();
+        for (const std::size_t n : ChainModel::settings_shown(EffectKind::classic_filter, view.settings)) {
+            names.push_back(view.settings[n].name);
+        }
+        return names;
+    };
+    const auto set = [&](std::size_t setting, double value) {
+        CHECK(rig.chain.set_effect_setting(track, effect().id, setting, value).empty());
+    };
+    using Names = std::vector<std::string>;
+    CHECK(shown()
+          == Names{"Character", "Frequency", "Resonance", "Drive", "Bass Compensation", "Quality",
+                   "Mix"});
+    set(S::bass_compensation, 40.0);
+    set(S::resonance, 60.0);
+    set(S::character, static_cast<double>(ClassicFilterCharacter::low_pass_gate));
+    CHECK(shown() == Names{"Character", "Open", "Decay", "Mode", "Drive", "Quality", "Mix"});
+    // What this one does not have keeps its value.
+    set(S::character, static_cast<double>(ClassicFilterCharacter::ladder));
+    CHECK(effect().settings[S::bass_compensation].value == 40.0);
+    CHECK(effect().settings[S::resonance].value == 60.0);
+}
+
 TEST_CASE("The card of a MIDI effect shows the settings that do something", "[app][UI-162]")
 {
     using namespace evenflow::engine;

@@ -313,6 +313,44 @@ struct SaturatorSetting {
     static constexpr std::size_t count = 8;
 };
 
+// The Classic Filter's settings (CLF-1..16), in the order they work in. A character has only some
+// of them.
+struct ClassicFilterSetting {
+    static constexpr std::size_t character = 0; // ClassicFilterCharacter
+    static constexpr std::size_t low_cut = 1;   // Hz
+    static constexpr std::size_t low_cut_resonance = 2; // percent
+    static constexpr std::size_t frequency = 3; // Hz
+    static constexpr std::size_t resonance = 4; // percent
+    static constexpr std::size_t shape = 5;     // percent: low pass, notch in the middle, high pass
+    static constexpr std::size_t band_pass = 6;
+    static constexpr std::size_t open = 7;  // percent
+    static constexpr std::size_t decay = 8; // ms
+    static constexpr std::size_t mode = 9;  // GateMode
+    static constexpr std::size_t drive = 10; // dB
+    static constexpr std::size_t bass_compensation = 11; // percent
+    static constexpr std::size_t quality = 12; // EffectQuality
+    static constexpr std::size_t mix = 13;     // percent
+    static constexpr std::size_t count = 14;
+};
+struct ClassicFilterCharacter {
+    static constexpr std::size_t ladder = 0;
+    static constexpr std::size_t twin = 1;
+    static constexpr std::size_t sweep = 2;
+    static constexpr std::size_t smooth_ladder = 3;
+    static constexpr std::size_t four_stage = 4;
+    static constexpr std::size_t low_pass_gate = 5;
+    static constexpr std::size_t count = 6;
+};
+// What the Low Pass Gate moves (CLF-16).
+struct GateMode {
+    static constexpr std::size_t both = 0;
+    static constexpr std::size_t low_pass = 1;
+    static constexpr std::size_t level = 2;
+    static constexpr std::size_t count = 3;
+};
+// Whether a character has the setting, which is then shown and can be mapped (CLF-1).
+[[nodiscard]] bool classic_filter_has(std::size_t character, std::size_t setting) noexcept;
+
 // The distortion's settings (DST-1..3, FX-4, FX-9), in the order they work in.
 struct DistortionSetting {
     static constexpr std::size_t drive = 0;   // dB, half of it for each stage
