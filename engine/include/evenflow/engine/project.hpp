@@ -1991,8 +1991,8 @@ public:
     // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
     // It drifts, synced, a 1/2 note a step (RND-2), and the transport starts it.
     ModulatorId add_random(ModulatorOwner owner = {});
-    // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
-    ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
+    // With one channel at 100 % (TOOL-9).
+    ModulatorId add_attenuverter(ModulatorOwner owner = {});
     // One of any kind, with these settings, as those above add theirs. On a MIDI Track, one that
     // notes start has a copy for each voice (VOX-1); Clip Modulation only goes on an Audio or
     // MIDI Track (CLM-1).

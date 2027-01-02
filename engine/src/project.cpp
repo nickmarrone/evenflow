@@ -1533,11 +1533,9 @@ ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
     return add_module(StepSequencer{}, owner);
 }
 
-ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
+ModulatorId Project::add_attenuverter(ModulatorOwner owner)
 {
-    return add_module(inverts ? Attenuverter{.channels = {{.level = -1.0, .turns_over = true}}}
-                              : Attenuverter{},
-                      owner);
+    return add_module(Attenuverter{}, owner);
 }
 
 ModulatorId Project::add_notes_to_cv(ModulatorOwner owner)
