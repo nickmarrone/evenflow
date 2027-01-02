@@ -419,6 +419,8 @@ public:
     // where its control does.
     [[nodiscard]] std::optional<double>
     base_setting(const ModulationDestination& destination) const noexcept;
+    // Any thread: both of them, for each Destination there is.
+    [[nodiscard]] std::vector<DestinationReading> readings() const;
     // Any thread: the Modulator's output at the last frame run, -1 to +1, for
     // what shows it (UI-34); nothing if it is not here or has not run.
     // Of one that is per voice, that of the voice heard in what has one value.
@@ -707,6 +709,10 @@ private:
     }
     void wake(Index first) noexcept EVENFLOW_REALTIME; // it and its further readings
     [[nodiscard]] bool may_rest(const Destination& destination) const noexcept EVENFLOW_REALTIME;
+
+    // `value` in its own units.
+    [[nodiscard]] static std::optional<double> setting(const Destination& destination,
+                                                       double value) noexcept;
 
     std::vector<Destination> destinations_;
     // The first with each id, by a hash of that, and from each to the next with the same.

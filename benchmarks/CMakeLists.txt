@@ -9,6 +9,7 @@ add_executable(evenflow_benchmarks
     disk_files.cpp
     effects.cpp
     expressive_notes.cpp
+    fourier_transform.cpp
     freezing.cpp
     job_progress.cpp
     lfo_destinations.cpp
@@ -32,7 +33,7 @@ target_compile_definitions(evenflow_benchmarks PRIVATE
     EVENFLOW_BENCHMARK_BUILD="$<CONFIG>${EVENFLOW_SANITIZER}")
 target_include_directories(evenflow_benchmarks PRIVATE "${PROJECT_SOURCE_DIR}/tests/engine")
 target_link_libraries(evenflow_benchmarks PRIVATE
-    evenflow::engine evenflow::app_ui evenflow_test_plugin_host Threads::Threads)
+    evenflow::engine evenflow::kernels evenflow::app_ui evenflow_test_plugin_host Threads::Threads)
 add_dependencies(evenflow_benchmarks evenflow_sandbox)
 evenflow_target_defaults(evenflow_benchmarks)
 

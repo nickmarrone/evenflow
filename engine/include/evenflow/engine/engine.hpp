@@ -683,6 +683,9 @@ public:
     // not been played yet. UI thread.
     [[nodiscard]] std::optional<double>
     driven_base(const ModulationDestination& destination) noexcept;
+    // Both, of everything that is modulated or driven, in one pass: for a view that shows many
+    // controls, where a search for each grows with the square of their number. UI thread.
+    [[nodiscard]] std::vector<DestinationReading> destination_readings();
     // How late the Amount's modulation gets to what it moves (FOL-7, FOL-8, UI-37),
     // in the graph that plays. None if it is not there. UI thread.
     [[nodiscard]] std::optional<ModulationLateness> amount_lateness(AmountId amount) noexcept;

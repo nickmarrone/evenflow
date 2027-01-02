@@ -242,6 +242,8 @@ void CvGraph::gather_feeds()
             }
         }
         node.feeds = feeds_.size() - node.first_feed;
+        node.first_heard = node.first_feed;
+        node.heard = node.feeds;
     }
     outputs_.resize(signals_.size());
     one_feed_.resize(signals_.size());
@@ -706,7 +708,7 @@ void CvStretch::lengthen() noexcept EVENFLOW_REALTIME
 bool CvGraph::stand_still(const Node& node) const noexcept EVENFLOW_REALTIME
 {
     return node.settled
-           && std::ranges::all_of(feeds_of(node), [&](const Feed& feed) noexcept EVENFLOW_REALTIME {
+           && std::ranges::all_of(heard_feeds(node), [&](const Feed& feed) noexcept EVENFLOW_REALTIME {
                   if (feed.line < 0) {
                       return true;
                   }
@@ -791,19 +793,26 @@ void CvGraph::run_group(Group& group) noexcept EVENFLOW_REALTIME
     }
 }
 
+void CvGraph::hear_all(Node& node) noexcept EVENFLOW_REALTIME
+{
+    node.choosy = false;
+    node.first_heard = node.first_feed;
+    node.heard = node.feeds;
+    for (Feed& feed : feeds_of(node)) {
+        const Signal& signal = signals_[feed.signal];
+        feed.line =
+            std::max(feed.line,
+                     std::max<std::int64_t>(
+                         -1, signal.count - static_cast<std::int64_t>(signal.lines.size() / 2)));
+    }
+}
+
 void CvGraph::sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME
 {
     Node& node = nodes_[module];
     if (node.sleeps && !sleeps) {
         node.stale = true;
-        // What it has not heard may no longer be there.
-        for (Feed& feed : feeds_of(node)) {
-            const Signal& signal = signals_[feed.signal];
-            feed.line = std::max(
-                feed.line,
-                std::max<std::int64_t>(
-                    -1, signal.count - static_cast<std::int64_t>(signal.lines.size() / 2)));
-        }
+        hear_all(node);
     }
     set_asleep(node, sleeps);
 }
@@ -832,7 +841,7 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
         if (!node.anew) {
             frame = std::min(frame, node.anew_at);
         }
-        for (const Feed& feed : feeds_of(node)) {
+        for (const Feed& feed : heard_feeds(node)) {
             frame = std::min(frame, feed.next_start(signals_[feed.signal]));
         }
         frame = std::max(frame, from);
@@ -1111,8 +1120,11 @@ bool CvGraph::begins_anew(Node& node, std::int64_t frame) noexcept EVENFLOW_REAL
 void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
     const bool anew = begins_anew(node, frame);
+    if (node.choosy && (node.stale || !node.settled || node.module->wakes_at() <= frame)) {
+        hear_all(node);
+    }
     std::int64_t length = next_point(frame) - frame;
-    for (Feed& feed : feeds_of(node)) {
+    for (Feed& feed : heard_feeds(node)) {
         const Signal& signal = signals_[feed.signal];
         while (feed.next_start(signal) < frame) {
             ++feed.line;
@@ -1154,9 +1166,11 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         }
     }
 
-    const std::size_t inputs = settled ? node.patched.size() : node.inputs;
+    const std::span<const std::size_t> counting =
+        node.choosy ? std::span<const std::size_t>{&node.only_input, node.heard} : node.patched;
+    const std::size_t inputs = settled ? counting.size() : node.inputs;
     const auto place = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
-        return node.first_input + (settled ? node.patched[n] : n);
+        return node.first_input + (settled ? counting[n] : n);
     };
     const std::int64_t planned = length;
     for (std::size_t n = 0; n < inputs; ++n) {
@@ -1214,6 +1228,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.rests_ = false;
     stretch.time_.reset();
     stretch.sums_said_ = false;
+    stretch.only_said_ = false;
     stretch.summed_ = 0;
     stretch.first_patched_ = node.patched.empty() ? node.inputs : node.patched.front();
     stretch.frame_ = frame;
@@ -1236,6 +1251,21 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     }
     node.module->run(stretch);
     node.sums = stretch.sums_said_;
+    if (stretch.only_said_ && !node.choosy && node.settled) {
+        // Only what is simple: one cable, of a steady strength, into no gate.
+        const Input* const input =
+            stretch.only_ ? &inputs_[node.first_input + *stretch.only_] : nullptr;
+        if (input == nullptr || input->taps == 0) {
+            node.choosy = true;
+            node.heard = 0;
+        } else if (input->taps == 1 && input->straight
+                   && input->port.kind != CvInputKind::gate) {
+            node.choosy = true;
+            node.only_input = *stretch.only_;
+            node.first_heard = taps_[input->first_tap].feed;
+            node.heard = 1;
+        }
+    }
     node.folded = false;
     if (stretch.length_ > length
         && std::ranges::any_of(stretch.outputs_, [&](const CvStretch::Output& each) noexcept

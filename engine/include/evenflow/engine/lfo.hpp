@@ -214,6 +214,10 @@ void check_settings(const Lfo& lfo);
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,
                                 std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
 
+// The outputs at many places, put where these were: for a waveform that is the same in
+// every cycle, so neither random nor with jitter.
+void lfo_outputs(const Lfo& lfo, std::span<double> phases) noexcept EVENFLOW_REALTIME;
+
 // A value from -1 to +1 that goes by its place in its series only, though it looks
 // like chance: a random LFO's, a step sequencer's (SEQ-6).
 [[nodiscard]] double random_value(std::uint64_t series, std::uint64_t place) noexcept

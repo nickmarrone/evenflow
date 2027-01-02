@@ -32,6 +32,7 @@ struct Benchmark {
 
 constexpr Benchmark benchmarks[] = {
     {"stretched-tracks", "PERF-1", stretched_tracks},
+    {"fourier-transform", "PERF-1", fourier_transform},
     {"lfo-destinations", "PERF-2", lfo_destinations},
     {"open-project", "PERF-3", open_project},
     {"grouped-mix", "PERF-4", grouped_mix},

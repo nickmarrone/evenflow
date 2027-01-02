@@ -275,6 +275,11 @@ private:
         // begin_anew(): the frame, and whether it has.
         std::int64_t anew_at = CvModule::never;
         bool anew = false;
+        // The feeds that count now: all, or after CvStretch::only() that of one input, if any.
+        std::size_t first_heard = 0;
+        std::size_t heard = 0;
+        std::size_t only_input = 0;
+        bool choosy = false;
     };
     // Nodes that run one after the other, or in turns if they are a loop.
     struct Group {
@@ -295,6 +300,18 @@ private:
     {
         return std::span{feeds_}.subspan(node.first_feed, node.feeds);
     }
+    // Those of them that count now.
+    [[nodiscard]] std::span<Feed> heard_feeds(const Node& node) noexcept EVENFLOW_REALTIME
+    {
+        return std::span{feeds_}.subspan(node.first_heard, node.heard);
+    }
+    [[nodiscard]] std::span<const Feed> heard_feeds(const Node& node) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return std::span{feeds_}.subspan(node.first_heard, node.heard);
+    }
+    // All of them count again. What it has not heard may no longer be there.
+    void hear_all(Node& node) noexcept EVENFLOW_REALTIME;
     // The time that is `frames` frames after the block's first.
     [[nodiscard]] ModulationTime time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double held(double volts) const noexcept EVENFLOW_REALTIME;

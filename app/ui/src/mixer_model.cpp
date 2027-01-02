@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <utility>
 
 namespace evenflow::app {
@@ -120,6 +121,36 @@ std::vector<TrackChoice> MixerModel::input_tracks(std::size_t track) const
 
 MixerModel::StripView MixerModel::strip(std::size_t track) const
 {
+    return strip(
+        track,
+        [this](const engine::ModulationDestination& destination) {
+            return control_modulation(project_, engine_, destination);
+        },
+        [this](engine::TrackId id) -> const std::string& { return project_.track(id).name; });
+}
+
+std::vector<MixerModel::StripView> MixerModel::strips() const
+{
+    const StripsDrivenBy driven(project_, engine_);
+    std::map<engine::TrackId, const std::string*> names;
+    for (const engine::Track& track : project_.tracks()) {
+        names.emplace(track.id, &track.name);
+    }
+    const ModulationOf modulation = [&](const engine::ModulationDestination& destination) {
+        return control_modulation(project_, engine_, destination, driven.of(destination));
+    };
+    const NameOf name = [&](engine::TrackId id) -> const std::string& { return *names.at(id); };
+    std::vector<StripView> all;
+    all.reserve(track_count());
+    for (std::size_t track = 0; track < track_count(); ++track) {
+        all.push_back(strip(track, modulation, name));
+    }
+    return all;
+}
+
+MixerModel::StripView MixerModel::strip(std::size_t track, const ModulationOf& modulation,
+                                        const NameOf& name) const
+{
     const engine::Track& column = project_.tracks().at(track);
     StripView view{.name = column.name,
                    .colour = column.colour,
@@ -131,12 +162,9 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                    .side = column.mixer.side,
                    .cued = engine_.is_cued(column.id),
                    .only_voltages = column.pitch_gate() != nullptr && !column.has_sound(),
-                   .volume_modulation = control_modulation(
-                       project_, engine_, engine::TrackVolumeDestination{column.id}),
-                   .pan_modulation = control_modulation(project_, engine_,
-                                                        engine::TrackPanDestination{column.id}),
-                   .mute_modulation = control_modulation(
-                       project_, engine_, engine::TrackMuteDestination{column.id}),
+                   .volume_modulation = modulation(engine::TrackVolumeDestination{column.id}),
+                   .pan_modulation = modulation(engine::TrackPanDestination{column.id}),
+                   .mute_modulation = modulation(engine::TrackMuteDestination{column.id}),
                    .sends = {},
                    .output = output_of(column),
                    .input = std::nullopt,
@@ -168,11 +196,10 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
     for (const engine::Send& send : column.sends) {
         view.sends.push_back(
             {.to = send.to,
-             .name = project_.track(send.to).name,
+             .name = name(send.to),
              .level_db = send.level_db,
              .pre_fader = send.pre_fader,
-             .modulation = control_modulation(project_, engine_,
-                                               engine::SendLevelDestination{column.id, send.to})});
+             .modulation = modulation(engine::SendLevelDestination{column.id, send.to})});
     }
     return view;
 }

@@ -54,9 +54,13 @@ void ChorusEffect::process(Settings settings, const ModulationTime& time, double
     lfo_.begin_block(time);
     const double per_ms = sample_rate_ * 1.0e-3;
     std::array<double*, 2> const sounds{left, right};
+    const bool lfo_steady = EffectLfo::steady(settings, S::lfo_waveform);
+    EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, 0);
     for (std::size_t n = 0; n < frames; ++n) {
         const std::size_t voices = voices_of(settings[S::voices].at(n));
-        const EffectLfo::At lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        if (!lfo_steady) {
+            lfo = EffectLfo::read(settings, S::lfo_waveform, n);
+        }
         double ahead = std::fmod(lfo.phase / 360.0, 1.0);
         ahead += ahead < 0.0 ? 1.0 : 0.0;
         std::array<double, 2 * most> offsets{};
