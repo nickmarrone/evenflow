@@ -416,160 +416,172 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             current->clear_sound(clear->track, clear->device, fade_frames_);
         }
     }
-    // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a
-    // block is at one tempo, so there it ends, and what is left is another. So it does where a
-    // Scene's Next Action happens, that the tracks have one such thing in a block to do.
-    const std::span<const SceneNode> scenes =
-        current != nullptr ? current->scenes() : std::span<const SceneNode>{};
+    render_parts(block, transport, stops);
+    preparing_.left -= block.frames;
+    preparing_.disk_left -= block.frames;
+    go_on_clearing();
+}
+
+// Where in a block another part of it begins, and why. At the same tick the first of these
+// comes first.
+struct Engine::Cut {
+    enum class Why : std::uint8_t {
+        place,  // it goes to one (TLN-15)
+        loop,   // it goes on at the start of the range (TR-19)
+        stop,
+        change, // of the song's tempo or time signature (TMP-3), or an end of the punch range
+        turn,   // of the Scenes: one that starts (GRID-45), or a Next Action
+    };
+    Why why = Why::place;
+    Tick tick = 0;
+    ScenePlayer::Turn turn{}; // of Why::turn
+};
+
+std::span<const SceneNode> Engine::scenes_now() const noexcept EVENFLOW_REALTIME
+{
+    const RenderGraph* const graph = graphs_.playing();
+    return graph != nullptr ? graph->scenes() : std::span<const SceneNode>{};
+}
+
+std::optional<Engine::Cut>
+Engine::first_cut(const TransportBlock& block, std::optional<std::uint32_t> stop) const noexcept
+    EVENFLOW_REALTIME
+{
+    std::optional<Cut> first;
+    const auto consider = [&](Cut::Why why, std::optional<Tick> tick) noexcept EVENFLOW_REALTIME {
+        if (tick && block.contains(*tick) && (!first || *tick < first->tick)) {
+            first = Cut{.why = why, .tick = *tick};
+        }
+    };
+    // In the order of Cut::Why.
+    if (block.playing()) {
+        consider(Cut::Why::place, transport_.leaves_in(block));
+        if (const auto& loop = block.loop()) {
+            consider(Cut::Why::loop, loop->end);
+        }
+        if (stop) {
+            consider(Cut::Why::stop, tick_from(block, *stop));
+        }
+        consider(Cut::Why::stop, stop_at_);
+        if (const RenderGraph* const graph = graphs_.playing();
+            graph != nullptr && stops_at_places_.load(std::memory_order_relaxed)) {
+            consider(Cut::Why::stop, graph->next_stop(transport_.came_from()));
+        }
+    }
+    consider(Cut::Why::change, next_change(block));
+    if (const auto turn = scenes_->turn_in(block, scenes_now());
+        turn && (!first || turn->tick < first->tick)) {
+        first = Cut{.why = Cut::Why::turn, .tick = turn->tick, .turn = *turn};
+    }
+    return first;
+}
+
+void Engine::render_parts(const AudioBlock& block, TransportBlock transport,
+                          std::optional<std::uint32_t> stop) noexcept EVENFLOW_REALTIME
+{
+    using Turn = ScenePlayer::Turn;
+    RenderGraph* const graph = graphs_.playing();
+    const std::span<const SceneNode> scenes = scenes_now();
     scenes_->follow(transport, scenes);
     std::uint32_t from = 0;
-    std::optional<ScenePlayer::Turn> begun; // by itself, as the part began
+    std::optional<Turn> begun; // by itself, as the part began
     const auto render = [&]() noexcept EVENFLOW_REALTIME {
         if (const auto turn = begun ? begun : scenes_->next_turn(transport, scenes);
-            current != nullptr && turn && turn->by_itself
-            && turn->kind != ScenePlayer::Turn::Kind::play_on) {
-            current->come(turn->scene, turn->tick);
+            graph != nullptr && turn && turn->by_itself && turn->kind != Turn::Kind::play_on) {
+            graph->come(turn->scene, turn->tick);
         }
         begun.reset();
         render_part(block, from, transport);
         scenes_->passed(transport.frames());
         from += transport.frames();
     };
-    // More than there can be, but for Scenes of a few samples, which are late then.
-    constexpr int max_turns = 8;
+    // Renders `part`, which ends where the block is cut, and has the transport do there what
+    // `act` says. What is left of the block is another part, which all follow: the meter alone,
+    // unless the transport `moves`, starts or stops there.
+    const auto cut = [&](const TransportBlock& part, bool moves, const auto& act,
+                         bool changes = false) noexcept EVENFLOW_REALTIME {
+        transport = part;
+        // One of no frames has ticks too. Before a change they count: the range that is
+        // recorded would else begin with them.
+        if (transport.frames() > 0 || changes) {
+            render();
+        }
+        act();
+        transport = transport_.process_rest(block.frames - from);
+        if (graph != nullptr) {
+            for (TrackNode& track : graph->tracks()) {
+                moves ? track.playing.player.follow_transport(transport)
+                      : track.playing.player.follow_meter(transport);
+            }
+        }
+        if (moves) {
+            scenes_->follow(transport, scenes);
+        }
+    };
     if (Transport::count_in_ends(transport)) {
-        transport = transport_.end_count_in(transport);
-        if (transport.frames() > 0) {
-            render();
-        }
-        transport = transport_.process_rest(block.frames - from);
-        if (current != nullptr) {
-            for (TrackNode& track : current->tracks()) {
-                track.playing.player.follow_transport(transport);
-            }
-        }
-        scenes_->follow(transport, scenes);
+        cut(transport_.end_count_in(transport), true, []() noexcept EVENFLOW_REALTIME {});
     }
-    for (int n = 0; n < max_turns;) {
-        const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
-        const std::optional<Tick> change = next_change(transport);
-        std::optional<Tick> stops_at = stop_at_;
-        if (stops && transport.playing()) {
-            // Its tick in this part: in the one before, time may have run otherwise.
-            const Tick tick = tick_from(transport, *stops > from ? *stops - from : 0);
-            stops_at = stops_at ? std::min(*stops_at, tick) : tick;
+    // More than there can be, but for Scenes of a few samples, which are late then. The other
+    // cuts need no limit: they are further apart.
+    constexpr int max_turns = 8;
+    for (int turns = 0; turns < max_turns;) {
+        const auto left =
+            stop ? std::optional(*stop > from ? *stop - from : 0U) : std::nullopt;
+        const std::optional<Cut> next = first_cut(transport, left);
+        if (!next) {
+            break;
         }
-        if (current != nullptr && stops_at_places_.load(std::memory_order_relaxed)) {
-            const auto stop = current->next_stop(transport_.came_from());
-            if (stop && (!stops_at || *stop < *stops_at)) {
-                stops_at = stop;
+        const auto before = [&]() noexcept EVENFLOW_REALTIME {
+            return transport_.end_before(transport, next->tick);
+        };
+        switch (next->why) {
+        case Cut::Why::place:
+            cut(before(), true, [&]() noexcept EVENFLOW_REALTIME { transport_.arrive(); });
+            break;
+        case Cut::Why::loop:
+            // Its start's tick sounds in place of its end's.
+            cut(before(), true, [&]() noexcept EVENFLOW_REALTIME {
+                transport_.go_round();
+                recorder_.went_round(next->tick);
+            });
+            break;
+        case Cut::Why::stop:
+            cut(before(), true, [&]() noexcept EVENFLOW_REALTIME {
+                transport_.stop_here();
+                scenes_->reset();
+            });
+            break;
+        case Cut::Why::change:
+            cut(before(), false, []() noexcept EVENFLOW_REALTIME {}, true);
+            break;
+        case Cut::Why::turn: {
+            ++turns;
+            const Turn& turn = next->turn;
+            // A block is at one tempo, and its tracks have one Next Action of a Scene to do.
+            const bool sets =
+                turn.scene != nullptr && (turn.scene->tempo || turn.scene->time_signature);
+            const bool tells = turn.by_itself && turn.kind != Turn::Kind::play_on;
+            if (!sets && !tells) {
+                scenes_->take(turn, transport.sample_offset(turn.tick), scenes);
+                break;
             }
-        }
-        // To a place, from the boundary on (TLN-15).
-        if (const auto leaves = transport_.leaves_in(transport);
-            leaves && (!turn || turn->tick >= *leaves) && (!change || *change >= *leaves)
-            && (!stops_at || !transport.contains(*stops_at) || *stops_at >= *leaves)) {
-            const bool sounds = transport.sample_offset(*leaves) > 0;
-            transport = transport_.end_before(transport, *leaves);
-            if (sounds) {
-                render();
-            }
-            transport_.arrive();
-            transport = transport_.process_rest(block.frames - from);
-            if (current != nullptr) {
-                for (TrackNode& track : current->tracks()) {
-                    track.playing.player.follow_transport(transport);
+            cut(before(), false, [&]() noexcept EVENFLOW_REALTIME {
+                if (sets) {
+                    change_to_scene(*turn.scene);
                 }
-            }
-            scenes_->follow(transport, scenes);
-            continue; // it goes only once
-        }
-        // Where the loop range ends it goes on at its start (TR-19), whose tick sounds in
-        // place of the end's.
-        if (const auto& loop = transport.loop();
-            loop && transport.playing() && transport.contains(loop->end)
-            && (!turn || turn->tick >= loop->end) && (!change || *change >= loop->end)
-            && (!stops_at || *stops_at >= loop->end)) {
-            const bool sounds = transport.sample_offset(loop->end) > 0;
-            transport = transport_.end_before(transport, loop->end);
-            if (sounds) {
-                render();
-            }
-            transport_.go_round();
-            recorder_.went_round(loop->end);
-            transport = transport_.process_rest(block.frames - from);
-            if (current != nullptr) {
-                for (TrackNode& track : current->tracks()) {
-                    track.playing.player.follow_transport(transport);
-                }
-            }
-            scenes_->follow(transport, scenes);
-            continue; // a range is longer than a few samples
-        }
-        if (stops_at && transport.playing() && transport.contains(*stops_at)
-            && (!turn || turn->tick >= *stops_at) && (!change || *change >= *stops_at)) {
-            const bool sounds = transport.sample_offset(*stops_at) > 0;
-            transport = transport_.end_before(transport, *stops_at);
-            if (sounds) {
-                render();
-            }
-            transport_.stop_here();
-            transport = transport_.process_rest(block.frames - from);
-            scenes_->reset();
-            if (current != nullptr) {
-                for (TrackNode& track : current->tracks()) {
-                    track.playing.player.follow_transport(transport);
-                }
+                scenes_->take(turn, 0, scenes);
+            });
+            if (tells) {
+                begun = turn;
             }
             break;
         }
-        // Where the song has another tempo or time signature, another part begins too (TMP-3).
-        if (change && (!turn || *change <= turn->tick)) {
-            transport = transport_.end_before(transport, *change);
-            render();
-            transport = transport_.process_rest(block.frames - from);
-            for (TrackNode& track : current->tracks()) {
-                track.playing.player.follow_meter(transport);
-            }
-            continue; // one of these is longer than a few samples
-        }
-        if (!turn) {
-            break;
-        }
-        ++n;
-        const std::uint32_t before = transport.sample_offset(turn->tick);
-        const bool sets = turn->scene != nullptr
-                          && (turn->scene->tempo || turn->scene->time_signature);
-        const bool tells = turn->by_itself && turn->kind != ScenePlayer::Turn::Kind::play_on;
-        if (!sets && !tells) {
-            scenes_->take(*turn, before, scenes);
-            continue;
-        }
-        transport = transport_.end_before(transport, turn->tick);
-        if (before > 0) {
-            render();
-        }
-        if (sets) {
-            change_to_scene(*turn->scene);
-        }
-        scenes_->take(*turn, 0, scenes);
-        transport = transport_.process_rest(block.frames - from);
-        if (current != nullptr) {
-            for (TrackNode& track : current->tracks()) {
-                track.playing.player.follow_meter(transport);
-            }
-        }
-        if (tells) {
-            begun = turn;
         }
     }
-    if (stops && transport.playing()) {
+    if (stop && transport.playing()) {
         transport_.stop_at_once(); // after the block's last tick: with the next
     }
     render();
-    preparing_.left -= block.frames;
-    preparing_.disk_left -= block.frames;
-    go_on_clearing();
 }
 
 bool Engine::any_armed() const noexcept EVENFLOW_REALTIME

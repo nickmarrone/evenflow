@@ -862,6 +862,17 @@ private:
     [[nodiscard]] const Outboard* outboard_of(const InputChannels& input) const;
     // Compiles again if those have changed and it makes a difference. Returns whether it did.
     bool follow_live();
+    // Where in a block another part of it begins, and why.
+    struct Cut;
+    // The first in `block`. A button stops it on frame `stop` of that.
+    [[nodiscard]] std::optional<Cut> first_cut(const TransportBlock& block,
+                                               std::optional<std::uint32_t> stop) const noexcept
+        EVENFLOW_REALTIME;
+    // Renders `block`, over which the transport does `transport`, in as many parts as it takes.
+    // A button stops it on frame `stop`.
+    void render_parts(const AudioBlock& block, TransportBlock transport,
+                      std::optional<std::uint32_t> stop) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::span<const SceneNode> scenes_now() const noexcept EVENFLOW_REALTIME;
     // Where in the block another part of it begins: the song's (Transport::next_change()), or an
     // end of the range that is recorded.
     [[nodiscard]] std::optional<Tick> next_change(const TransportBlock& block) const noexcept
