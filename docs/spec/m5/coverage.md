@@ -269,3 +269,27 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | CLF-20 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
 | PERF-27 | The benchmark `classic-filter` |
 | TEST-32 | Not built yet ([#648](https://github.com/nickmarrone/evenflow/issues/648)) |
+
+## The Multiband Compressor
+
+| Requirement | Checked by |
+|---|---|
+| MBC-1 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-2 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-3 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-4 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-5 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-6 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-7 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-8 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-9 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-10 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-11 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-12 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-13 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-14 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-15 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-16 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| MBC-17 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| PERF-28 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
+| TEST-33 | Not built yet ([#651](https://github.com/nickmarrone/evenflow/issues/651)) |
