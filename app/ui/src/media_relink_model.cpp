@@ -182,11 +182,4 @@ std::string MediaRelinkModel::choose(std::size_t index, std::size_t candidate)
     return link(missing, file);
 }
 
-void MediaRelinkModel::leave(std::size_t index)
-{
-    if (index < choices_.size()) {
-        choices_.erase(choices_.begin() + static_cast<std::ptrdiff_t>(index));
-    }
-}
-
 } // namespace evenflow::app

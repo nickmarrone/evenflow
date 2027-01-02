@@ -138,11 +138,6 @@ void DeviceCard::show_notes(bool notes)
     }
 }
 
-juce::Rectangle<int> DeviceCard::content_area() const
-{
-    return folded_ ? juce::Rectangle<int>() : getLocalBounds().withTrimmedTop(head_height);
-}
-
 std::unique_ptr<juce::AccessibilityHandler> DeviceCard::createAccessibilityHandler()
 {
     return std::make_unique<juce::AccessibilityHandler>(

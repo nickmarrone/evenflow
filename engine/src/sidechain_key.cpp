@@ -12,7 +12,6 @@ namespace {
 
 constexpr double fade_seconds = 0.01; // FX-2
 constexpr double butterworth_k = std::numbers::sqrt2; // 1 / Q
-constexpr double quiet = 1.0e-9; // what is left in a cut that still rings
 
 } // namespace
 
@@ -93,15 +92,6 @@ void SidechainKey::skip(std::size_t frames) noexcept EVENFLOW_REALTIME
         std::fill_n(left_, frames, 0.0);
         std::fill_n(right_, frames, 0.0);
     }
-}
-
-bool SidechainKey::rings() const noexcept EVENFLOW_REALTIME
-{
-    const auto rings = [](const Filter& filter) noexcept EVENFLOW_REALTIME {
-        return std::ranges::any_of(filter.ic1, [](double v) { return std::abs(v) > quiet; })
-               || std::ranges::any_of(filter.ic2, [](double v) { return std::abs(v) > quiet; });
-    };
-    return rings(low_cut_) || rings(high_cut_);
 }
 
 void SidechainKey::reset() noexcept EVENFLOW_REALTIME

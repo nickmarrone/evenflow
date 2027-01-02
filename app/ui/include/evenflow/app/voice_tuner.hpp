@@ -176,7 +176,6 @@ private:
     // Closes the gate for a moment, plays a voltage and opens it.
     void strike(double volts);
     void hear_point(const engine::HeardPitch& pitch);
-    void finish_point(double added, double cents);
     void next_point();
     void begin_check();
     // The table that the voice's notes go through while they are checked or compared.
@@ -185,7 +184,6 @@ private:
     void play_check();
     void next_check();
     void finish_voice();
-    void next_voice();
     void fail(Trouble trouble, double moves_cents = 0.0);
     [[nodiscard]] double expected_addition(double asked_volts) const;
     [[nodiscard]] std::optional<Trouble> odd_answer(const Played& now) const;

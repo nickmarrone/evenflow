@@ -181,14 +181,6 @@ struct Lfo {
         return times_ten || rate_hz > max_rate_hz;
     }
 
-    // Whether the two have the same output at the same place.
-    [[nodiscard]] bool same_waveform(const Lfo& other) const noexcept EVENFLOW_REALTIME
-    {
-        return waveform == other.waveform && shape == other.shape && steps == other.steps
-               && jitter == other.jitter && smooth == other.smooth
-               && phase_degrees == other.phase_degrees;
-    }
-
     [[nodiscard]] std::span<const EffectSetting> settings() const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static constexpr std::size_t output_count() noexcept
     {

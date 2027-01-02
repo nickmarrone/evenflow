@@ -282,7 +282,6 @@ private:
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;
     [[nodiscard]] std::optional<std::size_t> track_at(int x) const;
     [[nodiscard]] std::optional<std::size_t> scene_at(int y) const;
-    [[nodiscard]] static juce::Colour colour_of(const engine::Colour& colour);
 
     // Editing.
     void show_selection_menu();

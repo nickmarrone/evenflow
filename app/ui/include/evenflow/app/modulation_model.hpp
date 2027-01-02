@@ -659,9 +659,6 @@ private:
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // Where it is now; the Project where it is gone.
     [[nodiscard]] Target target_of(engine::ModulatorId modulator) const;
-    // What can start a Modulator of the target, by name.
-    [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target,
-                                                       engine::ModulatorId modulator) const;
     // The target's Modulators; null if it is gone.
     [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.

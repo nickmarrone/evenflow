@@ -22,8 +22,6 @@ public:
 
     // The output for the next frame of the sound, from 0 to 1.
     [[nodiscard]] double next(double left, double right) noexcept EVENFLOW_REALTIME;
-    // As many frames of silence, as fast as one.
-    void skip(std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     // Runs on from the next frame with these settings, which modulation moves
     // (MOD-19).

@@ -15,7 +15,7 @@ class PowerButton;
 
 // The card of a Device in the Chain tab (UI-82), open or folded: its name, its round
 // switch, its state in words, and the button that folds it. What is in an open card
-// is its owner's: it goes in content_area().
+// is its owner's: it goes under head_height.
 class DeviceCard final : public juce::Component {
 public:
     static constexpr int folded_width = 40;
@@ -40,7 +40,6 @@ public:
     [[nodiscard]] look::CardState state() const noexcept { return state_; }
     [[nodiscard]] bool folded() const noexcept { return folded_; }
     [[nodiscard]] bool selected() const noexcept { return selected_; }
-    [[nodiscard]] juce::Rectangle<int> content_area() const;
 
     std::function<void()> on_fold;
     std::function<void()> on_switch;
