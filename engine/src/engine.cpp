@@ -768,7 +768,7 @@ void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
     }
 }
 
-std::optional<SceneChange> Engine::take_scene_change() noexcept
+std::optional<SceneChange> Engine::take_scene_change()
 {
     const std::optional<SceneChange> change = scene_changes_.try_pop();
     if (change && change->tempo) {
@@ -776,6 +776,9 @@ std::optional<SceneChange> Engine::take_scene_change() noexcept
     }
     if (change && change->time_signature) {
         known_signature_ = *change->time_signature;
+        if (document_) { // which the caller changes as well, without an edit
+            document_ = document_->with_time_signature(known_signature_);
+        }
     }
     return change;
 }
@@ -1455,8 +1458,28 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
     }
 }
 
+void Engine::update(const Project& project, ProjectSnapshot document)
+{
+    update(project);
+    document_ = std::move(document);
+}
+
+bool Engine::update_in_place(const Project& project, const ProjectSnapshot& document)
+{
+    if (!document_ || !document_->same_but_for_mixer(document)) {
+        return false;
+    }
+    update_mixer(project);
+    if (project.tempo() != known_tempo_) {
+        update_tempo(project);
+    }
+    document_ = document;
+    return true;
+}
+
 void Engine::update(const Project& project)
 {
+    document_.reset();
     if (project.any_frozen()) {
         update(project.as_played());
         return;

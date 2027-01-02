@@ -184,8 +184,7 @@ std::string MixerModel::set_volume_db(std::size_t track, double volume_db, Gestu
         return {};
     }
     editor_.edit(
-        played("Change Volume"), [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
-        Delivery::mixer());
+        played("Change Volume"), [&] { project_.set_track_volume(id(track), volume_db); }, gesture);
     return {};
 }
 
@@ -196,7 +195,7 @@ std::string MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
         return {};
     }
     editor_.edit(
-        played("Change Pan"), [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
+        played("Change Pan"), [&] { project_.set_track_pan(id(track), pan); }, gesture);
     return {};
 }
 
@@ -311,8 +310,7 @@ std::string MixerModel::set_mute(std::size_t track, bool mute)
         return {};
     }
     editor_.edit(
-        played(mute ? "Mute Track" : "Unmute Track"), [&] { project_.set_track_mute(id(track), mute); },
-        {}, Delivery::mixer());
+        played(mute ? "Mute Track" : "Unmute Track"), [&] { project_.set_track_mute(id(track), mute); });
     return {};
 }
 
@@ -324,8 +322,7 @@ std::string MixerModel::set_send_level(std::size_t track, engine::TrackId to, do
         return {};
     }
     editor_.edit(
-        played("Change Send"), [&] { project_.set_send_level(id(track), to, level_db); }, gesture,
-        Delivery::mixer());
+        played("Change Send"), [&] { project_.set_send_level(id(track), to, level_db); }, gesture);
     return {};
 }
 
@@ -333,7 +330,7 @@ void MixerModel::set_send_pre_fader(std::size_t track, engine::TrackId to, bool 
 {
     editor_.edit(
         pre_fader ? "Make Send Pre-Fader" : "Make Send Post-Fader",
-        [&] { project_.set_send_pre_fader(id(track), to, pre_fader); }, {}, Delivery::mixer());
+        [&] { project_.set_send_pre_fader(id(track), to, pre_fader); });
 }
 
 void MixerModel::toggle_solo(std::size_t track, bool add)
@@ -342,7 +339,7 @@ void MixerModel::toggle_solo(std::size_t track, bool add)
     const bool solo = !project_.track(target).mixer.solo;
     editor_.edit(
         played(solo ? "Solo Track" : "Unsolo Track"),
-        [&] { project_.set_track_solo(target, solo, !add); }, {}, Delivery::mixer());
+        [&] { project_.set_track_solo(target, solo, !add); });
 }
 
 void MixerModel::toggle_solo_safe(std::size_t track)
@@ -351,7 +348,7 @@ void MixerModel::toggle_solo_safe(std::size_t track)
     const bool safe = !project_.track(target).mixer.solo_safe;
     editor_.edit(
         safe ? "Make Return Solo Safe" : "Make Return Not Solo Safe",
-        [&] { project_.set_solo_safe(target, safe); }, {}, Delivery::mixer());
+        [&] { project_.set_solo_safe(target, safe); });
 }
 
 ControlModulation MixerModel::crossfader_modulation() const
@@ -365,8 +362,7 @@ void MixerModel::set_crossfader(double position, Gesture gesture)
         return;
     }
     editor_.edit(
-        played("Move Crossfader"), [&] { project_.set_crossfader(position); }, gesture,
-        Delivery::mixer());
+        played("Move Crossfader"), [&] { project_.set_crossfader(position); }, gesture);
 }
 
 ControlModulation MixerModel::groove_amount_modulation() const
@@ -390,16 +386,14 @@ void MixerModel::set_groove_amount(double amount, Gesture gesture)
         return;
     }
     editor_.edit(
-        played("Change Groove Amount"), [&] { project_.set_groove_amount(amount); }, gesture,
-        Delivery::mixer());
+        played("Change Groove Amount"), [&] { project_.set_groove_amount(amount); }, gesture);
 }
 
 void MixerModel::set_crossfade_curve(engine::CrossfadeCurve curve)
 {
     if (curve != project_.crossfader().curve) {
         editor_.edit(
-            played("Change Crossfader Curve"), [&] { project_.set_crossfade_curve(curve); }, {},
-            Delivery::mixer());
+            played("Change Crossfader Curve"), [&] { project_.set_crossfade_curve(curve); });
     }
 }
 
@@ -410,8 +404,7 @@ void MixerModel::toggle_side(std::size_t track, engine::CrossfadeSide side)
                                          ? engine::CrossfadeSide::none
                                          : side;
     editor_.edit(
-        played("Change Crossfader Side"), [&] { project_.set_crossfade_side(target, to); }, {},
-        Delivery::mixer());
+        played("Change Crossfader Side"), [&] { project_.set_crossfade_side(target, to); });
 }
 
 bool MixerModel::can_cue() const
@@ -456,8 +449,7 @@ void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)
         return;
     }
     editor_.edit(
-        played("Change Main Volume"), [&] { project_.set_main_volume(volume_db); }, gesture,
-        Delivery::mixer());
+        played("Change Main Volume"), [&] { project_.set_main_volume(volume_db); }, gesture);
 }
 
 void MixerModel::poll_meters(double seconds)

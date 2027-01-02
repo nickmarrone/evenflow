@@ -18,8 +18,8 @@ namespace evenflow::app {
 
 // What the mixer strips show and do (UI-1, MIX-1..4, MIX-7), without any
 // widgets: a strip for each track, in the Grid's order, and one for Main.
-// Every change goes to the Project and is handed to the engine at once with
-// Engine::update_mixer(), which needs no new render graph, so a fader can be
+// Every change goes to the Project and is handed to the engine at once, which needs
+// no new render graph for it (Engine::update_in_place()), so a fader can be
 // dragged smoothly. The engine ramps the change, so it is heard within a few
 // milliseconds without a click. Each change is a step of the undo history, if
 // there is one (PRJ-30); the changes of one drag, passed with its Gesture, are

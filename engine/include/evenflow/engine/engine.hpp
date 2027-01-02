@@ -297,6 +297,14 @@ public:
     // handed over earlier and not yet taken is dropped. The Transport takes the first tempo and
     // the time signature, where they have changed. Allocates.
     void update(const Project& project);
+    // After an edit of a document, which now is `document`; `project` is that, or what is heard
+    // in its place. Where nothing has changed but what a graph takes while it plays
+    // (ProjectSnapshot::same_but_for_mixer()), since the last update() that told of a document,
+    // the graph takes it, as by update_mixer() and update_tempo(). Otherwise it does nothing and
+    // returns false: that needs an update(), which may wait. Cheap, as what `document` shares
+    // with the one before is not looked at.
+    [[nodiscard]] bool update_in_place(const Project& project, const ProjectSnapshot& document);
+    void update(const Project& project, ProjectSnapshot document);
 
     // What the audio and MIDI devices have. The Project last handed over by update() is compiled
     // again for it, unless nothing is another than before. A CV output carries only CV: audio
@@ -584,7 +592,7 @@ public:
     bool nudge(TrackId track, int steps) noexcept;
     // What the next of the Scenes that started since the last call has set, which is what
     // plays: the Project is to have it too (GRID-46).
-    [[nodiscard]] std::optional<SceneChange> take_scene_change() noexcept;
+    [[nodiscard]] std::optional<SceneChange> take_scene_change();
 
     // What a track that is played live waits for on its way to the speakers, beside its own
     // Devices and those of its Group (LAT-8). Nothing for any other.
@@ -898,6 +906,8 @@ private:
         bool used = false;
     };
     std::optional<Project> compiled_project_;
+    // The document that is of, with what the graph took since; none if update() was not told.
+    std::optional<ProjectSnapshot> document_;
     // What the clips that are played from the disk begin with stays in memory (DSK-2).
     std::vector<std::shared_ptr<const HeldStart>> held_starts_;
     DeviceConnections connections_; // the UI thread's: see main_outputs_

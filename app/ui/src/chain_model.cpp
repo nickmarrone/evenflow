@@ -1358,7 +1358,7 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
                     effect_setting_from_control(*changed, value);
                 return {};
             },
-            effect_gone, gesture, gain ? Delivery::mixer() : Delivery::every(level_interval));
+            effect_gone, gesture, Delivery::every(level_interval));
     }
     return change_device<engine::EffectDevice>(
         target, device, played("Change " + std::string(changed->name)),
@@ -1369,7 +1369,7 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
             effect.values[setting] = effect_setting_from_control(*changed, value);
             return {};
         },
-        effect_gone, gesture, Delivery::mixer());
+        effect_gone, gesture);
 }
 
 std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
@@ -1426,7 +1426,7 @@ std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
             }
             return {};
         },
-        effect_gone, gesture, Delivery::mixer());
+        effect_gone, gesture);
 }
 
 std::string ChainModel::show_spectrum_of(const Target& target, engine::DeviceId device,
@@ -1933,7 +1933,7 @@ std::string ChainModel::change_layer_strip(const Target& target, engine::LayerId
             }
             return {};
         },
-        gesture, Delivery::mixer());
+        gesture);
 }
 
 std::string ChainModel::set_layer_volume(const Target& target, engine::LayerId layer, double db,
@@ -2019,7 +2019,7 @@ std::string ChainModel::set_layer_selector(const Target& target, engine::DeviceI
             changed.selector = static_cast<int>(std::lround(std::clamp(value, 0.0, highest)));
             return {};
         },
-        device_gone, gesture, Delivery::mixer());
+        device_gone, gesture);
 }
 
 std::string ChainModel::spread_selector_zones(const Target& target, engine::DeviceId stack)
@@ -2228,7 +2228,7 @@ std::string ChainModel::switch_state(const Target& target, engine::DeviceId devi
                 effect.switch_state();
                 return {};
             },
-            effect_gone, {}, Delivery::mixer());
+            effect_gone);
     }
     return change_device<engine::PluginDevice>(target, device, played("Switch A/B"),
                                                [](engine::PluginDevice& plugin) -> std::string {
@@ -2251,7 +2251,7 @@ std::string ChainModel::copy_to_other_state(const Target& target, engine::Device
             effect.copy_to_other();
             return {};
         },
-        effect_gone, {}, Delivery::mixer());
+        effect_gone);
 }
 
 std::string ChainModel::add_output_tracks(const Target& target, engine::DeviceId device)
@@ -2377,7 +2377,7 @@ std::string ChainModel::set_sidechain_gain(const Target& target, engine::DeviceI
                 std::min(value, engine::Sidechain::max_gain_db));
             return {};
         },
-        gesture, Delivery::mixer());
+        gesture);
 }
 
 std::string ChainModel::listen_to_sidechain(const Target& target, engine::DeviceId device,

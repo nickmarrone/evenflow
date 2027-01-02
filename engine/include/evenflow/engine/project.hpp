@@ -942,6 +942,10 @@ class ProjectSnapshot {
 public:
     // The same document, shared or not.
     friend bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b);
+    // Whether `now` differs from this by no more than what a graph takes while it plays
+    // (Project::take_mixer_from()) and, in a song that does not change it, the tempo. What the
+    // two share is not looked at.
+    [[nodiscard]] bool same_but_for_mixer(const ProjectSnapshot& now) const;
 
     // About how many bytes of memory this snapshot holds that `other` does not
     // share with it: what keeping both costs over keeping `other` alone.
@@ -1478,9 +1482,10 @@ public:
     // Takes every mixer setting from `other`: each track's strip and Sends (for
     // the tracks both have, matched by id) and Main's volume; and the settings of
     // the effects that come with Evenflow and the gains of sidechains, and the
-    // Layer Selectors and Macros of Stacks, which move alike. Never allocates, so
+    // Layer Selectors and Macros of Stacks, which move alike. Allocates at most for the other
+    // state of an effect that was never in it (DEV-1), so
     // the engine can keep a copy of the Project in step with update_mixer().
-    void take_mixer_from(const Project& other) noexcept;
+    void take_mixer_from(const Project& other);
 
     // Adds an Audio Track with an empty Slot for each Scene, after the others
     // but before the Returns.

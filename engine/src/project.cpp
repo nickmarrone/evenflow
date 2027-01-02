@@ -656,75 +656,92 @@ void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
     find_track(tracks_, track).mixer.side = side;
 }
 
-void Project::take_mixer_from(const Project& other) noexcept
+namespace {
+
+// What a graph takes while it plays (RenderGraph::set_mixer()): strips, Sends, and the settings of
+// effects, which move as a strip does, with the gains of sidechains.
+void take_effects(std::vector<Device>& devices, const std::vector<Device>& others)
 {
-    contents_.crossfader = other.contents_.crossfader;
-    contents_.groove_amount = other.contents_.groove_amount;
-    // The settings of effects move as a strip does, and the gains of sidechains.
-    const auto take_effects = [](std::vector<Device>& devices,
-                                 const std::vector<Device>& others) noexcept {
-        // A Layer's strip moves as a track's does (STK-10).
-        for_each_layer(devices, [&others](StackDevice&, Layer& layer) noexcept {
-            if (const Layer* const its = find_layer(others, layer.id)) {
-                layer.strip = its->strip;
-            }
-        });
-        for_each_device(devices, [&others](Device& device) noexcept {
-            if (auto* const stack = std::get_if<StackDevice>(&device)) {
-                for (Macro& macro : stack->macros) {
-                    if (const Macro* const its = find_macro(others, macro.id)) {
-                        macro.value = its->value;
-                    }
+    // A Layer's strip moves as a track's does (STK-10).
+    for_each_layer(devices, [&others](StackDevice&, Layer& layer) {
+        if (const Layer* const its = find_layer(others, layer.id)) {
+            layer.strip = its->strip;
+        }
+    });
+    for_each_device(devices, [&others](Device& device) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
+            for (Macro& macro : stack->macros) {
+                if (const Macro* const its = find_macro(others, macro.id)) {
+                    macro.value = its->value;
                 }
-            }
-            const Device* const found = find_device(others, id_of(device));
-            if (found == nullptr) {
-                return;
-            }
-            if (auto* const plugin = std::get_if<PluginDevice>(&device)) {
-                if (const auto* const its = std::get_if<PluginDevice>(found)) {
-                    plugin->sidechain.gain_db = its->sidechain.gain_db;
-                }
-                return;
-            }
-            if (auto* const stack = std::get_if<StackDevice>(&device)) {
-                if (const auto* const its = std::get_if<StackDevice>(found)) {
-                    stack->selector = its->selector;
-                }
-                return;
-            }
-            if (auto* const gates = std::get_if<PitchGateDevice>(&device)) {
-                if (const auto* const its = std::get_if<PitchGateDevice>(found)) {
-                    gates->input_gain_db = its->input_gain_db;
-                }
-                return;
-            }
-            auto* const effect = std::get_if<EffectDevice>(&device);
-            const auto* const source = std::get_if<EffectDevice>(found);
-            if (effect != nullptr && source != nullptr
-                && source->values.size() == effect->values.size()) {
-                std::ranges::copy(source->values, effect->values.begin());
-                effect->sidechain.gain_db = source->sidechain.gain_db;
-            }
-        });
-    };
-    for (Track& track : tracks_) {
-        for (const Track& source : other.tracks_) {
-            if (source.id == track.id) {
-                track.mixer = source.mixer;
-                take_effects(track.devices, source.devices);
-                for (Send& send : track.sends) {
-                    const auto found = std::ranges::find(source.sends, send.to, &Send::to);
-                    if (found != source.sends.end()) {
-                        send = *found;
-                    }
-                }
-                break;
             }
         }
+        const Device* const found = find_device(others, id_of(device));
+        if (found == nullptr) {
+            return;
+        }
+        if (auto* const plugin = std::get_if<PluginDevice>(&device)) {
+            if (const auto* const its = std::get_if<PluginDevice>(found)) {
+                plugin->sidechain.gain_db = its->sidechain.gain_db;
+            }
+            return;
+        }
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
+            if (const auto* const its = std::get_if<StackDevice>(found)) {
+                stack->selector = its->selector;
+            }
+            return;
+        }
+        if (auto* const gates = std::get_if<PitchGateDevice>(&device)) {
+            if (const auto* const its = std::get_if<PitchGateDevice>(found)) {
+                gates->input_gain_db = its->input_gain_db;
+            }
+            return;
+        }
+        auto* const effect = std::get_if<EffectDevice>(&device);
+        const auto* const source = std::get_if<EffectDevice>(found);
+        if (effect != nullptr && source != nullptr
+            && source->values.size() == effect->values.size()) {
+            std::ranges::copy(source->values, effect->values.begin());
+            effect->sidechain.gain_db = source->sidechain.gain_db;
+            // Of its two states only the one that it is in is heard (DEV-1).
+            effect->other = source->other;
+            effect->in_b = source->in_b;
+        }
+    });
+}
+
+void take_mixer(Track& track, const Track& source)
+{
+    track.mixer = source.mixer;
+    take_effects(track.devices, source.devices);
+    for (Send& send : track.sends) {
+        const auto found = std::ranges::find(source.sends, send.to, &Send::to);
+        if (found != source.sends.end()) {
+            send = *found;
+        }
     }
-    contents_.main.mixer = other.contents_.main.mixer;
-    take_effects(contents_.main.devices, other.contents_.main.devices);
+}
+
+void take_mixer(ProjectContents& contents, const ProjectContents& source)
+{
+    contents.crossfader = source.crossfader;
+    contents.groove_amount = source.groove_amount;
+    contents.main.mixer = source.main.mixer;
+    take_effects(contents.main.devices, source.main.devices);
+}
+
+} // namespace
+
+void Project::take_mixer_from(const Project& other)
+{
+    take_mixer(contents_, other.contents_);
+    for (Track& track : tracks_) {
+        const auto source = std::ranges::find(other.tracks_, track.id, &Track::id);
+        if (source != other.tracks_.end()) {
+            take_mixer(track, *source);
+        }
+    }
 }
 
 TrackId Project::add_audio_track(std::string name)
@@ -6541,6 +6558,48 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
         }
     }
     return true;
+}
+
+bool ProjectSnapshot::same_but_for_mixer(const ProjectSnapshot& now) const
+{
+    if (tracks_.size() != now.tracks_.size()) {
+        return false;
+    }
+    const auto shared = [](const auto& a, const auto& b) {
+        return std::ranges::equal(a, b, [](const auto& x, const auto& y) {
+            return x == y || (x != nullptr && y != nullptr && *x == *y);
+        });
+    };
+    for (std::size_t t = 0; t < tracks_.size(); ++t) {
+        const TrackPart& before = *tracks_[t];
+        const TrackPart& after = *now.tracks_[t];
+        if (&before == &after) {
+            continue;
+        }
+        if (before.head.id != after.head.id || before.take_rows != after.take_rows
+            || !shared(before.slots, after.slots) || !shared(before.timeline, after.timeline)
+            || !shared(before.takes, after.takes)) {
+            return false;
+        }
+        if (!(before.head == after.head)) {
+            Track head = before.head;
+            take_mixer(head, after.head);
+            if (!(head == after.head)) {
+                return false;
+            }
+        }
+    }
+    if (contents_ == now.contents_) {
+        return true;
+    }
+    ProjectContents contents = contents_;
+    take_mixer(contents, now.contents_);
+    // Of a song that changes neither, the first is the Transport's alone.
+    if (!contents.tempo_map.changes_tempo() && !now.contents_.tempo_map.changes_tempo()) {
+        contents.tempo_map =
+            TempoMap(now.contents_.tempo_map.tempos(), contents.tempo_map.signatures());
+    }
+    return contents == now.contents_;
 }
 
 namespace {

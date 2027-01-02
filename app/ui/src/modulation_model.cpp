@@ -2155,7 +2155,7 @@ std::string ModulationModel::set_macro_value(engine::MacroId macro, double value
                   std::clamp(value / 100.0, 0.0, 1.0))) {
         return {};
     }
-    return change_macro(macro, played("Change Macro"), gesture, Delivery::mixer(),
+    return change_macro(macro, played("Change Macro"), gesture, {},
                         [value](engine::Macro& changed) {
                             if (!std::isnan(value)) {
                                 changed.value = std::clamp(value / 100.0, 0.0, 1.0);
