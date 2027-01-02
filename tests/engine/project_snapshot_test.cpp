@@ -151,7 +151,8 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     // An unchanged document shares everything but its outline.
     const ProjectSnapshot same = p.snapshot(&first);
     CHECK(same == first);
-    CHECK(same.bytes_beyond(first) < 2'000);
+    const std::size_t outline = same.bytes_beyond(first);
+    CHECK(outline < 2'000);
 
     // One note in one clip: that clip, not the others, of 500 notes each. The rest is the
     // track's head and the outline, which grow with what a Track and a Scene hold.
@@ -170,13 +171,14 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     // A Scene added above the others moves every Slot down, but no clip changes.
     (void)p.add_scene("Intro", 0);
     const ProjectSnapshot moved = p.snapshot(&renamed);
-    // Each track's head and list of Slots are copied, so the cost grows with
+    // The outline and each track's head and list of Slots are copied, so the cost grows with
     // what a Track holds (and with the standard library's sizes); one clip of
     // 500 notes copied would be far more than the slack.
     const std::size_t heads =
-        p.tracks().size()
+        outline
+        + p.tracks().size()
         * (sizeof(Track) + p.scene_count() * sizeof(std::shared_ptr<const Slot>) + 1'200);
-    INFO("track heads allowed: " << heads);
+    INFO("outline and track heads allowed: " << heads);
     CHECK(moved.bytes_beyond(renamed) < heads);
 
     // Each restores its own document.

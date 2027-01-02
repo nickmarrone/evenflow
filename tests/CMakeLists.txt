@@ -435,6 +435,11 @@ add_executable(evenflow_tests
     third_party/vst3_test.cpp
 )
 evenflow_target_defaults(evenflow_tests)
+# A debug build keeps the variables of every section of a test on the stack at once, and a test
+# may have an Engine in each. Windows gives a program 1 MB, Linux 8: have the same on both.
+if(MSVC)
+    target_link_options(evenflow_tests PRIVATE /STACK:8388608)
+endif()
 target_compile_definitions(evenflow_tests PRIVATE
     EVENFLOW_SANITIZED=$<BOOL:${EVENFLOW_SANITIZER}>
     EVENFLOW_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
