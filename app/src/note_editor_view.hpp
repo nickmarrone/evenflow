@@ -72,6 +72,8 @@ public:
 
     // Told what an edit said, when it was not done.
     std::function<void(std::string)> on_message;
+    // Adds Cut, Copy, Paste and Duplicate to the menu of the notes (NOTE-12).
+    std::function<void(juce::PopupMenu&)> on_edit_items;
 
     void resized() override;
     void paint(juce::Graphics& g) override;

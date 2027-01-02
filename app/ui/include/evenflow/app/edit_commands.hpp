@@ -5,6 +5,8 @@
 // whether there is anything for each of them, and what it does with it. What that is goes by
 // the part of the window that was clicked last. Without a window: that is an EditWindow.
 
+#include <evenflow/app/note_editor_model.hpp>
+
 #include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -45,8 +47,9 @@ enum class Edit : std::uint8_t {
 class EditWindow {
 public:
     // The part that was clicked last. Of the Timeline its clips, with a time selection, and its
-    // take rows; the rest of it goes with the Grid, whose tracks it shows.
-    enum class Part : std::uint8_t { grid, clips, takes, chain, modulation, other };
+    // take rows; the rest of it goes with the Grid, whose tracks it shows. Of the Clip tab the
+    // notes, and the rest of it, which is for the clip it shows.
+    enum class Part : std::uint8_t { grid, clips, takes, chain, modulation, notes, clip, other };
 
     [[nodiscard]] virtual Part part() const = 0;
     // The Timeline is chosen, and not the Grid; and it is in sight, with nothing over it.
@@ -65,6 +68,10 @@ public:
     // A fault, for the log.
     virtual void log(const std::string& fault) = 0;
 
+    // The note editor is in sight, with a clip; and what was done with its notes, to show.
+    [[nodiscard]] virtual bool notes_show() const = 0;
+    virtual void show_notes(const NoteEditorModel::Result& done) = 0;
+
     // The clip that the Clip tab shows.
     [[nodiscard]] virtual bool can_crop_clip() const = 0;
     virtual void crop_clip() = 0;
@@ -78,8 +85,9 @@ protected:
 // UI thread only. All it is given must outlive it.
 class EditCommands {
 public:
-    EditCommands(ProjectSession& session, OpenProjectModels& open, EditWindow& window)
-        : session_(session), open_(open), window_(window)
+    EditCommands(ProjectSession& session, OpenProjectModels& open, NoteEditorModel& notes,
+                 EditWindow& window)
+        : session_(session), open_(open), notes_(notes), window_(window)
     {
     }
 
@@ -103,6 +111,9 @@ private:
     [[nodiscard]] bool slot_selected() const; // a clip of the Grid
     [[nodiscard]] bool can_copy() const;
     [[nodiscard]] bool grid_has_some() const; // a clip, tracks or a Scene, in sight
+    [[nodiscard]] bool notes_selected() const;
+    // The Clip tab was clicked last, and shows a clip that is selected in the Timeline.
+    [[nodiscard]] bool clip_of_timeline() const;
     [[nodiscard]] std::vector<engine::TrackId> tracks() const;
 
     void copy();
@@ -114,6 +125,7 @@ private:
 
     ProjectSession& session_;
     OpenProjectModels& open_;
+    NoteEditorModel& notes_;
     EditWindow& window_;
 };
 

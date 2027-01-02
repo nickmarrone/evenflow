@@ -40,6 +40,16 @@ const CopiedClips* Clipboard::clips() const noexcept
     return held_ != nullptr ? std::get_if<CopiedClips>(&held_->what) : nullptr;
 }
 
+void Clipboard::copy_notes(Notes notes)
+{
+    hold(std::move(notes), {});
+}
+
+const Clipboard::Notes* Clipboard::notes() const noexcept
+{
+    return held_ != nullptr ? std::get_if<Notes>(&held_->what) : nullptr;
+}
+
 std::string Clipboard::copy_tracks()
 {
     const engine::Project& project = session_.project();
@@ -102,6 +112,9 @@ std::string Clipboard::holds() const
     if (const CopiedClips* const copied = clips()) {
         return copied->count() == 1 ? "Clip" : "Clips";
     }
+    if (const Notes* const copied = notes()) {
+        return copied->size() == 1 ? "Note" : "Notes";
+    }
     if (const auto* const devices = std::get_if<Devices>(&held_->what)) {
         return devices->size() > 1 ? "Devices" : "Device";
     }
@@ -119,6 +132,9 @@ std::string Clipboard::paste()
     }
     if (const CopiedClips* const copied = clips()) {
         return session_.grid().paste_clips(*copied);
+    }
+    if (notes() != nullptr) {
+        return "Notes are pasted into the clip that the Clip tab shows.";
     }
     const PluginStateOf state_of =
         [this](engine::DeviceId device) {

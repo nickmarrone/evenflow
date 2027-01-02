@@ -70,6 +70,8 @@ In the note editor:
 | Shift+Up, Shift+Down | Move them by an octave |
 | Ctrl+Left, Ctrl+Right | Select the note before or after |
 | Alt+Left, Alt+Right | Make the selected notes shorter or longer by a grid step |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste notes |
+| Ctrl+D | Duplicate the selected notes behind themselves |
 | Ctrl+Return | Add a note after the selected one |
 | Alt+Return | Play from the selected note |
 | Ctrl++, Ctrl+- | Zoom |

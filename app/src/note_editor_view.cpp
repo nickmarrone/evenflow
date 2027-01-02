@@ -402,6 +402,9 @@ void NoteEditorView::show_tools_menu(juce::Point<int> at)
     }
     menu.addSubMenu("Show", fold);
     menu.addSeparator();
+    if (on_edit_items) {
+        on_edit_items(menu);
+    }
     menu.addItem("Delete", model_.selected_count() > 0, false, [self, target] {
         if (self != nullptr) {
             self->apply(self->model_.delete_selected(target));

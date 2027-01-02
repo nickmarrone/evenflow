@@ -365,8 +365,14 @@ public:
     // Moves the selected notes by `steps` grid steps and `semitones`, as the
     // arrow keys do (an octave is 12 semitones), within the same limits.
     Result nudge(const Target& target, int steps, int semitones);
-    // Deletes the selected notes (and never the clip).
-    Result delete_selected(const Target& target);
+    // Deletes the selected notes (and never the clip). `step` names it among the undo steps.
+    Result delete_selected(const Target& target, const char* step = "Delete Notes");
+    // The selected notes, to be pasted here or in another clip (NOTE-12).
+    [[nodiscard]] std::vector<engine::MidiNote> selected_notes() const;
+    // Puts `notes` behind the selected ones, or where they were if none is, and selects them.
+    // Those that do not fit before the clip's end are left out, and the message says so.
+    Result paste(const Target& target, const std::vector<engine::MidiNote>& notes);
+    Result duplicate_selected(const Target& target);
     // Sets the clip's start and end around the selected notes, to lines of the grid (TED-8).
     Result crop(const Target& target);
 
@@ -568,6 +574,10 @@ private:
     [[nodiscard]] std::vector<engine::NotePlacement> placements_for(const engine::MidiClip& clip,
                                                                     const Change& change) const;
     [[nodiscard]] Result apply(const Place& place, const Change& change, bool copy);
+    // Where what is put behind the selected notes starts; one of them at least is.
+    [[nodiscard]] Tick behind_selected(const engine::MidiClip& clip) const;
+    [[nodiscard]] Result put(const Target& target, const std::vector<engine::MidiNote>& notes,
+                             const char* step);
     [[nodiscard]] std::optional<Place> usable(const Target& target) const;
     [[nodiscard]] std::optional<engine::Scale> scale_to_make_in() const;
     [[nodiscard]] Result

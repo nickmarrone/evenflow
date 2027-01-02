@@ -175,7 +175,7 @@ public:
           problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); }),
-          edits_(session_, open, *this)
+          edits_(session_, open, models.notes, *this)
     {
         follow_choices();
         // What a screen reader calls the parts of the window.
@@ -868,6 +868,12 @@ public:
 
     // The commands for what is selected.
     EditCommands& edits() { return edits_; }
+    void set_notes_edit_items(std::function<void(juce::PopupMenu&)> add)
+    {
+        clip_.set_notes_edit_items(std::move(add));
+    }
+    // They are in the Clip tab, and not on the notes.
+    [[nodiscard]] bool keys_on_clip_settings() const { return part() == Part::clip; }
 
     // What the user chose for all Projects.
     void follow_choices()
@@ -1165,6 +1171,8 @@ private:
     }
     void pasted(const std::string& message) override { grid_.pasted(message); }
     void log(const std::string& fault) override { juce::Logger::writeToLog(fault); }
+    [[nodiscard]] bool notes_show() const override { return clip_.shows_notes(); }
+    void show_notes(const NoteEditorModel::Result& done) override { clip_.show_notes(done); }
     [[nodiscard]] bool can_crop_clip() const override { return clip_.can_crop(); }
     void crop_clip() override { clip_.crop(); }
     [[nodiscard]] bool can_quantize_clip() const override { return clip_.can_quantize(); }
@@ -1241,6 +1249,7 @@ private:
                : within(grid_) || within(timeline_) ? Part::grid
                : within(chain_)      ? Part::chain
                : within(modulation_) || within(cv_) ? Part::modulation
+               : within(clip_) ? (clip_.within_notes(*focused) ? Part::notes : Part::clip)
                                      : Part::other;
     }
 
@@ -1461,7 +1470,7 @@ public:
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           models_(models), status_(status), session_(models.session), audio_(audio),
-          library_(library), keys_(*commands.getKeyMappings()), menu_(menu),
+          library_(library), commands_(commands), keys_(*commands.getKeyMappings()), menu_(menu),
           show_settings_(std::move(show_settings)), choices_(choices),
           keep_choices_(std::move(keep_choices)), looks_(std::move(looks))
     {
@@ -1504,6 +1513,11 @@ public:
                                      show_settings_, choices_, keep_choices_,
                                      looks_),
                         false);
+        view()->set_notes_edit_items([this](juce::PopupMenu& menu) {
+            for (const int command : {cut_command, copy_command, paste_command, duplicate_command}) {
+                menu.addCommandItem(&commands_, command);
+            }
+        });
         show_title();
     }
 
@@ -1541,6 +1555,7 @@ private:
     ProjectSession& session_;
     AudioController& audio_;
     BrowserLibrary& library_;
+    juce::ApplicationCommandManager& commands_;
     juce::KeyListener& keys_; // the keys of the menu commands
     juce::MenuBarModel& menu_;
     std::function<void()> show_settings_;
@@ -2119,12 +2134,13 @@ public:
             break;
         case duplicate_command:
             info.setInfo("Duplicate",
-                         "Duplicates the selected clip, tracks, Scene, devices or CV module",
+                         "Duplicates the selected clip, notes, tracks, Scene, devices or CV "
+                         "module",
                          "Edit", 0);
             info.addDefaultKeypress('d', command);
             break;
         case cut_command:
-            info.setInfo("Cut", "Takes the selected clips away, for Paste", "Edit", 0);
+            info.setInfo("Cut", "Takes the selected clips or notes away, for Paste", "Edit", 0);
             info.addDefaultKeypress('x', command);
             break;
         case split_command:
@@ -2191,7 +2207,7 @@ public:
                          "Edit", 0);
             break;
         case copy_command:
-            info.setInfo("Copy", "Copies the selected clips, tracks, devices or CV module", "Edit", 0);
+            info.setInfo("Copy", "Copies the selected clips, notes, tracks, devices or CV module", "Edit", 0);
             info.addDefaultKeypress('c', command);
             break;
         case paste_command: {
@@ -2203,7 +2219,8 @@ public:
         }
         case delete_command:
             info.setInfo("Delete",
-                         "Deletes the selected clip, tracks, Scene, devices or CV module", "Edit", 0);
+                         "Deletes the selected clip, notes, tracks, Scene, devices or CV "
+                         "module", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
             break;
@@ -2898,6 +2915,11 @@ private:
         }
         if (main_view() == nullptr) {
             return false;
+        }
+        if ((edit == Edit::remove || edit == Edit::duplicate)
+            && info.invocationMethod == InvocationInfo::fromKeyPress
+            && main_view()->keys_on_clip_settings()) {
+            return true; // the keys are for its settings, not for the clip
         }
         if (!main_view()->edits().perform(edit)) {
             return perform_on_grid(info);

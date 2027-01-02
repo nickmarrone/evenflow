@@ -48,6 +48,7 @@ As for [milestone 4](../m4/coverage.md): each requirement and each [scenario](11
 | NOTE-9 | `engine/note_transforms_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
 | NOTE-10 | `engine/note_makers_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |
 | NOTE-11 | `ui/note_editor_test.cpp`, `app/note_editor_model_test.cpp` |
+| NOTE-12 | `engine/note_tools_test.cpp`, `app/note_editor_model_test.cpp`, `app/edit_commands_test.cpp`, `ui/note_editor_test.cpp` |
 | GRV-1 | `engine/groove_test.cpp` |
 | GRV-2 | `engine/groove_test.cpp`, `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `app/grooves_model_test.cpp`, `app/clip_model_test.cpp`, `ui/note_editor_test.cpp`, `ui/clip_view_test.cpp` |
 | GRV-3 | `engine/groove_test.cpp`, `engine/groove_playback_test.cpp`, `app/note_editor_model_test.cpp`, `ui/note_editor_test.cpp` |

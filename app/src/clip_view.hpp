@@ -53,6 +53,17 @@ public:
     ClipView(ClipView&&) = delete;
     ClipView& operator=(ClipView&&) = delete;
 
+    // Its notes: whether they are in sight, and whether a component is among them.
+    [[nodiscard]] bool shows_notes() const { return editor_.isShowing(); }
+    [[nodiscard]] bool within_notes(const juce::Component& other) const
+    {
+        return &editor_ == &other || editor_.isParentOf(&other);
+    }
+    void show_notes(const NoteEditorModel::Result& done) { editor_.show(done); }
+    void set_notes_edit_items(std::function<void(juce::PopupMenu&)> add)
+    {
+        editor_.on_edit_items = std::move(add);
+    }
     // Crop: to the part of the waveform or the notes that are selected (TED-8).
     [[nodiscard]] bool can_crop() const;
     void crop();

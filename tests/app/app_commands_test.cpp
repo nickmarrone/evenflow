@@ -37,6 +37,8 @@ struct NoEditWindow final : EditWindow {
     void remove(Part) override {}
     void pasted(const std::string&) override {}
     void log(const std::string&) override {}
+    [[nodiscard]] bool notes_show() const override { return false; }
+    void show_notes(const NoteEditorModel::Result&) override {}
     [[nodiscard]] bool can_crop_clip() const override { return false; }
     void crop_clip() override {}
     [[nodiscard]] bool can_quantize_clip() const override { return false; }
@@ -71,7 +73,7 @@ struct Rig {
     ProjectModels models{*bench.session, bench.engine, catalog, bench.folder.path() / "settings"};
     OpenProjectModels& open = models.open();
     NoEditWindow edit_window;
-    EditCommands edits{*bench.session, open, edit_window};
+    EditCommands edits{*bench.session, open, models.notes, edit_window};
     FakeWindow window;
     AppCommands commands{bench.engine, window};
 

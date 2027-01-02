@@ -620,6 +620,7 @@ says "None:" and why.
 | A double-click adds a note or deletes it; Delete and Backspace | Notes are added and deleted in the note editor |
 | A click, a rectangle, Shift, Ctrl+A, Escape | Notes are selected by clicks, a rectangle and the keys |
 | Notes dragged, copied by a drag with Ctrl, and moved by the arrow keys | Notes are moved and copied |
+| `Cut`, `Copy`, `Paste`, `Duplicate` of notes, by the keys, the menu Edit and the menu of the notes | Notes are duplicated, cut and pasted, also into another clip |
 | `Snap`, and Alt | Snapping is ignored for one drag, or switched off |
 | A note's edges dragged | A note's edges are dragged |
 | `Velocity`, and the velocity lane | Velocities are dragged, typed and changed together |
