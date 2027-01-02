@@ -10,6 +10,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,6 +40,8 @@ public:
         double level_db = 0.0; // -infinity for none
         bool pre_fader = false;
         ControlModulation modulation = {}; // its now in dB
+
+        friend bool operator==(const SendView&, const SendView&) = default;
     };
     // Where a strip's track sends its audio (TRK-20, TRK-22).
     struct OutputView {
@@ -53,6 +56,8 @@ public:
         bool found = true;
         // The name of the Audio Track it goes to, if it is to one.
         std::string track;
+
+        friend bool operator==(const OutputView&, const OutputView&) = default;
     };
     // What an Audio Track takes in (TRK-23, TRK-31), and the name of the track it is from,
     // with that of the output if it is a plugin's (PLG-60), or of the hardware input: empty
@@ -69,6 +74,8 @@ public:
         std::string waits_in_all{};
         // Whether its recordings lie where they were heard (REC-13).
         bool as_heard = false;
+
+        friend bool operator==(const InputView&, const InputView&) = default;
     };
     // How one strip looks.
     struct StripView {
@@ -92,6 +99,8 @@ public:
         // Empty for a track that takes none.
         std::optional<InputView> input;
         engine::TrackDelay delay; // TRK-30
+
+        friend bool operator==(const StripView&, const StripView&) = default;
     };
 
     // The volume control's lowest position is silence, this far below 0 dB;
@@ -111,6 +120,8 @@ public:
     // Throws std::out_of_range if there is no such track. Call it at the
     // view's refresh rate to see a modulated volume move.
     [[nodiscard]] StripView strip(std::size_t track) const;
+    // All of them, for a view that shows many: much faster than one by one.
+    [[nodiscard]] std::vector<StripView> strips() const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
     // What modulation does to it (MIX-14); as strip(), at the view's refresh rate.
     [[nodiscard]] ControlModulation main_volume_modulation() const;
@@ -220,6 +231,10 @@ public:
     [[nodiscard]] static double control_from_pan(double pan) noexcept { return pan * 100.0; }
 
 private:
+    using ModulationOf = std::function<ControlModulation(const engine::ModulationDestination&)>;
+    using NameOf = std::function<const std::string&(engine::TrackId)>;
+    [[nodiscard]] StripView strip(std::size_t track, const ModulationOf& modulation,
+                                  const NameOf& name) const;
     [[nodiscard]] engine::TrackId id(std::size_t track) const;
     [[nodiscard]] OutputView output_of(const engine::Track& track) const;
 

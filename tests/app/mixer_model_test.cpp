@@ -482,3 +482,56 @@ TEST_CASE("Main's volume shows what modulates it, and is taken over from a Range
     mixer.set_main_volume_db(-9.0); // by hand, which is no edit
     CHECK(app.project.main_volume_db() == -3.0);
 }
+
+TEST_CASE("All strips read at once are as each is by itself", "[app][MOD-6][AUT-10][MIX-7]")
+{
+    using namespace evenflow::engine;
+    App app;
+    Project& project = app.project;
+    const TrackId first = project.tracks()[0].id;
+    const TrackId second = project.tracks()[1].id;
+    const TrackId notes = project.add_midi_track("Keys");
+    const TrackId echo = project.add_return("Echo");
+    const TrackId hall = project.add_return("Hall");
+    // Of each kind of control one with something else that drives it.
+    (void)project.add_offset(LaunchSource{first}, TrackVolumeDestination{first}, 0.5);
+    (void)project.add_offset(LaunchSource{second}, TrackVolumeDestination{first}, 0.25);
+    project.set_amount_range(
+        project.add_offset(LaunchSource{first}, TrackPanDestination{second}, 0.5), -0.5, 0.5);
+    (void)project.add_offset(LaunchSource{first}, TrackPanDestination{second}, 0.1);
+    project.set_amount_range(
+        project.add_offset(LaunchSource{second}, SendLevelDestination{notes, hall}, 0.5), -20.0,
+        0.0);
+    project.set_automation(TrackMuteDestination{notes}, {{.tick = 0, .value = 1.0}});
+    project.set_automation(SendLevelDestination{first, echo}, {{.tick = 0, .value = -6.0}});
+    project.set_automation(TrackVolumeDestination{echo}, {{.tick = 0, .value = -3.0}});
+    project.set_automation(MainVolumeDestination{}, {{.tick = 0, .value = -3.0}});
+    const ClipId clip = project.create_midi_clip(notes, 0).id;
+    project.set_clip_automation(clip, TrackPanDestination{notes}, {{.tick = 0, .value = 0.5}});
+    ProjectEditor editor(project, app.engine);
+    const MixerModel mixer(editor, app.engine);
+    app.engine.update(project);
+    OfflineRenderer renderer(app.engine, stereo);
+    REQUIRE(app.engine.launch_clip(notes, clip));
+    app.engine.transport().play();
+    (void)renderer.render(4800);
+    app.engine.controllers().take_over(TrackVolumeDestination{echo}, -12.0);
+    (void)renderer.render(4800);
+
+    const std::vector<MixerModel::StripView> all = mixer.strips();
+    REQUIRE(all.size() == project.tracks().size());
+    for (std::size_t track = 0; track < all.size(); ++track) {
+        CAPTURE(all[track].name);
+        CHECK(all[track] == mixer.strip(track));
+    }
+    // So that there was something to compare.
+    CHECK(all[0].volume_modulation.sources.size() == 2);
+    CHECK(all[0].sends[0].modulation.automated);
+    CHECK(all[1].pan_modulation.driven);
+    CHECK(all[1].pan_modulation.modulated);
+    CHECK(all[2].mute_modulation.lane); // which rests, as a clip from the Grid plays
+    CHECK(all[2].pan_modulation.automated);
+    CHECK(all[2].sends[1].modulation.driven);
+    CHECK(all[3].volume_modulation.held);
+    CHECK_FALSE(all[4].volume_modulation.lane);
+}

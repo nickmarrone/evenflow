@@ -1084,12 +1084,13 @@ void MixerView::show_state()
     StripContent content;
     content.cue = model_.can_cue();
     std::vector<juce::String> send_names;
+    const std::vector<MixerModel::StripView> views = model_.strips();
     for (std::size_t n = 0; n < strips_.size(); ++n) {
         const auto position = model_.track_position(ids_[n]);
         if (!position) {
             continue; // deleted since the last refresh
         }
-        const auto view = model_.strip(*position);
+        const MixerModel::StripView& view = views.at(*position);
         Strip& strip = *strips_[n];
         const auto name = utf8(view.name);
         name_controls(strip, name);

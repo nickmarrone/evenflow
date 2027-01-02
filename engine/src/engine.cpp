@@ -2008,6 +2008,12 @@ std::optional<double> Engine::driven_base(const ModulationDestination& destinati
     return graph != nullptr ? graph->base_setting(destination) : std::nullopt;
 }
 
+std::vector<DestinationReading> Engine::destination_readings()
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->destination_readings() : std::vector<DestinationReading>{};
+}
+
 std::optional<ModulationLateness> Engine::amount_lateness(AmountId amount) noexcept
 {
     const RenderGraph* const graph = graphs_.seen_playing();
