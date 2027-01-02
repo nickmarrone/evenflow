@@ -483,6 +483,19 @@ struct StackDevice {
 // A Device in a track's chain (TRK-1), of any kind.
 using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
                             EffectDevice, StackDevice>;
+// Whether it is switched on; none for one that has no switch.
+[[nodiscard]] inline std::optional<bool> switched_on(const Device& device) noexcept
+{
+    return std::visit(
+        [](const auto& each) -> std::optional<bool> {
+            if constexpr (requires { each.enabled; }) {
+                return each.enabled;
+            } else {
+                return std::nullopt;
+            }
+        },
+        device);
+}
 
 // The keys, the velocities (STK-20) or the values of the Layer Selector (STK-22) that a
 // Layer plays: from the lowest to the highest, both included. Over a fade, inside it, the

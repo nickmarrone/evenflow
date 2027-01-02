@@ -1031,15 +1031,18 @@ bool AppWindow::keys_in(const std::string& area)
 void AppWindow::tab_to(const Path& path)
 {
     const auto step = Evidence::of_this_test().step("press Tab until " + words(path) + " has the keys");
+    std::string stops;
     // More than there are controls in an area.
     for (int n = 0; n < 200; ++n) {
-        const auto found = look_now().find(path);
-        if (std::ranges::any_of(found, &Part::focused)) {
+        const Look now = look_now();
+        if (std::ranges::any_of(now.find(path), &Part::focused)) {
             return;
         }
+        const auto at = std::ranges::find_if(now.parts(), &Part::focused);
+        stops += "\n  " + (at != now.parts().end() ? at->role + " \"" + at->name + "\"" : "nothing");
         press("tab");
     }
-    FAIL("Tab does not come to " << words(path));
+    FAIL("Tab does not come to " << words(path) << ", but to" << stops);
 }
 
 void AppWindow::type(const std::string& text)

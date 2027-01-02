@@ -314,7 +314,8 @@ TEST_CASE("Acceptance scenario 65: pads launch a block of Slots and light up, an
                 CHECK(each.command == record_command);
                 bench.record().toggle();
             }
-            answers.send(bench.project(), bench.session->grid(), commands, is_on, ports);
+            answers.send(bench.project(), bench.session->grid(), commands, is_on,
+                         [](const evenflow::engine::SwitchTarget&) { return false; }, ports);
             const auto& events = bench.device->midi_events(0);
             for (; read < events.size(); ++read) {
                 if (events[read].message.is_note_on() || events[read].message.is_note_off()) {

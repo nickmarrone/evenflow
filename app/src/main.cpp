@@ -1401,6 +1401,7 @@ public:
             playing.addCommandItem(&commands_, to_end_command);
             playing.addCommandItem(&commands_, loop_command);
             playing.addCommandItem(&commands_, loop_selection_command);
+            playing.addCommandItem(&commands_, tap_command);
             playing.addSeparator();
             playing.addCommandItem(&commands_, back_command);
             playing.addCommandItem(&commands_, release_command);
@@ -2096,6 +2097,13 @@ public:
                          "Sets the loop range to the time or the clips selected", "Edit", 0);
             info.addDefaultKeypress('l', command | juce::ModifierKeys::altModifier);
             break;
+        case tap_command:
+            info.setInfo("Tap Tempo", "Sets the tempo to that of two taps or more", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::spaceKey,
+                                    command | juce::ModifierKeys::altModifier);
+            // Or a key that is held would tap by itself.
+            info.flags |= juce::ApplicationCommandInfo::wantsKeyUpDownCallbacks;
+            break;
         case back_command:
             info.setInfo("Back to Timeline",
                          "Brings the selected tracks back from the Grid to their Timeline", "Edit", 0);
@@ -2339,6 +2347,11 @@ public:
             return undo_or_redo(info.commandID == undo_command);
         case history_command:
             show_history();
+            return true;
+        case tap_command:
+            if (info.isKeyDown || info.invocationMethod != InvocationInfo::fromKeyPress) {
+                tap(juce::Time::getMillisecondCounterHiRes() / 1000.0);
+            }
             return true;
         case report_command:
             show_report("What Evenflow is doing now. Read it, and save it for whoever looks "
@@ -2694,17 +2707,40 @@ private:
         const auto is_on = [this](CommandId id) {
             return app_commands_.state(id).on.value_or(false);
         };
-        answers_.send(session_->project(), session_->grid(), command_mappings_, is_on,
-                      midi_ports_->settings());
+        OpenProjectModels* const open = models_->opened();
+        answers_.send(
+            session_->project(), session_->grid(), command_mappings_, is_on,
+            [open](const engine::SwitchTarget& target) {
+                return open != nullptr && open->switches.is_on(target);
+            },
+            midi_ports_->settings());
+        if (open != nullptr) {
+            tell(open->switches.follow(presses));
+        }
         for (const CommandMappings::Run& run : command_mappings_.runs(presses, is_on)) {
             GridView* const grid = window_ != nullptr ? window_->grid() : nullptr;
-            if (run.command != launch_command) {
+            if (run.command == tap_command) {
+                tap(run.seconds); // not when this came to it
+            } else if (run.command != launch_command) {
                 (void)commands_.invokeDirectly(run.command, false);
             } else if (grid != nullptr && !run.down) {
                 grid->release_launch();
             } else if (grid != nullptr && !(export_ && export_->running())) {
                 grid->press_launch_selected();
             }
+        }
+    }
+
+    void tap(double seconds)
+    {
+        tell(session_->tap_tempo(seconds));
+    }
+    // In the status bar, if there is something to say.
+    void tell(const std::string& message)
+    {
+        if (GridView* const grid = window_ != nullptr ? window_->grid() : nullptr;
+            grid != nullptr && !message.empty()) {
+            grid->show_message(message);
         }
     }
 

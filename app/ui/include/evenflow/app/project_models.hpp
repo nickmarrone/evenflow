@@ -46,6 +46,7 @@ struct OpenProjectModels {
     InputModel& inputs;
     Clipboard clipboard;
     ModulationModel modulation;
+    ControllerSwitches switches;
     ControllerMapModel controllers;
     LanesModel lanes;
     ClipCurvesModel curves;

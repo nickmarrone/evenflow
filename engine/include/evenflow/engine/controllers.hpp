@@ -215,6 +215,7 @@ private:
     static constexpr std::size_t heard_capacity = 1024;
     SpscQueue<HandMove, capacity> hands_; // to the audio thread
     SpscQueue<ControllerMove, capacity> moves_; // from it, as the rest are
+    double seconds_ = 0.0; // of sound so far, on the audio thread
     SpscQueue<ControlPress, capacity> presses_;
     SpscQueue<PadPress, capacity> pad_presses_;
     SpscQueue<PortMessage, heard_capacity> heard_;

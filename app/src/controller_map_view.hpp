@@ -46,6 +46,7 @@ private:
     juce::Label moved_;
     juce::Label already_;
     juce::TextButton block_{"Map a block of pads"};
+    juce::TextButton switch_{"Map a switch..."};
     juce::TextButton command_{"Map a command..."};
     juce::TextButton done_{"Done"};
     juce::Label empty_;

@@ -27,6 +27,7 @@ constexpr std::array commands{
     Command{to_end_command, "to_end"},
     Command{loop_command, "loop", true},
     Command{loop_selection_command, "loop_selection"},
+    Command{tap_command, "tap"},
     Command{back_command, "back"},
     Command{release_command, "release"},
     Command{lanes_command, "lanes"},

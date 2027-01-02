@@ -99,11 +99,20 @@ struct ControlTrigger {
 
     friend bool operator==(const ControlTrigger&, const ControlTrigger&) = default;
 };
+enum class SwitchMappingId : std::uint64_t {};
 struct ControlPress {
     std::uint32_t trigger = 0;
     bool down = true;
+    // The Project's own that was pressed, in place of a trigger.
+    std::optional<SwitchMappingId> mapping{};
+    // When its message came, in seconds of the sound since the engine was made. Two that differ
+    // in this alone are equal.
+    double seconds = 0.0;
 
-    friend bool operator==(const ControlPress&, const ControlPress&) = default;
+    friend bool operator==(const ControlPress& a, const ControlPress& b) noexcept
+    {
+        return a.trigger == b.trigger && a.down == b.down && a.mapping == b.mapping;
+    }
 };
 
 enum class ControllerMappingId : std::uint64_t {};
@@ -176,6 +185,40 @@ struct PadMapping {
 // Why it cannot be; none where it can. Whether its track and Scene exist is the Project's to
 // say.
 [[nodiscard]] std::optional<std::string> refusal(const PadMapping& mapping);
+
+// What a button can switch of a track or a Device, and no Destination is (MAP-15).
+struct SwitchTarget {
+    enum class Kind : std::uint8_t {
+        solo,
+        arm,
+        cue,
+        stop,   // the track's clip, as its stop control does
+        device, // on, or bypassed
+    };
+    Kind kind = Kind::solo;
+    TrackId track{};   // for all but a Device
+    DeviceId device{}; // for that
+
+    friend bool operator==(const SwitchTarget&, const SwitchTarget&) = default;
+};
+
+struct SwitchMapping {
+    SwitchMappingId id{};
+    // The input port's name, as a ControllerMapping's.
+    std::string port;
+    ControlMessages control{.kind = ControlKind::note};
+    SwitchTarget target{};
+    // It is on for as long as the button is down, rather than changed over by a press.
+    bool follows = false;
+    // The message goes to the tracks as well (MAP-2).
+    bool passes_on = false;
+    // Whether it is on is sent back (MAP-13).
+    bool answers = true;
+
+    friend bool operator==(const SwitchMapping&, const SwitchMapping&) = default;
+};
+// Why it cannot be; none where it can. Whether its target exists is the Project's to say.
+[[nodiscard]] std::optional<std::string> refusal(const SwitchMapping& mapping);
 
 // Something that a pad did and the engine leaves to the UI: an empty Slot was pressed, which
 // records or stops its track, or with no track, a Scene was launched.

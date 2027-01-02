@@ -80,6 +80,7 @@ add_library(evenflow_app_ui
     ui/src/perform_model.cpp
     ui/src/command_mappings.cpp
     ui/src/controller_map_model.cpp
+    ui/src/controller_switches.cpp
     ui/src/controller_answers.cpp
     ui/src/commands.cpp
     ui/src/status_text.cpp
@@ -114,6 +115,7 @@ add_library(evenflow_app_ui
     ui/src/unsaved_changes_guard.cpp
     ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
+    ui/src/tap_tempo.cpp
     ui/src/waveform_trace.cpp
     ui/src/waveform_zoom.cpp
 )

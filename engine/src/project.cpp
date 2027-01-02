@@ -2665,6 +2665,8 @@ void Project::drop_loose_amounts()
     std::erase_if(contents_.controller_mappings, [this](const ControllerMapping& mapping) {
         return !has(mapping.destination);
     });
+    std::erase_if(contents_.switch_mappings,
+                  [this](const SwitchMapping& mapping) { return !has(mapping.target); });
     drop_loose_clip_automation();
     settle_perform_controls();
 }
@@ -3372,6 +3374,60 @@ void Project::remove_pad_mapping(PadMappingId mapping)
                       [mapping](const PadMapping& each) { return each.id == mapping; })
         == 0) {
         throw std::out_of_range("Project: no such mapping of pads");
+    }
+}
+
+bool Project::has(const SwitchTarget& target) const noexcept
+{
+    using Kind = SwitchTarget::Kind;
+    if (target.kind == Kind::device) {
+        const Track* const in = track_with(target.device);
+        return in != nullptr && switched_on(*in->device(target.device)).has_value();
+    }
+    const auto found = std::ranges::find(tracks_, target.track, &Track::id);
+    if (found == tracks_.end()) {
+        return false;
+    }
+    const bool plays = found->kind == TrackKind::audio || found->kind == TrackKind::midi;
+    return target.kind == Kind::arm    ? plays
+           : target.kind == Kind::stop ? found->kind != TrackKind::return_track
+                                       : true;
+}
+
+void Project::check(const SwitchMapping& mapping) const
+{
+    if (const auto refused = refusal(mapping)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    if (!has(mapping.target)) {
+        throw std::out_of_range("Project: there is no such switch");
+    }
+}
+
+SwitchMappingId Project::add_switch_mapping(SwitchMapping mapping)
+{
+    check(mapping);
+    mapping.id = SwitchMappingId{new_id()};
+    contents_.switch_mappings.push_back(std::move(mapping));
+    return contents_.switch_mappings.back().id;
+}
+
+void Project::set_switch_mapping(const SwitchMapping& mapping)
+{
+    const auto found = std::ranges::find(contents_.switch_mappings, mapping.id, &SwitchMapping::id);
+    if (found == contents_.switch_mappings.end()) {
+        throw std::out_of_range("Project: no such mapping of a switch");
+    }
+    check(mapping);
+    *found = mapping;
+}
+
+void Project::remove_switch_mapping(SwitchMappingId mapping)
+{
+    if (std::erase_if(contents_.switch_mappings,
+                      [mapping](const SwitchMapping& each) { return each.id == mapping; })
+        == 0) {
+        throw std::out_of_range("Project: no such mapping of a switch");
     }
 }
 
@@ -6703,14 +6759,14 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
 // field, so that it stops compiling when there is a new one: what it holds has to be counted.
 std::size_t bytes_of(const ProjectContents& contents, const ProjectContents& other) noexcept
 {
-    const auto& [scenes, main, modulators, amounts, controller_mappings, pad_mappings, notes_cables,
-                 lanes, tempo_map, loop_range, crossfader, grooves, groove_amount, tuning, places,
+    const auto& [scenes, main, modulators, amounts, controller_mappings, pad_mappings,
+                 switch_mappings, notes_cables, lanes, tempo_map, loop_range, crossfader, grooves, groove_amount, tuning, places,
                  launch_quantization, cv_limit, scale, next_actions, next_id] = contents;
     const auto of_all = [](const auto&... all) {
         return ((all.capacity() * sizeof(all.front())) + ...);
     };
     std::size_t bytes = of_all(scenes, modulators, amounts, controller_mappings, pad_mappings,
-                               notes_cables, lanes, grooves, places)
+                               switch_mappings, notes_cables, lanes, grooves, places)
                         + tempo_map.tempos().size() * sizeof(TempoChange)
                         + tempo_map.signatures().size() * sizeof(SignatureChange)
                         + bytes_of(main) - sizeof(Track); // in the contents themselves

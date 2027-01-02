@@ -29,10 +29,11 @@ public:
     explicit ControllerAnswers(engine::Engine& engine) : engine_(engine) {}
 
     // Sends what has changed since the last call, and all of it to a port that is new, or has
-    // Remote on now, and to all of a device that was started anew. To be called at most 50 times a second, as often as a control may be told
-    // something.
+    // Remote on now, and to all of a device that was started anew. To be called at most 50 times
+    // a second, as often as a control may be told something.
     void send(const engine::Project& project, const GridModel& grid,
               const CommandMappings& commands, const std::function<bool(CommandId)>& is_on,
+              const std::function<bool(const engine::SwitchTarget&)>& is_switched,
               const MidiPortSettings& settings);
 
 private:

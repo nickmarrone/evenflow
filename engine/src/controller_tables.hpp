@@ -68,6 +68,9 @@ struct TriggerNode {
     ControlTrigger trigger{};
     std::size_t port = 0;
     bool down = false;
+    // A switch that is the Project's: only told.
+    std::optional<SwitchMappingId> mapping{};
+    bool passes_on = false;
 };
 
 // Pads that launch, on a port that is there and has Remote on.

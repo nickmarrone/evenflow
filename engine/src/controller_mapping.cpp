@@ -199,6 +199,17 @@ std::optional<PadMapping::Hit> PadMapping::hit(const MidiMessage& message) const
     return std::nullopt;
 }
 
+std::optional<std::string> refusal(const SwitchMapping& mapping)
+{
+    if (mapping.control.kind == ControlKind::fine_control_change) {
+        return "a control of 14 bits is no button";
+    }
+    if (mapping.follows && mapping.target.kind == SwitchTarget::Kind::stop) {
+        return "a track is stopped by a press, and not for as long as it is held";
+    }
+    return refusal(mapping.port, mapping.control);
+}
+
 std::optional<std::string> refusal(const PadMapping& mapping)
 {
     if (auto refused = refusal(mapping.port, mapping.control)) {

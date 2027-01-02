@@ -30,7 +30,7 @@ void ControllerTables::take_over_from(ControllerTables& previous) noexcept EVENF
 {
     for (TriggerNode& node : triggers_) {
         for (const TriggerNode& old : previous.triggers_) {
-            if (old.trigger == node.trigger) {
+            if (old.trigger == node.trigger && old.mapping == node.mapping) {
                 node.down = old.down;
             }
         }

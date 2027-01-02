@@ -14,7 +14,7 @@ Each column is a track, and each row a **Scene**. Where they cross is a **Slot**
 | Stop | Stops there. A second click on Stop goes back to the start |
 | **Stop all sound** | [Silences everything](#stop-all-sound) at once |
 | Position | Bar, beat, and the sixteenth within the beat |
-| Tempo, before **BPM** | 20 to 999: double-click it to type, drag it up and down, or turn the wheel over it (with Shift by 0.1) |
+| Tempo, before **BPM** | 20 to 999: double-click it to type, drag it up and down, or turn the wheel over it (with Shift by 0.1). Or tap it: press Ctrl+Alt+Space twice or more in time |
 | **Signature** | The beats in a bar, 1 to 99, and the length of a beat |
 | **Launch** | The [launch quantization](#when-a-launch-takes-effect) |
 | **Metronome** | The click, higher on the first beat of a bar, and its volume |

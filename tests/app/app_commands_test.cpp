@@ -187,7 +187,7 @@ TEST_CASE("The buttons of a controller show whether Play / Stop, Perform and Bui
     const auto tell = [&] {
         answers.send(rig.bench.project(), rig.bench.session->grid(), mappings,
                      [&](CommandId id) { return rig.commands.state(id).on.value_or(false); },
-                     ports);
+                     [](const evenflow::engine::SwitchTarget&) { return false; }, ports);
         rig.bench.run(960);
         const auto& events = rig.bench.device->midi_events(0);
         for (; read < events.size(); ++read) {

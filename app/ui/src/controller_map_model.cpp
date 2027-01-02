@@ -203,6 +203,11 @@ std::string ControllerMapModel::pick(CommandId command)
     return picked(command);
 }
 
+std::string ControllerMapModel::pick(const engine::SwitchTarget& target)
+{
+    return session_.project().has(target) ? picked(target) : "That is no longer in the Project.";
+}
+
 void ControllerMapModel::pick_block()
 {
     if (on_ && !session_.editor().holds_back()) {
@@ -296,6 +301,17 @@ std::string ControllerMapModel::map(const engine::Controllers::Heard& heard,
             commands_.changed();
         }
         return refused;
+    }
+    if (const auto* const target = std::get_if<engine::SwitchTarget>(&what)) {
+        const engine::SwitchMapping mapping{
+            .port = heard.port, .control = control, .target = *target};
+        if (!project.has(*target)) {
+            return "That is no longer in the Project.";
+        }
+        if (const auto refused = refusal(mapping)) {
+            return "It cannot be mapped: " + *refused + ".";
+        }
+        return session_.editor().edit("Map Switch", [&] { project.add_switch_mapping(mapping); });
     }
     PadMapping pads;
     pads.port = heard.port;
@@ -416,6 +432,9 @@ std::string ControllerMapModel::name_of(const Picked& what) const
     if (const auto* const scene = std::get_if<engine::SceneId>(&what)) {
         return scene_name(session_.project(), *scene);
     }
+    if (const auto* const target = std::get_if<engine::SwitchTarget>(&what)) {
+        return switches_.name_of(*target);
+    }
     const CommandId command = std::get<CommandId>(what);
     return commands_.name ? commands_.name(command)
                           : std::string(find_command_of(command)->word);
@@ -461,6 +480,11 @@ std::string ControllerMapModel::moves_already() const
                 names.push_back(pads_text(each));
                 break;
             }
+        }
+    }
+    for (const engine::SwitchMapping& each : session_.project().switch_mappings()) {
+        if (each.port == last_->port && same_control(each.control, last_->control)) {
+            names.push_back(switches_.name_of(each.target));
         }
     }
     if (commands_.mappings != nullptr) {
@@ -584,6 +608,7 @@ std::vector<ControllerMapModel::Row> ControllerMapModel::rows() const
     for (const ControllerMapping& each : session_.project().controller_mappings()) {
         Row made = row(each.id, each.port, each.control);
         made.moves = modulation_.destination_name(each.destination);
+        made.passes_on = each.passes_on;
         if (const auto there = modulation_.control(each.destination)) {
             const ControlModel shown(there->control);
             made.from = shown.display(modulation_.control_value(each.destination, each.minimum));
@@ -623,8 +648,20 @@ std::vector<ControllerMapModel::Row> ControllerMapModel::rows() const
                                    : std::to_string(int{each.last}));
         }
         made.moves = pads_text(each);
+        made.passes_on = each.passes_on;
         made.mode = each.scene ? Mode::fixed_scenes : Mode::follow_selected;
         made.modes = {Mode::fixed_scenes, Mode::follow_selected};
+        all.push_back(std::move(made));
+    }
+    for (const engine::SwitchMapping& each : session_.project().switch_mappings()) {
+        Row made = row(each.id, each.port, each.control);
+        made.moves = switches_.name_of(each.target);
+        made.passes_on = each.passes_on;
+        made.mode = each.follows ? Mode::follow : Mode::press;
+        made.modes = {Mode::press};
+        if (each.target.kind != engine::SwitchTarget::Kind::stop) {
+            made.modes.push_back(Mode::follow);
+        }
         all.push_back(std::move(made));
     }
     if (commands_.mappings != nullptr) {
@@ -698,8 +735,49 @@ std::string ControllerMapModel::set_step(const Id& id, const std::string& typed)
     });
 }
 
+std::string ControllerMapModel::set_passes_on(const Id& id, bool passes_on)
+{
+    engine::Project& project = session_.project();
+    const char* const name = passes_on ? "Pass Mapped Notes On" : "Keep Mapped Notes Back";
+    const auto set = [&](const auto& all, auto which, auto put) -> std::string {
+        using Each = std::remove_cvref_t<decltype(all.front())>;
+        const auto found = std::ranges::find(all, which, &Each::id);
+        if (found == all.end()) {
+            return gone;
+        }
+        Each changed = *found;
+        changed.passes_on = passes_on;
+        return changed == *found ? std::string()
+                                 : session_.editor().edit(name, [&] { (project.*put)(changed); });
+    };
+    if (const auto* const knob = std::get_if<engine::ControllerMappingId>(&id)) {
+        return set(project.controller_mappings(), *knob, &engine::Project::set_controller_mapping);
+    }
+    if (const auto* const pads = std::get_if<engine::PadMappingId>(&id)) {
+        return set(project.pad_mappings(), *pads, &engine::Project::set_pad_mapping);
+    }
+    if (const auto* const button = std::get_if<engine::SwitchMappingId>(&id)) {
+        return set(project.switch_mappings(), *button, &engine::Project::set_switch_mapping);
+    }
+    return "What moves a command is never passed on.";
+}
+
 std::string ControllerMapModel::set_mode(const Id& id, Mode mode)
 {
+    if (const auto* const button = std::get_if<engine::SwitchMappingId>(&id)) {
+        engine::Project& project = session_.project();
+        const auto found =
+            std::ranges::find(project.switch_mappings(), *button, &engine::SwitchMapping::id);
+        if (found == project.switch_mappings().end()) {
+            return gone;
+        }
+        engine::SwitchMapping changed = *found;
+        changed.follows = mode == Mode::follow;
+        return changed == *found
+                   ? std::string()
+                   : session_.editor().edit("Change Controller Mode",
+                                            [&] { project.set_switch_mapping(changed); });
+    }
     if (const auto* const mapping = std::get_if<engine::ControllerMappingId>(&id)) {
         return change(*mapping, "Change Controller Mode", [mode](ControllerMapping& each) {
             for (const auto& [coding, one] : step_modes) {
@@ -771,6 +849,13 @@ std::string ControllerMapModel::remove(const Id& id)
                    ? gone
                    : session_.editor().edit("Remove Pads",
                                             [&] { project.remove_pad_mapping(*pads); });
+    }
+    if (const auto* const button = std::get_if<engine::SwitchMappingId>(&id)) {
+        return std::ranges::find(project.switch_mappings(), *button, &engine::SwitchMapping::id)
+                       == project.switch_mappings().end()
+                   ? gone
+                   : session_.editor().edit("Remove Controller Mapping",
+                                            [&] { project.remove_switch_mapping(*button); });
     }
     if (session_.editor().holds_back()) {
         return {};

@@ -31,6 +31,7 @@ says "None:" and why.
 | `Quantize` in the menu *Edit* > *Clips and Time*, `Ctrl+U` | Anchors are set on the transients, and the hits quantized, from the bar over the waveform |
 | `Punch` in the menu *Edit* > *Timeline*, `Ctrl+Shift+P` | Bars are counted in, and Punch records the loop range alone |
 | `Timeline` in the menu *Edit*; `Record`, `Ctrl+R`; `Go to Start`, `Home`; `Go to End`, `End`; `Loop`, `Ctrl+Shift+L`; `Loop Range to Selection`, `Ctrl+Alt+L` | The keys go to the ends of the Timeline, set its loop range and record |
+| `Tap Tempo` in the menu *Edit* > *Timeline*, `Ctrl+Alt+Space` | A button solos a track and taps the tempo, and its notes can play as well |
 | `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
 | `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
 | `Takes` in *Edit*, with `Show Takes`, `Ctrl+Shift+T`; `Delete Unused Takes` | Takes are chosen, named, copied and deleted with the keys and their menu |
@@ -408,6 +409,7 @@ says "None:" and why.
 | `What it moves` | None: only text, which the model's test reads ("A click and a turn of a knob map it, as one undo step") |
 | `Map a block of pads` | A block of pads is mapped by its corners, and Lock holds mapping back |
 | `Map a command...` | Controllers are mapped without the mouse |
+| `Map a switch...`; a mapping's `<control> to <what> also plays` | A button solos a track and taps the tempo, and its notes can play as well |
 | `Done`; a mapping's `<control> to <what> from`, `<control> to <what> to`, `<control> to <what> step`, `<control> to <what> mode`, `<control> to <what> now`, `Remove <control> to <what>` | A knob and a pad are mapped, a range is changed and a mapping removed |
 | `<control> to <what> kept in`, `<control> to <what> moves` | Controllers are mapped without the mouse |
 

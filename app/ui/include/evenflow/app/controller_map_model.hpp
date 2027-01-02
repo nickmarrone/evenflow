@@ -5,6 +5,7 @@
 // is mapped (MAP-11).
 
 #include <evenflow/app/command_mappings.hpp>
+#include <evenflow/app/controller_switches.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
 
@@ -33,8 +34,9 @@ public:
         std::function<void()> changed;                  // they are to be kept and used
         std::function<std::string(CommandId)> name;     // as the menus call it
     };
-    ControllerMapModel(ProjectSession& session, engine::Engine& engine, ModulationModel& modulation)
-        : session_(session), engine_(engine), modulation_(modulation)
+    ControllerMapModel(ProjectSession& session, engine::Engine& engine, ModulationModel& modulation,
+                       const ControllerSwitches& switches)
+        : session_(session), engine_(engine), modulation_(modulation), switches_(switches)
     {
     }
     ~ControllerMapModel() { end(); }
@@ -66,6 +68,7 @@ public:
     std::string pick(const Slot& slot);
     std::string pick(engine::SceneId scene);
     std::string pick(CommandId command);
+    std::string pick(const engine::SwitchTarget& target);
     // The next two Slots are the corners of a block, and then come its first and last pad.
     void pick_block();
     [[nodiscard]] bool picks_block() const noexcept { return block_.has_value(); }
@@ -81,7 +84,8 @@ public:
 
     // ---- The list -----------------------------------------------------------
 
-    using Id = std::variant<engine::ControllerMappingId, engine::PadMappingId, std::uint32_t>;
+    using Id = std::variant<engine::ControllerMappingId, engine::PadMappingId,
+                            engine::SwitchMappingId, std::uint32_t>;
     enum class Mode : std::uint8_t {
         wait,
         jump,
@@ -108,11 +112,15 @@ public:
         std::vector<Mode> modes{}; // that it can have
         bool computer = false;     // kept there, not in the Project
         bool missing = false;      // its port
+        // Whether the message goes to the tracks as well (MAP-2); none for a command's.
+        std::optional<bool> passes_on{};
         std::string now{};         // what there is to say of it, such as that it waits
         friend bool operator==(const Row&, const Row&) = default;
     };
     [[nodiscard]] std::vector<Row> rows() const;
     [[nodiscard]] static std::string text_of(Mode mode);
+    // The switches of every track and Device (MAP-15).
+    [[nodiscard]] std::vector<ControllerSwitches::Owner> switches() const { return switches_.all(); }
     // Every command and its name, by the alphabet.
     [[nodiscard]] std::vector<std::pair<CommandId, std::string>> commands() const;
 
@@ -121,6 +129,7 @@ public:
     std::string set_to(const Id& id, const std::string& typed) { return set_end(id, typed, false); }
     std::string set_step(const Id& id, const std::string& typed);
     std::string set_mode(const Id& id, Mode mode);
+    std::string set_passes_on(const Id& id, bool passes_on);
     std::string remove(const Id& id);
 
     // ---- What the window shows on its controls ------------------------------
@@ -143,7 +152,8 @@ private:
         std::optional<engine::ControlMessages> pad{}; // the first one
         std::string port{};
     };
-    using Picked = std::variant<engine::ModulationDestination, Slot, engine::SceneId, CommandId>;
+    using Picked = std::variant<engine::ModulationDestination, Slot, engine::SceneId, CommandId,
+                                engine::SwitchTarget>;
     // The one just made, whose next turns say whether it has ends (MAP-7) and 14 bits.
     struct Made {
         engine::ControllerMappingId id{};
@@ -174,6 +184,7 @@ private:
     ProjectSession& session_;
     engine::Engine& engine_;
     ModulationModel& modulation_;
+    const ControllerSwitches& switches_;
     Commands commands_;
     bool on_ = false;
     std::optional<Picked> picked_;
