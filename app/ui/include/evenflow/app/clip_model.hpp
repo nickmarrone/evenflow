@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/grooves_model.hpp>
 #include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -61,7 +62,7 @@ namespace evenflow::app {
 // UI thread only. The session must outlive it.
 class ClipModel {
 public:
-    explicit ClipModel(ProjectSession& session);
+    ClipModel(ProjectSession& session, GroovesModel& grooves);
 
     // A clip, by identity, in the Project that was open when it was made.
     struct Target {
@@ -116,6 +117,9 @@ public:
         bool stretch = false;
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
         engine::SliceSettings slices; // for when the mode is Slices (AUD-62, AUD-63)
+        // What moves its slices (GRV-6), and its name; only in Slices.
+        std::optional<engine::GrooveUse> groove;
+        std::string groove_name;
         // In Slices, where they are cut: the positions on the waveform at which each begins,
         // and the end of the last.
         std::vector<double> cuts;
@@ -313,6 +317,20 @@ public:
     [[nodiscard]] static std::span<const QuantizeStep> quantize_steps();
     static constexpr std::size_t usual_quantize_step = 4; // 1/16
     std::string quantize(const Target& target, std::size_t step, double strength, Part part);
+
+    // ---- The groove of an audio clip, which has to be in Slices (GRV-6) --------------------
+
+    [[nodiscard]] GroovesModel& grooves() const noexcept { return grooves_; }
+    // As the Project has it.
+    [[nodiscard]] const engine::Groove* its_groove() const;
+    std::string set_groove(const Target& target, const std::optional<engine::Groove>& groove);
+    std::string change_groove(const Target& target, const engine::GrooveUse& use,
+                              Gesture gesture = {});
+    // Anchors where its slices are heard, in place of the groove (GRV-5).
+    std::string write_groove(const Target& target);
+    // Of any audio clip with transients, against the grid of quantize_steps() (GRV-2).
+    std::string take_groove(const Target& target, std::size_t step);
+
     // The transient near `position`, within `reach` of the waveform, or else `position`.
     [[nodiscard]] double transient_near(const Target& target, double position, double reach) const;
     // A clip keeps at least one Anchor.
@@ -370,6 +388,10 @@ private:
     template <class Make>
     std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
+    // The edit of the groove of a clip in Slices.
+    template <class Make>
+    std::string edit_groove(const Target& target, EditName name, Make&& make,
+                            Gesture gesture = {});
     std::string edit_slices(const Target& target,
                             const std::function<void(engine::SliceSettings&)>& change);
     // The edit of a stretched audio clip's Anchors.
@@ -385,6 +407,7 @@ private:
     std::string restretch(const Place& place, double bpm);
 
     ProjectSession& session_;
+    GroovesModel& grooves_;
 };
 
 } // namespace evenflow::app

@@ -215,7 +215,10 @@ std::string time_signature_name(const engine::TimeSignature& signature)
     return std::to_string(signature.numerator) + "/" + std::to_string(signature.denominator);
 }
 
-ClipModel::ClipModel(ProjectSession& session) : session_(session) {}
+ClipModel::ClipModel(ProjectSession& session, GroovesModel& grooves)
+    : session_(session), grooves_(grooves)
+{
+}
 
 std::optional<ClipModel::Place> ClipModel::find(const Target& target) const
 {
@@ -386,6 +389,11 @@ ClipModel::View ClipModel::view() const
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
     view.slices = clip.slices;
+    if (clip.stretch_mode == engine::StretchMode::slices && clip.groove) {
+        view.groove = clip.groove;
+        const engine::Groove* const its = session_.project().groove(clip.groove->groove);
+        view.groove_name = its != nullptr ? its->name : std::string();
+    }
     view.transpose = clip.transpose;
     view.detune_cents = clip.detune_cents;
     view.preserve_formants = clip.preserve_formants;
@@ -1513,6 +1521,78 @@ std::string ClipModel::quantize(const Target& target, std::size_t step, double s
                 place.id(), quantize_steps()[step].ticks, strength, frames_of(clip, part));
             return moved == 0 && strength > 0.0 ? no_transients : "";
         });
+}
+
+const engine::Groove* ClipModel::its_groove() const
+{
+    const std::optional<engine::GrooveUse> use = view().groove;
+    return use ? session_.project().groove(use->groove) : nullptr;
+}
+
+template <class Make>
+std::string ClipModel::edit_groove(const Target& target, EditName name, Make&& make, Gesture gesture)
+{
+    return edit(
+        target, std::move(name),
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr || place.audio->stretch_mode != engine::StretchMode::slices) {
+                return "A groove moves the slices of an audio clip: its mode has to be Slices.";
+            }
+            return make(place);
+        },
+        gesture);
+}
+
+std::string ClipModel::set_groove(const Target& target, const std::optional<engine::Groove>& groove)
+{
+    return edit_groove(target, "Change Groove", [&](const Place& place) -> std::string {
+        engine::Project& project = session_.project();
+        std::optional<engine::GrooveUse> use;
+        if (groove) {
+            use = place.audio->groove.value_or(engine::GrooveUse{});
+            use->groove = project.add_groove(*groove);
+        }
+        project.set_clip_groove(target.clip, use);
+        return {};
+    });
+}
+
+std::string ClipModel::change_groove(const Target& target, const engine::GrooveUse& use,
+                                     Gesture gesture)
+{
+    return edit_groove(
+        target, "Change Groove Amounts",
+        [&](const Place&) -> std::string {
+            session_.project().set_clip_groove(target.clip, use);
+            return {};
+        },
+        gesture);
+}
+
+std::string ClipModel::write_groove(const Target& target)
+{
+    return edit_groove(target, "Write Groove", [&](const Place& place) -> std::string {
+        if (place.audio->offline()) {
+            return offline_message;
+        }
+        session_.project().write_groove(target.clip, grooves_.heard_amount());
+        return {};
+    });
+}
+
+std::string ClipModel::take_groove(const Target& target, std::size_t step)
+{
+    const std::optional<Place> place = find(target);
+    if (!place) {
+        return "That clip is no longer in the Project.";
+    }
+    if (place->audio == nullptr || step >= quantize_steps().size()) {
+        return could_not;
+    }
+    if (place->audio->offline()) {
+        return offline_message;
+    }
+    return grooves_.take(target.clip, quantize_steps()[step].ticks, quantize_steps()[step].name);
 }
 
 double ClipModel::transient_near(const Target& target, double position, double reach) const

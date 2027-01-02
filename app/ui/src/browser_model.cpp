@@ -30,6 +30,8 @@ using namespace std::chrono_literals;
 // How old a list may be of what does not tell when it changes.
 constexpr auto lists_last = 1s;
 
+const char* const no_slices = "A groove moves notes, or the slices of an audio clip in Slices.";
+
 std::string minutes(double seconds)
 {
     const auto whole = static_cast<long long>(std::llround(seconds));
@@ -567,56 +569,68 @@ std::string BrowserModel::refused(const Item& item, const Place& place) const
     }
     // A groove.
     if (track == nullptr) {
-        return "A groove goes on a MIDI clip or a MIDI Track.";
-    }
-    if (track->kind != engine::TrackKind::midi) {
-        return "A groove is for the notes of a MIDI Track.";
+        return "A groove goes on a clip or a track.";
     }
     if (place.kind == At::slot
         && (place.scene >= track->slots.size() || track->slots[place.scene].empty())) {
         return "There is no clip in this Slot.";
     }
-    return {};
+    const std::vector<engine::ClipId> clips = clips_at(place);
+    const bool any = std::ranges::any_of(clips, [this](engine::ClipId id) { return has_grooves(id); });
+    return !clips.empty() && !any ? no_slices : std::string();
+}
+
+// Of a place for a groove: the clip of a Slot, the one there on the Timeline, or all of a track.
+std::vector<engine::ClipId> BrowserModel::clips_at(const Place& place) const
+{
+    const engine::Project& project = session_.project();
+    const engine::Track& its = project.tracks().at(place.track);
+    if (place.kind == Place::Kind::slot) {
+        return {its.slots.at(place.scene).clip->id};
+    }
+    std::vector<engine::ClipId> clips;
+    if (place.kind != Place::Kind::timeline) {
+        for (const engine::Slot& slot : its.slots) {
+            if (!slot.empty()) {
+                clips.push_back(slot.clip->id);
+            }
+        }
+    }
+    for (const engine::TimelineClip& clip : its.timeline) {
+        if (place.kind == Place::Kind::track
+            || (clip.position <= place.at && place.at < clip.end(project.tempo_map()))) {
+            clips.push_back(clip.id());
+        }
+    }
+    return clips;
+}
+
+// A MIDI clip, or an audio clip in Slices (GRV-6).
+bool BrowserModel::has_grooves(engine::ClipId id) const
+{
+    const auto clip = session_.project().find_clip(id);
+    return clip
+           && (clip->midi != nullptr || clip->audio->stretch_mode == engine::StretchMode::slices);
 }
 
 std::string BrowserModel::put_groove(const engine::Groove& groove, const Place& place)
 {
     engine::Project& project = session_.project();
-    const engine::TrackId track = project.tracks().at(place.track).id;
     return session_.editor().edit("Change Groove", [&]() -> std::string {
-        std::vector<engine::ClipId> clips;
-        const engine::Track& its = project.track(track);
-        if (place.kind == Place::Kind::slot) {
-            clips.push_back(its.slots.at(place.scene).clip->id);
-        } else {
-            for (const engine::Slot& slot : its.slots) {
-                if (!slot.empty()) {
-                    clips.push_back(slot.clip->id);
-                }
-            }
-            for (const engine::TimelineClip& clip : its.timeline) {
-                if (place.kind == Place::Kind::track || (clip.position <= place.at
-                                                         && place.at < clip.end(project.tempo_map()))) {
-                    clips.push_back(clip.id());
-                }
-            }
-            if (place.kind == Place::Kind::timeline) {
-                std::erase_if(clips, [&](engine::ClipId id) {
-                    return project.find_clip(id)->timeline == nullptr;
-                });
-            }
-        }
+        std::vector<engine::ClipId> clips = clips_at(place);
         if (clips.empty()) {
             return "There is no clip here.";
         }
+        std::erase_if(clips, [this](engine::ClipId clip) { return !has_grooves(clip); });
+        if (clips.empty()) {
+            return no_slices;
+        }
         const engine::GrooveId id = project.add_groove(groove);
         for (const engine::ClipId clip : clips) {
-            const auto found = project.find_clip(clip);
-            if (found && found->midi != nullptr) {
-                engine::GrooveUse use = found->midi->groove.value_or(engine::GrooveUse{});
-                use.groove = id;
-                project.set_clip_groove(clip, use);
-            }
+            engine::GrooveUse use =
+                project.find_clip(clip)->basics().groove.value_or(engine::GrooveUse{});
+            use.groove = id;
+            project.set_clip_groove(clip, use);
         }
         return {};
     });

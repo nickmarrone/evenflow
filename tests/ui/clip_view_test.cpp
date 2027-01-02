@@ -689,3 +689,40 @@ TEST_CASE("A clip is cut into slices, which the waveform shows, and how they pla
     app.wait_for(slice(8));
     app.wait_value(in_clip("editor:Slice length"), "60 %");
 }
+
+TEST_CASE("A groove moves the slices of a clip, and is taken from any audio clip",
+          "[ui][GRV-2][GRV-6]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_for(anchor(2));
+    const Path groove = in_clip("choice:Groove");
+    CHECK_FALSE(app.shows(groove));
+    app.click(in_clip("button:Groove from this..."));
+    app.pick({"1/8"});
+    app.wait_until("it says how it is called", [&] {
+        return app.look().text({}).find("Saved as the groove \"struck 1-8\"") != std::string::npos;
+    });
+
+    app.choose(in_clip("choice:Stretch mode"), "Slices");
+    app.wait_value(groove, "None");
+    app.choose(groove, "struck 1-8");
+    app.wait_value(groove, "struck 1-8");
+    app.set(in_clip("slider:Groove timing"), "50");
+    app.wait_value(in_clip("slider:Groove timing"), "50%");
+    app.set(in_clip("slider:Quantize first"), "25");
+    app.wait_value(in_clip("slider:Quantize first"), "25%");
+    app.set(in_clip("slider:Groove random"), "10");
+    app.wait_value(in_clip("slider:Groove random"), "10%");
+    // There is less room beside it, and still all can be seen and worked.
+    CHECK(app.part(in_clip("editor:Quantize strength")).width >= 46);
+    app.click(in_clip("button:Groove from this..."));
+    app.wait_for({"menu item:1/8"});
+    app.press("escape");
+    app.keep_picture("clip-slices-groove");
+    app.click(in_clip("button:Write groove"));
+    app.wait_value(groove, "None");
+    app.press("ctrl+z");
+    app.wait_value(groove, "struck 1-8");
+}

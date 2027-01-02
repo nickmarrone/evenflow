@@ -102,7 +102,7 @@ juce::String text_of(const std::vector<int>& on)
 } // namespace
 
 NoteTabs::NoteTabs(NoteEditorModel& model, ModulationModel& modulation)
-    : model_(model), modulation_(modulation),
+    : model_(model), modulation_(modulation), groove_(model.grooves()),
       timing_("Timing", whole(engine::GrooveUse::least_amount, engine::GrooveUse::most_amount, 100, "%")),
       groove_velocity_("Velocity", whole(engine::GrooveUse::least_amount,
                                          engine::GrooveUse::most_amount, 100, "%")),
@@ -139,26 +139,9 @@ NoteTabs::NoteTabs(NoteEditorModel& model, ModulationModel& modulation)
 
     // ---- Groove
     add(Page::groove, groove_, "Groove", "What moves the notes as they play. They stay where they are");
-    groove_.on_open = [this] {
-        grooves_ = model_.grooves().choices();
-        juce::StringArray offered{"None"};
-        for (const GroovesModel::Choice& each : grooves_) {
-            offered.add(juce::String::fromUTF8(each.label().c_str()));
-        }
-        const engine::Groove* const its = model_.its_groove();
-        const auto found = std::ranges::find_if(grooves_, [its](const GroovesModel::Choice& each) {
-            return its != nullptr && each.is(*its);
-        });
-        (void)groove_.offer(offered, found == grooves_.end()
-                                       ? 1
-                                       : static_cast<int>(found - grooves_.begin()) + 2);
-    };
-    groove_.on_choice = [this] {
-        const int chosen = groove_.getSelectedId() - 2;
-        done(model_.set_groove(model_.view().target,
-                               chosen >= 0 && chosen < static_cast<int>(grooves_.size())
-                                   ? std::optional(grooves_[static_cast<std::size_t>(chosen)].groove)
-                                   : std::nullopt));
+    groove_.its = [this] { return model_.its_groove(); };
+    groove_.on_groove = [this](const std::optional<engine::Groove>& groove) {
+        done(model_.set_groove(model_.view().target, groove));
     };
     using Use = engine::GrooveUse;
     add_cell(Page::groove, timing_, "Groove timing", "How much of its timing is heard; below 0 the other way",
@@ -593,7 +576,7 @@ void NoteTabs::refresh()
         for_new_.setToggleState(scale == model_.project_scale(), juce::dontSendNotification);
     } else if (page_ == Page::groove) {
         const std::optional<engine::GrooveUse>& use = model_.groove();
-        groove_.show_text(use ? juce::String::fromUTF8(model_.groove_name().c_str()) : "None");
+        groove_.show(model_.groove_name());
         const engine::GrooveUse shown = use.value_or(engine::GrooveUse{});
         for (const auto& [cell, value] : {std::pair{&timing_, shown.timing},
                                           {&groove_velocity_, shown.velocity},

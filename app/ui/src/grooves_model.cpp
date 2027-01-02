@@ -54,6 +54,41 @@ const engine::Groove* GroovesModel::in_project(const Choice& choice) const
     return found != all.end() ? &*found : nullptr;
 }
 
+std::string GroovesModel::take(engine::ClipId clip, engine::Tick step,
+                               const std::string& grid)
+{
+    if (folder_.empty()) {
+        return "There is no folder for grooves.";
+    }
+    const engine::Project& project = session_.project();
+    const auto place = project.find_clip(clip);
+    if (!place) {
+        return "That clip is no longer in the Project.";
+    }
+    // As the name of a file, on any system.
+    std::string name;
+    for (const char each : place->basics().name + " " + grid) {
+        name += std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos ? '-' : each;
+    }
+    const std::vector<Choice> there = choices();
+    std::string free = name;
+    for (int n = 2; std::ranges::any_of(
+             there, [&](const Choice& each) { return each.groove.name == free; });
+         ++n) {
+        free = name + " (" + std::to_string(n) + ")";
+    }
+    try {
+        engine::write_groove_file(folder_, project.groove_from_clip(clip, step, free));
+        folder_changed();
+    } catch (const std::invalid_argument&) {
+        return std::string("The clip has no ") + (place->midi != nullptr ? "notes" : "transients")
+               + " to take a groove from, or its bars are not whole steps of that grid.";
+    } catch (const std::exception& failed) {
+        return std::string("The groove could not be saved: ") + failed.what();
+    }
+    return "Saved as the groove \"" + free + "\".";
+}
+
 std::string GroovesModel::question(const Choice& choice) const
 {
     const engine::Groove* const its = in_project(choice);

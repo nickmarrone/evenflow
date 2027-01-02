@@ -1616,33 +1616,7 @@ NoteEditorModel::Result NoteEditorModel::take_groove(const Target& target, const
     if (!usable(target)) {
         return refused("That clip is no longer in the Project.");
     }
-    if (grooves_.folder().empty()) {
-        return refused("There is no folder for grooves.");
-    }
-    // As the name of a file, on any system.
-    std::string name;
-    for (const char each : clip_now()->name + " " + grid_name(grid)) {
-        name += std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos ? '-' : each;
-    }
-    const std::vector<GroovesModel::Choice> there = grooves_.choices();
-    std::string free = name;
-    for (int n = 2; std::ranges::any_of(there, [&](const auto& each) { return each.groove.name == free; }); ++n) {
-        free = name + " (" + std::to_string(n) + ")";
-    }
-    engine::Groove taken;
-    try {
-        taken = session_.project().groove_from_clip(target.clip, step_of(grid), free);
-    } catch (const std::invalid_argument&) {
-        return refused("The clip has no notes to take a groove from, or its bars are not whole "
-                       "steps of that grid.");
-    }
-    try {
-        engine::write_groove_file(grooves_.folder(), taken);
-        grooves_.folder_changed();
-    } catch (const std::exception& failed) {
-        return refused(std::string("The groove could not be saved: ") + failed.what());
-    }
-    return refused("Saved as the groove \"" + free + "\".");
+    return refused(grooves_.take(target.clip, step_of(grid), grid_name(grid)));
 }
 
 std::vector<NoteEditorModel::Rect> NoteEditorModel::heard_outlines() const

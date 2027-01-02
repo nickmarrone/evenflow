@@ -35,6 +35,8 @@ constexpr int message_height = 34;
 constexpr int clip_width = 140;
 constexpr int plays_width = 120;
 constexpr int stretch_width = 182;
+constexpr int groove_width = 140; // in Slices
+constexpr auto tempo_tip = "The tempo the clip's Anchors imply, in BPM; type one to re-stretch";
 constexpr int launch_width = 184;
 constexpr int velocity_width = 96;
 constexpr int curve_width = 56; // beside the length of a fade
@@ -49,13 +51,21 @@ constexpr int transient_grab_height = 14;
 // "Transients" in the bar over the waveform, and its Sensitivity beside it.
 constexpr int transients_width = 74;
 constexpr int sensitivity_width = 156;
+constexpr int least_sensitivity_width = 120;
 // How near to a transient a place that is chosen snaps to it (AUD-59).
 constexpr int snap_reach = 8;
 
-int settings_width(bool midi)
+int settings_width(const ClipModel::View& view)
 {
+    const bool sliced = !view.midi && view.stretch_mode == engine::StretchMode::slices;
     return 2 * padding + clip_width + plays_width + launch_width + 2 * column_gap
-           + (midi ? 0 : stretch_width + column_gap);
+           + (view.midi ? 0 : stretch_width + column_gap)
+           + (sliced ? groove_width + column_gap : 0);
+}
+
+ControlSpec percent(double least, double most, double usual)
+{
+    return {.min = least, .max = most, .default_value = usual, .unit = "%", .decimals = 0};
 }
 
 } // namespace
@@ -581,6 +591,11 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     : model_(model),
       notes_(notes),
       curves_model_(curves),
+      groove_(model.grooves()),
+      groove_timing_("Timing", percent(engine::GrooveUse::least_amount,
+                                       engine::GrooveUse::most_amount, 100)),
+      groove_first_("Quantize first", percent(0, 100, 0)),
+      groove_random_("Random", percent(0, 100, 0)),
       waveform_(*this),
       editor_(notes),
       curves_(curves, [this] { return scale(); }),
@@ -610,8 +625,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     add_field(loop_length_, "Loop length", "How long the loop is",
               position(ClipModel::Field::loop_length));
 
-    add_field(tempo_, "Source tempo",
-              "The tempo the clip's Anchors imply, in BPM; type one to re-stretch",
+    add_field(tempo_, "Source tempo", tempo_tip,
               [this](const ClipModel::Target& target, const std::string& text) {
                   return model_.set_source_tempo(target, text);
               });
@@ -733,6 +747,37 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
              [this](const ClipModel::Target& target, std::size_t item) {
                  return model_.set_stretch_mode(target, engine::stretch_mode_words.at(item).value);
              });
+    using Use = engine::GrooveUse;
+    groove_.setTitle("Groove");
+    groove_.setTooltip("What moves the slices as they play; the file stays as it is");
+    keep_focus_away(groove_);
+    addChildComponent(groove_);
+    groove_.its = [this] { return model_.its_groove(); };
+    groove_.on_groove = [this](const std::optional<engine::Groove>& groove) {
+        done(model_.set_groove(view_.target, groove));
+    };
+    for (const auto& [cell, title, tooltip, amount] :
+         std::initializer_list<std::tuple<ControlCell*, const char*, const char*, int Use::*>>{
+             {&groove_timing_, "Groove timing",
+              "How much of its timing is heard; below 0 the other way", &Use::timing},
+             {&groove_first_, "Quantize first",
+              "How much of the way to the groove's steps slices go first", &Use::quantize},
+             {&groove_random_, "Groove random", "How much is left to chance", &Use::random}}) {
+        add_cell(*cell, title, tooltip,
+                 [this, amount](const ClipModel::Target& target, double value, Gesture gesture) {
+                     std::optional<Use> use = view_.groove;
+                     if (!use) {
+                         return std::string();
+                     }
+                     (*use).*amount = juce::roundToInt(value);
+                     return model_.change_groove(target, *use, gesture);
+                 });
+    }
+    add_button(write_groove_, "Put Anchors where the slices are heard, and take the groove away");
+    write_groove_.onClick = [this] { done(model_.write_groove(view_.target)); };
+    add_button(take_groove_,
+               "Save how far this clip's transients are off a grid as a groove, for any clip");
+    take_groove_.onClick = [this] { ask_groove_grid(); };
     juce::StringArray cuts;
     for (const auto& cut : engine::cut_at_words) {
         cuts.add(cut.value == engine::CutAt::transients ? "Transients" : std::string(cut.word));
@@ -927,6 +972,22 @@ void ClipView::add_cell(ControlCell& cell, const juce::String& title, const juce
     addChildComponent(cell);
 }
 
+void ClipView::ask_groove_grid()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Against the grid");
+    const auto steps = ClipModel::quantize_steps();
+    for (std::size_t n = 0; n < steps.size(); ++n) {
+        menu.addItem(steps[n].name, [safe = juce::Component::SafePointer(this), n,
+                                     target = view_.target] {
+            if (safe != nullptr) {
+                safe->done(safe->model_.take_groove(target, n));
+            }
+        });
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(take_groove_));
+}
+
 void ClipView::add_button(juce::Button& button, const juce::String& tooltip)
 {
     button.setTooltip(tooltip);
@@ -966,6 +1027,10 @@ void ClipView::refresh()
     const bool layout = other || view.midi != view_.midi || sliced_in(view) != sliced_in(view_)
                         || view.on_timeline.has_value() != view_.on_timeline.has_value();
     if (view.tempo_from != view_.tempo_from) {
+        // There too, as there is not always room to write it.
+        tempo_.text.setTooltip(view.tempo_from.empty()
+                                   ? juce::String(tempo_tip)
+                                   : juce::String(view.tempo_from) + ". " + tempo_tip);
         repaint();
     }
     view_ = std::move(view);
@@ -1003,14 +1068,16 @@ void ClipView::refresh()
     }
     const bool sliced = audio && sliced_in(view_);
     for (juce::Component* component :
-         std::initializer_list<juce::Component*>{&cut_at_row_, &slice_length_.row, &fill_}) {
+         std::initializer_list<juce::Component*>{&cut_at_row_, &slice_length_.row, &fill_, &groove_,
+                                                 &groove_timing_, &groove_first_, &groove_random_,
+                                                 &write_groove_}) {
         component->setVisible(sliced);
     }
     formants_.setVisible(audio && !sliced);
     for (juce::Component* component :
          std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_,
                                                  &sensitivity_, &anchors_on_all_, &quantize_,
-                                                 &quantize_step_, &quantize_strength_}) {
+                                                 &quantize_step_, &quantize_strength_, &take_groove_}) {
         component->setVisible(audio && !offline);
     }
     editor_.setVisible(shown && view_.midi);
@@ -1082,9 +1149,19 @@ void ClipView::refresh()
         show_text(slice_length_, std::to_string(std::lround(100.0 * view_.slices.length)) + " %");
         fill_.setToggleState(view_.slices.fill, juce::dontSendNotification);
         for (juce::Component* component :
-             std::initializer_list<juce::Component*>{&cut_at_, &slice_length_.text, &fill_}) {
+             std::initializer_list<juce::Component*>{&cut_at_, &slice_length_.text, &fill_, &groove_}) {
             component->setEnabled(view_.stretch);
         }
+        groove_.show(view_.groove_name);
+        const engine::GrooveUse use = view_.groove.value_or(engine::GrooveUse{});
+        for (const auto& [cell, value] : {std::pair{&groove_timing_, use.timing},
+                                          {&groove_first_, use.quantize},
+                                          {&groove_random_, use.random}}) {
+            cell->setEnabled(view_.stretch && view_.groove.has_value());
+            cell->follow(value);
+        }
+        write_groove_.setEnabled(view_.stretch && view_.groove.has_value() && !offline);
+        take_groove_.setEnabled(!view_.transients.empty());
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
         reversed_.setToggleState(view_.reversed, juce::dontSendNotification);
         gain_.follow(ClipModel::control_from_gain(view_.gain_db));
@@ -1265,7 +1342,7 @@ void ClipView::resized()
 {
     auto area = getLocalBounds().reduced(margin, margin - 2);
     const bool midi = view_.shown && view_.midi;
-    auto settings = area.removeFromLeft(settings_width(midi)).reduced(padding, 6);
+    auto settings = area.removeFromLeft(settings_width(view_)).reduced(padding, 6);
     area.removeFromLeft(gap);
     if (midi) {
         // Its own page has the tabs over it, and shows through under them.
@@ -1312,6 +1389,13 @@ void ClipView::resized()
             slice_length_.row.setBounds(row);
         }
         stack(column, {&transpose_, &detune_, &gain_}, cell_height);
+        if (view_.stretch_mode == engine::StretchMode::slices) {
+            column = next_column(groove_width);
+            groove_.setBounds(column.removeFromTop(row_height).reduced(0, 1));
+            stack(column, {&groove_timing_, &groove_first_, &groove_random_}, cell_height);
+            write_groove_.setBounds(column.removeFromTop(row_height).reduced(0, 1));
+            take_groove_.setBounds(column.removeFromTop(row_height).reduced(0, 1));
+        }
     }
     column = next_column(launch_width);
     if (view_.on_timeline) {
@@ -1370,10 +1454,21 @@ void ClipView::resized()
     if (!midi) {
         bar = right.removeFromTop(button_height + 4).withTrimmedBottom(4);
         bar.removeFromLeft(transients_width);
-        sensitivity_.setBounds(bar.removeFromLeft(sensitivity_width));
-        for (const auto& [control, width] : std::initializer_list<std::pair<juce::Component*, int>>{
-                 {&anchors_on_all_, 94}, {&quantize_, 64}, {&quantize_step_, 68},
-                 {&quantize_strength_, 46}}) {
+        std::vector<std::pair<juce::Component*, int>> controls{{&anchors_on_all_, 94},
+                                                               {&quantize_, 64},
+                                                               {&quantize_step_, 68},
+                                                               {&quantize_strength_, 46}};
+        // In Slices it is with the clip's own groove, which leaves less room here.
+        if (view_.stretch_mode != engine::StretchMode::slices) {
+            controls.emplace_back(&take_groove_, 128);
+        }
+        int others = 0;
+        for (const auto& [control, width] : controls) {
+            others += gap + width;
+        }
+        sensitivity_.setBounds(bar.removeFromLeft(
+            std::clamp(bar.getWidth() - others, least_sensitivity_width, sensitivity_width)));
+        for (const auto& [control, width] : controls) {
             bar.removeFromLeft(gap);
             control->setBounds(bar.removeFromLeft(width));
         }
@@ -1394,7 +1489,7 @@ void ClipView::paint(juce::Graphics& g)
                    juce::Justification::centredLeft);
         return;
     }
-    const auto settings = area.removeFromLeft(settings_width(view_.midi));
+    const auto settings = area.removeFromLeft(settings_width(view_));
     parts::paint_shape(g, settings.toFloat(), panel, 4.0F);
     area.removeFromLeft(gap);
     parts::paint_shape(g, area.toFloat(), panel, 4.0F);
@@ -1414,6 +1509,9 @@ void ClipView::paint(juce::Graphics& g)
     }
     if (!view_.midi) {
         heading("Stretch", mode_);
+        if (view_.stretch_mode == engine::StretchMode::slices) {
+            heading("Groove", groove_);
+        }
         if (!view_.offline) {
             g.drawText(chosen_text(), chosen_area(), juce::Justification::centredLeft, true);
             g.drawText("Transients", sensitivity_.getBounds().withX(waveform_.getX()).withWidth(transients_width),
@@ -1426,8 +1524,10 @@ void ClipView::paint(juce::Graphics& g)
                 > static_cast<float>(tempo_from_area().getWidth())) {
                 from = from.fromFirstOccurrenceOf(": ", false, false);
             }
-            g.drawText(from, tempo_from_area(),
-                       juce::Justification::centredRight, true);
+            if (parts::width_of(from, g.getCurrentFont())
+                <= static_cast<float>(tempo_from_area().getWidth())) {
+                g.drawText(from, tempo_from_area(), juce::Justification::centredRight, true);
+            }
         }
     }
     if (!message_.empty()) {
@@ -1439,9 +1539,12 @@ void ClipView::paint(juce::Graphics& g)
 
 juce::Rectangle<int> ClipView::tempo_from_area() const
 {
-    return sensitivity_.getBounds()
-        .withLeft(quantize_strength_.getRight() + gap)
-        .withRight(waveform_.getRight());
+    // After what is chosen.
+    const auto row = chosen_area();
+    const float chosen =
+        parts::width_of(chosen_text(), parts::font(look::usual_text, parts::Weight::semi_bold));
+    return row.withLeft(
+        std::min(row.getRight(), row.getX() + static_cast<int>(std::ceil(chosen)) + 2 * gap));
 }
 
 juce::Rectangle<int> ClipView::chosen_area() const

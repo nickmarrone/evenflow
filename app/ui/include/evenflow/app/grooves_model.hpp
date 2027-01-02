@@ -21,7 +21,7 @@ namespace evenflow::app {
 class ProjectSession;
 
 // The grooves that there are, whoever they come from, and the Project's amount of them (GRV-2,
-// GRV-4). What a clip has of them is its own editor's.
+// GRV-4). What a clip does with one is its own editor's.
 //
 // The session and the engine must outlive it.
 class GroovesModel {
@@ -52,6 +52,10 @@ public:
     // All that a clip can be given: Evenflow's, the user's and those of the Project that are
     // neither. Reads the folder.
     [[nodiscard]] std::vector<Choice> choices() const;
+
+    // Saves how far what a clip has is off a grid of `step`, called `grid`, as a groove of the
+    // user's (GRV-2). Returns what it is called, or why it did not work.
+    std::string take(engine::ClipId clip, engine::Tick step, const std::string& grid);
 
     // Counts on when the folder has changed here, so that a list of choices() knows of it.
     [[nodiscard]] std::uint64_t version() const noexcept { return version_; }

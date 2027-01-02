@@ -175,6 +175,8 @@ private:
     [[nodiscard]] static bool goes_in_chain(const Item& item);
     [[nodiscard]] const engine::PluginInfo* plugin_for(const Preset& preset) const;
     std::string add_to_chain(const Item& item);
+    [[nodiscard]] std::vector<engine::ClipId> clips_at(const Place& place) const;
+    [[nodiscard]] bool has_grooves(engine::ClipId id) const;
     std::string put_groove(const engine::Groove& groove, const Place& place);
 
     BrowserLibrary& library_;

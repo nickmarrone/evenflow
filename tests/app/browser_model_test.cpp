@@ -205,7 +205,8 @@ TEST_CASE("Find finds what is in the browser by its name, whatever is shown ther
     CHECK(rig.find(Section::sounds, "Break one").key == found[0].key);
 }
 
-TEST_CASE("What is in the browser goes where it belongs, and says where it cannot", "[app][BRW-6]")
+TEST_CASE("What is in the browser goes where it belongs, and says where it cannot",
+          "[app][BRW-6][GRV-6]")
 {
     Rig rig;
     const auto kick = rig.find(Section::sounds, "Kick");
@@ -262,7 +263,7 @@ TEST_CASE("What is in the browser goes where it belongs, and says where it canno
     SECTION("a groove on a clip, or on all of a track's")
     {
         CHECK(rig.browser.refused(groove, {.kind = At::slot, .track = audio_track})
-              == "A groove is for the notes of a MIDI Track.");
+              == "There is no clip in this Slot.");
         const Place slot{.kind = At::slot, .track = midi_track, .scene = 0};
         CHECK(rig.browser.refused(groove, slot) == "There is no clip in this Slot.");
         const engine::TrackId track = rig.project().tracks()[midi_track].id;
@@ -274,6 +275,22 @@ TEST_CASE("What is in the browser goes where it belongs, and says where it canno
         CHECK(rig.browser.put(groove, {.kind = At::track, .track = midi_track}) == "");
         CHECK(rig.project().find_clip(other)->midi->groove.has_value());
         CHECK(rig.project().grooves().size() == 1);
+    }
+    SECTION("a groove on an audio clip only in Slices")
+    {
+        const Place slot{.kind = At::slot, .track = audio_track, .scene = 0};
+        REQUIRE(rig.browser.put(kick, slot) == "");
+        const engine::ClipId clip = rig.project().tracks()[audio_track].slots[0].clip->id;
+        rig.project().set_clip_stretch_mode(clip, engine::StretchMode::high_quality);
+        for (const Place& place : {slot, Place{.kind = At::track, .track = audio_track}}) {
+            CHECK(rig.browser.refused(groove, place)
+                  == "A groove moves notes, or the slices of an audio clip in Slices.");
+            CHECK_FALSE(rig.browser.put(groove, place).empty());
+        }
+        CHECK(rig.project().grooves().empty());
+        rig.project().set_clip_stretch_mode(clip, engine::StretchMode::slices);
+        CHECK(rig.browser.put(groove, slot) == "");
+        CHECK(rig.project().find_clip(clip)->audio->groove.has_value());
     }
 }
 

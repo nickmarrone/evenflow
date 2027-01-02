@@ -53,7 +53,8 @@ struct Rig {
                            MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
                                          .worker = nullptr},
                            [this] { return now; }};
-    ClipModel clips{session};
+    GroovesModel grooves{session, engine};
+    ClipModel clips{session, grooves};
     std::size_t midi_track = 0;
 
     // Audio Track 0 holds a two-bar file in Scene 0; a MIDI Track, a one-bar
@@ -1325,6 +1326,75 @@ TEST_CASE("How a clip is sliced is set in the Clip tab", "[app][AUD-61][AUD-62][
     CHECK(rig.session.undo());
     CHECK(rig.session.undo());
     CHECK(rig.clips.view().slices.length == 0.4);
+}
+
+TEST_CASE("The slices of a clip are moved by a groove, and written where they are heard",
+          "[app][GRV-3][GRV-5][GRV-6]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.add_transient(target, 0.25).empty()); // at half a bar, on the grid
+    constexpr Tick eighth = bar / 8;
+    const Groove late{.name = "Late", .step = eighth, .steps = {{.move = 6'000}}};
+
+    // Another mode has none.
+    CHECK_FALSE(rig.clips.set_groove(target, late).empty());
+    CHECK(rig.session.project().grooves().empty());
+    REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::slices).empty());
+    CHECK_FALSE(rig.clips.view().groove);
+    CHECK(rig.clips.its_groove() == nullptr);
+    CHECK(rig.clips.set_groove(target, late).empty());
+    REQUIRE(rig.clips.view().groove);
+    CHECK(rig.clips.view().groove_name == "Late");
+    REQUIRE(rig.clips.its_groove() != nullptr);
+    CHECK(rig.clips.its_groove()->steps == late.steps);
+
+    GrooveUse use = *rig.clips.view().groove;
+    use.timing = 50;
+    CHECK(rig.clips.change_groove(target, use).empty());
+    CHECK(rig.clips.view().groove->timing == 50);
+    // Another groove keeps the amounts.
+    CHECK(rig.clips.set_groove(target, factory_grooves().front()).empty());
+    CHECK(rig.clips.view().groove->timing == 50);
+    CHECK(rig.session.undo());
+
+    // Not shown in another mode, and there again after.
+    CHECK(rig.clips.set_stretch_mode(target, StretchMode::repitch).empty());
+    CHECK_FALSE(rig.clips.view().groove);
+    CHECK_FALSE(rig.clips.write_groove(target).empty());
+    CHECK(rig.session.undo());
+    REQUIRE(rig.clips.view().groove);
+
+    CHECK(rig.clips.write_groove(target).empty());
+    CHECK_FALSE(rig.clips.view().groove);
+    CHECK(std::ranges::any_of(rig.audio().anchors, [](const Anchor& each) {
+        return std::abs(each.tick - (bar / 2 + 3'000)) <= 1;
+    }));
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.set_groove(target, std::nullopt).empty());
+    CHECK_FALSE(rig.clips.view().groove);
+    // A MIDI clip has its own editor for it.
+    CHECK_FALSE(rig.clips.set_groove(rig.select_midi(), late).empty());
+}
+
+TEST_CASE("A groove is taken from any audio clip with transients", "[app][GRV-2]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.take_groove(target, 4) == "There is no folder for grooves.");
+    rig.grooves.set_folder(rig.elsewhere.path() / "Grooves");
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.take_groove(target, 4).starts_with("The clip has no transients"));
+    CHECK(rig.clips.add_transient(target, 0.26).empty()); // 0.02 bars late
+    CHECK(rig.clips.take_groove(target, 2) == "Saved as the groove \"tone 1-8\".");
+    CHECK(rig.clips.take_groove(target, 2) == "Saved as the groove \"tone 1-8 (2)\".");
+    const auto all = rig.grooves.choices();
+    const auto taken = std::ranges::find(all, std::string("tone 1-8"), &GroovesModel::Choice::label);
+    REQUIRE(taken != all.end());
+    CHECK(taken->from == GroovesModel::From::user);
+    REQUIRE(taken->groove.steps.size() > 4);
+    CHECK(taken->groove.steps[4].move == Approx(0.02 * bar).margin(400));
 }
 
 TEST_CASE("The Stretch modes are called Tape, Smooth and Slices", "[app][AUD-67]")

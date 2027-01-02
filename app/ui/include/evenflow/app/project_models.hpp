@@ -79,9 +79,9 @@ public:
     ChainModel chain;
     PluginEditorsModel editors;
     PresetsModel presets;
+    GroovesModel grooves;
     ClipModel clips;
     MediaRelinkModel relink;
-    GroovesModel grooves;
     NoteEditorModel notes;
     TuningModel tunings;
     TempoSyncModel tempo_sync;
