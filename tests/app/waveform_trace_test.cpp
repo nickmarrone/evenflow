@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -164,4 +165,28 @@ TEST_CASE("A trace follows a real overview, and starts over for another", "[app]
     REQUIRE(changed);
     CHECK(trace.width() == 4);
     CHECK(trace.columns()[0] == Peak{0.5f, 0.5f});
+}
+
+TEST_CASE("A part of the file is drawn across the whole width", "[app][AUD-4][UI-171]")
+{
+    WaveformTrace trace;
+    trace.reset(1, 100, 10, 0.5, 0.7); // two peaks to a column
+    CHECK(trace.shows(0.5, 0.7));
+    CHECK_FALSE(trace.shows(0.0, 1.0));
+    CHECK_FALSE(trace.update(50, peak_value)); // none of them is ready
+    const auto changed = trace.update(60, peak_value);
+    REQUIRE(changed);
+    CHECK(*changed == WaveformTrace::Columns{0, 5});
+    REQUIRE(trace.update(100, peak_value));
+    REQUIRE(trace.drawn() == 10);
+    CHECK(trace.first_peak(0) == 50);
+    CHECK(trace.end_peak(9) <= 71);
+    CHECK(trace.columns()[3].max == std::max(peak_value(0, 56).max, peak_value(0, 57).max));
+
+    // Nearer than one peak to a column: each is several columns wide.
+    trace.reset(1, 100, 40, 0.9, 1.0);
+    REQUIRE(trace.update(100, peak_value));
+    CHECK(trace.first_peak(0) == 90);
+    CHECK(trace.first_peak(39) == 99);
+    CHECK(trace.columns()[39] == peak_value(0, 99));
 }

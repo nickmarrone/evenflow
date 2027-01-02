@@ -798,15 +798,100 @@ std::string ClipModel::crop(const Target& target, double from, double to)
     });
 }
 
-double ClipModel::beat_near(const Target& target, double position) const
+namespace {
+
+// Between the marks of the ruler, in pixels: "128.4" fits. Those between beats want more.
+constexpr double least_spacing = 38.0;
+constexpr double least_fine_spacing = 60.0;
+
+double ticks_of_file(const engine::AudioClip& clip)
+{
+    const engine::AnchorMap map = anchor_map(clip);
+    return std::max(1.0, map.tick_at(static_cast<double>(clip.audio->frames())) - map.tick_at(0.0));
+}
+
+// From mark to mark, where a tick is `each` pixels wide; `fine` for parts of a beat too.
+Tick ruler_step(const engine::TimeSignature& signature, double each, bool fine)
+{
+    Tick step = signature.ticks_per_beat();
+    if (static_cast<double>(step) * each < least_spacing) {
+        step = signature.ticks_per_bar();
+    }
+    while (static_cast<double>(step) * each < least_spacing) {
+        step *= 2;
+    }
+    constexpr Tick finest = engine::ticks_per_quarter_note / 32;
+    while (fine && step <= signature.ticks_per_beat() && step % 2 == 0 && step / 2 >= finest
+           && static_cast<double>(step / 2) * each >= least_fine_spacing) {
+        step /= 2;
+    }
+    return step;
+}
+
+} // namespace
+
+std::optional<Region> ClipModel::region(const Target& target) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || (place->audio != nullptr && !place->audio->audio)) {
+        return std::nullopt;
+    }
+    return region_of(*place);
+}
+
+std::string ClipModel::drag_edge(const Target& target, const Region& from, clip_region::Edge edge,
+                                 std::int64_t to, std::int64_t least, Gesture gesture)
+{
+    using clip_region::Edge;
+    const char* const name = edge == Edge::start        ? "Change Clip Start"
+                             : edge == Edge::end        ? "Change Clip End"
+                             : edge == Edge::loop_start ? "Change Loop Start"
+                             : edge == Edge::loop_end   ? "Change Loop Length"
+                                                        : "Move Loop";
+    const Region next = clip_region::dragged(from, edge, to, least);
+    return edit(
+        target, name,
+        [&](const Place& place) -> std::string {
+            if (!(region_of(place) == next)) {
+                apply(place, next);
+            }
+            return {};
+        },
+        gesture);
+}
+
+std::int64_t ClipModel::place_at(const Target& target, double position) const
+{
+    if (const auto tick = tick_at(target, position)) {
+        return *tick;
+    }
+    const std::optional<Place> place = find(target);
+    return place && place->audio != nullptr && place->audio->audio
+               ? std::llround(std::clamp(position, 0.0, 1.0)
+                              * static_cast<double>(place->audio->audio->frames()))
+               : 0;
+}
+
+std::int64_t ClipModel::snap_step(const Target& target, double width) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || !place->audio->audio || !by_ticks(*place->audio)) {
+        return 0;
+    }
+    const engine::TimeSignature signature = signature_of(*place);
+    return std::min(ruler_step(signature, width / ticks_of_file(*place->audio), true),
+                    signature.ticks_per_beat());
+}
+
+double ClipModel::beat_near(const Target& target, double position, double width) const
 {
     const std::optional<Place> place = find(target);
     const auto tick = tick_at(target, position);
     if (!tick) {
         return position;
     }
-    const Tick beat = signature_of(*place).ticks_per_beat();
-    const Tick near = std::max<Tick>(*tick + beat / 2, 0) / beat * beat;
+    const Tick step = std::max<Tick>(snap_step(target, width), 1);
+    const Tick near = std::max<Tick>(*tick + step / 2, 0) / step * step;
     std::size_t hint = 0;
     return std::clamp(anchor_map(*place->audio).frame_at(static_cast<double>(near), hint)
                           / static_cast<double>(place->audio->audio->frames()),
@@ -1114,9 +1199,9 @@ std::string ClipModel::position_text(const Target& target, Tick tick) const
            + std::to_string(at.tick / sixteenth + 1);
 }
 
-std::vector<ClipModel::RulerMark> ClipModel::ruler(const Target& target, int width) const
+std::vector<ClipModel::RulerMark> ClipModel::ruler(const Target& target, double width,
+                                                   const std::optional<Part>& part) const
 {
-    constexpr double least_spacing = 38.0; // pixels, which "128.4" fits
     std::vector<RulerMark> marks;
     const std::optional<Place> place = find(target);
     if (!place || place->audio == nullptr || !place->audio->audio
@@ -1125,33 +1210,46 @@ std::vector<ClipModel::RulerMark> ClipModel::ruler(const Target& target, int wid
     }
     const engine::AudioClip& clip = *place->audio;
     const auto frames = static_cast<double>(clip.audio->frames());
+    const double from = part ? part->from : 0.0;
+    const double to = part ? part->to : 1.0;
     if (!by_ticks(clip)) {
         const double seconds = frames / clip.audio->sample_rate();
-        std::int64_t step = 1;
+        // In thousandths of a second.
+        std::int64_t step = 1000;
         for (const std::int64_t next : {2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600}) {
-            if (static_cast<double>(step) * width / seconds < least_spacing) {
+            if (static_cast<double>(step) / 1000.0 * width / seconds < least_spacing) {
+                step = next * 1000;
+            }
+        }
+        for (const std::int64_t next : {500, 200, 100, 50, 20, 10}) {
+            if (part && step <= 1000
+                && static_cast<double>(next) / 1000.0 * width / seconds >= least_fine_spacing) {
                 step = next;
             }
         }
-        for (std::int64_t at = 0; static_cast<double>(at) < seconds; at += step) {
-            marks.push_back({static_cast<double>(at) / seconds, true, std::to_string(at) + " s"});
+        const auto time = [](std::int64_t ms) {
+            std::string text = std::to_string(ms / 1000);
+            if (ms % 1000 != 0) {
+                text += "." + std::to_string(1000 + ms % 1000).substr(1);
+                text.erase(text.find_last_not_of('0') + 1);
+            }
+            return text + " s";
+        };
+        for (auto at = static_cast<std::int64_t>(from * seconds * 1000.0) / step * step;
+             static_cast<double>(at) / 1000.0 < seconds * to; at += step) {
+            marks.push_back({static_cast<double>(at) / 1000.0 / seconds, true, time(at)});
         }
         return marks;
     }
     const engine::AnchorMap map = anchor_map(clip);
-    const double last = map.tick_at(frames);
+    const double last = map.tick_at(frames * to);
     const engine::TimeSignature signature = signature_of(*place);
     const Tick bar = signature.ticks_per_bar();
-    const double each = width / std::max(1.0, last - map.tick_at(0.0)); // pixels, of a tick
-    Tick step = signature.ticks_per_beat();
-    if (static_cast<double>(step) * each < least_spacing) {
-        step = bar;
-    }
-    while (static_cast<double>(step) * each < least_spacing) {
-        step *= 2;
-    }
+    const Tick beat = signature.ticks_per_beat();
+    const Tick step = ruler_step(signature, width / ticks_of_file(clip), part.has_value());
     std::size_t hint = 0;
-    for (Tick tick = 0; static_cast<double>(tick) < last; tick += step) {
+    for (Tick tick = std::max<Tick>(std::llround(map.tick_at(frames * from)), 0) / step * step;
+         static_cast<double>(tick) < last - 0.5; tick += step) {
         const double position = map.frame_at(static_cast<double>(tick), hint) / frames;
         if (position < 0.0) {
             continue;
@@ -1159,8 +1257,9 @@ std::vector<ClipModel::RulerMark> ClipModel::ruler(const Target& target, int wid
         const engine::BarBeatTick at = engine::bar_beat_tick(tick, signature);
         const bool major = tick % bar == 0;
         marks.push_back({position, major,
-                         std::to_string(at.bar)
-                             + (major ? std::string() : "." + std::to_string(at.beat))});
+                         major             ? std::to_string(at.bar)
+                         : tick % beat == 0 ? std::to_string(at.bar) + "." + std::to_string(at.beat)
+                                            : std::string()});
     }
     return marks;
 }

@@ -66,6 +66,12 @@ struct Outcome {
 [[nodiscard]] Outcome set_end(const Region& region, std::int64_t end);
 [[nodiscard]] Outcome set_loop_start(const Region& region, std::int64_t loop_start);
 [[nodiscard]] Outcome set_loop_length(const Region& region, std::int64_t loop_length);
+// What can be dragged of it: an edge, or the loop as it is, by where that begins.
+enum class Edge : std::uint8_t { start, end, loop_start, loop_end, loop };
+// `region` with that edge at `to`, or as near as it can be: the loop stays within the start and
+// the end, and both last `least` or longer, if they did. The loop's other end stays.
+[[nodiscard]] Region dragged(Region region, Edge edge, std::int64_t to,
+                             std::int64_t least = 1) noexcept;
 // Back to the whole clip, loop included (the loop's on/off stays).
 [[nodiscard]] Region whole(Region region) noexcept;
 

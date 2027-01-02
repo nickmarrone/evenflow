@@ -84,6 +84,12 @@ public:
         friend bool operator==(const Markers&, const Markers&) noexcept = default;
     };
 
+    // A clip, or the part between two places on its waveform, from 0 to 1.
+    struct Part {
+        double from = 0.0;
+        double to = 1.0;
+    };
+
     struct View {
         // False when no clip is selected.
         bool shown = false;
@@ -208,8 +214,19 @@ public:
     [[nodiscard]] static std::string curve_text(double curve); // "-35 %"
     // Sets start and end of an audio clip to two places on its waveform, from 0 to 1 (TED-8).
     std::string crop(const Target& target, double from, double to);
-    // The beat nearest to such a place, for a clip that has beats.
-    [[nodiscard]] double beat_near(const Target& target, double position) const;
+    // The start, the end and the loop as they are, in ticks, or in frames for an audio clip that
+    // is not stretched. A drag of one of them starts from there and is one undo step (UI-172).
+    [[nodiscard]] std::optional<clip_region::Region> region(const Target& target) const;
+    std::string drag_edge(const Target& target, const clip_region::Region& from,
+                          clip_region::Edge edge, std::int64_t to, std::int64_t least,
+                          Gesture gesture);
+    // In the same units: a place on the waveform, and the step that an edge snaps to there, a
+    // beat or what the ruler has between them; 0 for a clip without beats.
+    [[nodiscard]] std::int64_t place_at(const Target& target, double position) const;
+    [[nodiscard]] std::int64_t snap_step(const Target& target, double width) const;
+    // The beat nearest to such a place, for a clip that has beats; or a line between beats, if
+    // the whole waveform is so wide that the ruler has some.
+    [[nodiscard]] double beat_near(const Target& target, double position, double width = 1.0) const;
 
     // A clip is always called something: an empty name changes nothing.
     std::string set_name(const Target& target, const std::string& name);
@@ -276,7 +293,10 @@ public:
         std::string label;
         friend bool operator==(const RulerMark&, const RulerMark&) = default;
     };
-    [[nodiscard]] std::vector<RulerMark> ruler(const Target& target, int width) const;
+    // `width` is that of the whole file; with a part of it only its marks, and finer ones where
+    // they have room.
+    [[nodiscard]] std::vector<RulerMark> ruler(const Target& target, double width,
+                                               const std::optional<Part>& part = {}) const;
     // Adds an Anchor at `tick` that pins the audio playing there, so nothing
     // is heard to change.
     std::string add_anchor(const Target& target, engine::Tick tick);
@@ -301,11 +321,6 @@ public:
     std::string move_transient(const Target& target, std::size_t index, double position,
                                Gesture gesture = {});
     std::string delete_transient(const Target& target, std::size_t index);
-    // Of a clip, or of the part between two places on its waveform, from 0 to 1.
-    struct Part {
-        double from = 0.0;
-        double to = 1.0;
-    };
     // Sets an Anchor on each transient there, without changing the sound (AUD-59).
     std::string set_anchors_on_transients(const Target& target, Part part);
     // Moves the transients there towards the grid (AUD-60): by one of quantize_steps(), and a

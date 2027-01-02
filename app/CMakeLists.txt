@@ -115,6 +115,7 @@ add_library(evenflow_app_ui
     ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
     ui/src/waveform_trace.cpp
+    ui/src/waveform_zoom.cpp
 )
 add_library(evenflow::app_ui ALIAS evenflow_app_ui)
 target_include_directories(evenflow_app_ui PUBLIC
