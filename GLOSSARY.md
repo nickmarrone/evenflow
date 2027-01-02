@@ -10,6 +10,10 @@ A digital audio workstation for composing, performing and recording, with deep m
 One piece of work: its tracks, clips, devices and media.
 _Avoid_: Set, session, song
 
+**Template**:
+A copy of a Project that every new Project starts as. There is one, or none.
+_Avoid_: Default set, starter
+
 **Timeline**:
 The linear view, where clips sit at positions in time.
 _Avoid_: Arrangement

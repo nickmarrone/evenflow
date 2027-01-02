@@ -232,6 +232,14 @@ public:
     // until its first Save As, as the one the session starts with is.
     void start_new(std::filesystem::path scratch_folder,
                    engine::LaunchQuantization launch_quantization = {});
+    // Keeps a copy of the Project as it is now in `folder`, in place of the one there, for
+    // start_from() (PRJ-58). Throws as save_as() does; the one there is then as it was.
+    void save_template(const std::filesystem::path& folder);
+    // As start_new(), with what the Project in `template_folder` has in it, which is copied to
+    // `scratch_folder`. Throws as open() does; the open Project is then unchanged, and
+    // `scratch_folder` empty.
+    void start_from(const std::filesystem::path& template_folder,
+                    std::filesystem::path scratch_folder);
     // Opens the Project in `folder` in place of this one
     // (open_project_migrating()). Throws engine::ProjectFileError if it
     // cannot, and engine::NewerProjectError, naming both versions, for a
@@ -296,6 +304,7 @@ public:
 
 private:
     void show(std::unique_ptr<engine::Project> project);
+    void begin_untitled(std::unique_ptr<engine::Project> project);
     void show_new(std::filesystem::path scratch_folder,
                   engine::LaunchQuantization launch_quantization);
     void stop_and_rewind();

@@ -72,6 +72,7 @@ add_library(evenflow_app_ui
     ui/src/plugin_settings_model.cpp
     ui/src/project_editor.cpp
     ui/src/project_session.cpp
+    ui/src/recent_projects.cpp
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
     ui/src/hardware_cables.cpp

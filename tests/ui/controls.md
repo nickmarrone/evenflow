@@ -49,6 +49,8 @@ says "None:" and why.
 | The menus File, Edit and View | The menus hold every command |
 | `New`, `Ctrl+N` | A new Project replaces the open one |
 | `Open...`, `Ctrl+O`, `Open a Project folder` | A Project is saved as a new folder, saved again and opened; What cannot be opened is refused with a message |
+| `Open Recent` in the menu *File*, with each Project and `Clear the List` | A Project is opened again from Open Recent |
+| `Template` in the menu *File*: `Save as Template`, `Forget the Template` | New Projects start like the template, until it is forgotten |
 | `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
 | `CV of This Project Stops At` in the menu *File* | The limit of CV is set in the File menu |

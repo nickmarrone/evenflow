@@ -75,6 +75,7 @@
 #include <evenflow/app/plugin_settings_model.hpp>
 #include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/recent_projects.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/app/unsaved_projects.hpp>
@@ -1382,11 +1383,14 @@ private:
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
 class MenuBar final : public juce::MenuBarModel {
 public:
-    // `project_items` adds what the Project has settings for (TOOL-42).
+    // `open_items` adds other Projects to open and to start with (PRJ-57, PRJ-58), and
+    // `project_items` what the Project has settings for (TOOL-42).
     MenuBar(juce::ApplicationCommandManager& commands,
+            std::function<void(juce::PopupMenu&)> open_items,
             std::function<void(juce::PopupMenu&)> grid_items,
             std::function<void(juce::PopupMenu&)> project_items)
-        : commands_(commands), grid_items_(std::move(grid_items)),
+        : commands_(commands), open_items_(std::move(open_items)),
+          grid_items_(std::move(grid_items)),
           project_items_(std::move(project_items))
     {
         setApplicationCommandManagerToWatch(&commands_);
@@ -1502,6 +1506,7 @@ public:
         }
         menu.addCommandItem(&commands_, new_command);
         menu.addCommandItem(&commands_, open_command);
+        open_items_(menu);
         menu.addSeparator();
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
@@ -1525,6 +1530,7 @@ public:
 
 private:
     juce::ApplicationCommandManager& commands_;
+    std::function<void(juce::PopupMenu&)> open_items_;
     std::function<void(juce::PopupMenu&)> grid_items_;
     std::function<void(juce::PopupMenu&)> project_items_;
 };
@@ -1718,6 +1724,8 @@ public:
         audio_.start();
         commands_.registerAllCommandsForTarget(this);
         menu_ = std::make_unique<MenuBar>(commands_, [this](juce::PopupMenu& menu) {
+            add_open_items(menu);
+        }, [this](juce::PopupMenu& menu) {
             if (window_ != nullptr && window_->grid() != nullptr) {
                 window_->grid()->populate_menu(menu);
             }
@@ -1808,6 +1816,9 @@ public:
         });
         keep_crash_state();
         offer_crash_report();
+        if (has_template()) {
+            start_new();
+        }
         offer_unsaved_project();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
@@ -3272,6 +3283,60 @@ private:
         report_project_error(error);
     }
 
+    [[nodiscard]] static RecentProjects recent_projects()
+    {
+        return RecentProjects(path_of(settings_folder()));
+    }
+    // What a new Project starts as a copy of (PRJ-58).
+    [[nodiscard]] static std::filesystem::path template_folder()
+    {
+        return path_of(settings_folder().getChildFile("Template"));
+    }
+    [[nodiscard]] static bool has_template()
+    {
+        std::error_code ignored;
+        return std::filesystem::exists(
+            template_folder() / std::string(engine::project_document_name), ignored);
+    }
+
+    // Open Recent and Template in the menu File.
+    void add_open_items(juce::PopupMenu& menu)
+    {
+        juce::PopupMenu recent;
+        for (const RecentProjects::Entry& each : recent_projects().all()) {
+            recent.addItem(utf8(each.text), [this, folder = file_of(each.folder)] {
+                once_kept([this, folder] { open(folder); });
+            });
+        }
+        const bool any = recent.getNumItems() > 0;
+        if (any) {
+            recent.addSeparator();
+            recent.addItem("Clear the List", [] { recent_projects().forget_all(); });
+        }
+        menu.addSubMenu("Open Recent", recent, any);
+
+        juce::PopupMenu all;
+        all.addItem("Save as Template", [this] { save_template(); });
+        all.addItem("Forget the Template", has_template(), false, [this] {
+            std::error_code trouble;
+            std::filesystem::remove_all(template_folder(), trouble);
+            report_project_error(trouble ? "The template could not be removed: " + trouble.message()
+                                         : std::string());
+        });
+        menu.addSubMenu("Template", all);
+    }
+
+    void save_template()
+    {
+        std::string error;
+        try {
+            session_->save_template(template_folder());
+        } catch (const std::exception& problem) {
+            error = std::string("The template could not be saved: ") + problem.what();
+        }
+        report_project_error(error);
+    }
+
     // File > New, once nothing of the open Project can be lost.
     void start_new()
     {
@@ -3279,7 +3344,18 @@ private:
         std::string error;
         try {
             const juce::File folder = make_scratch_folder();
-            session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            bool started = false;
+            if (has_template()) {
+                try {
+                    session_->start_from(template_folder(), path_of(folder));
+                    started = true;
+                } catch (const std::exception& problem) {
+                    error = std::string("The template could not be opened: ") + problem.what();
+                }
+            }
+            if (!started) {
+                session_->start_new(path_of(folder), preferences_.default_launch_quantization);
+            }
             // The last one's media are of a Project given up, or saved elsewhere.
             (void)std::exchange(scratch_folder_, folder).deleteRecursively();
         } catch (const std::exception& problem) {
@@ -3357,8 +3433,12 @@ private:
             } else {
                 session_->open(path_of(folder));
             }
+            recent_projects().opened(path_of(folder));
         } catch (const std::exception& problem) {
             error = std::string("Could not open the Project: ") + problem.what();
+            if (!folder.isDirectory()) {
+                recent_projects().forget(path_of(folder));
+            }
         }
         // The opened Project, or, if it could not be opened, the one before.
         window_->show_project();
@@ -3420,6 +3500,7 @@ private:
                 keep_timeline_look(main_view()->timeline().look());
             }
             window_->show_title();
+            recent_projects().opened(session_->project().folder());
             report_project_error({});
         });
         if (!asks) {
