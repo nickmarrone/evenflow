@@ -325,6 +325,7 @@ add_executable(evenflow_tests
     engine/plugin_scan_test.cpp
     engine/problem_test.cpp
     engine/project_file_test.cpp
+    engine/project_contents_test.cpp
     engine/project_snapshot_test.cpp
     engine/locate_test.cpp
     engine/grid_or_timeline_test.cpp

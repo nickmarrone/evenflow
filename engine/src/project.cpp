@@ -151,10 +151,10 @@ auto& find_send(SomeTrack& track, TrackId to)
 Project::Project(std::filesystem::path folder, std::size_t scene_count, MediaServices services)
     : folder_(std::move(folder)), services_(std::move(services))
 {
-    main_.id = main_track;
-    main_.name = "Main";
+    contents_.main.id = main_track;
+    contents_.main.name = "Main";
     for (std::size_t n = 0; n < scene_count; ++n) {
-        scenes_.push_back(Scene{.id = SceneId{new_id()}, .name = {}, .colour = std::nullopt});
+        contents_.scenes.push_back(Scene{.id = SceneId{new_id()}, .name = {}, .colour = std::nullopt});
     }
 }
 
@@ -168,16 +168,16 @@ void Project::set_time_signature(TimeSignature signature)
     if (!signature.valid()) {
         throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
     }
-    std::vector<SignatureChange> changes = tempo_map_.signatures();
+    std::vector<SignatureChange> changes = contents_.tempo_map.signatures();
     changes.front().signature = signature;
-    tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
+    contents_.tempo_map = TempoMap(contents_.tempo_map.tempos(), std::move(changes));
 }
 
 void Project::set_tempo(Tempo tempo)
 {
-    std::vector<TempoChange> changes = tempo_map_.tempos();
+    std::vector<TempoChange> changes = contents_.tempo_map.tempos();
     changes.front().tempo = tempo;
-    tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
+    contents_.tempo_map = TempoMap(std::move(changes), contents_.tempo_map.signatures());
 }
 
 void Project::set_tempo_changes(std::vector<TempoChange> changes)
@@ -186,7 +186,7 @@ void Project::set_tempo_changes(std::vector<TempoChange> changes)
         throw std::invalid_argument("Project: " + *refused);
     }
     changes.back().ramps = false; // to nothing
-    tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
+    contents_.tempo_map = TempoMap(std::move(changes), contents_.tempo_map.signatures());
 }
 
 void Project::set_signature_changes(std::vector<SignatureChange> changes)
@@ -194,7 +194,7 @@ void Project::set_signature_changes(std::vector<SignatureChange> changes)
     if (const auto refused = changes_refusal(changes)) {
         throw std::invalid_argument("Project: " + *refused);
     }
-    tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
+    contents_.tempo_map = TempoMap(contents_.tempo_map.tempos(), std::move(changes));
 }
 
 void Project::set_loop_range(const LoopRange& range)
@@ -203,7 +203,7 @@ void Project::set_loop_range(const LoopRange& range)
         throw std::invalid_argument(
             "Project: the loop range is at least a 1/16 note long and starts at tick 0 or later");
     }
-    loop_range_ = range;
+    contents_.loop_range = range;
 }
 
 namespace {
@@ -221,14 +221,14 @@ Place& find_place(std::vector<Place>& places, PlaceId id)
 
 const Place* Project::place(PlaceId id) const noexcept
 {
-    const auto found = std::ranges::find(places_, id, &Place::id);
-    return found == places_.end() ? nullptr : &*found;
+    const auto found = std::ranges::find(contents_.places, id, &Place::id);
+    return found == contents_.places.end() ? nullptr : &*found;
 }
 
 const Place* Project::place_at(Tick tick) const noexcept
 {
-    const auto found = std::ranges::find(places_, tick, &Place::at);
-    return found == places_.end() ? nullptr : &*found;
+    const auto found = std::ranges::find(contents_.places, tick, &Place::at);
+    return found == contents_.places.end() ? nullptr : &*found;
 }
 
 PlaceId Project::add_place(Tick at, std::string name)
@@ -237,38 +237,38 @@ PlaceId Project::add_place(Tick at, std::string name)
         throw std::invalid_argument("Project: a place is at tick 0 or later, where there is none");
     }
     const PlaceId id{new_id()};
-    places_.insert(std::ranges::upper_bound(places_, at, {}, &Place::at),
+    contents_.places.insert(std::ranges::upper_bound(contents_.places, at, {}, &Place::at),
                    Place{.id = id, .at = at, .name = std::move(name)});
     return id;
 }
 
 void Project::move_place(PlaceId id, Tick to)
 {
-    Place& moved = find_place(places_, id);
+    Place& moved = find_place(contents_.places, id);
     const Place* const there = place_at(to);
     if (to < 0 || (there != nullptr && there != &moved)) {
         throw std::invalid_argument("Project: a place is at tick 0 or later, where there is none");
     }
     moved.at = to;
-    std::ranges::sort(places_, {}, &Place::at);
+    std::ranges::sort(contents_.places, {}, &Place::at);
 }
 
 void Project::rename_place(PlaceId id, std::string name)
 {
-    find_place(places_, id).name = std::move(name);
+    find_place(contents_.places, id).name = std::move(name);
 }
 
 void Project::set_place_colour(PlaceId id, std::optional<Colour> colour)
 {
-    find_place(places_, id).colour = colour;
+    find_place(contents_.places, id).colour = colour;
 }
 
-void Project::set_place_stops(PlaceId id, bool stops) { find_place(places_, id).stops = stops; }
+void Project::set_place_stops(PlaceId id, bool stops) { find_place(contents_.places, id).stops = stops; }
 
 void Project::remove_place(PlaceId id)
 {
-    (void)find_place(places_, id);
-    std::erase_if(places_, [id](const Place& place) { return place.id == id; });
+    (void)find_place(contents_.places, id);
+    std::erase_if(contents_.places, [id](const Place& place) { return place.id == id; });
 }
 
 void Project::set_track_volume(TrackId track, double volume_db)
@@ -546,8 +546,8 @@ void Project::drop_loose_routes()
             }
         });
     };
-    drop(main_);
-    for (Modulator& modulator : modulators_) {
+    drop(contents_.main);
+    for (Modulator& modulator : contents_.modulators) {
         if (Follower* const follower = modulator.follower();
             follower != nullptr && follower->source && *follower->source != main_track
             && gone(*follower->source)) {
@@ -611,7 +611,7 @@ void Project::set_send_pre_fader(TrackId track, TrackId to, bool pre_fader)
 
 void Project::set_main_volume(double volume_db)
 {
-    main_.mixer.volume_db = checked_volume(volume_db);
+    contents_.main.mixer.volume_db = checked_volume(volume_db);
 }
 
 void Project::set_crossfader(double position)
@@ -619,13 +619,13 @@ void Project::set_crossfader(double position)
     if (std::isnan(position)) {
         throw std::invalid_argument("Project: the crossfader is at a number from -1 to +1");
     }
-    crossfader_.position = std::clamp(position, Crossfader::at_a, Crossfader::at_b);
+    contents_.crossfader.position = std::clamp(position, Crossfader::at_a, Crossfader::at_b);
 }
 
 const Groove* Project::groove(GrooveId id) const noexcept
 {
-    const auto found = std::ranges::find(grooves_, id, &Groove::id);
-    return found != grooves_.end() ? &*found : nullptr;
+    const auto found = std::ranges::find(contents_.grooves, id, &Groove::id);
+    return found != contents_.grooves.end() ? &*found : nullptr;
 }
 
 GrooveId Project::add_groove(Groove groove)
@@ -633,14 +633,14 @@ GrooveId Project::add_groove(Groove groove)
     if (!groove.valid()) {
         throw std::invalid_argument("Project: a groove has steps that move at most half of one");
     }
-    for (const Groove& there : grooves_) {
+    for (const Groove& there : contents_.grooves) {
         groove.id = there.id;
         if (groove == there) {
             return there.id;
         }
     }
     groove.id = GrooveId{new_id()};
-    return grooves_.emplace_back(std::move(groove)).id;
+    return contents_.grooves.emplace_back(std::move(groove)).id;
 }
 
 void Project::set_groove_amount(double amount)
@@ -648,7 +648,7 @@ void Project::set_groove_amount(double amount)
     if (std::isnan(amount)) {
         throw std::invalid_argument("Project: the amount of groove is a number from 0 to 1.3");
     }
-    groove_amount_ = std::clamp(amount, groove_least_amount, groove_most_amount);
+    contents_.groove_amount = std::clamp(amount, groove_least_amount, groove_most_amount);
 }
 
 void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
@@ -658,8 +658,8 @@ void Project::set_crossfade_side(TrackId track, CrossfadeSide side)
 
 void Project::take_mixer_from(const Project& other) noexcept
 {
-    crossfader_ = other.crossfader_;
-    groove_amount_ = other.groove_amount_;
+    contents_.crossfader = other.contents_.crossfader;
+    contents_.groove_amount = other.contents_.groove_amount;
     // The settings of effects move as a strip does, and the gains of sidechains.
     const auto take_effects = [](std::vector<Device>& devices,
                                  const std::vector<Device>& others) noexcept {
@@ -723,8 +723,8 @@ void Project::take_mixer_from(const Project& other) noexcept
             }
         }
     }
-    main_.mixer = other.main_.mixer;
-    take_effects(main_.devices, other.main_.devices);
+    contents_.main.mixer = other.contents_.main.mixer;
+    take_effects(contents_.main.devices, other.contents_.main.devices);
 }
 
 TrackId Project::add_audio_track(std::string name)
@@ -938,7 +938,7 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                          .group = std::nullopt,
                          .name = std::move(name),
                          .colour = std::nullopt,
-                         .slots = std::vector<Slot>(scenes_.size()),
+                         .slots = std::vector<Slot>(contents_.scenes.size()),
                          .mixer = {},
                          .devices = {},
                          .midi_output = std::nullopt,
@@ -1122,7 +1122,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
             }
         }
         // There may be more Scenes now, or fewer.
-        copy.slots.resize(scenes_.size());
+        copy.slots.resize(contents_.scenes.size());
         // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
         copy.mixer.solo = false;
         if (&from != this) { // which may have grooves that are not here
@@ -1231,7 +1231,7 @@ int last_row(const std::vector<Modulator>& modulators)
 std::vector<Modulator>& Project::modulators_of(const ModulatorOwner& owner)
 {
     if (owner.stack) {
-        Device* found = find_device(main_.devices, *owner.stack);
+        Device* found = find_device(contents_.main.devices, *owner.stack);
         for (auto track = tracks_.begin(); found == nullptr && track != tracks_.end(); ++track) {
             found = find_device(track->devices, *owner.stack);
         }
@@ -1242,9 +1242,9 @@ std::vector<Modulator>& Project::modulators_of(const ModulatorOwner& owner)
         return stack->modulators;
     }
     if (!owner.track) {
-        return modulators_;
+        return contents_.modulators;
     }
-    return *owner.track == main_track ? main_.modulators
+    return *owner.track == main_track ? contents_.main.modulators
                                       : find_track(tracks_, *owner.track).modulators;
 }
 
@@ -1314,7 +1314,7 @@ void Project::hear_usual_notes(ModulatorId modulator)
 
 bool Project::hears_notes(ModulatorId modulator) const noexcept
 {
-    return std::ranges::count(notes_cables_, NotesInput{modulator}, &NotesCable::to) > 0;
+    return std::ranges::count(contents_.notes_cables, NotesInput{modulator}, &NotesCable::to) > 0;
 }
 
 ModulationSource Project::usual_gate(ModulatorId modulator) const
@@ -1364,7 +1364,7 @@ std::vector<ModulationSource> Project::gates_into(ModulatorId modulator) const
 {
     std::vector<ModulationSource> all;
     const auto gate = gate_of(modulator);
-    for (const ModulationAmount& amount : amounts_) {
+    for (const ModulationAmount& amount : contents_.amounts) {
         if (gate && amount.destination == *gate) {
             all.push_back(amount.source);
         }
@@ -1381,7 +1381,7 @@ void Project::set_gate(ModulatorId modulator, const std::optional<ModulationSour
     if (source && !has(*source)) {
         throw std::out_of_range("Project: no such Modulation Source");
     }
-    std::erase_if(amounts_,
+    std::erase_if(contents_.amounts,
                   [&gate](const ModulationAmount& amount) { return amount.destination == *gate; });
     if (source) {
         add_offset(*source, *gate, 1.0);
@@ -1430,7 +1430,7 @@ void Project::give_tags()
             see(modulator.kind.index(), modulator.tag, &modulator, projects);
         }
     };
-    see_modulators(modulators_, true);
+    see_modulators(contents_.modulators, true);
     const auto see_track = [&](Track& track) {
         for_each_modulators(track, [&](std::vector<Modulator>& modulators, const auto&) {
             see_modulators(modulators, false);
@@ -1444,7 +1444,7 @@ void Project::give_tags()
         });
     };
     std::ranges::for_each(tracks_, see_track);
-    see_track(main_);
+    see_track(contents_.main);
     for (const Without& each : without) {
         int free = 1;
         while (!taken[each.kind].insert(free).second) {
@@ -1562,12 +1562,12 @@ auto find_modulator_in(Modulators& projects, OfTrack& main, Tracks& tracks, Modu
 
 const Modulator* Project::find_modulator(ModulatorId modulator) const noexcept
 {
-    return find_modulator_in(modulators_, main_, tracks_, modulator);
+    return find_modulator_in(contents_.modulators, contents_.main, tracks_, modulator);
 }
 
 Modulator& Project::modulator_in(ModulatorId modulator)
 {
-    Modulator* const found = find_modulator_in(modulators_, main_, tracks_, modulator);
+    Modulator* const found = find_modulator_in(contents_.modulators, contents_.main, tracks_, modulator);
     if (found == nullptr) {
         throw std::out_of_range("Project: no such Modulator");
     }
@@ -1630,12 +1630,12 @@ std::optional<std::string> Project::per_voice_refusal(ModulatorId modulator) con
         if (at == nullptr || hears_any_per_voice(at->kind)) {
             continue;
         }
-        if (std::ranges::any_of(notes_cables_, [at](const NotesCable& cable) {
+        if (std::ranges::any_of(contents_.notes_cables, [at](const NotesCable& cable) {
                 return cable.from == NotesSource{at->id} || cable.to == NotesInput{at->id};
             })) {
             return "A cable with notes is patched to " + at->name + ".";
         }
-        for (const ModulationAmount& amount : amounts_) {
+        for (const ModulationAmount& amount : contents_.amounts) {
             const auto* const to =
                 std::get_if<ModulatorSettingDestination>(&amount.destination);
             if (to == nullptr || to->modulator != at->id) {
@@ -1680,7 +1680,7 @@ ModulatorOwner Project::modulator_owner(ModulatorId modulator) const
             }
         });
     };
-    look(main_, main_track);
+    look(contents_.main, main_track);
     for (const Track& track : tracks_) {
         look(track, track.id);
     }
@@ -1775,21 +1775,21 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
         return copied_destination(destination, {.amounts = copied, .modulators = copies});
     };
     // The notes that it takes are one of its settings, as what starts it is.
-    copy_notes_cables(notes_cables_, {.modulators = copies}, {});
+    copy_notes_cables(contents_.notes_cables, {.modulators = copies}, {});
     if (!with_amounts) {
-        copy_lanes(lanes_, redirected);
+        copy_lanes(contents_.lanes, redirected);
         // What starts it is one of its settings.
         const Modulator& made = this->modulator(id);
         const std::array starts{gate_setting(made.kind), gate_velocity_setting(made.kind)};
-        const std::vector<ModulationAmount> all = amounts_;
+        const std::vector<ModulationAmount> all = contents_.amounts;
         set_gate(id, std::nullopt);
         for (const ModulationAmount& amount : all) {
             const auto* const to = std::get_if<ModulatorSettingDestination>(&amount.destination);
             if (to != nullptr && to->modulator == modulator
                 && std::ranges::count(starts, std::optional(to->setting)) > 0) {
-                amounts_.push_back(amount);
-                amounts_.back().id = AmountId{new_id()};
-                amounts_.back().destination = ModulatorSettingDestination{id, to->setting};
+                contents_.amounts.push_back(amount);
+                contents_.amounts.back().id = AmountId{new_id()};
+                contents_.amounts.back().destination = ModulatorSettingDestination{id, to->setting};
             }
         }
         return id;
@@ -1801,7 +1801,7 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     // An Amount is copied with the one whose strength it moves, which may come
     // after it: so until no more are found.
     for (std::size_t before = 0;;) {
-        for (const ModulationAmount& amount : amounts_) {
+        for (const ModulationAmount& amount : contents_.amounts) {
             const bool to_it = redirected(amount.destination).has_value();
             const bool from = from_it(amount) && (amount.mode != ModulationMode::range || to_it);
             if (!copy_among(copied, amount.id) && (to_it || from)) {
@@ -1814,7 +1814,7 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
         before = copied.size();
     }
     std::vector<ModulationAmount> amounts;
-    for (const ModulationAmount& original_amount : amounts_) {
+    for (const ModulationAmount& original_amount : contents_.amounts) {
         if (const std::optional<AmountId> own = copy_among(copied, original_amount.id)) {
             ModulationAmount amount = original_amount;
             amount.id = *own;
@@ -1826,8 +1826,8 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
             amounts.push_back(amount);
         }
     }
-    amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
-    copy_lanes(lanes_, redirected);
+    contents_.amounts.insert(contents_.amounts.end(), amounts.begin(), amounts.end());
+    copy_lanes(contents_.lanes, redirected);
     return id;
 }
 
@@ -1918,7 +1918,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
     }
     // So with the notes that it takes.
     if (was_on && was_on != modulator_track(modulator)
-        && std::erase_if(notes_cables_, [&](const NotesCable& cable) {
+        && std::erase_if(contents_.notes_cables, [&](const NotesCable& cable) {
                return cable.to == NotesInput{modulator} && cable.from == NotesSource{*was_on};
            }) > 0
         && !hears_notes(modulator)) {
@@ -1946,8 +1946,8 @@ bool has_voice(const std::vector<Track>& tracks, DeviceId id, std::size_t voice)
 
 const Track* Project::track_with(DeviceId device) const noexcept
 {
-    if (main_.device(device) != nullptr) {
-        return &main_;
+    if (contents_.main.device(device) != nullptr) {
+        return &contents_.main;
     }
     const auto found = std::ranges::find_if(
         tracks_, [device](const Track& track) { return track.device(device) != nullptr; });
@@ -1992,7 +1992,7 @@ bool Project::has_signal(const ScopeSignal& signal) const noexcept
     }
     const auto* const cable = std::get_if<AmountId>(&signal);
     return cable == nullptr
-           || std::ranges::find(amounts_, *cable, &ModulationAmount::id) != amounts_.end();
+           || std::ranges::find(contents_.amounts, *cable, &ModulationAmount::id) != contents_.amounts.end();
 }
 
 bool Project::has(const ModulationDestination& destination) const noexcept
@@ -2130,7 +2130,7 @@ DeviceId Project::duplicate_stack(DeviceId stack)
     if (found == nullptr || found->role != StackRole::effect) {
         throw std::invalid_argument("Project: only an Effect Stack is copied in its chain");
     }
-    const TrackId on = track == &main_ ? main_track : track->id;
+    const TrackId on = track == &contents_.main ? main_track : track->id;
     std::optional<LayerId> layer;
     for_each_layer(track->devices, [&](const StackDevice&, const Layer& each) {
         if (std::ranges::count(each.devices, stack, id_of) > 0) {
@@ -2272,17 +2272,17 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     }
     // What it does to itself is a setting too.
     const std::vector<std::pair<ModulatorId, ModulatorId>> itself{{modulator, modulator}};
-    std::erase_if(amounts_, [&](const ModulationAmount& amount) {
+    std::erase_if(contents_.amounts, [&](const ModulationAmount& amount) {
         const auto* const of = std::get_if<ModuleOutput>(&amount.source);
         return of != nullptr && of->module == modulator
                && copied_destination(amount.destination, {.modulators = itself}).has_value();
     });
     // And what starts it, or plays it.
     set_gate(modulator, std::nullopt);
-    std::erase_if(notes_cables_, [modulator](const NotesCable& cable) {
+    std::erase_if(contents_.notes_cables, [modulator](const NotesCable& cable) {
         return cable.to == NotesInput{modulator} || cable.from == NotesSource{modulator};
     });
-    std::erase_if(amounts_, [&](const ModulationAmount& amount) {
+    std::erase_if(contents_.amounts, [&](const ModulationAmount& amount) {
         const auto velocity = gate_velocity_setting(kept.kind);
         return velocity
                && amount.destination
@@ -2312,7 +2312,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
 
 void Project::skip_ids_of(const Project& other) noexcept
 {
-    unmade_id_ = std::max({unmade_id_, other.next_id_, other.unmade_id_});
+    unmade_id_ = std::max({unmade_id_, other.contents_.next_id, other.unmade_id_});
 }
 
 LayerId Project::add_layer(TrackId track, DeviceId stack)
@@ -2349,7 +2349,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     const StackDevice* const original_stack = from.stack_of(layer);
     const Track* const track = track_with(stack);
     Device* const device =
-        track != nullptr ? find_device(devices_on(track == &main_ ? main_track : track->id), stack)
+        track != nullptr ? find_device(devices_on(track == &contents_.main ? main_track : track->id), stack)
                          : nullptr;
     auto* const into = device != nullptr ? std::get_if<StackDevice>(device) : nullptr;
     if (original == nullptr || original_stack == nullptr || into == nullptr) {
@@ -2359,7 +2359,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
         throw std::invalid_argument("Project: a Layer goes into a Stack of the same kind");
     }
     for (const Device& held : original->devices) {
-        check_place(track == &main_ ? main_track : track->id, held);
+        check_place(track == &contents_.main ? main_track : track->id, held);
     }
     std::size_t place = into->layers.size();
     if (after) {
@@ -2469,8 +2469,8 @@ const Macro* Project::macro(MacroId macro) const noexcept
 
 const Track* Project::track_with(MacroId macro) const noexcept
 {
-    if (find_macro(main_.devices, macro) != nullptr) {
-        return &main_;
+    if (find_macro(contents_.main.devices, macro) != nullptr) {
+        return &contents_.main;
     }
     const auto found = std::ranges::find_if(tracks_, [macro](const Track& track) {
         return find_macro(track.devices, macro) != nullptr;
@@ -2563,7 +2563,7 @@ bool Project::notes_lead(const NotesInput& from, const NotesSource& to) const
             }
         };
         const auto goes_on = [&](const NotesSource& source) {
-            for (const NotesCable& cable : notes_cables_) {
+            for (const NotesCable& cable : contents_.notes_cables) {
                 if (cable.from == source) {
                     also(cable.to);
                 }
@@ -2600,7 +2600,7 @@ std::optional<std::string> Project::notes_cable_refusal(const NotesSource& from,
     if (!takes_notes(to)) {
         return "That takes no notes.";
     }
-    if (std::ranges::any_of(notes_cables_, [&](const NotesCable& cable) {
+    if (std::ranges::any_of(contents_.notes_cables, [&](const NotesCable& cable) {
             return cable.from == from && cable.to == to;
         })) {
         return "Those are joined already.";
@@ -2621,13 +2621,13 @@ void Project::check_notes_cable(const NotesSource& from, const NotesInput& to) c
 NotesCableId Project::add_notes_cable(const NotesSource& from, const NotesInput& to)
 {
     check_notes_cable(from, to);
-    notes_cables_.push_back({.id = NotesCableId{new_id()}, .from = from, .to = to});
-    return notes_cables_.back().id;
+    contents_.notes_cables.push_back({.id = NotesCableId{new_id()}, .from = from, .to = to});
+    return contents_.notes_cables.back().id;
 }
 
 void Project::remove_notes_cable(NotesCableId cable)
 {
-    if (std::erase_if(notes_cables_, [cable](const NotesCable& each) { return each.id == cable; })
+    if (std::erase_if(contents_.notes_cables, [cable](const NotesCable& each) { return each.id == cable; })
         == 0) {
         throw std::out_of_range("Project: no such cable");
     }
@@ -2635,19 +2635,19 @@ void Project::remove_notes_cable(NotesCableId cable)
 
 void Project::drop_loose_amounts()
 {
-    std::erase_if(notes_cables_, [this](const NotesCable& cable) {
+    std::erase_if(contents_.notes_cables, [this](const NotesCable& cable) {
         return !sends_notes(cable.from) || !takes_notes(cable.to);
     });
     const auto loose = [this](const ModulationAmount& amount) {
         return !has(amount.source) || !has(amount.destination);
     };
     // One at a time: each may have been the Destination of others.
-    for (auto found = std::ranges::find_if(amounts_, loose); found != amounts_.end();
-         found = std::ranges::find_if(amounts_, loose)) {
-        amounts_.erase(found);
+    for (auto found = std::ranges::find_if(contents_.amounts, loose); found != contents_.amounts.end();
+         found = std::ranges::find_if(contents_.amounts, loose)) {
+        contents_.amounts.erase(found);
     }
-    std::erase_if(lanes_, [this](const AutomationLane& lane) { return !has(lane.destination); });
-    std::erase_if(controller_mappings_, [this](const ControllerMapping& mapping) {
+    std::erase_if(contents_.lanes, [this](const AutomationLane& lane) { return !has(lane.destination); });
+    std::erase_if(contents_.controller_mappings, [this](const ControllerMapping& mapping) {
         return !has(mapping.destination);
     });
     drop_loose_clip_automation();
@@ -2667,13 +2667,13 @@ void Project::copy_lanes(
             copies.back().destination = *on_copy;
         }
     }
-    std::ranges::move(copies, std::back_inserter(lanes_));
+    std::ranges::move(copies, std::back_inserter(contents_.lanes));
 }
 
 const AutomationLane* Project::lane(const ModulationDestination& destination) const noexcept
 {
-    const auto found = std::ranges::find(lanes_, destination, &AutomationLane::destination);
-    return found == lanes_.end() ? nullptr : &*found;
+    const auto found = std::ranges::find(contents_.lanes, destination, &AutomationLane::destination);
+    return found == contents_.lanes.end() ? nullptr : &*found;
 }
 
 void Project::set_automation(const ModulationDestination& destination, AutomationPoints points)
@@ -2687,18 +2687,18 @@ void Project::set_automation(const ModulationDestination& destination, Automatio
     if (const auto refused = points_refusal(*this, destination, points)) {
         throw std::invalid_argument("Project: " + *refused);
     }
-    const auto found = std::ranges::find(lanes_, destination, &AutomationLane::destination);
+    const auto found = std::ranges::find(contents_.lanes, destination, &AutomationLane::destination);
     if (points.empty()) {
-        if (found != lanes_.end()) {
-            lanes_.erase(found);
+        if (found != contents_.lanes.end()) {
+            contents_.lanes.erase(found);
         }
         return;
     }
     AutomationLane lane(destination, std::move(points));
-    if (found != lanes_.end()) {
+    if (found != contents_.lanes.end()) {
         *found = std::move(lane);
     } else {
-        lanes_.push_back(std::move(lane));
+        contents_.lanes.push_back(std::move(lane));
     }
 }
 
@@ -2815,7 +2815,7 @@ bool Project::move_with(const Modulator& was, const ModulatorKind& now)
         to->setting = moved.value_or(0);
         return !moved.has_value();
     };
-    std::erase_if(amounts_, [&](ModulationAmount& amount) {
+    std::erase_if(contents_.amounts, [&](ModulationAmount& amount) {
         auto* const from = std::get_if<ModuleOutput>(&amount.source);
         if (from != nullptr && from->module == was.id) {
             const auto moved = moved_output(was.kind, now, from->output);
@@ -2826,7 +2826,7 @@ bool Project::move_with(const Modulator& was, const ModulatorKind& now)
         }
         return lost(amount.destination);
     });
-    std::erase_if(lanes_, [&](AutomationLane& lane) { return lost(lane.destination); });
+    std::erase_if(contents_.lanes, [&](AutomationLane& lane) { return lost(lane.destination); });
     for_each_chain_owner([&](Track& track) { std::erase_if(track.perform_controls, lost); });
     for (Track& track : tracks_) {
         for (Slot& slot : track.slots) {
@@ -3000,13 +3000,13 @@ Project::track_of(const ModulationDestination& destination) const noexcept
     };
     // A strength can move another's, and those can go round.
     const ModulationDestination* at = &destination;
-    for (std::size_t steps = 0; steps <= amounts_.size(); ++steps) {
+    for (std::size_t steps = 0; steps <= contents_.amounts.size(); ++steps) {
         const auto* const strength = std::get_if<AmountDestination>(at);
         if (strength == nullptr) {
             break;
         }
-        const auto moved = std::ranges::find(amounts_, strength->amount, &ModulationAmount::id);
-        if (moved == amounts_.end()) {
+        const auto moved = std::ranges::find(contents_.amounts, strength->amount, &ModulationAmount::id);
+        if (moved == contents_.amounts.end()) {
             return std::nullopt;
         }
         at = &moved->destination;
@@ -3051,7 +3051,7 @@ bool Project::shown_in_perform(const ModulationDestination& destination) const n
         return std::ranges::find(track.perform_controls, destination)
                != track.perform_controls.end();
     };
-    return has_it(main_) || std::ranges::any_of(tracks_, has_it);
+    return has_it(contents_.main) || std::ranges::any_of(tracks_, has_it);
 }
 
 void Project::show_in_perform(TrackId track, const ModulationDestination& destination)
@@ -3063,7 +3063,7 @@ void Project::show_in_perform(TrackId track, const ModulationDestination& destin
         throw std::invalid_argument("Project: the pitch of a voice has no control");
     }
     const TrackId on = track_of(destination).value_or(track);
-    Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+    Track& owner = on == main_track ? contents_.main : find_track(tracks_, on);
     if (shown_in_perform(destination)) {
         return;
     }
@@ -3097,7 +3097,7 @@ void Project::settle_perform_controls()
     });
     for (const ModulationDestination& shown : moved) {
         const TrackId on = *track_of(shown);
-        Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+        Track& owner = on == main_track ? contents_.main : find_track(tracks_, on);
         if (owner.perform_controls.size() < max_perform_controls) {
             owner.perform_controls.push_back(shown);
         }
@@ -3106,7 +3106,7 @@ void Project::settle_perform_controls()
 
 ModulationAmount& Project::amount(AmountId amount)
 {
-    for (ModulationAmount& found : amounts_) {
+    for (ModulationAmount& found : contents_.amounts) {
         if (found.id == amount) {
             return found;
         }
@@ -3148,7 +3148,7 @@ AmountId Project::add_offset(const ModulationSource& source,
     }
     (void)checked_strength(strength);
     const AmountId id{new_id()};
-    amounts_.push_back(ModulationAmount{.id = id,
+    contents_.amounts.push_back(ModulationAmount{.id = id,
                                         .source = source,
                                         .destination = destination,
                                         .mode = ModulationMode::offset,
@@ -3224,7 +3224,7 @@ void Project::set_cv_limit(double volts)
     if (!(volts >= cv_lowest_limit && volts <= cv_highest_limit)) {
         throw std::invalid_argument("Project: the limit of CV is from 5 to 100 V");
     }
-    cv_limit_ = volts;
+    contents_.cv_limit = volts;
 }
 
 namespace {
@@ -3241,7 +3241,7 @@ void require_scale(const std::optional<Scale>& scale)
 void Project::set_scale(const std::optional<Scale>& scale)
 {
     require_scale(scale);
-    scale_ = scale;
+    contents_.scale = scale;
 }
 
 void Project::set_amount_curve(AmountId amount, double curve)
@@ -3261,7 +3261,7 @@ void Project::set_amount_unipolar(AmountId amount, bool unipolar)
 DestinationAmounts Project::amounts_to(const ModulationDestination& destination) const noexcept
 {
     DestinationAmounts found;
-    for (const ModulationAmount& amount : amounts_) {
+    for (const ModulationAmount& amount : contents_.amounts) {
         if (amount.destination == destination) {
             (amount.mode == ModulationMode::range ? found.range : found.offsets) = true;
         }
@@ -3296,15 +3296,15 @@ ControllerMappingId Project::add_controller_mapping(ControllerMapping mapping)
 {
     mapping = checked(std::move(mapping));
     mapping.id = ControllerMappingId{new_id()};
-    controller_mappings_.push_back(std::move(mapping));
-    return controller_mappings_.back().id;
+    contents_.controller_mappings.push_back(std::move(mapping));
+    return contents_.controller_mappings.back().id;
 }
 
 void Project::set_controller_mapping(const ControllerMapping& mapping)
 {
     const auto found =
-        std::ranges::find(controller_mappings_, mapping.id, &ControllerMapping::id);
-    if (found == controller_mappings_.end()) {
+        std::ranges::find(contents_.controller_mappings, mapping.id, &ControllerMapping::id);
+    if (found == contents_.controller_mappings.end()) {
         throw std::out_of_range("Project: no such controller mapping");
     }
     *found = checked(mapping);
@@ -3312,7 +3312,7 @@ void Project::set_controller_mapping(const ControllerMapping& mapping)
 
 void Project::remove_controller_mapping(ControllerMappingId mapping)
 {
-    if (std::erase_if(controller_mappings_,
+    if (std::erase_if(contents_.controller_mappings,
                       [mapping](const ControllerMapping& each) { return each.id == mapping; })
         == 0) {
         throw std::out_of_range("Project: no such controller mapping");
@@ -3328,7 +3328,7 @@ void Project::check(const PadMapping& mapping) const
         throw std::out_of_range("Project: a Return has no Slots");
     }
     if (mapping.scene
-        && std::ranges::find(scenes_, *mapping.scene, &Scene::id) == scenes_.end()) {
+        && std::ranges::find(contents_.scenes, *mapping.scene, &Scene::id) == contents_.scenes.end()) {
         throw std::out_of_range("Project: no such Scene");
     }
 }
@@ -3337,14 +3337,14 @@ PadMappingId Project::add_pad_mapping(PadMapping mapping)
 {
     check(mapping);
     mapping.id = PadMappingId{new_id()};
-    pad_mappings_.push_back(std::move(mapping));
-    return pad_mappings_.back().id;
+    contents_.pad_mappings.push_back(std::move(mapping));
+    return contents_.pad_mappings.back().id;
 }
 
 void Project::set_pad_mapping(const PadMapping& mapping)
 {
-    const auto found = std::ranges::find(pad_mappings_, mapping.id, &PadMapping::id);
-    if (found == pad_mappings_.end()) {
+    const auto found = std::ranges::find(contents_.pad_mappings, mapping.id, &PadMapping::id);
+    if (found == contents_.pad_mappings.end()) {
         throw std::out_of_range("Project: no such mapping of pads");
     }
     check(mapping);
@@ -3353,7 +3353,7 @@ void Project::set_pad_mapping(const PadMapping& mapping)
 
 void Project::remove_pad_mapping(PadMappingId mapping)
 {
-    if (std::erase_if(pad_mappings_,
+    if (std::erase_if(contents_.pad_mappings,
                       [mapping](const PadMapping& each) { return each.id == mapping; })
         == 0) {
         throw std::out_of_range("Project: no such mapping of pads");
@@ -3362,7 +3362,7 @@ void Project::remove_pad_mapping(PadMappingId mapping)
 
 void Project::leave_tracks(std::size_t from, std::size_t end)
 {
-    std::erase_if(pad_mappings_, [&](PadMapping& mapping) {
+    std::erase_if(contents_.pad_mappings, [&](PadMapping& mapping) {
         if (!mapping.track) {
             return false;
         }
@@ -3381,14 +3381,14 @@ void Project::leave_tracks(std::size_t from, std::size_t end)
 
 void Project::leave_scene(std::size_t scene)
 {
-    std::erase_if(pad_mappings_, [&](PadMapping& mapping) {
-        if (mapping.scene != scenes_[scene].id) {
+    std::erase_if(contents_.pad_mappings, [&](PadMapping& mapping) {
+        if (mapping.scene != contents_.scenes[scene].id) {
             return false;
         }
-        if (mapping.down == 1 || scene + 1 >= scenes_.size()) {
+        if (mapping.down == 1 || scene + 1 >= contents_.scenes.size()) {
             return true;
         }
-        mapping.scene = scenes_[scene + 1].id;
+        mapping.scene = contents_.scenes[scene + 1].id;
         return false;
     });
 }
@@ -3396,7 +3396,7 @@ void Project::leave_scene(std::size_t scene)
 void Project::remove_amount(AmountId amount)
 {
     const ModulationAmount& target = this->amount(amount);
-    amounts_.erase(amounts_.begin() + (&target - amounts_.data()));
+    contents_.amounts.erase(contents_.amounts.begin() + (&target - contents_.amounts.data()));
     make_whole();
 }
 
@@ -3467,7 +3467,7 @@ std::vector<const PluginDevice*> Track::effects() const
 std::vector<Device>& Project::devices_on(TrackId track)
 {
     if (track == main_track) {
-        return main_.devices;
+        return contents_.main.devices;
     }
     Track& on = find_track(tracks_, track);
     if (on.frozen) { // FRZ-4
@@ -3478,7 +3478,7 @@ std::vector<Device>& Project::devices_on(TrackId track)
 
 const std::vector<Device>& Project::devices_on(TrackId track) const
 {
-    return track == main_track ? main_.devices : find_track(tracks_, track).devices;
+    return track == main_track ? contents_.main.devices : find_track(tracks_, track).devices;
 }
 
 const Device& Project::device(TrackId track, DeviceId device) const
@@ -3501,8 +3501,8 @@ std::vector<Device>& Project::chain_of(TrackId track, DeviceId device)
 
 Track& Project::track_holding(LayerId layer)
 {
-    if (find_layer(main_.devices, layer) != nullptr) {
-        return main_;
+    if (find_layer(contents_.main.devices, layer) != nullptr) {
+        return contents_.main;
     }
     const auto found = std::ranges::find_if(
         tracks_, [layer](Track& track) { return find_layer(track.devices, layer) != nullptr; });
@@ -3534,8 +3534,8 @@ const StackDevice* Project::stack_of(LayerId layer) const noexcept
 
 const Track* Project::track_with(LayerId layer) const noexcept
 {
-    if (find_layer(main_.devices, layer) != nullptr) {
-        return &main_;
+    if (find_layer(contents_.main.devices, layer) != nullptr) {
+        return &contents_.main;
     }
     const auto found = std::ranges::find_if(tracks_, [layer](const Track& track) {
         return find_layer(track.devices, layer) != nullptr;
@@ -3621,13 +3621,13 @@ void Project::copy_notes_cables(const std::vector<NotesCable>& originals,
             made.push_back({.id = NotesCableId{new_id()}, .from = source, .to = *to});
         }
     }
-    notes_cables_.insert(notes_cables_.end(), made.begin(), made.end());
+    contents_.notes_cables.insert(contents_.notes_cables.end(), made.begin(), made.end());
 }
 
 void Project::copy_amounts(const RenewedIds& renewed,
                            const Project& from, std::span<Track> copies)
 {
-    const std::vector<ModulationAmount>& originals = from.amounts_;
+    const std::vector<ModulationAmount>& originals = from.contents_.amounts;
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination, {.tracks = renewed.tracks,
@@ -3676,13 +3676,13 @@ void Project::copy_amounts(const RenewedIds& renewed,
             amounts.push_back(amount);
         }
     }
-    amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
-    copy_notes_cables(from.notes_cables_,
+    contents_.amounts.insert(contents_.amounts.end(), amounts.begin(), amounts.end());
+    copy_notes_cables(from.contents_.notes_cables,
                       {.tracks = renewed.tracks,
                        .layers = renewed.layers,
                        .modulators = renewed.modulators},
                       renewed.notes);
-    copy_lanes(from.lanes_, redirected);
+    copy_lanes(from.contents_.lanes, redirected);
     for (Track& copy : copies) {
         for_each_clip(copy, [&renewed](auto& clip) {
             for (ClipCurve& curve : clip.curves) {
@@ -3868,17 +3868,17 @@ void Project::move_track(TrackId track, std::size_t index)
 
 Scene& Project::scene_at(std::size_t scene)
 {
-    if (scene >= scenes_.size()) {
+    if (scene >= contents_.scenes.size()) {
         throw std::out_of_range("Project: no such Scene");
     }
-    return scenes_[scene];
+    return contents_.scenes[scene];
 }
 
 SceneId Project::add_scene(std::string name, std::size_t index)
 {
-    index = std::min(index, scenes_.size());
+    index = std::min(index, contents_.scenes.size());
     const SceneId id{new_id()};
-    scenes_.insert(scenes_.begin() + static_cast<std::ptrdiff_t>(index),
+    contents_.scenes.insert(contents_.scenes.begin() + static_cast<std::ptrdiff_t>(index),
                    Scene{.id = id, .name = std::move(name), .colour = std::nullopt});
     for (Track& track : tracks_) {
         track.slots.insert(track.slots.begin() + static_cast<std::ptrdiff_t>(index), Slot{});
@@ -3890,7 +3890,7 @@ void Project::remove_scene(std::size_t scene)
 {
     (void)scene_at(scene);
     leave_scene(scene);
-    scenes_.erase(scenes_.begin() + static_cast<std::ptrdiff_t>(scene));
+    contents_.scenes.erase(contents_.scenes.begin() + static_cast<std::ptrdiff_t>(scene));
     for (Track& track : tracks_) {
         track.slots.erase(track.slots.begin() + static_cast<std::ptrdiff_t>(scene));
     }
@@ -3901,7 +3901,7 @@ SceneId Project::duplicate_scene(std::size_t scene)
     Scene copy = scene_at(scene);
     copy.id = SceneId{new_id()};
     const SceneId id = copy.id;
-    scenes_.insert(scenes_.begin() + static_cast<std::ptrdiff_t>(scene) + 1, std::move(copy));
+    contents_.scenes.insert(contents_.scenes.begin() + static_cast<std::ptrdiff_t>(scene) + 1, std::move(copy));
     for (Track& track : tracks_) {
         Slot slot = track.slots[scene];
         if (!slot.empty()) {
@@ -3947,7 +3947,7 @@ void Project::set_scene_time_signature(std::size_t scene, std::optional<TimeSign
 void Project::move_scene(std::size_t scene, std::size_t index)
 {
     (void)scene_at(scene);
-    move_within(scenes_, scene, index);
+    move_within(contents_.scenes, scene, index);
     for (Track& track : tracks_) {
         move_within(track.slots, scene, index);
     }
@@ -4526,7 +4526,7 @@ void Project::keep_length(ClipId id, bool loop)
 Tick Project::placed_end(ClipId id)
 {
     const TimelineClip* const there = placed(id);
-    return there != nullptr ? there->end(tempo_map_) : 0;
+    return there != nullptr ? there->end(contents_.tempo_map) : 0;
 }
 
 void Project::settle(ClipId id, Tick end_before)
@@ -4539,8 +4539,8 @@ void Project::settle(ClipId id, Tick end_before)
     const auto next = std::ranges::find(track.timeline, id, &TimelineClip::id) + 1;
     if (next != track.timeline.end()) {
         const Tick room = std::max(next->position, end_before);
-        if (there->end(tempo_map_) > room) {
-            if (auto held = with_edges(*there, there->position, room, tempo_map_)) {
+        if (there->end(contents_.tempo_map) > room) {
+            if (auto held = with_edges(*there, there->position, room, contents_.tempo_map)) {
                 *there = std::move(*held);
             }
         }
@@ -4596,7 +4596,7 @@ ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip
 
 ClipId Project::reserve_clip_id() noexcept
 {
-    const std::uint64_t id = std::max(next_id_, unmade_id_);
+    const std::uint64_t id = std::max(contents_.next_id, unmade_id_);
     unmade_id_ = id + 1;
     return ClipId{id};
 }
@@ -4616,7 +4616,7 @@ void Project::put_recorded(TrackId track, std::size_t scene, ClipId id, AnyClip 
     clip->id = id;
     target.clip = std::move(clip);
     settle_clip_automation(target, track);
-    next_id_ = std::max(next_id_, static_cast<std::uint64_t>(id) + 1);
+    contents_.next_id = std::max(contents_.next_id, static_cast<std::uint64_t>(id) + 1);
 }
 
 ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
@@ -4627,7 +4627,7 @@ ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
     MidiClip clip;
     clip.name = "MIDI clip";
     clip.length = length;
-    clip.scale = scale_;
+    clip.scale = contents_.scale;
     TimelineClip placed;
     placed.clip = std::move(clip);
     placed.length = length;
@@ -4697,7 +4697,7 @@ void Project::put_on_timeline(Track& track, TimelineClip clip)
     clip.broken_off = false;
     drop_clip_automation(clip);
     settle_clip_curves(curves_in(clip), track.id);
-    clear_span(track.timeline, clip.position, clip.end(tempo_map_), tempo_map_,
+    clear_span(track.timeline, clip.position, clip.end(contents_.tempo_map), contents_.tempo_map,
                [this] { return ClipId{new_id()}; });
     const auto next =
         std::ranges::upper_bound(track.timeline, clip.position, {}, &TimelineClip::position);
@@ -4710,7 +4710,7 @@ void Project::drop_loose_crossfades(Track& track)
         TimelineClip& clip = track.timeline[n];
         if (clip.crossfade
             && (n + 1 == track.timeline.size()
-                || !clips_touch(clip, track.timeline[n + 1], tempo_map_))) {
+                || !clips_touch(clip, track.timeline[n + 1], contents_.tempo_map))) {
             clip.crossfade.reset();
         }
     }
@@ -4745,7 +4745,7 @@ void Project::set_clip_fade_in(ClipId clip, const Fade& fade)
     const auto [timeline, n] = audio_on_timeline(clip);
     TimelineClip& there = (*timeline)[n];
     there.fade_in = {std::min(fade.length, there.plays_for() - there.fade_out.length), fade.curve};
-    if (fade.length > 0 && n > 0 && clips_touch((*timeline)[n - 1], there, tempo_map_)) {
+    if (fade.length > 0 && n > 0 && clips_touch((*timeline)[n - 1], there, contents_.tempo_map)) {
         (*timeline)[n - 1].crossfade.reset();
     }
 }
@@ -4772,7 +4772,7 @@ void Project::set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfa
     if (crossfade->length <= 0) {
         throw std::invalid_argument("Project: a crossfade is longer than nothing");
     }
-    if (n + 1 == timeline->size() || !clips_touch(there, (*timeline)[n + 1], tempo_map_)) {
+    if (n + 1 == timeline->size() || !clips_touch(there, (*timeline)[n + 1], contents_.tempo_map)) {
         throw std::invalid_argument("Project: a crossfade is between two clips that touch");
     }
     there.crossfade = crossfade;
@@ -4847,7 +4847,7 @@ ClipId Project::place_clip(TrackId track, TimelineClip clip, Tick position)
 
 void Project::clear_timeline(TrackId track, Tick from, Tick to)
 {
-    clear_span(find_track(tracks_, track).timeline, from, to, tempo_map_,
+    clear_span(find_track(tracks_, track).timeline, from, to, contents_.tempo_map,
                [this] { return ClipId{new_id()}; });
     drop_loose_crossfades(find_track(tracks_, track));
 }
@@ -4862,21 +4862,21 @@ void Project::insert_time(Tick at, Tick length)
     }
     for (Track& track : tracks_) {
         for_each_row(track, [&](std::vector<TimelineClip>& row) {
-            open_span(row, at, length, tempo_map_, [this] { return ClipId{new_id()}; });
+            open_span(row, at, length, contents_.tempo_map, [this] { return ClipId{new_id()}; });
         });
     }
-    tempo_map_ = tempo_map_.with_time_inserted(at, length);
+    contents_.tempo_map = contents_.tempo_map.with_time_inserted(at, length);
     for (Track& track : tracks_) {
         drop_loose_crossfades(track); // by the tempo there is where they are now
     }
-    for (Place& place : places_) {
+    for (Place& place : contents_.places) {
         place.at += place.at >= at ? length : 0;
     }
-    if (loop_range_.start >= at) {
-        loop_range_.start += length;
+    if (contents_.loop_range.start >= at) {
+        contents_.loop_range.start += length;
     }
-    if (loop_range_.end > at) {
-        loop_range_.end += length;
+    if (contents_.loop_range.end > at) {
+        contents_.loop_range.end += length;
     }
 }
 
@@ -4889,24 +4889,24 @@ void Project::remove_time(Tick from, Tick to)
     const Tick length = to - from;
     for (Track& track : tracks_) {
         for_each_row(track, [&](std::vector<TimelineClip>& row) {
-            clear_span(row, from, to, tempo_map_, [this] { return ClipId{new_id()}; });
+            clear_span(row, from, to, contents_.tempo_map, [this] { return ClipId{new_id()}; });
         });
         drop_loose_crossfades(track);
         for_each_row(track,
                      [&](std::vector<TimelineClip>& row) { close_span(row, from, to); });
         std::erase_if(track.takes, [](const auto& row) { return row.empty(); });
     }
-    tempo_map_ = tempo_map_.with_time_removed(from, to);
+    contents_.tempo_map = contents_.tempo_map.with_time_removed(from, to);
     const auto after = [&](Tick tick) {
         return tick <= from ? tick : std::max(tick - length, from);
     };
     // Those in what is taken out go with it.
-    std::erase_if(places_, [&](const Place& place) { return place.at >= from && place.at < to; });
-    for (Place& place : places_) {
+    std::erase_if(contents_.places, [&](const Place& place) { return place.at >= from && place.at < to; });
+    for (Place& place : contents_.places) {
         place.at = after(place.at);
     }
-    loop_range_.start = after(loop_range_.start);
-    loop_range_.end = std::max(after(loop_range_.end), loop_range_.start + LoopRange::least);
+    contents_.loop_range.start = after(contents_.loop_range.start);
+    contents_.loop_range.end = std::max(after(contents_.loop_range.end), contents_.loop_range.start + LoopRange::least);
 }
 
 std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
@@ -4915,7 +4915,7 @@ std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
     if (there == nullptr) {
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
-    auto parts = cut_in_two(*there, at, tempo_map_);
+    auto parts = cut_in_two(*there, at, contents_.tempo_map);
     if (!parts) {
         return std::nullopt;
     }
@@ -4937,12 +4937,12 @@ void Project::trim_clip(ClipId clip, Tick start, Tick end)
     const auto at = std::ranges::find(timeline, clip, &TimelineClip::id);
     if (at != timeline.begin()) {
         // One before that runs into this one is heard up to it (TLN-5).
-        start = std::max(start, std::min(std::prev(at)->end(tempo_map_), at->position));
+        start = std::max(start, std::min(std::prev(at)->end(contents_.tempo_map), at->position));
     }
-    if (std::next(at) != timeline.end() && end != at->end(tempo_map_)) {
+    if (std::next(at) != timeline.end() && end != at->end(contents_.tempo_map)) {
         end = std::min(end, std::next(at)->position);
     }
-    if (auto trimmed = with_edges(*there, start, end, tempo_map_)) {
+    if (auto trimmed = with_edges(*there, start, end, contents_.tempo_map)) {
         *there = std::move(*trimmed);
         there->limit_fades();
         drop_loose_crossfades(find_track(tracks_, where_is(clip).track));
@@ -4955,7 +4955,7 @@ void Project::slip_clip(ClipId clip, Tick by)
     if (there == nullptr) {
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
-    *there = slipped(*there, by, tempo_map_);
+    *there = slipped(*there, by, contents_.tempo_map);
 }
 
 // ---- Takes (TAKE-1 to TAKE-12) --------------------------------------------------
@@ -5000,7 +5000,7 @@ std::vector<ClipId> Project::add_takes(TrackId track, std::vector<TimelineClip> 
     }
     const auto over_one = [&](const TimelineClip& take) {
         return std::ranges::any_of(on.takes.back(), [&](const TimelineClip& there) {
-            return there.position < take.end(tempo_map_) && there.end(tempo_map_) > take.position;
+            return there.position < take.end(contents_.tempo_map) && there.end(contents_.tempo_map) > take.position;
         });
     };
     if (on.takes.empty() || std::ranges::any_of(takes, over_one)) {
@@ -5027,22 +5027,22 @@ void Project::keep_as_takes(TrackId track, Tick from, Tick to)
     constexpr Tick far = std::numeric_limits<Tick>::max() / 2;
     const auto no_id = [] { return ClipId{}; }; // each gets one as a take
     std::vector<TimelineClip> parts = on.timeline;
-    clear_span(parts, 0, from, tempo_map_, no_id);
-    clear_span(parts, to, far, tempo_map_, no_id);
+    clear_span(parts, 0, from, contents_.tempo_map, no_id);
+    clear_span(parts, to, far, contents_.tempo_map, no_id);
     std::erase_if(parts, [&](const TimelineClip& part) {
-        const Tick end = part.end(tempo_map_);
+        const Tick end = part.end(contents_.tempo_map);
         if (part.clip.midi() && part.clip.midi()->notes.empty()) {
             return true;
         }
         // What a clip that ends on a sample has over the edge is nothing to keep.
-        if (tempo_map_.seconds_at(static_cast<double>(end))
-                - tempo_map_.seconds_at(static_cast<double>(part.position))
+        if (contents_.tempo_map.seconds_at(static_cast<double>(end))
+                - contents_.tempo_map.seconds_at(static_cast<double>(part.position))
             < use_crossfade) {
             return true;
         }
         return std::ranges::any_of(on.takes, [&](const std::vector<TimelineClip>& row) {
             return std::ranges::any_of(row, [&](const TimelineClip& take) {
-                const std::vector<TickSpan> same = same_in(take, part, tempo_map_);
+                const std::vector<TickSpan> same = same_in(take, part, contents_.tempo_map);
                 return same.size() == 1 && same.front().from <= part.position + 1
                        && same.front().to >= end - 1;
             });
@@ -5058,13 +5058,13 @@ std::optional<ClipId> Project::use_take(ClipId take, Tick from, Tick to)
         throw std::out_of_range("Project: no such take");
     }
     const TimelineClip& whole = *place->take;
-    const Tick end = whole.end(tempo_map_);
+    const Tick end = whole.end(contents_.tempo_map);
     from = std::max(from, whole.position);
     to = std::min(to, end);
     if (from >= to) {
         return std::nullopt;
     }
-    std::optional<TimelineClip> part = with_edges(whole, from, to, tempo_map_);
+    std::optional<TimelineClip> part = with_edges(whole, from, to, contents_.tempo_map);
     if (!part) {
         return std::nullopt;
     }
@@ -5124,7 +5124,7 @@ std::size_t Project::remove_unused_takes(TrackId track)
     std::size_t gone = 0;
     for (std::vector<TimelineClip>& row : on.takes) {
         gone += std::erase_if(row, [&](const TimelineClip& take) {
-            return parts_in_use(on, take, tempo_map_).empty();
+            return parts_in_use(on, take, contents_.tempo_map).empty();
         });
     }
     std::erase_if(on.takes, [](const std::vector<TimelineClip>& row) { return row.empty(); });
@@ -5143,16 +5143,16 @@ void Project::crossfade_after(Track& track, std::size_t n)
     std::vector<TimelineClip>& timeline = track.timeline;
     timeline[n].crossfade.reset(); // that into what was there
     if (n + 1 >= timeline.size() || !timeline[n].clip.audio()
-        || !clips_touch(timeline[n], timeline[n + 1], tempo_map_)
-        || plays_on_into(timeline[n], timeline[n + 1], tempo_map_)) {
+        || !clips_touch(timeline[n], timeline[n + 1], contents_.tempo_map)
+        || plays_on_into(timeline[n], timeline[n + 1], contents_.tempo_map)) {
         return;
     }
-    const double cut = tempo_map_.seconds_at(static_cast<double>(timeline[n + 1].position));
+    const double cut = contents_.tempo_map.seconds_at(static_cast<double>(timeline[n + 1].position));
     const double length =
-        tempo_map_.tick_at(cut + use_crossfade) - tempo_map_.tick_at(cut);
+        contents_.tempo_map.tick_at(cut + use_crossfade) - contents_.tempo_map.tick_at(cut);
     timeline[n].crossfade =
         Crossfade{.length = std::max<Tick>(static_cast<Tick>(std::llround(length)), 2)};
-    if (crossfade_reach(timeline, n, tempo_map_) == 0) {
+    if (crossfade_reach(timeline, n, contents_.tempo_map) == 0) {
         timeline[n].crossfade.reset(); // one of them has no more sound
         return;
     }
@@ -5523,7 +5523,7 @@ std::size_t Project::quantize_transients(ClipId id, Tick step, double strength, 
 
 void Project::remove_groove(GrooveId id)
 {
-    std::erase_if(grooves_, [id](const Groove& each) { return each.id == id; });
+    std::erase_if(contents_.grooves, [id](const Groove& each) { return each.id == id; });
     const auto leave = [id](AnyClip& content) {
         const auto drop = [id](ClipBasics& clip) {
             if (clip.groove && clip.groove->groove == id) {
@@ -5607,7 +5607,7 @@ void Project::write_groove(ClipId id)
         const Tick end = clip.loop ? std::max(clip.region_end(), clip.loop_end())
                                    : clip.region_end();
         set_midi_notes(id, groove_notes(clip.notes, *its, *use, begins, clip.start, end,
-                                        groove_amount_)
+                                        contents_.groove_amount)
                                .notes);
     } else {
         const AudioClip& clip = clip_in(id);
@@ -5634,7 +5634,7 @@ void Project::write_groove(ClipId id)
         for (std::size_t n = 0; n < all.size(); ++n) {
             if (all[n].tick > start && all[n].tick < end) {
                 whole.push_back({.sample = all[n].frame,
-                                 .tick = std::llround(all[n].tick + groove_amount_ * moved[n])});
+                                 .tick = std::llround(all[n].tick + contents_.groove_amount * moved[n])});
             }
         }
         std::ranges::stable_sort(whole, {}, &Anchor::sample);
@@ -5894,7 +5894,7 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
     clip.id = ClipId{new_id()};
     clip.name = "MIDI clip";
     clip.length = time_signature().ticks_per_bar();
-    clip.scale = scale_;
+    clip.scale = contents_.scale;
     target.clip = std::move(clip);
     return *target.clip.midi();
 }
@@ -5932,7 +5932,7 @@ std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file, Mid
     for (std::size_t n = 0; n < parts.size(); ++n) {
         MidiClip& clip = clips.emplace_back();
         clip.id = ClipId{new_id()};
-        clip.scale = scale_;
+        clip.scale = contents_.scale;
         clip.name = !parts[n].name.empty() ? std::move(parts[n].name)
                     : parts.size() > 1     ? utf8(file.stem()) + " " + std::to_string(n + 1)
                                            : utf8(file.stem());
@@ -6387,8 +6387,8 @@ const typename Items::value_type* find_from(const Items& items, std::size_t hint
 
 std::uint64_t Project::new_id() noexcept
 {
-    const std::uint64_t id = std::max(next_id_, unmade_id_);
-    next_id_ = id + 1;
+    const std::uint64_t id = std::max(contents_.next_id, unmade_id_);
+    contents_.next_id = id + 1;
     unmade_id_ = id + 1;
     return id;
 }
@@ -6400,26 +6400,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     using SharedClips = std::vector<std::shared_ptr<const TimelineClip>>;
 
     ProjectSnapshot shot;
-    shot.scenes_ = scenes_;
-    shot.tempo_map_ = tempo_map_;
-    shot.loop_range_ = loop_range_;
-    shot.crossfader_ = crossfader_;
-    shot.grooves_ = grooves_;
-    shot.groove_amount_ = groove_amount_;
-    shot.tuning_ = tuning_;
-    shot.places_ = places_;
-    shot.launch_quantization_ = launch_quantization_;
-    shot.cv_limit_ = cv_limit_;
-    shot.scale_ = scale_;
-    shot.next_actions_ = next_actions_;
-    shot.main_ = main_;
-    shot.modulators_ = modulators_;
-    shot.amounts_ = amounts_;
-    shot.controller_mappings_ = controller_mappings_;
-    shot.pad_mappings_ = pad_mappings_;
-    shot.notes_cables_ = notes_cables_;
-    shot.lanes_ = lanes_;
-    shot.next_id_ = next_id_;
+    shot.contents_ = contents_;
 
     // Every empty Slot with its stop mark is the same one, the previous snapshot's if it has one.
     SharedSlot empty;
@@ -6530,44 +6511,13 @@ void Project::restore(const ProjectSnapshot& snapshot)
         tracks.push_back(std::move(track));
     }
     tracks_ = std::move(tracks);
-    scenes_ = snapshot.scenes_;
-    tempo_map_ = snapshot.tempo_map_;
-    loop_range_ = snapshot.loop_range_;
-    crossfader_ = snapshot.crossfader_;
-    grooves_ = snapshot.grooves_;
-    groove_amount_ = snapshot.groove_amount_;
-    tuning_ = snapshot.tuning_;
-    places_ = snapshot.places_;
-    launch_quantization_ = snapshot.launch_quantization_;
-    cv_limit_ = snapshot.cv_limit_;
-    scale_ = snapshot.scale_;
-    next_actions_ = snapshot.next_actions_;
-    main_ = snapshot.main_;
-    modulators_ = snapshot.modulators_;
-    amounts_ = snapshot.amounts_;
-    controller_mappings_ = snapshot.controller_mappings_;
-    pad_mappings_ = snapshot.pad_mappings_;
-    notes_cables_ = snapshot.notes_cables_;
-    lanes_ = snapshot.lanes_;
-    unmade_id_ = std::max(unmade_id_, next_id_);
-    next_id_ = snapshot.next_id_;
+    unmade_id_ = std::max(unmade_id_, contents_.next_id);
+    contents_ = snapshot.contents_;
 }
 
 bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
-    if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
-        || a.loop_range_ != b.loop_range_ || a.crossfader_ != b.crossfader_
-        || a.grooves_ != b.grooves_ || a.groove_amount_ != b.groove_amount_
-        || !(a.tuning_ == b.tuning_)
-        || a.places_ != b.places_
-        || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
-        || a.scale_ != b.scale_
-        || a.next_actions_ != b.next_actions_
-        || a.main_ != b.main_ || a.modulators_ != b.modulators_
-        || a.amounts_ != b.amounts_ || a.controller_mappings_ != b.controller_mappings_
-        || a.pad_mappings_ != b.pad_mappings_
-        || a.notes_cables_ != b.notes_cables_ || a.lanes_ != b.lanes_
-        || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
+    if (!(a.contents_ == b.contents_) || a.tracks_.size() != b.tracks_.size()) {
         return false;
     }
     for (std::size_t t = 0; t < a.tracks_.size(); ++t) {
@@ -6658,46 +6608,73 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
     return bytes;
 }
 
+// What they hold beside themselves, without the curves that `other` has too. The binding names every
+// field, so that it stops compiling when there is a new one: what it holds has to be counted.
+std::size_t bytes_of(const ProjectContents& contents, const ProjectContents& other) noexcept
+{
+    const auto& [scenes, main, modulators, amounts, controller_mappings, pad_mappings, notes_cables,
+                 lanes, tempo_map, loop_range, crossfader, grooves, groove_amount, tuning, places,
+                 launch_quantization, cv_limit, scale, next_actions, next_id] = contents;
+    const auto of_all = [](const auto&... all) {
+        return ((all.capacity() * sizeof(all.front())) + ...);
+    };
+    std::size_t bytes = of_all(scenes, modulators, amounts, controller_mappings, pad_mappings,
+                               notes_cables, lanes, grooves, places)
+                        + tempo_map.tempos().size() * sizeof(TempoChange)
+                        + tempo_map.signatures().size() * sizeof(SignatureChange)
+                        + bytes_of(main) - sizeof(Track); // in the contents themselves
+    for (const Scene& scene : scenes) {
+        bytes += bytes_of(scene.name);
+    }
+    for (const Groove& groove : grooves) {
+        bytes += bytes_of(groove.name) + groove.steps.capacity() * sizeof(Groove::Step);
+    }
+    for (const Place& place : places) {
+        bytes += bytes_of(place.name);
+    }
+    for (const AutomationLane& lane : lanes) {
+        if (std::ranges::find(other.lanes, lane.shared_points(), &AutomationLane::shared_points)
+            == other.lanes.end()) {
+            bytes += sizeof(AutomationPoints) + lane.points().capacity() * sizeof(AutomationPoint);
+        }
+    }
+    // Nothing beside themselves, but for a tuning, which is shared:
+    (void)loop_range;
+    (void)crossfader;
+    (void)groove_amount;
+    (void)tuning;
+    (void)launch_quantization;
+    (void)cv_limit;
+    (void)scale;
+    (void)next_actions;
+    (void)next_id;
+    return bytes;
+}
+
 } // namespace
 
 ProjectSnapshot ProjectSnapshot::with_tempo(Tempo tempo) const
 {
     ProjectSnapshot other = *this;
-    std::vector<TempoChange> changes = tempo_map_.tempos();
+    std::vector<TempoChange> changes = contents_.tempo_map.tempos();
     changes.front().tempo = tempo;
-    other.tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
+    other.contents_.tempo_map = TempoMap(std::move(changes), contents_.tempo_map.signatures());
     return other;
 }
 
 ProjectSnapshot ProjectSnapshot::with_time_signature(TimeSignature signature) const
 {
     ProjectSnapshot other = *this;
-    std::vector<SignatureChange> changes = tempo_map_.signatures();
+    std::vector<SignatureChange> changes = contents_.tempo_map.signatures();
     changes.front().signature = signature;
-    other.tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
+    other.contents_.tempo_map = TempoMap(contents_.tempo_map.tempos(), std::move(changes));
     return other;
 }
 
 std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
 {
-    std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
-                        + tracks_.capacity() * sizeof(tracks_.front())
-                        + modulators_.capacity() * sizeof(Modulator)
-                        + amounts_.capacity() * sizeof(ModulationAmount)
-                        + controller_mappings_.capacity() * sizeof(ControllerMapping)
-                        + pad_mappings_.capacity() * sizeof(PadMapping)
-                        + notes_cables_.capacity() * sizeof(NotesCable)
-                        + lanes_.capacity() * sizeof(AutomationLane) + bytes_of(main_)
-                        - sizeof(Track); // in the snapshot itself
-    for (const Scene& scene : scenes_) {
-        bytes += bytes_of(scene.name);
-    }
-    for (const AutomationLane& lane : lanes_) {
-        if (std::ranges::find(other.lanes_, lane.shared_points(), &AutomationLane::shared_points)
-            == other.lanes_.end()) {
-            bytes += sizeof(AutomationPoints) + lane.points().capacity() * sizeof(AutomationPoint);
-        }
-    }
+    std::size_t bytes = sizeof(ProjectSnapshot) + bytes_of(contents_, other.contents_)
+                        + tracks_.capacity() * sizeof(tracks_.front());
     const auto shares_part = [&other](const std::shared_ptr<const TrackPart>& part) {
         return std::ranges::find(other.tracks_, part) != other.tracks_.end();
     };
