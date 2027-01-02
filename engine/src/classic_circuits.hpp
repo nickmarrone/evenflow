@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The circuits of the Classic Filter (CLF-11 to CLF-15), both sides at once: trapezoidal
+// The circuits of the Classic Filter (CLF-11 to CLF-20), both sides at once: trapezoidal
 // integrators in a loop that is solved at once (V. Zavalishin, "The Art of VA Filter Design"),
 // with the saturating stages of A. Huovilainen, "Non-linear digital implementation of the Moog
 // ladder filter", DAFx 2004. What saturates is a gain that goes by the sample that is about to
@@ -140,6 +140,162 @@ private:
     Both second_{};
     Both band_{};
     Both before_{};
+};
+
+// The same with a harder corner: what is below the limit stays as it is for longer.
+[[nodiscard]] inline Both gain_left_hard(Both x) noexcept EVENFLOW_REALTIME
+{
+    const Both square = x * x;
+    const Both fourth = square * square;
+    return 1.0 / root(root(1.0 + fourth));
+}
+
+// Two poles whose parts are themselves far from ideal (CLF-18 to CLF-20).
+class RoughPoles {
+public:
+    enum class Kind {
+        howl, // CLF-18: the more current flows, the better its diodes conduct, and the faster it is
+        raw,  // CLF-19: its amplifiers can follow only so fast, and its resonance clips hard
+        grit, // CLF-20: each part rounds off one half of a wave earlier than the other
+    };
+
+    explicit RoughPoles(Kind kind) noexcept : kind_(kind) {}
+
+    // What to multiply `g` by, as with FourPoles::tuning().
+    [[nodiscard]] static Both tuning(Kind kind, Both feedback) noexcept EVENFLOW_REALTIME
+    {
+        return feedback.each([kind](double back) noexcept EVENFLOW_REALTIME {
+            const double over = std::fmax(back - 2.0, 0.0);
+            return kind == Kind::howl ? 1.0 / (1.0 + over * (2.668 - 4.19 * over))
+                                      : 1.0 + over * (0.1 + 0.2 * over);
+        });
+    }
+
+    // As TwoPoles::next().
+    [[nodiscard]] TwoPoles::Out next(Both in, Both g, double damping, Both feedback) noexcept
+        EVENFLOW_REALTIME
+    {
+        const Both band = 2.0 * band_ - band_before_;
+        const Both high = 2.0 * high_ - high_before_;
+        Both first = g;
+        Both second = g;
+        Both left = damping - feedback;
+        switch (kind_) {
+        case Kind::howl:
+            first = g * conducts(high);
+            second = g * conducts(band);
+            left = damping - feedback * gain_left(band / howls_at);
+            break;
+        case Kind::raw:
+            first = g * gain_left_hard(high / follows);
+            second = g * gain_left_hard(band / follows);
+            left = damping - feedback * gain_left_hard(band);
+            break;
+        case Kind::grit:
+            in = in * uneven(in); // the amplifier that adds up what comes in
+            first = g * uneven(high);
+            second = g * uneven(band);
+            break;
+        }
+        band_before_ = band_;
+        high_before_ = high_;
+        // band = first_ + first * high, low = second_ + second * band, high = in - left * band - low.
+        high_ = (in - second_ - (left + second) * first_) / (1.0 + first * (left + second));
+        band_ = first_ + first * high_;
+        const Both low = second_ + second * band_;
+        first_ = 2.0 * band_ - first_;
+        second_ = 2.0 * low - second_;
+        return {low, band_, high_};
+    }
+
+    void rest() noexcept EVENFLOW_REALTIME { *this = RoughPoles(kind_); }
+
+private:
+    static constexpr double howls_at = 0.7;
+    static constexpr double follows = 1.5;
+
+    // From 1 for a quiet sound up to 2 for a loud one: a frequency up to an octave higher.
+    [[nodiscard]] static Both conducts(Both across) noexcept EVENFLOW_REALTIME
+    {
+        const Both square = 4.0 * across * across;
+        return 1.0 + square / (1.0 + square);
+    }
+    [[nodiscard]] static Both uneven(Both x) noexcept EVENFLOW_REALTIME
+    {
+        // Steeper for what is above 0 than below it, and without a corner where they meet.
+        const Both size = root(x * x + 0.01);
+        return gain_left(x * (0.75 + 0.4 * x / size));
+    }
+
+    Kind kind_;
+    Both first_{};
+    Both second_{};
+    Both band_{};
+    Both band_before_{};
+    Both high_{};
+    Both high_before_{};
+};
+
+// Four poles of diodes that load each other, the last with half the capacitor (CLF-17). The
+// current between two of them goes by the difference, and saturates.
+class DiodePoles {
+public:
+    // It sings from 17 on.
+    static constexpr double most_feedback = 16.0;
+    // What to multiply `g` by for the peak to be at the frequency with the most feedback. By
+    // themselves the poles have it lower, at 0.69 of it.
+    static constexpr double peak_at_frequency = 1.4453;
+
+    // As FourPoles::next().
+    [[nodiscard]] Both next(Both in, double g, double feedback, double compensation) noexcept
+        EVENFLOW_REALTIME
+    {
+        std::array<Both, 5> guess{2.0 * entry_ - entry_before_};
+        for (std::size_t n = 0; n < 4; ++n) {
+            guess[n + 1] = 2.0 * out_[n] - before_[n];
+        }
+        // What goes from each to the next, of the difference.
+        std::array<Both, 4> flows{};
+        for (std::size_t n = 0; n < 4; ++n) {
+            flows[n] = 0.5 * g * gain_left(0.5 * (guess[n] - guess[n + 1]));
+        }
+        // From the last back to the first, each is `share` times the one before it, and `rest`.
+        std::array<Both, 4> shares{};
+        std::array<Both, 4> rests{};
+        const Both last = 1.0 / (1.0 + 2.0 * flows[3]);
+        shares[3] = 2.0 * flows[3] * last;
+        rests[3] = state_[3] * last;
+        for (std::size_t n = 3; n-- > 0;) {
+            const Both part = 1.0 / (1.0 + flows[n] + flows[n + 1] * (1.0 - shares[n + 1]));
+            shares[n] = flows[n] * part;
+            rests[n] = (state_[n] + flows[n + 1] * rests[n + 1]) * part;
+        }
+        Both slope(1.0);
+        Both rest(0.0);
+        for (std::size_t n = 0; n < 4; ++n) {
+            rest = shares[n] * rest + rests[n];
+            slope = shares[n] * slope;
+        }
+        entry_before_ = entry_;
+        entry_ = ((1.0 + compensation * feedback) * in - feedback * rest) / (1.0 + feedback * slope);
+        before_ = out_;
+        Both earlier = entry_;
+        for (std::size_t n = 0; n < 4; ++n) {
+            out_[n] = shares[n] * earlier + rests[n];
+            state_[n] = 2.0 * out_[n] - state_[n];
+            earlier = out_[n];
+        }
+        return out_[3];
+    }
+
+    void rest() noexcept EVENFLOW_REALTIME { *this = {}; }
+
+private:
+    std::array<Both, 4> state_{};
+    std::array<Both, 4> out_{};
+    std::array<Both, 4> before_{};
+    Both entry_{};
+    Both entry_before_{};
 };
 
 // A light-dependent resistor and its lamp (CLF-16): how open it is, from 0 to 1. It opens in

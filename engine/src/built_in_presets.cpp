@@ -298,11 +298,34 @@ constexpr std::array half_open_gate{
     Value{ClassicFilterSetting::character, ClassicFilterCharacter::low_pass_gate},
     Value{ClassicFilterSetting::open, 45.0},
 };
+constexpr std::array squelch{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::diode_ladder},
+    Value{ClassicFilterSetting::frequency, 1500.0},
+    Value{ClassicFilterSetting::resonance, 85.0},
+    Value{ClassicFilterSetting::drive, 9.0},
+    Value{ClassicFilterSetting::bass_compensation, 30.0},
+};
+constexpr std::array crushed_band{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::raw},
+    Value{ClassicFilterSetting::raw_type, FilterPass::band},
+    Value{ClassicFilterSetting::frequency, 900.0},
+    Value{ClassicFilterSetting::resonance, 70.0},
+    Value{ClassicFilterSetting::drive, 24.0},
+};
+constexpr std::array dirty_low{
+    Value{ClassicFilterSetting::character, ClassicFilterCharacter::grit},
+    Value{ClassicFilterSetting::frequency, 1200.0},
+    Value{ClassicFilterSetting::resonance, 60.0},
+    Value{ClassicFilterSetting::drive, 6.0},
+};
 constexpr std::array classic_filter_presets{
     BuiltInPreset{"Round Bass", round_bass},
     BuiltInPreset{"Screaming", screaming},
     BuiltInPreset{"Open Notch", open_notch},
     BuiltInPreset{"Half Open Gate", half_open_gate},
+    BuiltInPreset{"Squelch", squelch},
+    BuiltInPreset{"Crushed Band", crushed_band},
+    BuiltInPreset{"Dirty Low", dirty_low},
 };
 
 // ---- Distortion ---------------------------------------------------------------

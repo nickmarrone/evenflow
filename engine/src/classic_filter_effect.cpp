@@ -24,6 +24,18 @@ constexpr double most_sweep_q = 15.0; // CLF-13
 // As loud as Sweep, with pink noise and the frequency at 1 kHz (CLF-6).
 constexpr double ladder_gain = 1.1427;
 constexpr double twin_gain = 1.1291;
+// Its corner is so soft that it is much quieter, the lower its peak the more.
+constexpr double diodes_gain = 1.708;
+constexpr double diodes_original_gain = 1.98;
+constexpr double rough_gain = 1.055;
+constexpr double grit_gain = 0.891;
+
+// Grit's Q goes from 1 to this, and by how far apart its amplifier's own pole is (L. Koeper and
+// others, "A virtual analog model of the EDP Wasp VCF", DAFx 2022, equations 25 to 32).
+constexpr double most_grit_q = 57.0;
+constexpr double grit_pole_seconds = 2.7e-6;
+constexpr double offset_hz = 5.0; // below which Grit lets nothing through: it is uneven
+constexpr double two_poles_damping = 2.0;
 
 constexpr double gate_most_hz = 20000.0; // the Low Pass Gate's, when it is open
 
@@ -41,7 +53,8 @@ double share_of(double percent) noexcept EVENFLOW_REALTIME
 
 ClassicFilterShape::ClassicFilterShape(double sample_rate, std::size_t times)
     : rate_(sample_rate * static_cast<double>(times)),
-      fade_(static_cast<std::size_t>(std::lround(rate_ * fade_seconds))), light_(rate_)
+      fade_(static_cast<std::size_t>(std::lround(rate_ * fade_seconds))), light_(rate_),
+      offset_g_(std::tan(std::numbers::pi * offset_hz / rate_))
 {
 }
 
@@ -94,6 +107,20 @@ void ClassicFilterShape::begin(BuiltInEffect::Settings settings, std::size_t n) 
     damping_ = sweep_damping_.of(resonance_, [](double percent) noexcept EVENFLOW_REALTIME {
         return std::pow(flat_q / most_sweep_q, share_of(percent)) / flat_q;
     });
+    const double grit_back =
+        grit_resonance_.of(resonance_, [](double percent) noexcept EVENFLOW_REALTIME {
+            const double less = 1.0 - share_of(percent);
+            return 1350.0 * less / ((50.0 * (1.0 - less) + 1.0) * less * 50.0 + 1377.0);
+        });
+    grit_damping_ = std::max(1.0 / most_grit_q, grit_back + 2.0 * std::numbers::pi
+                                                                * grit_pole_seconds
+                                                                * value(S::frequency));
+    const auto pass = static_cast<std::size_t>(
+        std::clamp(std::round(value(now_ == Character::raw ? S::raw_type : S::type)), 0.0,
+                   static_cast<double>(FilterPass::count - 1)));
+    diode_peak_.set_target(value(S::peak) < 0.5 ? 1.0 : 0.0, fade_);
+    pass_band_.set_target(pass == FilterPass::band ? 1.0 : 0.0, fade_);
+    pass_high_.set_target(pass == FilterPass::high ? 1.0 : 0.0, fade_);
     const double shape = std::clamp(value(S::shape) * 0.01, -1.0, 1.0);
     low_share_ = 1.0 - std::max(shape, 0.0);
     high_share_ = 1.0 + std::min(shape, 0.0);
@@ -117,7 +144,28 @@ Both ClassicFilterShape::through(std::size_t character, Both in) noexcept EVENFL
         return ladder_gain
                * circuit.next(in, g_ * FourPoles::tuning(kind, back), back, compensation);
     };
+    const auto passed = [this](const TwoPoles::Out& out, double band) noexcept EVENFLOW_REALTIME {
+        return out.low + band_share_ * (band * out.band - out.low)
+               + high_pass_share_ * (out.high - out.low);
+    };
+    const auto rough = [&](RoughPoles& circuit, RoughPoles::Kind kind) noexcept EVENFLOW_REALTIME {
+        const Both back = feedback(resonance_, two_poles_damping);
+        return passed(circuit.next(in, g_ * RoughPoles::tuning(kind, back), two_poles_damping, back),
+                      two_poles_damping);
+    };
     switch (character) {
+    case Character::diode_ladder: {
+        const double moved = diode_peak_.next();
+        return std::lerp(diodes_original_gain, diodes_gain, moved)
+               * diodes_.next(in, std::lerp(1.0, DiodePoles::peak_at_frequency, moved) * g_, share_of(resonance_) * DiodePoles::most_feedback,
+                              compensation_);
+    }
+    case Character::howl: return rough_gain * rough(howl_, RoughPoles::Kind::howl);
+    case Character::raw: return rough_gain * rough(raw_, RoughPoles::Kind::raw);
+    case Character::grit: {
+        const Both out = passed(grit_.next(in, g_, grit_damping_, 0.0), 1.0);
+        return grit_gain * (out - grit_offset_.next(out, offset_g_));
+    }
     case Character::ladder:
         return four_poles(ladder_, FourPoles::Kind::ladder, compensation_);
     case Character::smooth_ladder: return four_poles(smooth_, FourPoles::Kind::smooth, 1.0);
@@ -158,6 +206,8 @@ Both ClassicFilterShape::next(Both in) noexcept EVENFLOW_REALTIME
     const double stays = 1.0 - 1.0 / (heard_seconds * rate_);
     heard_ = {std::max(std::abs(in[0]), heard_[0] * stays),
               std::max(std::abs(in[1]), heard_[1] * stays)};
+    band_share_ = pass_band_.next();
+    high_pass_share_ = pass_high_.next();
     const Both driven = drive_ * in;
     Both out = through(now_, driven);
     if (fade_left_ != 0) {
@@ -178,6 +228,13 @@ void ClassicFilterShape::rest(std::size_t character) noexcept EVENFLOW_REALTIME
         twin_low_.rest();
         break;
     case Character::sweep: sweep_.rest(); break;
+    case Character::diode_ladder: diodes_.rest(); break;
+    case Character::howl: howl_.rest(); break;
+    case Character::raw: raw_.rest(); break;
+    case Character::grit:
+        grit_.rest();
+        grit_offset_.rest();
+        break;
     default:
         gate_first_.rest();
         gate_second_.rest();
@@ -193,7 +250,7 @@ void ClassicFilterShape::rest() noexcept EVENFLOW_REALTIME
     fade_left_ = 0;
     started_ = false;
     heard_ = {};
-    band_ = gate_level_ = gate_filter_ = gate_steeper_ = {};
+    band_ = diode_peak_ = pass_band_ = pass_high_ = gate_level_ = gate_filter_ = gate_steeper_ = {};
 }
 
 } // namespace evenflow::engine

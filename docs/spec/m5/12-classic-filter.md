@@ -29,7 +29,7 @@ Slopes are in dB per octave.
 | *Smooth Ladder* | low, 24 | yes | no: the original made up for it | Frequency, Resonance, Drive |
 | *Four Stage* | low, 24 | yes | yes, by 14 dB at 90 % | Frequency, Resonance, Drive, Bass Compensation |
 | *Low Pass Gate* | low, 6 or 12, and level | no | no | Open, Decay, Mode, Drive |
-| *Diode Ladder* | low, 24, with a soft corner | no | yes, more than *Ladder* | Frequency, Resonance, Drive, Bass Compensation |
+| *Diode Ladder* | low, 24, with a soft corner | no | yes, more than *Ladder* | Frequency, Resonance, Peak, Drive, Bass Compensation |
 | *Howl* | low, band or high, 12 | yes | no | Type, Frequency, Resonance, Drive |
 | *Raw* | low, 12, or band, 6 | yes | no | Type, Frequency, Resonance, Drive |
 | *Grit* | low, band or high, 12 | no | no | Type, Frequency, Resonance, Drive |
@@ -40,7 +40,7 @@ Slopes are in dB per octave.
 - **CLF-14** *Smooth Ladder*: as *Ladder*, with the gain made up inside the loop and stages that saturate later. It is the cleanest of those with 24 dB.
 - **CLF-15** *Four Stage*: four stages of transconductance amplifiers, each of which saturates by itself at its own input. A loud sound lowers the frequency a little, as its stages can follow it only so fast.
 - **CLF-16** *Low Pass Gate*: *Open*, 0–100 %, default 100 %, moves a light-dependent resistor. At 0 % nothing is heard. *Mode*: *Both* (default), where level and highs go together; *Low Pass*; or *Level*. It opens in about 10 ms. *Decay*, 20 ms to 5 s, default 250 ms, is how long it takes to close by 90 %: fast at first and slower the further it is closed. So a gate of 10 ms mapped to *Open* gives a plucked sound *(proposed)*.
-- **CLF-17** *Diode Ladder*: four poles that are not apart but load each other, the lowest with half the capacitor. Its corner is soft, so it is often taken for 18 dB. Its resonance squelches and does not sing at 100 %. The peak lies below *Frequency*, where the original has it.
+- **CLF-17** *Diode Ladder*: four poles that are not apart but load each other, the lowest with half the capacitor. Its corner is soft, so it is often taken for 18 dB. Its resonance squelches and does not sing at 100 %. *Peak* says what *Frequency* means: with *At Frequency* (default) the peak lies there at 100 % resonance, as with the other characters; with *Original* it comes up to 0.7 of it. With less resonance it lies lower in both. (Settled by the user on 2027-01-02.)
 - **CLF-18** *Howl*: two poles with diodes as the controlled resistors, which are in the path of the sound: how loud it is moves the frequency. Its resonance is wild, and locks on to what plays.
 - **CLF-19** *Raw*: two amplifiers that are too slow for the job take the place of the capacitors. How fast they can move is a limit of its own, so loud highs turn into triangles, and the resonance clips hard at full level.
 - **CLF-20** *Grit*: a state-variable filter with logic chips as amplifiers. It distorts unevenly and gradually, long before it clips, at any drive.

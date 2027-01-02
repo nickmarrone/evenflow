@@ -77,9 +77,14 @@ Filters after well-known analogue circuits. Where the [filter](#filter) is clean
 | **Smooth Ladder** | A clean ladder that keeps its bass | The ARP 2600 |
 | **Four Stage** | A low pass that is smooth and a little nasal, and loses bass as the **Resonance** rises | Filters with transconductance amplifiers, as in Roland's synthesizers |
 | **Low Pass Gate** | Closes the highs and the level together, and dies away as wood does | The Buchla 292 |
+| **Diode Ladder** | A low pass with a soft corner that squelches, and loses more bass than *Ladder*. Its peak moves up as the **Resonance** rises | The Roland TB-303 |
+| **Howl** | Low, band or high pass whose resonance is wild; loud sounds open it further | The Steiner-Parker Synthacon |
+| **Raw** | Low or band pass that cannot follow loud highs, with a resonance that clips hard | The Formanta Polivoks |
+| **Grit** | Low, band or high pass that is always a little dirty | The EDP Wasp |
 
-- **Resonance** makes *Ladder*, *Twin*, *Smooth Ladder* and *Four Stage* whistle by themselves from 90 %, in tune with the **Frequency**, for as long as something plays into them.
-- **Bass Compensation** brings back the bass that *Ladder* and *Four Stage* lose. The originals had no such control.
+- **Resonance** makes *Ladder*, *Twin*, *Smooth Ladder*, *Four Stage*, *Howl* and *Raw* whistle by themselves from 90 %, in tune with the **Frequency**, for as long as something plays into them.
+- **Peak** says where the resonance of *Diode Ladder* comes to lie: **At Frequency**, in tune like the others, or as in the **Original**, where it stays lower and the sound is darker.
+- **Bass Compensation** brings back the bass that *Ladder*, *Four Stage* and *Diode Ladder* lose. The originals had no such control.
 - **Drive** pushes the sound into the circuit, and is taken off again after it.
 - The *Low Pass Gate* is played by mapping something to **Open**, such as a gate, an envelope or a [CV module](cv-modules.md): set **Open** to 0 and a short gate gives a plucked sound. **Decay** is how long it takes to close, fast at first and then ever slower. With **Mode** it takes only the highs, or only the level.
 - **Quality** says how clean the highs stay, as in the [saturator](#saturator).

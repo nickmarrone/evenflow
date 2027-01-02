@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The Classic Filter (CLF-1 to CLF-16): a filter after one of some well-known circuits, and over
+// The Classic Filter (CLF-1 to CLF-20): a filter after one of some well-known circuits, and over
 // to another without a click.
 
 #include "classic_circuits.hpp"
@@ -45,6 +45,11 @@ private:
     Light light_;
     OnePole gate_first_{};
     OnePole gate_second_{};
+    DiodePoles diodes_{};
+    RoughPoles howl_{RoughPoles::Kind::howl};
+    RoughPoles raw_{RoughPoles::Kind::raw};
+    RoughPoles grit_{RoughPoles::Kind::grit};
+    OnePole grit_offset_{};
 
     std::size_t now_ = 0;
     std::size_t former_ = 0;
@@ -57,6 +62,8 @@ private:
     double resonance_ = 0.0;
     double low_cut_resonance_ = 0.0;
     double damping_ = 1.0; // of Sweep
+    double grit_damping_ = 1.0;
+    double offset_g_;
     double low_share_ = 1.0;
     double high_share_ = 0.0;
     double open_ = 1.0;
@@ -64,6 +71,11 @@ private:
     double drive_ = 1.0;
     double compensation_ = 0.0;
     GainRamp band_{};
+    GainRamp pass_band_{}; // how much of the band and the high pass Howl, Raw and Grit give
+    GainRamp pass_high_{};
+    GainRamp diode_peak_{}; // how much of the way the peak of Diode Ladder is moved up
+    double band_share_ = 0.0;
+    double high_pass_share_ = 0.0;
     GainRamp gate_level_{};   // how much of the Low Pass Gate's level, and of its filters
     GainRamp gate_filter_{};
     GainRamp gate_steeper_{}; // the second of them
@@ -71,6 +83,7 @@ private:
     Remembered low_cut_tangent_{};
     Remembered drive_gain_{};
     Remembered sweep_damping_{};
+    Remembered grit_resonance_{};
 };
 
 using ClassicFilterEffect = OversampledEffect<ClassicFilterShape>;

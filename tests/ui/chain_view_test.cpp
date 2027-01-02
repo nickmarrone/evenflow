@@ -803,7 +803,20 @@ TEST_CASE("The Classic Filter is set from its card, which goes by its character"
     app.set(of("slider:Mix"), "80");
     app.wait_gone(of("slider:Frequency"));
 
+    app.choose(of("choice:Character"), "Raw");
+    app.choose(of("choice:Type"), "Band Pass");
+    app.choose(of("choice:Character"), "Howl"); // whose type is another, as it has one more
+    app.wait_value(of("choice:Type"), "Low Pass");
+    app.choose(of("choice:Type"), "High Pass");
+    app.wait_value(of("slider:Frequency"), "800 Hz");
+
+    app.choose(of("choice:Character"), "Diode Ladder");
+    app.wait_value(of("choice:Peak"), "At Frequency");
+    app.choose(of("choice:Peak"), "Original");
+
     app.choose(of("choice:Character"), "Ladder");
+    app.wait_gone(of("choice:Peak"));
+    app.wait_gone(of("choice:Type"));
     app.wait_value(of("slider:Bass Compensation"), "50%");
 }
 
