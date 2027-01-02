@@ -1212,6 +1212,11 @@ public:
     {
         return destinations_.modulated_setting(destination);
     }
+    // Any thread: both for each Destination there is.
+    [[nodiscard]] std::vector<DestinationReading> destination_readings() const
+    {
+        return destinations_.readings();
+    }
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) const noexcept
     {
         return destinations_.output_of(modulator);

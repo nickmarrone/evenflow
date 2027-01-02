@@ -2603,37 +2603,44 @@ DestinationValues::modulated(const ModulationDestination& destination) const noe
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
 }
 
+std::optional<double> DestinationValues::setting(const Destination& destination,
+                                                 double value) noexcept
+{
+    if (std::isnan(value)) {
+        return std::nullopt;
+    }
+    return destination.range.curve == DestinationRange::Curve::volume ? gain_to_db(value) : value;
+}
+
 std::optional<double>
 DestinationValues::modulated_setting(const ModulationDestination& destination) const noexcept
 {
     const std::size_t place = find_from(destinations_, destination, 0);
-    if (place == destinations_.size()) {
-        return std::nullopt;
-    }
-    const double value = destinations_[place].shown.read();
-    if (std::isnan(value)) {
-        return std::nullopt;
-    }
-    return destinations_[place].range.curve == DestinationRange::Curve::volume
-               ? gain_to_db(value)
-               : value;
+    return place < destinations_.size()
+               ? setting(destinations_[place], destinations_[place].shown.read())
+               : std::nullopt;
 }
 
 std::optional<double>
 DestinationValues::base_setting(const ModulationDestination& destination) const noexcept
 {
     const std::size_t place = find_from(destinations_, destination, 0);
-    if (place == destinations_.size()) {
-        return std::nullopt;
-    }
-    const double value = destinations_[place].base_shown.read();
-    if (std::isnan(value)) {
-        return std::nullopt;
-    }
-    return destinations_[place].range.curve == DestinationRange::Curve::volume ? gain_to_db(value)
-                                                                               : value;
+    return place < destinations_.size()
+               ? setting(destinations_[place], destinations_[place].base_shown.read())
+               : std::nullopt;
 }
 
+std::vector<DestinationReading> DestinationValues::readings() const
+{
+    std::vector<DestinationReading> all;
+    all.reserve(destinations_.size());
+    for (const Destination& each : destinations_) {
+        all.push_back({.destination = each.id,
+                       .modulated = setting(each, each.shown.read()),
+                       .base = setting(each, each.base_shown.read())});
+    }
+    return all;
+}
 
 std::optional<double> DestinationValues::output_of(ModulatorId modulator) const noexcept
 {

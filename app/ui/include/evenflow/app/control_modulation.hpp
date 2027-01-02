@@ -6,8 +6,11 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace evenflow::app {
@@ -81,10 +84,46 @@ struct ControlModulation {
 [[nodiscard]] look::Source source_kind(const engine::Project& project,
                                        const engine::ModulationSource& source);
 
+// What of a Project drives one control: its mappings, as they were made, its Lane, and
+// whether a clip automates it. And where the Engine has it now.
+struct DrivenBy {
+    std::vector<const engine::ModulationAmount*> amounts;
+    const engine::AutomationLane* lane = nullptr;
+    bool clip = false;
+    std::optional<double> modulated = std::nullopt;
+    std::optional<double> base = std::nullopt;
+
+    [[nodiscard]] bool any() const noexcept { return !amounts.empty() || lane != nullptr || clip; }
+};
+
+// The same for the controls of all strips of the Mixer: a volume, pan, mute or Send of any
+// track. It is found in one pass through the Project, where a search for each control would
+// take a time that grows with the square of the tracks. For one refresh: it points into the
+// Project, which must not change meanwhile.
+class StripsDrivenBy {
+public:
+    StripsDrivenBy(const engine::Project& project, engine::Engine& engine);
+
+    // `destination` has to be one of those.
+    [[nodiscard]] const DrivenBy& of(const engine::ModulationDestination& destination) const;
+
+private:
+    // Which control, the track, and the Return of a Send.
+    using Key = std::tuple<std::size_t, engine::TrackId, engine::TrackId>;
+    [[nodiscard]] static std::optional<Key> key(const engine::ModulationDestination& destination);
+
+    std::map<Key, DrivenBy> driven_;
+};
+
 // What modulation does to it in `project` now, which `engine` plays.
 [[nodiscard]] ControlModulation control_modulation(const engine::Project& project,
                                                    engine::Engine& engine,
                                                    const engine::ModulationDestination& destination);
+// The same of a control that is in the Project, where what drives it is known.
+[[nodiscard]] ControlModulation control_modulation(const engine::Project& project,
+                                                   engine::Engine& engine,
+                                                   const engine::ModulationDestination& destination,
+                                                   const DrivenBy& by);
 
 // What every control does first when it is changed: where a Range mapping sets it, this puts
 // it at `value`, in its own units, and the mapping waits until it is released (MOD-24).

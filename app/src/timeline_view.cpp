@@ -437,6 +437,7 @@ public:
         const bool mapping = owner_.modulation_.mapping();
         const auto outputs = owner_.cv_outputs_();
         bool tagged = false;
+        const std::vector<MixerModel::StripView> strips = owner_.mixer_.strips();
         for (std::size_t n = 0; n < all_.size() && n < owner_.rows_.size(); ++n) {
             Head& head = *all_[n];
             const auto at = owner_.mixer_.track_position(head.track);
@@ -460,7 +461,7 @@ public:
                 place_lanes_button(n);
                 repaint(bounds_of(n));
             }
-            tagged |= head.level.show(owner_.mixer_.strip(*at), owner_.mixer_.track_meter(*at),
+            tagged |= head.level.show(strips.at(*at), owner_.mixer_.track_meter(*at),
                                       owner_.inputs_.view(head.track), mapping);
             auto volts = owner_.model_.voltages(*at, outputs);
             if (volts != head.volts) {

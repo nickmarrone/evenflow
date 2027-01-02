@@ -4,6 +4,7 @@
 // Modulation in the document (ADR 0010): Modulators, and the Amounts that
 // connect a Modulation Source to a Destination.
 
+#include <optional>
 #include <evenflow/engine/modulator.hpp>
 
 #include <cstddef>
@@ -320,6 +321,13 @@ struct ModulationLateness {
     bool block = false;
 
     friend bool operator==(const ModulationLateness&, const ModulationLateness&) = default;
+};
+
+// Where a Destination is now, as Engine::modulated() and Engine::driven_base() say it.
+struct DestinationReading {
+    ModulationDestination destination;
+    std::optional<double> modulated;
+    std::optional<double> base;
 };
 
 // What kinds of Amount reach a Destination (MOD-6).
