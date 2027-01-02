@@ -37,6 +37,9 @@ public:
     // it is synced, the cycle, the rate and the phase of the right side.
     [[nodiscard]] static At read(std::span<const DestinationBlock> settings, std::size_t first,
                                  std::size_t n) noexcept EVENFLOW_REALTIME;
+    // Whether they are the same in every frame of the block.
+    [[nodiscard]] static bool steady(std::span<const DestinationBlock> settings,
+                                     std::size_t first) noexcept EVENFLOW_REALTIME;
 
     // The most places in its cycle that it is read at.
     static constexpr std::size_t most_places = 8;
@@ -69,7 +72,9 @@ private:
         Config config{};
         double phase = 0.0;
         std::int64_t cycle = 0;
+        double step = 0.0; // in a frame, of one that is synced
     };
+    static void pace(Voice& voice, const ModulationTime& time) noexcept EVENFLOW_REALTIME;
 
     void stay(const Config& config) noexcept EVENFLOW_REALTIME;
     // It has put out nothing yet, or only where nothing sounded.
@@ -86,8 +91,9 @@ private:
     [[nodiscard]] static Tick cycle_ticks(const Config& config, Tick ticks_per_bar) noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] static bool counts_bars(const Config& config) noexcept EVENFLOW_REALTIME;
-    [[nodiscard]] double value(const Voice& voice, double phase_offset) const noexcept
-        EVENFLOW_REALTIME;
+    // At each of `offsets`, and as many `out`.
+    void values(const Voice& voice, std::span<const double> offsets,
+                std::span<double> out) const noexcept EVENFLOW_REALTIME;
 
     std::uint64_t seed_;
     std::size_t fade_frames_;
