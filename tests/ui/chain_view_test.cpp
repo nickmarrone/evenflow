@@ -2009,6 +2009,43 @@ TEST_CASE("Presets are saved, loaded, added and made the default from a card",
     });
 }
 
+TEST_CASE("A preset of one's own is renamed and taken away from a card's menu", "[ui][DEV-10]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Utility"});
+    const Path presets{"Chain", "component:Effect 1", "Presets"};
+    const auto all = app.settings() / "Presets" / "utility";
+    app.click(presets);
+    app.pick({"Save..."});
+    app.wait_for({"dialog:Save Preset", "Preset name"});
+    app.enter({"dialog:Save Preset", "Preset name"}, "Quiet");
+    app.wait_until("it is saved", [&] { return std::filesystem::exists(all / "Quiet"); });
+    app.wait_gone({"dialog:Save Preset"});
+
+    app.click(presets);
+    app.pick({"Your Presets", "Quiet", "Rename..."});
+    app.click({"dialog:Rename Preset", "button:Cancel"});
+    app.wait_gone({"dialog:Rename Preset"});
+    app.click(presets);
+    app.pick({"Your Presets", "Quiet", "Rename..."});
+    app.wait_for({"dialog:Rename Preset", "Preset name"});
+    app.enter({"dialog:Rename Preset", "Preset name"}, "Soft");
+    app.wait_until("it is renamed", [&] {
+        return std::filesystem::exists(all / "Soft") && !std::filesystem::exists(all / "Quiet");
+    });
+    app.wait_gone({"dialog:Rename Preset"});
+    app.click(presets);
+    app.pick({"Your Presets", "Soft", "Move to Trash"});
+    // Or it is said that the system has no trash for the test's folder.
+    app.wait_until("it is gone, or why not is said", [&] {
+        return !std::filesystem::exists(all / "Soft")
+               || app.look().text().find("could not be moved to the trash") != std::string::npos;
+    });
+}
+
 TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another",
           "[ui][DEV-3][UI-20]")
 {

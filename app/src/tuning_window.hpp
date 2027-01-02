@@ -36,6 +36,7 @@ private:
     TuningModel& model_;
     juce::Label reference_caption_{{}, "Reference"};
     TypingLabel reference_;
+    juce::TextButton own_{"Your tunings..."};
     juce::Viewport scroller_;
     juce::Component list_;
     std::vector<std::unique_ptr<Row>> rows_;

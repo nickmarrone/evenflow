@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/own_files.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/tuning.hpp>
 
@@ -56,6 +57,10 @@ public:
     std::string choose_project(engine::TrackId track);
     // A scale file, or a mapping for the scale that is there.
     std::string load(Of of, const std::filesystem::path& file);
+    // Another name for one of the user's tunings, and taking one away, each with its mapping
+    // (DEV-10). A Project that uses it has its own copy and stays as it is.
+    std::string rename(const std::string& from, const std::string& to);
+    std::string remove(const std::string& name, const Trash& trash);
     // Of all there are in the Project, held to its range.
     std::string set_reference(double hz);
     std::string set_bend_range(engine::TrackId track, std::optional<double> semitones);
@@ -68,6 +73,7 @@ private:
     [[nodiscard]] const engine::ChosenTuning& tuning_of(Of of) const;
     // With the Project's reference. Throws what ChosenTuning's constructor does.
     [[nodiscard]] engine::ChosenTuning read(const std::string& name) const;
+    [[nodiscard]] std::filesystem::path file_of(const std::string& name, const char* ending) const;
 
     ProjectSession& session_;
     engine::Engine& engine_;

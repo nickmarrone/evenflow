@@ -540,6 +540,9 @@ public:
     // The same for several, in one step.
     using VoiceTable = std::pair<std::size_t, std::optional<std::string>>;
     std::string set_pitch_tables(const Target& target, const std::vector<VoiceTable>& tables);
+    // The voices of the Project that use this table of the output name it as it is called now.
+    std::string follow_pitch_table(const std::string& output, const std::string& from,
+                                   const std::string& to);
     // The device itself as the Project has it, for the tuner (TUN-1); none once it is gone.
     [[nodiscard]] std::optional<engine::PitchGateDevice> pitch_gate(const Target& target) const;
     // Gives the device this many voices, 1 to 16 (CV-10). Voices added send

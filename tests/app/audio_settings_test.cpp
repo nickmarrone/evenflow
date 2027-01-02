@@ -800,6 +800,32 @@ TEST_CASE("Pitch tables are kept by device, output and name", "[app][TUN-10][PRJ
                                                         + "pitch_table\td\tA\tOsc\t0\t0\t1\n"));
 }
 
+TEST_CASE("A pitch table is renamed and taken away, on its own output and device",
+          "[app][DEV-10][TUN-10]")
+{
+    AudioSettings settings = customised();
+    const evenflow::engine::PitchTable left{.name = "Left", .points = {{0.0, 0.0}, {1.0, 0.1}}};
+    const evenflow::engine::PitchTable right{.name = "Right", .points = {{0.0, 0.0}, {1.0, 0.2}}};
+    REQUIRE(settings.set_pitch_table("A", left));
+    REQUIRE(settings.set_pitch_table("A", right));
+    REQUIRE(settings.set_pitch_table("B", left));
+    evenflow::engine::PitchTable renamed = left;
+    renamed.name = "Osc 1";
+
+    REQUIRE(settings.rename_pitch_table("A", "Left", "Osc 1").empty());
+    CHECK(settings.pitch_tables_of("A") == std::vector{renamed, right});
+    CHECK(settings.pitch_tables_of("B") == std::vector{left});
+    CHECK_FALSE(settings.rename_pitch_table("A", "Osc 1", "Right").empty());
+    CHECK_FALSE(settings.rename_pitch_table("A", "Osc 1", "").empty());
+    CHECK_FALSE(settings.rename_pitch_table("A", "Left", "Again").empty());
+    CHECK(settings.rename_pitch_table("A", "Osc 1", "Osc 1").empty());
+
+    REQUIRE(settings.remove_pitch_table("A", "Osc 1").empty());
+    CHECK(settings.pitch_tables_of("A") == std::vector{right});
+    CHECK_FALSE(settings.remove_pitch_table("A", "Left").empty());
+    CHECK(settings.pitch_tables_of("B") == std::vector{left});
+}
+
 TEST_CASE("A calibration needs a positive gain and is given once", "[app][CV-3]")
 {
     AudioSettings settings;

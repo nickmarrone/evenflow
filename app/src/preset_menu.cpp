@@ -3,6 +3,7 @@
 #include "preset_menu.hpp"
 
 #include "name_dialog.hpp"
+#include "own_files_menu.hpp"
 #include "track_text.hpp"
 
 #include <memory>
@@ -90,6 +91,21 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
                          done(model.forget_default(subject));
                      }
                  });
+    std::vector<std::string> names;
+    for (const engine::PresetEntry& entry : model.presets_for(subject)) {
+        names.push_back(entry.name);
+    }
+    add_own_files(menu, owner,
+                  {.title = "Your Presets",
+                   .one = "Preset",
+                   .names = std::move(names),
+                   .rename = [&model, subject](const std::string& from, const std::string& to) {
+                       return model.rename(subject, from, to);
+                   },
+                   .remove = [&model, subject](const std::string& name) {
+                       return model.remove(subject, name, move_to_trash);
+                   }},
+                  done);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
 }
 

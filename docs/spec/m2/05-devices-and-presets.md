@@ -19,6 +19,8 @@
   - *Detail (proposed).* They are part of the program and are listed apart from the user's, under *Evenflow*. One loaded or added leaves Mix as it is, or as it is in a new effect, since how much is wanted goes by whether the effect is on a Return ([FX-4](06-effects.md)).
 - **DEV-8** A preset made by a newer Evenflow is refused with a clear message; one made by an older version opens ([PRJ-2](../m1/08-project.md)).
 - **DEV-9** The user can give every Device a name of their own, which is then shown wherever the Device is named. Without one it is called what it is, and a Stack what it was called at first. The finder finds it by what it is as well. The name is saved with the Project and copied with the Device, and is not in a preset *(proposed)*.
+- **DEV-10** The user can rename their own presets, tunings ([SCL-3](../m5/03-tunings-and-mpe.md)) and pitch tables ([TUN-10](../m4/07-tuner.md)) in the app, and take them away, where they are chosen. None is written over by a new name *(proposed)*.
+  - *Detail (proposed).* A preset or a tuning goes to the system's trash, a tuning with its keyboard mapping. A Project that uses a tuning has its own copy and stays as it is. The voices of the open Project follow the new name of a pitch table as one undo step; those of other Projects say that the table is not there, as do all once it is taken away.
 
 ## A plugin's panel
 

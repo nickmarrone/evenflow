@@ -115,6 +115,7 @@ add_library(evenflow_app_ui
     ui/src/unsaved_changes_guard.cpp
     ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
+    ui/src/own_files.cpp
     ui/src/tap_tempo.cpp
     ui/src/waveform_trace.cpp
     ui/src/waveform_zoom.cpp
@@ -228,6 +229,7 @@ if(EVENFLOW_WITH_JACK)
         src/scope_window.cpp
         src/controller_map_view.cpp
         src/name_dialog.cpp
+        src/own_files_menu.cpp
         src/mapping_list.cpp
         src/cv_strip.cpp
         src/cv_view.cpp

@@ -1213,6 +1213,38 @@ std::string ChainModel::set_pitch_tables(const Target& target,
         no_pitch_gate);
 }
 
+std::string ChainModel::follow_pitch_table(const std::string& output, const std::string& from,
+                                           const std::string& to)
+{
+    engine::Project& project = session_.project();
+    return session_.editor().edit(played("Rename Pitch Table"), [&]() -> std::string {
+        for (const engine::Track& track : project.tracks()) {
+            std::vector<engine::PitchGateDevice> changed;
+            engine::for_each_device(track.devices, [&](const engine::Device& each) {
+                const auto* const device = std::get_if<engine::PitchGateDevice>(&each);
+                if (device == nullptr) {
+                    return;
+                }
+                engine::PitchGateDevice renamed = *device;
+                for (engine::PitchGateVoiceOutputs& voice : renamed.voices) {
+                    if (voice.pitch == output && voice.pitch_table == from) {
+                        voice.pitch_table = to;
+                    }
+                }
+                if (renamed != *device) {
+                    changed.push_back(std::move(renamed));
+                }
+            });
+            for (engine::PitchGateDevice& device : changed) {
+                const engine::DeviceId id = device.id;
+                project.change_device<engine::PitchGateDevice>(
+                    track.id, id, [&](engine::PitchGateDevice& kept) { kept = std::move(device); });
+            }
+        }
+        return {};
+    });
+}
+
 std::optional<engine::PitchGateDevice> ChainModel::pitch_gate(const Target& target) const
 {
     const engine::Track* const track = find(target);

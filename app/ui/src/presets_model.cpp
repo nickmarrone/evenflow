@@ -135,6 +135,31 @@ std::string PresetsModel::save(const Subject& subject, const std::string& name)
                         : write(subject, presets_ / kind / engine::path_from_utf8(name));
 }
 
+std::string PresetsModel::rename(const Subject& subject, const std::string& from,
+                                 const std::string& to)
+{
+    for (const std::string& name : {from, to}) {
+        if (std::string refused = name_refused(name); !refused.empty()) {
+            return refused;
+        }
+    }
+    const std::string kind = kind_of(subject);
+    return kind.empty() ? gone
+                        : rename_own_file(presets_ / kind / engine::path_from_utf8(from),
+                                          presets_ / kind / engine::path_from_utf8(to));
+}
+
+std::string PresetsModel::remove(const Subject& subject, const std::string& name,
+                                 const Trash& trash)
+{
+    if (std::string refused = name_refused(name); !refused.empty()) {
+        return refused;
+    }
+    const std::string kind = kind_of(subject);
+    return kind.empty() ? gone
+                        : remove_own_file(presets_ / kind / engine::path_from_utf8(name), trash);
+}
+
 std::string PresetsModel::load(const Subject& subject, const std::string& name,
                                Gesture gesture)
 {

@@ -56,6 +56,7 @@ The button **Presets** on a card has the presets for that device, and:
 
 - **Save...** keeps the present settings under a name
 - **Save as Default** makes a new one start with them, and **Forget the Default** takes that back
+- **Your Presets** renames a preset of yours, or moves it to the trash
 
 Choose a preset to load it. To add a device with a preset at once, choose **+ Device > From Preset**. The presets under **Evenflow** come with the effects.
 

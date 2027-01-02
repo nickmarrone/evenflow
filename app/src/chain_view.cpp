@@ -6,6 +6,7 @@
 #include "midi_effect_pictures.hpp"
 #include "one_off.hpp"
 #include "name_dialog.hpp"
+#include "own_files_menu.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -439,9 +440,10 @@ protected:
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     PickName chosen, const TrackItems& tracks = {},
-                    const std::vector<std::string>& taken = {})
+                    const std::vector<std::string>& taken = {},
+                    const std::function<void(juce::PopupMenu&)>& last = {})
     {
-        owner_.show_names(under, names, current, none, std::move(chosen), tracks, taken);
+        owner_.show_names(under, names, current, none, std::move(chosen), tracks, taken, last);
     }
 
     ChainView& owner_;
@@ -2999,11 +3001,13 @@ public:
         add_button(table_, "What puts the pitch in tune with the oscillator: a pitch table that "
                            "was made for the pitch output");
         table_.onClick = [this] {
-            show_names(table_, table_.names(), table_.current(), "None: 1 V per octave",
-                       [chain = &model(), target = target_,
-                        voice = voice_](const std::optional<std::string>& table) {
-                           return chain->set_pitch_table(target, voice, table);
-                       });
+            show_names(
+                table_, table_.names(), table_.current(), "None: 1 V per octave",
+                [chain = &model(), target = target_,
+                 voice = voice_](const std::optional<std::string>& table) {
+                    return chain->set_pitch_table(target, voice, table);
+                },
+                {}, {}, [this](juce::PopupMenu& menu) { add_own_tables(menu); });
         };
         for (NamedRow& row : rows_) {
             row.adopt();
@@ -3022,6 +3026,27 @@ public:
         addChildComponent(tag_);
         map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
         map_.setVisible(false);
+    }
+
+    void add_own_tables(juce::PopupMenu& menu)
+    {
+        const std::optional<std::string> output = pitch_.current();
+        if (!output || !owner_.on_change_table) {
+            return;
+        }
+        const auto change = owner_.on_change_table;
+        add_own_files(menu, *this,
+                      {.title = "Your Pitch Tables",
+                       .one = "Pitch Table",
+                       .names = table_.names(),
+                       .rename = [change, output](const std::string& from, const std::string& to) {
+                           return change(*output, from, to);
+                       },
+                       .remove = [change, output](const std::string& name) {
+                           return change(*output, name, std::nullopt);
+                       },
+                       .remove_text = "Remove"},
+                      [this](const std::string& said) { done(said); });
     }
 
     // How many rows it has: that of the table only with one to choose, or chosen (TUN-10).
@@ -4558,7 +4583,8 @@ void ChainView::show_effects(juce::Component& under)
 void ChainView::show_names(juce::Component& under, const std::vector<std::string>& names,
                            const std::optional<std::string>& current, const juce::String& none,
                            PickName chosen, const TrackItems& tracks,
-                           const std::vector<std::string>& taken)
+                           const std::vector<std::string>& taken,
+                           const std::function<void(juce::PopupMenu&)>& last)
 {
     juce::Component::SafePointer<ChainView> self(this);
     const auto pick = [self, chosen](std::optional<std::string> name) {
@@ -4590,6 +4616,10 @@ void ChainView::show_names(juce::Component& under, const std::vector<std::string
                              self->done(chosen(id));
                          }
                      });
+    }
+    if (last) {
+        menu.addSeparator();
+        last(menu);
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
 }

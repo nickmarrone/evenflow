@@ -108,6 +108,41 @@ TEST_CASE("A tuning is loaded, kept for other Projects and chosen for a track", 
     CHECK(rig.row(true).as_project);
 }
 
+TEST_CASE("One's own tunings are renamed and taken away, and a Project keeps its own",
+          "[app][DEV-10][SCL-3]")
+{
+    Rig rig;
+    (void)rig.write("fives.kbm", "0\n60\n62\n60\n60\n300.\n0\n"); // beside the scale
+    REQUIRE(rig.tunings.load({}, rig.write("fives.scl", fives)) == "");
+    REQUIRE(rig.tunings.load(rig.keys, rig.write("other.scl", fives)) == "");
+    const std::string about = "5 notes, C is 300.000 Hz, keys by fives";
+    REQUIRE(rig.row(false).about == about);
+    const auto before = rig.tunings.version();
+
+    CHECK_FALSE(rig.tunings.rename("fives", "other").empty());
+    CHECK_FALSE(rig.tunings.rename("fives", "a/b").empty());
+    REQUIRE(rig.tunings.rename("fives", "Slendro") == "");
+    CHECK(rig.tunings.version() > before);
+    CHECK(rig.tunings.names() == std::vector<std::string>{"Slendro", "other"});
+    CHECK(rig.row(false).scale == "fives"); // the Project's copy
+    // Its mapping went with it.
+    REQUIRE(rig.tunings.choose(rig.keys, "Slendro") == "");
+    CHECK(rig.row(true).scale == "Slendro");
+    CHECK(rig.row(true).about.starts_with("5 notes, C is 300.000 Hz"));
+
+    const auto remove = [](const std::filesystem::path& file) {
+        return std::filesystem::remove(file);
+    };
+    REQUIRE(rig.tunings.remove("Slendro", remove) == "");
+    CHECK(rig.tunings.names() == std::vector<std::string>{"other"});
+    CHECK(rig.row(true).scale == "Slendro");
+    CHECK_FALSE(rig.tunings.remove("Slendro", remove).empty());
+    // Nor is its mapping left for the next of that name.
+    REQUIRE(rig.tunings.rename("other", "Slendro") == "");
+    REQUIRE(rig.tunings.choose({}, "Slendro") == "");
+    CHECK(rig.row(false).about == "5 notes, C is 261.626 Hz");
+}
+
 TEST_CASE("One reference moves all tunings of the Project", "[app][SCL-3]")
 {
     Rig rig;

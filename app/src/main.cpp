@@ -427,6 +427,13 @@ public:
         chain_.on_copy_layer = [this](engine::LayerId layer) {
             return clipboard_.copy_layer(layer);
         };
+        chain_.on_change_table = [this](const std::string& output, const std::string& table,
+                                        const std::optional<std::string>& name) {
+            std::string trouble = audio_.change_pitch_table(output, table, name);
+            return trouble.empty() && name
+                       ? models_.chain.follow_pitch_table(output, table, *name)
+                       : trouble;
+        };
         chain_.on_tune_voices = [this](const ChainModel::Target& target) { tune_voices(target); };
         juce::Desktop::getInstance().addFocusChangeListener(this);
     }

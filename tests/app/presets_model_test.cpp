@@ -205,6 +205,49 @@ TEST_CASE("A plugin's preset and its default bring what its panel shows",
     CHECK(source.panel(rig.add_plugin()) == choice);
 }
 
+TEST_CASE("One's own presets are renamed and taken away", "[app][DEV-10]")
+{
+    Rig rig;
+    REQUIRE(rig.chain.add_effect(rig.target(), engine::EffectKind::utility) == "");
+    const auto of = rig.presets.of(rig.chain.view().effects.back().id);
+    const auto names = [&] {
+        std::vector<std::string> all;
+        for (const engine::PresetEntry& entry : rig.presets.presets_for(of)) {
+            all.push_back(entry.name);
+        }
+        return all;
+    };
+    REQUIRE(rig.presets.save(of, "Loud") == "");
+    REQUIRE(rig.presets.save(of, "Quiet") == "");
+    REQUIRE(rig.presets.rename(of, "Loud", "Louder") == "");
+    CHECK(names() == std::vector<std::string>{"Louder", "Quiet"});
+    CHECK(rig.presets.load(of, "Louder") == "");
+
+    // None is written over, and a name has to be one.
+    CHECK(rig.presets.rename(of, "Louder", "Quiet") == "There is another \"Quiet\" already.");
+    CHECK_FALSE(rig.presets.rename(of, "Louder", "a/b").empty());
+    CHECK_FALSE(rig.presets.rename(of, "Louder", "").empty());
+    CHECK(rig.presets.rename(of, "Loud", "Loudest") == "It is no longer there.");
+    CHECK(rig.presets.rename(of, "Quiet", "Quiet") == "");
+    CHECK(names() == std::vector<std::string>{"Louder", "Quiet"});
+
+    std::filesystem::path thrown;
+    const auto keep = [&thrown](const std::filesystem::path& file) {
+        thrown = file;
+        return false;
+    };
+    CHECK(rig.presets.remove(of, "Quiet", keep) == "It could not be moved to the trash.");
+    CHECK(names().size() == 2);
+    CHECK(thrown.filename() == "Quiet");
+    const auto remove = [](const std::filesystem::path& file) {
+        return std::filesystem::remove_all(file) > 0;
+    };
+    CHECK(rig.presets.remove(of, "Quiet", remove) == "");
+    CHECK(names() == std::vector<std::string>{"Louder"});
+    CHECK_FALSE(rig.presets.remove(of, "..", remove).empty());
+    CHECK_FALSE(rig.presets.remove(of, "Quiet", remove).empty());
+}
+
 TEST_CASE("A preset that cannot be read changes nothing", "[app][DEV-5][DEV-8]")
 {
     Rig rig;

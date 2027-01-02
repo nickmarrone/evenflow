@@ -546,12 +546,19 @@ says "None:" and why.
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
 
+## Files of one's own, in a menu (`own_files_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Rename...`, and what takes one away | A preset of one's own is renamed and taken away from a card's menu; The Project and a track are tuned in the window Tuning |
+
 ## Presets (`preset_menu`)
 
 | Control | Test |
 | --- | --- |
 | The presets in the menu of `Presets`, `Save...`, `Save as Default`, `Forget the Default` | Presets are saved, loaded, added and made the default from a card |
 | `Save Preset`: `Preset name`, `Save`, `Cancel`; `Replace the preset?`: `Replace`, `Cancel` | Presets are saved, loaded, added and made the default from a card |
+| `Your Presets` in the menu of `Presets`, with `Rename...` and `Move to Trash` for each; `Rename Preset`: `Preset name`, `Rename`, `Cancel` | A preset of one's own is renamed and taken away from a card's menu |
 | `From Preset` in the menus of `+ Device` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
 | `Evenflow`: the presets that come with an effect, in both menus | The presets that come with an effect are in its menus |
 | `No presets yet` | None: a line that does nothing, where there are no presets |
@@ -774,7 +781,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings` | The Project and a track are tuned in the window Tuning |
+| `Tuning of the Project` (`Equal`), `Tuning of the track` (`The Project's`), `Load...` (`Load a tuning`), `Reference of the tunings`, `By pitch bend`, `Bend range`, `Not in the tuning`, `About the tunings`, `Your tunings...` with `Rename...` and `Move to Trash` for each (`Rename Tuning`: `Tuning name`) | The Project and a track are tuned in the window Tuning |
 
 ## Tempo sync (`tempo_sync_window`)
 
