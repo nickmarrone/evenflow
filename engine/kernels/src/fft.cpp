@@ -8,12 +8,14 @@
 
 #include <evenflow/kernels/fft.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <map>
 #include <mutex>
 #include <numbers>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace evenflow::kernels {
@@ -52,48 +54,64 @@ struct Arrays {
     const Real* twiddles;
 };
 
-// `stride` butterflies that share their twiddles.
+// One butterfly: number `from` and the three `quarter` apart after it go to number `to` and the
+// three `apart` after that.
 template <typename Real>
-EVENFLOW_KERNEL_INLINE void butterflies(std::size_t stride, std::size_t quarter, Split<Real> in,
-                                        SplitOut<Real> out, Twiddle<Real> w1, Twiddle<Real> w2,
-                                        Twiddle<Real> w3) noexcept
+EVENFLOW_KERNEL_INLINE void butterfly(const Real* EVENFLOW_KERNEL_RESTRICT xr,
+                                      const Real* EVENFLOW_KERNEL_RESTRICT xi,
+                                      Real* EVENFLOW_KERNEL_RESTRICT yr,
+                                      Real* EVENFLOW_KERNEL_RESTRICT yi, std::size_t from,
+                                      std::size_t quarter, std::size_t to, std::size_t apart,
+                                      Twiddle<Real> w1, Twiddle<Real> w2,
+                                      Twiddle<Real> w3) noexcept
 {
-    const Real* EVENFLOW_KERNEL_RESTRICT const xr = in.real;
-    const Real* EVENFLOW_KERNEL_RESTRICT const xi = in.imag;
-    Real* EVENFLOW_KERNEL_RESTRICT const yr = out.real;
-    Real* EVENFLOW_KERNEL_RESTRICT const yi = out.imag;
-    for (std::size_t q = 0; q < stride; ++q) {
-        const Real ar = xr[q];
-        const Real ai = xi[q];
-        const Real br = xr[q + quarter];
-        const Real bi = xi[q + quarter];
-        const Real cr = xr[q + 2 * quarter];
-        const Real ci = xi[q + 2 * quarter];
-        const Real dr = xr[q + 3 * quarter];
-        const Real di = xi[q + 3 * quarter];
-        const Real sum_r = ar + cr;
-        const Real sum_i = ai + ci;
-        const Real dif_r = ar - cr;
-        const Real dif_i = ai - ci;
-        const Real other_sum_r = br + dr;
-        const Real other_sum_i = bi + di;
-        const Real other_dif_r = br - dr;
-        const Real other_dif_i = bi - di;
-        yr[q] = sum_r + other_sum_r;
-        yi[q] = sum_i + other_sum_i;
-        const Real y1r = dif_r + other_dif_i;
-        const Real y1i = dif_i - other_dif_r;
-        yr[q + stride] = y1r * w1.real - y1i * w1.imag;
-        yi[q + stride] = y1r * w1.imag + y1i * w1.real;
-        const Real y2r = sum_r - other_sum_r;
-        const Real y2i = sum_i - other_sum_i;
-        yr[q + 2 * stride] = y2r * w2.real - y2i * w2.imag;
-        yi[q + 2 * stride] = y2r * w2.imag + y2i * w2.real;
-        const Real y3r = dif_r - other_dif_i;
-        const Real y3i = dif_i + other_dif_r;
-        yr[q + 3 * stride] = y3r * w3.real - y3i * w3.imag;
-        yi[q + 3 * stride] = y3r * w3.imag + y3i * w3.real;
+    const Real ar = xr[from];
+    const Real ai = xi[from];
+    const Real br = xr[from + quarter];
+    const Real bi = xi[from + quarter];
+    const Real cr = xr[from + 2 * quarter];
+    const Real ci = xi[from + 2 * quarter];
+    const Real dr = xr[from + 3 * quarter];
+    const Real di = xi[from + 3 * quarter];
+    const Real sum_r = ar + cr;
+    const Real sum_i = ai + ci;
+    const Real dif_r = ar - cr;
+    const Real dif_i = ai - ci;
+    const Real other_sum_r = br + dr;
+    const Real other_sum_i = bi + di;
+    const Real other_dif_r = br - dr;
+    const Real other_dif_i = bi - di;
+    yr[to] = sum_r + other_sum_r;
+    yi[to] = sum_i + other_sum_i;
+    const Real y1r = dif_r + other_dif_i;
+    const Real y1i = dif_i - other_dif_r;
+    yr[to + apart] = y1r * w1.real - y1i * w1.imag;
+    yi[to + apart] = y1r * w1.imag + y1i * w1.real;
+    const Real y2r = sum_r - other_sum_r;
+    const Real y2i = sum_i - other_sum_i;
+    yr[to + 2 * apart] = y2r * w2.real - y2i * w2.imag;
+    yi[to + 2 * apart] = y2r * w2.imag + y2i * w2.real;
+    const Real y3r = dif_r - other_dif_i;
+    const Real y3i = dif_i + other_dif_r;
+    yr[to + 3 * apart] = y3r * w3.real - y3i * w3.imag;
+    yi[to + 3 * apart] = y3r * w3.imag + y3i * w3.real;
+}
+
+// `count` butterflies side by side from `from` on, into arrays of their own first: then nothing
+// that is written can be something that is still to be read, and compilers see that they may
+// work out several at a time. `turned(m, n)` is the twiddle of output m + 1 of butterfly n.
+template <std::size_t count, typename Real, typename Turned, typename Put>
+EVENFLOW_KERNEL_INLINE void butterflies(Split<Real> in, std::size_t from, std::size_t quarter,
+                                        Turned turned, Put put) noexcept
+{
+    Real made_r[4 * count];
+    Real made_i[4 * count];
+    EVENFLOW_KERNEL_INDEPENDENT
+    for (std::size_t n = 0; n < count; ++n) {
+        butterfly(in.real, in.imag, made_r, made_i, from + n, quarter, n, count, turned(0, n),
+                  turned(1, n), turned(2, n));
     }
+    put(static_cast<const Real*>(made_r), static_cast<const Real*>(made_i));
 }
 
 // One radix-4 pass over `size` numbers: transforms of `length` each, `stride`
@@ -103,16 +121,65 @@ EVENFLOW_KERNEL_INLINE void radix4_pass(std::size_t size, std::size_t length, st
                                         Split<Real> in, SplitOut<Real> out,
                                         const Real* twiddles) noexcept
 {
+    constexpr std::size_t block = 8;
     const std::size_t quarter = size / 4;
     const Real* const w = twiddles;
-    for (std::size_t p = 0; p < length / 4; ++p) {
-        const std::size_t t = p * stride;
-        const Split<Real> from{.real = in.real + t, .imag = in.imag + t};
-        const SplitOut<Real> to{.real = out.real + 4 * t, .imag = out.imag + 4 * t};
-        butterflies(stride, quarter, from, to,
-                    Twiddle<Real>{.real = w[t], .imag = w[t + quarter]},
-                    Twiddle<Real>{.real = w[t + 2 * quarter], .imag = w[t + 3 * quarter]},
-                    Twiddle<Real>{.real = w[t + 4 * quarter], .imag = w[t + 5 * quarter]});
+    const auto turned_at = [w, quarter](std::size_t m, std::size_t t) noexcept {
+        return Twiddle<Real>{.real = w[t + 2 * m * quarter], .imag = w[t + (2 * m + 1) * quarter]};
+    };
+    if (stride == 1) { // each has twiddles of its own, and its four outputs side by side
+        std::size_t p = 0;
+        for (; p + block <= quarter; p += block) {
+            butterflies<block>(
+                in, p, quarter,
+                [&](std::size_t m, std::size_t n) noexcept { return turned_at(m, p + n); },
+                [&](const Real* made_r, const Real* made_i) noexcept {
+                    const auto in_order = [](const Real* made, Real* to) noexcept {
+                        for (std::size_t n = 0; n < block; ++n) {
+                            to[4 * n] = made[n];
+                            to[4 * n + 1] = made[n + block];
+                            to[4 * n + 2] = made[n + 2 * block];
+                            to[4 * n + 3] = made[n + 3 * block];
+                        }
+                    };
+                    in_order(made_r, out.real + 4 * p);
+                    in_order(made_i, out.imag + 4 * p);
+                });
+        }
+        for (; p < quarter; ++p) {
+            butterfly(in.real, in.imag, out.real, out.imag, p, quarter, 4 * p, std::size_t{1},
+                      turned_at(0, p), turned_at(1, p), turned_at(2, p));
+        }
+        return;
+    }
+    const auto side_by_side = [&]<std::size_t count>(std::integral_constant<std::size_t, count>)
+                                  noexcept {
+        for (std::size_t p = 0; p < length / 4; ++p) {
+            const std::size_t t = p * stride;
+            const Twiddle<Real> w1 = turned_at(0, t);
+            const Twiddle<Real> w2 = turned_at(1, t);
+            const Twiddle<Real> w3 = turned_at(2, t);
+            for (std::size_t q = 0; q < stride; q += count) {
+                butterflies<count>(
+                    in, t + q, quarter,
+                    [&](std::size_t m, std::size_t) noexcept {
+                        return m == 0 ? w1 : m == 1 ? w2 : w3;
+                    },
+                    [&](const Real* made_r, const Real* made_i) noexcept {
+                        for (std::size_t m = 0; m < 4; ++m) {
+                            const std::size_t to = 4 * t + q + m * stride;
+                            std::copy_n(made_r + m * count, count, out.real + to);
+                            std::copy_n(made_i + m * count, count, out.imag + to);
+                        }
+                    });
+            }
+        }
+    };
+    // A stride is a power of four.
+    if (stride == 4) {
+        side_by_side(std::integral_constant<std::size_t, 4>{});
+    } else {
+        side_by_side(std::integral_constant<std::size_t, block>{});
     }
 }
 
@@ -125,6 +192,7 @@ EVENFLOW_KERNEL_INLINE void radix2_pass(std::size_t size, Split<Real> in,
     const Real* EVENFLOW_KERNEL_RESTRICT const xi = in.imag;
     Real* EVENFLOW_KERNEL_RESTRICT const yr = out.real;
     Real* EVENFLOW_KERNEL_RESTRICT const yi = out.imag;
+    EVENFLOW_KERNEL_INDEPENDENT
     for (std::size_t q = 0; q < half; ++q) {
         yr[q] = xr[q] + xr[q + half];
         yi[q] = xi[q] + xi[q + half];
@@ -183,6 +251,7 @@ EVENFLOW_KERNEL_INLINE void split_halves(std::size_t half, const Real* EVENFLOW_
     yr[half] = xr[0] - xi[0];
     yi[half] = 0;
     constexpr Real scale = Real(0.5);
+    EVENFLOW_KERNEL_INDEPENDENT
     for (std::size_t k = 1; k < quarter; ++k) {
         const Real even_r = xr[k] + xr[half - k];
         const Real even_i = xi[k] - xi[half - k];
@@ -211,6 +280,7 @@ EVENFLOW_KERNEL_INLINE void join_halves(std::size_t half, const Real* EVENFLOW_K
     const Real* EVENFLOW_KERNEL_RESTRICT const wi = w + quarter + 1;
     yr[0] = xr[0] + xr[half];
     yi[0] = xr[0] - xr[half];
+    EVENFLOW_KERNEL_INDEPENDENT
     for (std::size_t k = 1; k < quarter; ++k) {
         const Real even_r = xr[k] + xr[half - k];
         const Real even_i = xi[k] - xi[half - k];

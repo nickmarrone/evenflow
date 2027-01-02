@@ -4,7 +4,7 @@ Rubber Band's finer engine, as released, is too slow for PERF-1. With its built-
 
 So we build a copy of its sources with changes of our own:
 
-- those loops call our own vectorised ones in `engine/kernels/`, which are compiled for any processor and, on x86-64 with GCC or Clang, also for AVX2, chosen at run time;
+- those loops call our own vectorised ones in `engine/kernels/`, which are compiled for any processor and, on x86-64 with GCC or Clang, also for AVX2, chosen at run time. Whether a compiler does vectorise a loop has to be measured: GCC and Clang left that of the Fourier transform as it was for as long as they could not see that its rounds are independent. The benchmark `fourier-transform` tells;
 - its numbers are `float` instead of `double`, which halves the memory that a stretcher works through. With dozens of stretchers at once, memory is the limit and not arithmetic;
 - resetting a stretcher does not allocate (RT-1).
 
