@@ -2,12 +2,10 @@
 
 #include <evenflow/app/consolidator.hpp>
 
-#include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
-#include <exception>
 #include <system_error>
 #include <utility>
 
@@ -17,10 +15,10 @@ using engine::ClipId;
 using engine::TimelineClip;
 using engine::TrackId;
 using engine::TrackSpan;
-using State = engine::TimelineExport::State;
 
 Consolidator::Consolidator(ProjectEditor& editor, engine::Engine& engine, TimelineEditor& timeline)
-    : editor_(editor), project_(editor.project()), engine_(engine), timeline_(timeline)
+    : editor_(editor), project_(editor.project()), engine_(engine), timeline_(timeline),
+      render_(editor, engine)
 {
 }
 
@@ -71,16 +69,33 @@ std::string Consolidator::begin()
     if (parts.empty()) {
         return "Select clips on the Timeline, or time over them, to consolidate them.";
     }
-    parts_ = std::move(parts);
-    next_ = 0;
-    song_ = project_.tempo_map();
-    try {
-        render_next();
-    } catch (const std::exception& error) {
-        cancel();
-        return std::string("The clips could not be consolidated: ") + error.what();
+    std::vector<RenderQueue::Job> jobs;
+    for (const Part& part : parts) {
+        if (!part.file.empty()) {
+            auto render = engine::render_of(project_, part.span, part.file,
+                                            engine_.prepared() ? engine_.device_rate() : 48'000,
+                                            engine_.device_block_frames());
+            const TrackId track = render.project.tracks().front().id; // its only one
+            jobs.push_back({.project = std::move(render.project),
+                            .settings = std::move(render.settings),
+                            .track = track});
+        }
     }
-    return render_ ? std::string() : finish();
+    return render_.begin({.name = "Consolidate",
+                          .jobs = std::move(jobs),
+                          .still_so = [this, parts, song = project_.tempo_map()] {
+                              return still_so(parts, song);
+                          },
+                          .put = [this, parts] { put(parts); },
+                          .done =
+                              [this] {
+                                  timeline_.clear_selection();
+                                  for (const ClipId clip : made_) {
+                                      timeline_.select(clip, true);
+                                  }
+                              },
+                          .edited = "The clips were edited meanwhile, and are not consolidated.",
+                          .failed = "The clips could not be consolidated: "});
 }
 
 std::filesystem::path Consolidator::new_file(const std::string& name) const
@@ -97,103 +112,27 @@ std::filesystem::path Consolidator::new_file(const std::string& name) const
     }
 }
 
-void Consolidator::render_next()
+bool Consolidator::still_so(const std::vector<Part>& parts, const engine::TempoMap& song) const
 {
-    render_.reset();
-    while (next_ < parts_.size() && parts_[next_].file.empty()) {
-        ++next_;
-    }
-    if (next_ == parts_.size()) {
-        return;
-    }
-    const Part& part = parts_[next_++];
-    engine::make_folders_durably(part.file.parent_path());
-    auto render = engine::render_of(project_, part.span, part.file,
-                                    engine_.prepared() ? engine_.device_rate() : 48'000,
-                                    engine_.device_block_frames());
-    render_ = std::make_unique<engine::TimelineExport>(std::move(render.project),
-                                                       std::move(render.settings));
+    return song == project_.tempo_map() && std::ranges::all_of(parts, [this](const Part& part) {
+               return std::ranges::any_of(project_.tracks(),
+                                          [&part](const engine::Track& track) {
+                                              return track.id == part.span.track;
+                                          })
+                      && engine::clips_in(project_, part.span) == part.before;
+           });
 }
 
-void Consolidator::cancel()
+void Consolidator::put(const std::vector<Part>& parts)
 {
-    render_.reset(); // which waits until it has ended
-    for (const Part& part : parts_) {
-        // No clip has them yet.
-        if (std::error_code none; !part.file.empty()) {
-            std::filesystem::remove(part.file, none);
-        }
+    made_.clear();
+    for (const Part& part : parts) {
+        TimelineClip clip = part.file.empty()
+                                ? engine::consolidated_notes(project_, part.span)
+                                : engine::consolidated_audio(project_, part.span, part.file);
+        project_.clear_timeline(part.span.track, part.span.from, part.span.to);
+        made_.push_back(project_.place_clip(part.span.track, std::move(clip), part.span.from));
     }
-    parts_.clear();
-}
-
-bool Consolidator::changed() const
-{
-    return !(song_ == project_.tempo_map())
-           || std::ranges::any_of(parts_, [this](const Part& part) {
-                  return std::ranges::none_of(project_.tracks(),
-                                              [&part](const engine::Track& track) {
-                                                  return track.id == part.span.track;
-                                              })
-                         || engine::clips_in(project_, part.span) != part.before;
-              });
-}
-
-std::string Consolidator::poll()
-{
-    if (!running()) {
-        return {};
-    }
-    if (changed()) {
-        cancel();
-        return "The clips were edited meanwhile, and are not consolidated.";
-    }
-    if (render_->running()) {
-        return {};
-    }
-    if (render_->state() != State::done) {
-        const std::string why = render_->failure();
-        cancel();
-        return "The clips could not be consolidated: " + why;
-    }
-    try {
-        render_next();
-    } catch (const std::exception& error) {
-        cancel();
-        return std::string("The clips could not be consolidated: ") + error.what();
-    }
-    return render_ ? std::string() : finish();
-}
-
-std::string Consolidator::finish()
-{
-    std::vector<ClipId> made;
-    std::string refused;
-    try {
-        refused = editor_.edit("Consolidate", [&] {
-            for (const Part& part : parts_) {
-                TimelineClip clip = part.file.empty()
-                                        ? engine::consolidated_notes(project_, part.span)
-                                        : engine::consolidated_audio(project_, part.span,
-                                                                     part.file);
-                project_.clear_timeline(part.span.track, part.span.from, part.span.to);
-                made.push_back(
-                    project_.place_clip(part.span.track, std::move(clip), part.span.from));
-            }
-        });
-    } catch (const std::exception& error) {
-        refused = std::string("The clips could not be consolidated: ") + error.what();
-    }
-    if (!refused.empty()) {
-        cancel();
-        return refused;
-    }
-    parts_.clear();
-    timeline_.clear_selection();
-    for (const ClipId clip : made) {
-        timeline_.select(clip, true);
-    }
-    return {};
 }
 
 } // namespace evenflow::app
