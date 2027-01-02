@@ -21,6 +21,7 @@ Knobs and pads that play Evenflow, a cue output and a crossfader; tools for note
 | [Acceptance](11-acceptance.md) | TEST-26 on, scenarios 64 on |
 | [The Classic Filter](12-classic-filter.md), added on 2027-01-01 | CLF, PERF-27, TEST-32 |
 | [The Multiband Compressor](13-multiband-compressor.md), added on 2027-01-02 | MBC, PERF-28, TEST-33 |
+| [The Classic Compressor](14-classic-compressor.md), added on 2027-01-02 | CLC, PERF-29, TEST-34 |
 
 Beside them: the [open points](open-points.md), a [split into tickets](tickets.md) and the [coverage list](coverage.md).
 
