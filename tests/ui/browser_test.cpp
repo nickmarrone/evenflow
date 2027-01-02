@@ -5,6 +5,7 @@
 #include "app_window.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/groove_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -164,6 +165,25 @@ TEST_CASE("Devices are dragged from the browser, which can be made wider", "[ui]
     app.wait_gone(field);
     app.press("ctrl+alt+b");
     app.wait_for(field);
+}
+
+TEST_CASE("A groove of one's own is removed in the browser", "[ui][GRV-8]")
+{
+    // As the app keeps them: a small Project with the groove in it.
+    AppWindow app({.prepare = [](const AppWindow& window) {
+        evenflow::engine::write_groove_file(
+            window.home() / ".config" / "Evenflow" / "Grooves",
+            {.name = "Lazy", .steps = {{}, {.move = 3'000}, {}, {.move = 3'000}}});
+    }});
+    app.press("ctrl+alt+b");
+    app.click({"Browser", "button:Grooves"});
+    app.click(field);
+    app.type("lazy");
+    app.wait_value(chosen, "Lazy");
+    app.right_click({"Browser", "Found in the browser", "list item:Lazy, Yours"});
+    app.pick({"Remove..."});
+    app.click({"dialog:Remove \"Lazy\"?", "button:Remove"});
+    app.wait_value({"Browser", "How many are found"}, "0 found");
 }
 
 TEST_CASE("A sound is heard as it is chosen in the browser", "[ui][sound][BRW-8]")

@@ -32,6 +32,11 @@ void write_groove_file(const fs::path& grooves, const Groove& groove)
                        project_document(content));
 }
 
+void remove_groove_file(const fs::path& grooves, const std::string& name)
+{
+    fs::remove(grooves / path_from_utf8(name + ".json"));
+}
+
 std::vector<Groove> grooves_in(const fs::path& grooves)
 {
     std::vector<Groove> found;

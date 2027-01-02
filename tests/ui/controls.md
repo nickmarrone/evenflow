@@ -93,6 +93,7 @@ says "None:" and why.
 | `Tunings` | The Project and a track are tuned in the window Tuning |
 | `Put it in`, `Load`, `Apply`, `Go to it` | Sounds are swapped with the arrows, and have a star and tags; Devices are dragged from the browser, which can be made wider |
 | `About it`, `Swap with the arrows`, `Tags...`, `Tags`, `Favourite`, `Clear the search`, `Folders of the browser` (`...`, `Take it out of the browser`, `No folder yet`) | Sounds are swapped with the arrows, and have a star and tags |
+| `Remove...` of a groove | A groove of one's own is removed in the browser |
 
 ## What is dragged from the browser (`drag_sign`)
 
@@ -594,11 +595,19 @@ says "None:" and why.
 | `Clip`, `Scale`, `Tools` (`… page`) | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Scale`, `None`, `Own choice`, `Root`, `C`..`B` (`… in the scale`), `Fit to scale`, `For new clips too`, `Octave up`, `Octave down`, `Step up`, `Step down` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Groove` (`Groove page`; the list), `Groove timing`, `Groove velocity`, `Quantize first`, `Groove random`, `Groove amount`, `Write groove`, `From this clip...` with its grids | A groove is taken from a clip and put on another |
+| `Remove one...` with the grooves of one's own (`None but those of Evenflow`), and its question | A groove of one's own is removed on the page Groove, and its clip plays without |
+| `Map Groove amount`, `Groove amount now` | The amount of groove is mapped, and shows what moves it |
 | `To` (`Quantize to`), `Moves` (`Quantize moves`: `Starts`, `Ends`, `Both`), `Strength` (`Quantize strength`), `Swing` (`Quantize swing`), `Leave near ones` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Starts` (`Humanize starts`), `Velocities` (`Humanize velocities`), `Humanize` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Split`, `Join`, `Legato`, `Lengths...` (`Lengths`), `Reverse`, `Turn over`, `Twice`, `Half`, `Switch off`, `Switch on`, `Group`, `Ungroup`, `Velocity spread` | The pages of a MIDI clip have its scale and the tools for its notes |
 | `Quantize`, `Chance`, `Repeats` | Notes are quantized, folded and given a chance without the mouse |
 | `Make` (`Make page`), `Make rhythm`, `Make line`, `Make chords`, their settings, `Chords on` | A rhythm, a line and chords are made, and made again |
+
+## Removing a groove (`groove_removal`)
+
+| Control | Test |
+| --- | --- |
+| `Remove`, `Keep`, where it is asked first | A groove of one's own is removed on the page Groove, and its clip plays without |
 
 ## The note editor (`note_editor_view`)
 

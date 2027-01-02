@@ -576,14 +576,15 @@ std::unique_ptr<juce::AccessibilityHandler> ClipView::Waveform::createAccessibil
 
 // ---- The view ----------------------------------------------------------------
 
-ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves)
+ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves,
+                   ModulationModel& modulation)
     : model_(model),
       notes_(notes),
       curves_model_(curves),
       waveform_(*this),
       editor_(notes),
       curves_(curves, [this] { return scale(); }),
-      tabs_(notes)
+      tabs_(notes, modulation)
 {
     tabs_.on_page = [this] {
         refresh();

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/clip_model.hpp>
+#include <evenflow/app/grooves_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/groove.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -19,7 +20,6 @@
 #include <set>
 #include <span>
 #include <string>
-#include <filesystem>
 #include <vector>
 
 namespace evenflow::app {
@@ -81,7 +81,7 @@ public:
     using Target = ClipModel::Target;
     using Tick = engine::Tick;
 
-    NoteEditorModel(ProjectSession& session, engine::Engine& engine);
+    NoteEditorModel(ProjectSession& session, engine::Engine& engine, GroovesModel& grooves);
 
     // A rectangle of the note area, in pixels.
     struct Rect {
@@ -265,17 +265,14 @@ public:
     };
     // ---- Grooves (GRV-2 to GRV-5) ----------------------------------------------------
 
-    // The folder with the user's.
-    void set_grooves_folder(std::filesystem::path folder) { grooves_ = std::move(folder); }
-    // Those that a clip can be given: Evenflow's, the user's, and the Project's that are
-    // neither, each once by its name.
-    [[nodiscard]] std::vector<engine::Groove> groove_choices() const;
+    [[nodiscard]] GroovesModel& grooves() const noexcept { return grooves_; }
     // What the shown clip has, and its name; none.
     [[nodiscard]] const std::optional<engine::GrooveUse>& groove() const noexcept
     {
         return view_.groove;
     }
     [[nodiscard]] std::string groove_name() const;
+    [[nodiscard]] const engine::Groove* its_groove() const; // as the Project has it
     // Gives it one, with the amounts it had, or none.
     Result set_groove(const Target& target, const std::optional<engine::Groove>& groove);
     // Changes its amounts, by a drag as one step.
@@ -284,9 +281,6 @@ public:
     Result write_groove(const Target& target);
     // Takes one from the clip against a grid into the user's folder, named after both.
     Result take_groove(const Target& target, const Grid& grid);
-    // The whole Project's (GRV-4), 1 as they are.
-    [[nodiscard]] double groove_amount() const;
-    void set_groove_amount(double amount, app::Gesture gesture = {});
     // Where the notes in sight are heard with it, but for what is random.
     [[nodiscard]] std::vector<Rect> heard_outlines() const;
 
@@ -643,7 +637,7 @@ private:
     Quantize quantize_;
     Fold fold_ = Fold::none;
     Lane lane_ = Lane::velocity;
-    std::filesystem::path grooves_;
+    GroovesModel& grooves_;
     bool behind_ = false;
     // The notes made last, for another try.
     struct Made {

@@ -5538,29 +5538,62 @@ std::size_t Project::quantize_transients(ClipId id, Tick step, double strength, 
     return moved.size();
 }
 
-void Project::remove_groove(GrooveId id)
+namespace {
+
+// Calls `visit` with each track and what its clips have in common: in Slots, on the Timeline and,
+// if `takes`, among the takes too, which do not play.
+template <typename Tracks, typename Visit>
+void for_each_clip_basics(Tracks& tracks, bool takes, Visit&& visit)
 {
-    std::erase_if(contents_.grooves, [id](const Groove& each) { return each.id == id; });
-    const auto leave = [id](AnyClip& content) {
-        const auto drop = [id](ClipBasics& clip) {
-            if (clip.groove && clip.groove->groove == id) {
-                clip.groove.reset();
-            }
-        };
-        if (MidiClip* const midi = content.midi()) {
-            drop(*midi);
-        } else if (AudioClip* const audio = content.audio()) {
-            drop(*audio);
+    const auto look = [&](auto& track, auto& content) {
+        if (auto* const clip = content.operator->()) {
+            visit(track, *clip);
         }
     };
-    for (Track& track : tracks_) {
-        for (Slot& slot : track.slots) {
-            leave(slot.clip);
+    for (auto& track : tracks) {
+        for (auto& slot : track.slots) {
+            look(track, slot.clip);
         }
-        for (TimelineClip& placed : track.timeline) {
-            leave(placed.clip);
+        for (auto& placed : track.timeline) {
+            look(track, placed.clip);
+        }
+        for (auto& row : track.takes) {
+            for (auto& take : row) {
+                if (takes) {
+                    look(track, take.clip);
+                }
+            }
         }
     }
+}
+
+} // namespace
+
+std::size_t Project::clips_with_groove(GrooveId id) const
+{
+    std::size_t count = 0;
+    for_each_clip_basics(tracks_, true, [&](const Track&, const ClipBasics& clip) {
+        if (clip.groove && clip.groove->groove == id) {
+            ++count;
+        }
+    });
+    return count;
+}
+
+void Project::remove_groove(GrooveId id)
+{
+    for_each_clip_basics(tracks_, false, [id](const Track& track, const ClipBasics& clip) {
+        if (track.frozen && clip.groove && clip.groove->groove == id) {
+            throw FrozenTrack("Project: what a clip of a frozen track plays stays as it is");
+        }
+    });
+    std::erase_if(contents_.grooves, [id](const Groove& each) { return each.id == id; });
+    for_each_clip_basics(tracks_, true, [id](const Track&, ClipBasics& clip) {
+        if (clip.groove && clip.groove->groove == id) {
+            clip.groove.reset();
+            clip.frozen.reset();
+        }
+    });
 }
 
 void Project::set_clip_groove(ClipId id, const std::optional<GrooveUse>& use)
@@ -5611,8 +5644,9 @@ Groove Project::groove_from_clip(ClipId id, Tick step, std::string name) const
     return groove_of(starts, step, bar, to - from, std::move(name));
 }
 
-void Project::write_groove(ClipId id)
+void Project::write_groove(ClipId id, std::optional<double> heard_amount)
 {
+    const double amount = heard_amount.value_or(contents_.groove_amount);
     const std::optional<GrooveUse> use = where_is(id).basics().groove;
     const Groove* const its = use ? groove(use->groove) : nullptr;
     if (its == nullptr) {
@@ -5624,7 +5658,7 @@ void Project::write_groove(ClipId id)
         const Tick end = clip.loop ? std::max(clip.region_end(), clip.loop_end())
                                    : clip.region_end();
         set_midi_notes(id, groove_notes(clip.notes, *its, *use, begins, clip.start, end,
-                                        contents_.groove_amount)
+                                        amount)
                                .notes);
     } else {
         const AudioClip& clip = clip_in(id);
@@ -5651,7 +5685,7 @@ void Project::write_groove(ClipId id)
         for (std::size_t n = 0; n < all.size(); ++n) {
             if (all[n].tick > start && all[n].tick < end) {
                 whole.push_back({.sample = all[n].frame,
-                                 .tick = std::llround(all[n].tick + contents_.groove_amount * moved[n])});
+                                 .tick = std::llround(all[n].tick + amount * moved[n])});
             }
         }
         std::ranges::stable_sort(whole, {}, &Anchor::sample);

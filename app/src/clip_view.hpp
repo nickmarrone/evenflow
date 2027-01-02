@@ -43,7 +43,8 @@ public:
     // The least height that shows every setting.
     static constexpr int preferred_height = 224;
 
-    ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves);
+    ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves,
+             ModulationModel& modulation);
     ~ClipView() override;
 
     ClipView(const ClipView&) = delete;

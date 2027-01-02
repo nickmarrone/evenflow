@@ -7,6 +7,7 @@
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/consolidator.hpp>
 #include <evenflow/app/freeze_model.hpp>
+#include <evenflow/app/grooves_model.hpp>
 #include <evenflow/app/controller_map_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
@@ -80,6 +81,7 @@ public:
     PresetsModel presets;
     ClipModel clips;
     MediaRelinkModel relink;
+    GroovesModel grooves;
     NoteEditorModel notes;
     TuningModel tunings;
     TempoSyncModel tempo_sync;

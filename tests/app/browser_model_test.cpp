@@ -7,6 +7,7 @@
 #include <evenflow/app/browser_model.hpp>
 #include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/groove_file.hpp>
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/engine.hpp>
 
@@ -140,6 +141,38 @@ TEST_CASE("The browser lists what there is, and its field searches all of it",
     rig.browser.search("favourite");
     rig.browser.show(Section::devices);
     CHECK(rig.names() == std::vector<std::string>{"Utility"});
+}
+
+TEST_CASE("The browser says whose a groove is, and notices when one comes or goes",
+          "[app][BRW-1][GRV-2][GRV-8]")
+{
+    Rig rig;
+    rig.browser.show(Section::grooves);
+    const std::size_t evenflows = rig.browser.size();
+    CHECK(rig.browser.item(0).right == "Evenflow's");
+    const auto with = [](engine::Tick move) {
+        return engine::Groove{.name = "Lazy", .steps = {{}, {.move = move}}};
+    };
+
+    GroovesModel& grooves = rig.models.grooves;
+    engine::write_groove_file(grooves.folder(), with(2'000));
+    grooves.folder_changed();
+    CHECK(rig.browser.refresh());
+    const auto yours = rig.find(Section::grooves, "Lazy");
+    CHECK(yours.right == "Yours");
+
+    // Another of that name came with the Project.
+    (void)rig.project().add_groove(with(-2'000));
+    CHECK(rig.browser.refresh());
+    REQUIRE(rig.browser.size() == evenflows + 2);
+    const auto its = rig.browser.item(evenflows + 1);
+    CHECK(its.right == "This Project's");
+    CHECK(its.key != yours.key);
+
+    CHECK(grooves.remove(std::get<GroovesModel::Choice>(yours.what)) == "");
+    CHECK(rig.browser.refresh());
+    CHECK(rig.find(Section::grooves, "Lazy").right == "This Project's");
+    CHECK(rig.browser.size() == evenflows + 1);
 }
 
 TEST_CASE("Find finds what is in the browser by its name, whatever is shown there", "[app][UI-169]")

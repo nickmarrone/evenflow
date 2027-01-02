@@ -68,7 +68,8 @@ struct Rig {
                        .output_channels = 2,
                        .midi_output_ports = 1};
     LoopbackDevice device{engine, format};
-    NoteEditorModel editor{session, engine};
+    GroovesModel grooves{session, engine};
+    NoteEditorModel editor{session, engine, grooves};
     std::size_t track_index = 0;
     TrackId track{};
 
@@ -2194,19 +2195,19 @@ TEST_CASE("A groove is taken from one clip and put on another, whose notes stay"
     Rig rig;
     const TempFolder own;
     auto& editor = rig.editor;
-    editor.set_grooves_folder(own.path() / "Grooves");
+    rig.grooves.set_folder(own.path() / "Grooves");
     for (const Tick start : {Tick{0}, step_ticks + 3000, 2 * step_ticks, 3 * step_ticks + 3000}) {
         rig.put(note(60, start, 100));
     }
-    const std::size_t came_with = editor.groove_choices().size();
+    const std::size_t came_with = rig.grooves.choices().size();
     CHECK(came_with == factory_grooves().size());
     const auto sixteenths = NoteEditorModel::Grid{.division = 16, .triplet = false};
     REQUIRE(NoteEditorModel::step_of(sixteenths) == step_ticks);
     CHECK(editor.take_groove(rig.target(), sixteenths).message.starts_with("Saved as the groove"));
     CHECK(editor.take_groove(rig.target(), sixteenths).message.find("(2)") != std::string::npos);
-    const auto choices = editor.groove_choices();
+    const auto choices = rig.grooves.choices();
     REQUIRE(choices.size() == came_with + 2);
-    const Groove& taken = choices[came_with];
+    const Groove& taken = choices[came_with].groove;
     CHECK(taken.steps.at(1).move == 3000);
 
     // On another clip, with straight notes.
@@ -2230,8 +2231,8 @@ TEST_CASE("A groove is taken from one clip and put on another, whose notes stay"
         editor.refresh();
     }
     CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 6000));
-    editor.set_groove_amount(0.5);
-    CHECK(editor.groove_amount() == 0.5);
+    rig.grooves.set_amount(0.5);
+    CHECK(rig.grooves.amount() == 0.5);
     CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 3000));
     REQUIRE(rig.session.undo()); // the amount
     REQUIRE(rig.session.undo()); // the whole drag
@@ -2243,6 +2244,35 @@ TEST_CASE("A groove is taken from one clip and put on another, whose notes stay"
     CHECK_FALSE(editor.groove());
     const auto& written = *rig.session.project().tracks().at(rig.track_index).slots.at(1).clip.midi();
     CHECK(written.notes.at(0).start == step_ticks + 3000);
+}
+
+TEST_CASE("The outlines are where the notes are heard while something moves the amount",
+          "[app][GRV-3][GRV-4][GRV-5]")
+{
+    Rig rig;
+    auto& editor = rig.editor;
+    rig.put(note(60, step_ticks, step_ticks / 2));
+    const Groove late{.name = "Late", .step = step_ticks, .steps = {{}, {.move = 4000}, {}, {}}};
+    REQUIRE(editor.set_groove(rig.target(), late).message.empty());
+    editor.refresh();
+    REQUIRE(editor.heard_outlines().size() == 1);
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 4000));
+
+    rig.session.project().set_automation(GrooveAmountDestination{}, {{.tick = 0, .value = 0.5}});
+    rig.engine.update(rig.session.project());
+    rig.engine.transport().play();
+    rig.device.step(4'800);
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 2000));
+    // Taken over by hand, they follow that.
+    rig.grooves.set_amount(1.0);
+    rig.device.step(4'800);
+    CHECK(editor.heard_outlines()[0].x == editor.x_of(step_ticks + 4000));
+    rig.engine.controllers().release(GrooveAmountDestination{});
+    rig.device.step(4'800);
+
+    // And so they are written.
+    REQUIRE(editor.write_groove(rig.target()).message.empty());
+    CHECK(rig.clip().notes.at(0).start == step_ticks + 2000);
 }
 
 TEST_CASE("Notes to Clip puts what the MIDI effects make into the next Slot", "[app][MFX-4]")

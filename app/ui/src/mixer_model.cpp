@@ -392,11 +392,6 @@ void MixerModel::set_crossfader(double position, Gesture gesture)
         played("Move Crossfader"), [&] { project_.set_crossfader(position); }, gesture);
 }
 
-ControlModulation MixerModel::groove_amount_modulation() const
-{
-    return control_modulation(project_, engine_, engine::GrooveAmountDestination{});
-}
-
 ControlSpec MixerModel::groove_amount_control()
 {
     return {.min = engine::groove_least_amount,

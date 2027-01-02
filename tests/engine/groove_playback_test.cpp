@@ -242,6 +242,25 @@ TEST_CASE("Grooves are copied into the Project, kept in its document, and taken 
     CHECK(rig.project.track(rig.track).timeline.front().clip.midi()->groove == use);
 }
 
+TEST_CASE("A groove that is removed leaves every clip, and the takes", "[engine][GRV-8]")
+{
+    Rig rig;
+    const ClipId placed = rig.place(0);
+    const GrooveUse use{.groove = rig.project.add_groove(some_groove())};
+    rig.project.set_clip_groove(placed, use);
+    TimelineClip take = rig.project.track(rig.track).timeline.front();
+    (void)rig.project.add_takes(rig.track, {take});
+    const auto its = [&]() -> const ClipBasics& {
+        return *rig.project.track(rig.track).takes.front().front().clip.operator->();
+    };
+    REQUIRE(its().groove == use);
+    CHECK(rig.project.clips_with_groove(use.groove) == 2);
+    rig.project.remove_groove(use.groove);
+    CHECK(rig.project.grooves().empty());
+    CHECK_FALSE(its().groove);
+    CHECK(rig.project.clips_with_groove(use.groove) == 0);
+}
+
 TEST_CASE("What a groove leaves to chance is the same from the start each time",
           "[engine][GRV-3][NEXT-14]")
 {
@@ -281,4 +300,7 @@ TEST_CASE("Grooves are kept in files of the user's", "[engine][GRV-2]")
     CHECK(grooves_in(grooves) == std::vector<Groove>{groove, some_groove()});
     groove.name = "a/b";
     CHECK_THROWS_AS(write_groove_file(grooves, groove), std::invalid_argument);
+    remove_groove_file(grooves, "Another");
+    remove_groove_file(grooves, "Never there");
+    CHECK(grooves_in(grooves) == std::vector<Groove>{some_groove()});
 }

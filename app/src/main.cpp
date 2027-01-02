@@ -160,7 +160,7 @@ public:
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
           modulation_(open.modulation, models.presets, open.curves),
           cv_(models.session, open.modulation),
-          clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
+          clip_(models.clips, models.notes, open.curves, open.modulation), scene_(open.grid), perform_(open.perform),
           controllers_(open.controllers), mappings_(open.controllers),
           detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation,
                   mappings_, open.controllers),

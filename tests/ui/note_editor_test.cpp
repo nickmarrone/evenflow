@@ -812,6 +812,61 @@ TEST_CASE("A groove is taken from a clip and put on another", "[ui][UI-161][GRV-
     app.wait_value(on_page("choice:Groove"), "None");
 }
 
+TEST_CASE("A groove of one's own is removed on the page Groove, and its clip plays without",
+          "[ui][GRV-8]")
+{
+    AppWindow app;
+    make_clip(app);
+    const auto on_page = [](const std::string& control) {
+        return Path{"component:Clip", control};
+    };
+    app.click(in_editor("toggle:Snap"));
+    add_note(app, "C4", 0.35);
+    app.press("escape");
+    app.click(on_page("button:Groove page"));
+    app.click(on_page("button:Remove one..."));
+    app.wait_for({"None but those of Evenflow"});
+    app.press("escape");
+    app.click(on_page("button:From this clip..."));
+    app.pick({"1/16"});
+    app.wait_until("it says how it is called", [&] {
+        return app.look().text({}).find("Saved as the groove") != std::string::npos;
+    });
+    app.choose(on_page("choice:Groove"), "MIDI clip 1-16");
+    app.wait_value(on_page("choice:Groove"), "MIDI clip 1-16");
+
+    const Path question{"dialog:Remove \"MIDI clip 1-16\"?"};
+    app.click(on_page("button:Remove one..."));
+    app.pick({"MIDI clip 1-16"});
+    app.wait_for(question);
+    app.keep_picture("groove-remove");
+    app.click({"dialog:Remove \"MIDI clip 1-16\"?", "button:Keep"});
+    app.wait_gone(question);
+    app.wait_value(on_page("choice:Groove"), "MIDI clip 1-16");
+
+    app.click(on_page("button:Remove one..."));
+    app.pick({"MIDI clip 1-16"});
+    app.click({"dialog:Remove \"MIDI clip 1-16\"?", "button:Remove"});
+    app.wait_value(on_page("choice:Groove"), "None");
+    app.press("ctrl+z");
+    app.wait_value(on_page("choice:Groove"), "MIDI clip 1-16");
+}
+
+TEST_CASE("The amount of groove is mapped, and shows what moves it", "[ui][GRV-4][UI-92]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_source(app, "LFO", "LFO 1");
+    app.click({"component:CV", "button:Map LFO 1"});
+    app.double_click({"Grid", "slot:MIDI 1, 1"}); // the tab Clip, while the LFO waits
+    const Path page{"component:Clip"};
+    app.click({"component:Clip", "button:Groove page"});
+    app.click({"component:Clip", "Map Groove amount"});
+    app.wait_for({"component:Clip", "Moved by L1"});
+    app.wait_for({"component:Clip", "Groove amount now"});
+    app.keep_picture("groove-amount-mapped");
+}
+
 TEST_CASE("The clips that play with one are seen behind its notes", "[ui][NOTE-11]")
 {
     AppWindow app;

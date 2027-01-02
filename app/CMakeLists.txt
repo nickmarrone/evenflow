@@ -49,6 +49,7 @@ add_library(evenflow_app_ui
     ui/src/midi_port_settings_model.cpp
     ui/src/mixer_model.cpp
     ui/src/modulation_model.cpp
+    ui/src/grooves_model.cpp
     ui/src/note_editor_model.cpp
     ui/src/pitch_names.cpp
     ui/src/output_latency.cpp
@@ -235,7 +236,8 @@ if(EVENFLOW_WITH_JACK)
         src/scene_view.cpp
     src/tab_head.cpp
         src/note_editor_view.cpp
-        src/note_tabs.cpp
+        src/groove_removal.cpp
+    src/note_tabs.cpp
         src/parameter_panel.cpp
         src/parts.cpp
         src/report_window.cpp

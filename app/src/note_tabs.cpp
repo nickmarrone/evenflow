@@ -2,7 +2,9 @@
 
 #include "note_tabs.hpp"
 
+#include "groove_removal.hpp"
 #include "keyboard_focus.hpp"
+#include "modulated_control.hpp"
 #include "parts.hpp"
 
 #include <evenflow/app/look.hpp>
@@ -32,6 +34,7 @@ constexpr int row_height = 26;
 constexpr int cell_height = 30;
 constexpr int tab_width = 54;
 constexpr int groove_name_width = 54;
+constexpr int amount_now_width = 52;
 constexpr int left_near = 20; // what "Leave near ones" leaves, in per cent of a step
 
 ControlSpec whole(double least, double most, double usual, const char* unit = "")
@@ -98,8 +101,8 @@ juce::String text_of(const std::vector<int>& on)
 
 } // namespace
 
-NoteTabs::NoteTabs(NoteEditorModel& model)
-    : model_(model),
+NoteTabs::NoteTabs(NoteEditorModel& model, ModulationModel& modulation)
+    : model_(model), modulation_(modulation),
       timing_("Timing", whole(engine::GrooveUse::least_amount, engine::GrooveUse::most_amount, 100, "%")),
       groove_velocity_("Velocity", whole(engine::GrooveUse::least_amount,
                                          engine::GrooveUse::most_amount, 100, "%")),
@@ -137,12 +140,15 @@ NoteTabs::NoteTabs(NoteEditorModel& model)
     // ---- Groove
     add(Page::groove, groove_, "Groove", "What moves the notes as they play. They stay where they are");
     groove_.on_open = [this] {
-        grooves_ = model_.groove_choices();
+        grooves_ = model_.grooves().choices();
         juce::StringArray offered{"None"};
-        for (const engine::Groove& each : grooves_) {
-            offered.add(juce::String::fromUTF8(each.name.c_str()));
+        for (const GroovesModel::Choice& each : grooves_) {
+            offered.add(juce::String::fromUTF8(each.label().c_str()));
         }
-        const auto found = std::ranges::find(grooves_, model_.groove_name(), &engine::Groove::name);
+        const engine::Groove* const its = model_.its_groove();
+        const auto found = std::ranges::find_if(grooves_, [its](const GroovesModel::Choice& each) {
+            return its != nullptr && each.is(*its);
+        });
         (void)groove_.offer(offered, found == grooves_.end()
                                        ? 1
                                        : static_cast<int>(found - grooves_.begin()) + 2);
@@ -151,7 +157,7 @@ NoteTabs::NoteTabs(NoteEditorModel& model)
         const int chosen = groove_.getSelectedId() - 2;
         done(model_.set_groove(model_.view().target,
                                chosen >= 0 && chosen < static_cast<int>(grooves_.size())
-                                   ? std::optional(grooves_[static_cast<std::size_t>(chosen)])
+                                   ? std::optional(grooves_[static_cast<std::size_t>(chosen)].groove)
                                    : std::nullopt));
     };
     using Use = engine::GrooveUse;
@@ -168,12 +174,23 @@ NoteTabs::NoteTabs(NoteEditorModel& model)
                [](Model& m, const Target& t) { return m.write_groove(t); });
     add_cell(Page::groove, amount_, "Groove amount", "Scales the timing of every clip's groove",
              [this](int percent, Gesture gesture) {
-                 model_.set_groove_amount(percent / 100.0, gesture);
+                 model_.grooves().set_amount(percent / 100.0, gesture);
                  refresh();
              });
+    amount_.map_button().setTitle("Map Groove amount");
+    amount_.map_button().setTooltip("Modulates the amount of groove with the CV picked");
+    amount_.on_map = [this] {
+        done({.message = modulation_.click(engine::GrooveAmountDestination{}), .dirty = {}});
+    };
+    amount_now_.setTitle("Groove amount now");
+    amount_now_.setJustificationType(juce::Justification::centredRight);
+    amount_.addChildComponent(amount_now_);
     add(Page::groove, take_, take_.getButtonText(),
         "Save how far this clip's notes are off a grid as a groove, for any clip");
     take_.onClick = [this] { ask_grid(); };
+    add(Page::groove, remove_, remove_.getButtonText(),
+        "Remove a groove that you have saved, or that came with this Project");
+    remove_.onClick = [this] { ask_which_to_remove(); };
 
     // ---- Scale
     juce::StringArray roots;
@@ -483,6 +500,47 @@ void NoteTabs::ask_grid()
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(take_));
 }
 
+void NoteTabs::ask_which_to_remove()
+{
+    juce::PopupMenu menu;
+    bool any = false;
+    for (const GroovesModel::Choice& each : model_.grooves().choices()) {
+        if (GroovesModel::can_remove(each)) {
+            any = true;
+            menu.addItem(juce::String::fromUTF8(each.label().c_str()),
+                         [safe = juce::Component::SafePointer(this), each] {
+                             if (safe != nullptr) {
+                                 remove_groove(*safe, safe->model_.grooves(), each,
+                                               [safe](std::string said) {
+                                                   safe->done({.message = std::move(said),
+                                                               .dirty = {}});
+                                               });
+                             }
+                         });
+        }
+    }
+    if (!any) {
+        menu.addItem("None but those of Evenflow", false, false, [] {});
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(remove_));
+}
+
+void NoteTabs::show_amount()
+{
+    const ControlModulation moved =
+        model_.grooves().amount_modulation().in_units([](double amount) { return amount * 100.0; });
+    amount_.follow(moved.shown(model_.grooves().amount() * 100.0));
+    amount_.show_sources(moved);
+    const bool now = show_modulation(amount_.slider(), amount_now_, moved, [](double percent) {
+        return juce::String(juce::roundToInt(percent)) + " %";
+    });
+    if (now) {
+        amount_.keep(amount_now_.isVisible() ? amount_now_width : 0);
+        resized();
+    }
+    amount_.offer_mapping(modulation_.mapping());
+}
+
 template <typename Change>
 void NoteTabs::change_quantizing(Change&& change)
 {
@@ -548,7 +606,7 @@ void NoteTabs::refresh()
             repaint(); // what is said about the outlines comes and goes
         }
         write_.setEnabled(use.has_value());
-        amount_.follow(juce::roundToInt(model_.groove_amount() * 100.0));
+        show_amount();
         take_.setEnabled(model_.view().note_count > 0);
     } else if (page_ == Page::tools) {
         const Model::Quantize& how = model_.quantizing();
@@ -649,7 +707,9 @@ void NoteTabs::resized()
     put(one, write_, row_height);
     put(two, amount_, cell_height);
     two.removeFromTop(6 + heading_height);
+    amount_now_.setBounds(amount_.getLocalBounds().withTrimmedTop(18).removeFromRight(amount_now_width));
     put(two, take_, row_height);
+    put(two, remove_, row_height);
 
     // Tools.
     std::tie(one, two, three) = std::tie(in[0], in[1], in[2]);
@@ -710,12 +770,12 @@ void NoteTabs::paint(juce::Graphics& g)
         g.drawText("Groove", timing_.getX(), groove_.getY(), groove_name_width, groove_.getHeight(),
                    juce::Justification::centredLeft, true);
         heading("The whole Project", amount_, top);
-        heading("Take one", take_, take_.getY() - heading_height);
+        heading("Your own", take_, take_.getY() - heading_height);
         if (model_.groove()) {
             g.setFont(parts::font(look::usual_text));
             g.setColour(parts::to_juce(look::muted));
             g.drawFittedText("Outlines show where the notes are heard.",
-                             take_.getBounds().translated(0, 34).withHeight(40),
+                             remove_.getBounds().translated(0, 34).withHeight(40),
                              juce::Justification::topLeft, 2);
         }
     } else if (page_ == Page::tools) {

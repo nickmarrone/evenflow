@@ -6,7 +6,6 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
-#include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/engine/effect_type.hpp>
@@ -213,15 +212,20 @@ std::vector<Item> BrowserModel::list_presets() const
 std::vector<Item> BrowserModel::list_grooves() const
 {
     std::vector<Item> all;
-    const std::vector<engine::Groove>& own = engine::factory_grooves();
-    for (const engine::Groove& groove : models_.notes.groove_choices()) {
-        const bool factory =
-            std::ranges::find(own, groove.name, &engine::Groove::name) != own.end();
-        all.push_back({.name = groove.name,
-                       .right = factory ? "Evenflow's" : "Yours",
-                       .about = {factory ? "Groove of Evenflow" : "Groove of yours"},
-                       .key = "groove:" + groove.name,
-                       .what = groove});
+    using From = GroovesModel::From;
+    for (GroovesModel::Choice& each : models_.grooves.choices()) {
+        const bool in_project = each.from == From::project;
+        const char* const whose = each.from == From::evenflow ? "Evenflow"
+                                  : in_project                ? "this Project"
+                                                              : "yours";
+        all.push_back({.name = each.groove.name,
+                       .right = each.from == From::evenflow ? "Evenflow's"
+                                : in_project                ? "This Project's"
+                                                            : "Yours",
+                       .about = {std::string("Groove of ") + whose},
+                       // Another than yours of that name.
+                       .key = (in_project ? "groove of a Project:" : "groove:") + each.groove.name,
+                       .what = std::move(each)});
     }
     return all;
 }
@@ -318,7 +322,7 @@ std::string BrowserModel::source_of(Section section) const
     case Section::plugins: return numbers(models_.catalog.plugins().size(), looked_);
     case Section::presets:
         return numbers(library_.presets_version(), models_.catalog.plugins().size(), looked_);
-    case Section::grooves: return numbers(looked_, session_.project().grooves().size());
+    case Section::grooves: return numbers(looked_, models_.grooves.version(), session_.project().grooves().size());
     case Section::tunings: return numbers(looked_, models_.tunings.version());
     case Section::project: return {}; // it is listed again now and then
     }
@@ -701,7 +705,7 @@ std::string BrowserModel::put(const Item& item, const Place& place)
     if (std::holds_alternative<Scale>(item.what)) {
         return models_.tunings.choose(session_.project().tracks().at(place.track).id, item.name);
     }
-    return put_groove(std::get<engine::Groove>(item.what), place);
+    return put_groove(std::get<GroovesModel::Choice>(item.what).groove, place);
 }
 
 BrowserModel::Place BrowserModel::place_for(const Item& item, bool on_timeline) const
